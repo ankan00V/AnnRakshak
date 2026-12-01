@@ -18,9 +18,11 @@ import { Card } from '../../ui/kit'
  *  their own: it is the first point where the app is worth more to them with
  *  their crop in it than with ours.
  */
-export default function DemoNotice({ title, body, className = '' }: {
+export default function DemoNotice({ title, body, cta, className = '' }: {
   title?: string
   body?: string
+  /** What the button offers; a field of their own unless said otherwise. */
+  cta?: string
   className?: string
 }) {
   const { t } = useFarmer()
@@ -37,7 +39,7 @@ export default function DemoNotice({ title, body, className = '' }: {
         className="mt-4 inline-flex items-center gap-2 min-h-[46px] px-5 rounded-full
                    bg-leaf-deep text-cream text-sm font-semibold">
         <Sprout className="w-4 h-4" />
-        {t('demoCta')}
+        {cta ?? t('demoCta')}
       </Link>
     </Card>
   )

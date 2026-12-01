@@ -1247,7 +1247,7 @@ def test_a_demo_visitor_may_work_a_field_of_their_own(client):
     assert client.delete(f"/api/farms/{mine}").status_code == 204
 
 
-def test_correcting_your_village_corrects_the_fields_that_inherited_it(client):
+def test_correcting_your_village_corrects_the_fields_that_inherited_it(client, mail):
     """The report: edit the place on the profile, press save, and every screen
     still shows the old one. The profile row changed and the fields did not —
     and a field carries its own village, which is what the app displays.
@@ -1255,11 +1255,12 @@ def test_correcting_your_village_corrects_the_fields_that_inherited_it(client):
     A field that was sitting on the profile's answer follows the correction. A
     field the farmer deliberately put somewhere else is left alone, because a
     farmer with land in two villages means both."""
-    client.post("/api/auth/demo", json={"role": "farmer"})
+    # A real account: the shared demo's record is not anyone's to correct.
+    farmer_signup(client, mail)
     me = client.get("/api/auth/me").json()
     def add(village):
         return client.post("/api/farms", json={
-            "farmer_name": "Demo farmer", "crop": "rice", "sowing_date": date.today().isoformat(),
+            "farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": date.today().isoformat(),
             "district": me["profile"]["district"], "village": village,
             "lat": 21.17, "lon": 79.65, "area_acres": 1.0,
         }).json()["id"]
@@ -1276,18 +1277,19 @@ def test_correcting_your_village_corrects_the_fields_that_inherited_it(client):
     assert after[elsewhere_id] == "Far Village", "a field in another village was overwritten"
 
 
-def test_a_village_correction_does_not_cross_a_district(client):
+def test_a_village_correction_does_not_cross_a_district(client, mail):
     """A farmer holding land in two districts corrects the spelling of their
     own village. A plot two districts away has nothing to do with it, even
     though its village was never filled in — a village only means anything
     inside its district."""
-    client.post("/api/auth/demo", json={"role": "farmer"})
+    # A real account: the shared demo's record is not anyone's to correct.
+    farmer_signup(client, mail)
     me = client.get("/api/auth/me").json()
     home_district = me["profile"]["district"]
 
     def add(district, village=None):
         return client.post("/api/farms", json={
-            "farmer_name": "Demo farmer", "crop": "rice", "sowing_date": date.today().isoformat(),
+            "farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": date.today().isoformat(),
             "district": district, "village": village,
             "lat": 21.17, "lon": 79.65, "area_acres": 1.0,
         }).json()["id"]

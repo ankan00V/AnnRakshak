@@ -52,6 +52,7 @@ beforeEach(() => {
   addEmail.mockReset()
   verifyEmail.mockReset()
   clearCache()
+  sessionStorage.clear()
 })
 
 describe('the farmer profile', () => {
@@ -87,5 +88,20 @@ describe('the farmer profile', () => {
     // Confirmed: the card goes, and the address is shown as the account's.
     expect(await screen.findByText('asha@example.com')).toBeInTheDocument()
     expect(screen.queryByText(t('emailConfirmTitle'))).not.toBeInTheDocument()
+  })
+
+  it('shows the shared demo account without offering to change it', async () => {
+    // One visitor's name used to greet the next: the demo is read, not written.
+    me = farmer({ is_demo: true, name: 'Demo farmer', profile: { district: 'Bhandara', village: 'Demo' } })
+    sessionStorage.setItem('ar.demo-tab', '1')   // the tab the demo was opened in
+    open()
+    expect(await screen.findByText(t('profileDemoTitle'))).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('profileSave') })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(t('authName'))).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: t('profileDemoCta') })).toHaveAttribute('href', '/signup/farmer')
+    const off = screen.getByRole('radio', { name: t('emailOff') })
+    expect(off).toBeDisabled()
+    await userEvent.click(off)
+    expect(saveProfile).not.toHaveBeenCalled()
   })
 })

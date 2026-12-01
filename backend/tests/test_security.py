@@ -98,3 +98,52 @@ def test_an_officer_with_the_case_may_still_spray_check(client, mail):
     farm = _real_farm(case_for=uid)
     r = client.post("/api/labelcheck", json={"farm_id": farm, "product": "Tricyclazole"})
     assert r.status_code == 200 and r.json()["target"] == "rice_blast"
+
+
+# --------------------------------------------------------------------------
+# F14: the shared demo accounts are read, not written
+# --------------------------------------------------------------------------
+
+def test_a_demo_visitor_cannot_rename_the_demo_farmer_for_the_next(client):
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    r = client.patch("/api/auth/me/profile", json={"name": "Visitor One", "village": "MyVillage"})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "demo_read_only"
+    for pref in ({"email_pref": "off"}, {"sms_pref": "off"}, {"total_land_acres": 3}):
+        assert client.patch("/api/auth/me/profile", json=pref).status_code == 403
+    with TestClient(app) as judge:
+        me = judge.post("/api/auth/demo", json={"role": "farmer"}).json()
+        assert me["name"] == "Demo farmer" and me["profile"]["village"] == "Demo"
+
+
+def test_a_demo_visitor_may_still_switch_the_language(client):
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    r = client.patch("/api/auth/me/profile", json={"lang": "mr"})
+    assert r.status_code == 200 and r.json()["lang"] == "mr"
+
+
+def test_a_demo_visitor_cannot_put_an_email_on_the_demo_account(client, mail):
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    r = client.post("/api/auth/me/email", json={"email": "visitor.one@example.com"})
+    assert r.status_code == 403 and not mail
+    r = client.post("/api/auth/me/email/verify", json={"challenge_id": "x" * 20, "code": "123456"})
+    assert r.status_code == 403
+    with SessionLocal() as db:
+        demo = db.scalar(select(User).where(User.email == "demo-farmer@annrakshak.local"))
+        assert demo is not None and demo.pending_email is None
+
+
+def test_the_demo_officer_cannot_rewrite_their_shared_record(client):
+    client.post("/api/auth/demo", json={"role": "expert"})
+    assert client.patch("/api/auth/me/profile", json={"organisation": "Anything at all"}).status_code == 403
+    assert client.patch("/api/auth/me/profile", json={"districts": ["Bhandara"]}).status_code == 403
+
+
+def test_a_demo_already_written_on_is_put_back(client):
+    """A demo account written to before the rule held is restored on the next press."""
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    with SessionLocal() as db:
+        demo = db.scalar(select(User).where(User.email == "demo-farmer@annrakshak.local"))
+        demo.name, demo.pending_email = "Something rude", "x@example.com"
+        db.commit()
+    me = client.post("/api/auth/demo", json={"role": "farmer"}).json()
+    assert me["name"] == "Demo farmer" and me["pending_email"] is None

@@ -695,6 +695,31 @@ all of this now and the officer's own record screen shows it, so a demo that
 answers none of it is a page of blanks in front of a judge."""
 
 
+def _restore_demo(db: Session, kb: KB, user: User) -> None:
+    """Put the shared demo account back the way it was made.
+
+    A demo session can no longer write to it (_refuse_demo), but one made
+    before that rule may still carry a visitor's name, village or half-added
+    email, and every later visitor would be greeted with it. The officer's
+    record also predates sign-up asking where an officer sits and who vouches
+    for them, which left half a page of blanks on its own record screen."""
+    user.name = "Demo farmer" if user.role == "farmer" else "Demo expert"
+    user.pending_email = None
+    if user.role == "farmer":
+        p = db.get(FarmerProfile, user.id)
+        if p is not None:
+            p.district, p.village, p.taluka, p.total_land_acres = "Bhandara", "Demo", None, None
+        return
+    p = db.get(ExpertProfile, user.id)
+    if p is None:
+        return
+    p.organisation, p.experience_years = "Demo KVK", 10
+    p.districts, p.crops = _districts(), list(kb.crops)
+    p.specialities, p.languages = list(SPECIALITIES), ["en", "hi", "mr"]
+    for field, value in DEMO_OFFICE.items():
+        setattr(p, field, value)
+
+
 @router.post("/demo")
 def demo(body: DemoIn, request: Request, response: Response, db: Session = Depends(get_db),
          kb: KB = Depends(get_kb)):
@@ -717,15 +742,8 @@ def demo(body: DemoIn, request: Request, response: Response, db: Session = Depen
                                  districts=_districts(), crops=list(kb.crops), specialities=list(SPECIALITIES),
                                  languages=["en", "hi", "mr"], verified=True, supervisor=True,
                                  **DEMO_OFFICE))
-    elif user.role == "expert":
-        # The demo account was made before sign-up asked where an officer sits
-        # and who vouches for them, so its own record screen showed half a
-        # page of blanks to whoever opened it. Fill what is still empty,
-        # without touching anything a demo session has changed.
-        p = db.get(ExpertProfile, user.id)
-        for field, value in DEMO_OFFICE.items():
-            if p is not None and getattr(p, field, None) is None:
-                setattr(p, field, value)
+    else:
+        _restore_demo(db, kb, user)
     auth.start_session(db, user, response, request.headers.get("user-agent"))
     db.commit()
     return _me(db, user)
@@ -777,6 +795,23 @@ class ProfileIn(BaseModel):
     # evidence of anything.
 
 
+DEMO_MAY_CHANGE = {"lang"}
+"""All a demo session may change about the account it shares: the language
+the app speaks to it in, which a visitor needs in order to read anything."""
+
+
+def _refuse_demo(user: User) -> None:
+    """The demo accounts are one record shared by every visitor who presses the
+    button. A name, a village or an email one visitor typed was shown to the
+    next — a judge opened the app to "Hello" and whatever the last person
+    wrote — and confirming an email moved the account away from its sign-in
+    address, so the next press made a fresh demo and the old one, codes and
+    all, went to whoever typed that address. The demo is there to be read; a
+    visitor who wants their own details on it registers."""
+    if user.is_demo:
+        raise HTTPException(403, {"code": "demo_read_only"})
+
+
 @router.patch("/me/profile")
 def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_db),
                    kb: KB = Depends(get_kb)):
@@ -789,6 +824,8 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
     if user is None:
         raise HTTPException(401, "not signed in")
     sent = body.model_dump(exclude_unset=True)
+    if set(sent) - DEMO_MAY_CHANGE:
+        _refuse_demo(user)
 
     if "name" in sent and sent["name"]:
         user.name = sent["name"].strip()
@@ -885,6 +922,7 @@ def add_email(body: EmailIn, request: Request, response: Response, db: Session =
     user = auth.current_user(request, db)
     if user is None:
         raise HTTPException(401, "not signed in")
+    _refuse_demo(user)
     lang = body.lang if body.lang in LANGS else "en"
     limit(f"email-add:user:{user.id}", 5, 3600)
     email = _email(body.email or user.pending_email, lang)
@@ -909,6 +947,7 @@ def verify_email(body: EmailCodeIn, request: Request, db: Session = Depends(get_
     user = auth.current_user(request, db)
     if user is None:
         raise HTTPException(401, "not signed in")
+    _refuse_demo(user)
     lang = body.lang if body.lang in LANGS else "en"
     ch = auth.check_otp(db, body.challenge_id, body.code, purpose="email", lang=lang)
     # A code for some other address, or one asked for before the address was
