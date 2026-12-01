@@ -460,6 +460,31 @@ def test_leaf_and_straw_colours_pass_the_vegetation_check(rgb):
     assert vegetation_fraction(Image.new("RGB", (64, 64), rgb)) >= MIN_VEGETATION_FRACTION
 
 
+def _leafy_jpeg() -> bytes:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (70, 130, 50)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("crop", sorted(kb.crops))
+@pytest.mark.parametrize("scenario,outcome", [("clear", "advise"), ("torn", "clarify"), ("unsure", "escalate")])
+def test_the_stub_shows_every_gate_band_for_every_crop(monkeypatch, crop, scenario, outcome):
+    """Without trained weights the labelled stub stands in, and it has to be
+    able to show all three answers on every crop the app offers. A cotton field
+    handed rice guesses failed the crop check on every photo, so half the crops
+    could only ever be "sent to an expert"."""
+    monkeypatch.setattr(vision, "_real_model", lambda: None)
+    tk = vision.classify(_leafy_jpeg(), crop, scenario)
+    assert tk.is_stub
+    assert {gate.crop_of(p.target) for p in tk.predictions} == {crop}
+    # Every guess is something the app can name: a target, or the crop's healthy class.
+    assert all(p.target in kb.targets or gate.is_healthy(p.target) for p in tk.predictions)
+    d = run_gate(tk, crop)
+    assert d.outcome == outcome, (crop, scenario, d.reason)
+
+
 def test_a_lab_trained_class_must_clear_its_own_higher_bar():
     # rice_blast is named less reliably than the rest, so ml/tune_gate.py gave it
     # a bar of its own. Read it rather than restate it: re-measuring the table is
