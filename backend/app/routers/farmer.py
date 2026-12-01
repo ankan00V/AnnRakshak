@@ -224,7 +224,8 @@ class FarmIn(BaseModel):
 
 @router.get("/farms")
 def list_farms(request: Request, lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    """The signed-in farmer's farms (a demo farmer: the demo farms; an expert: all)."""
+    """The farms the caller may open: a farmer's own (a demo farmer: the demo
+    farms too), an officer's the ones auth.can_open_farm lets them open."""
     ids = auth.farm_ids_for(db, auth.signed_in(request, db))
     q = select(Farm).order_by(Farm.id)
     if ids is not None:
@@ -727,7 +728,7 @@ def label_check(body: LabelCheckIn, request: Request, db: Session = Depends(get_
     # "Demo farmer" could not see the one feature whose whole point is that it
     # can only ever say no.
     farm = _farm(db, body.farm_id)
-    auth.check_farm(auth.signed_in(request, db), farm)
+    auth.check_farm(auth.signed_in(request, db), farm, db)
     target = _label_target(db, kb, farm, body.problem_id, body.target)
     out = labelcheck.check(kb, body.product, farm.crop, target, body.lang) | {"target": target}
     # The verified verdict never waits on a model. When we hold no record of
@@ -752,7 +753,7 @@ def label_note(body: LabelCheckIn, request: Request, db: Session = Depends(get_d
     labelcheck.safe_suggestion drops any reply that names a chemical or carries
     a dose, and the verified refusal from /labelcheck is never replaced."""
     farm = _farm(db, body.farm_id)
-    auth.check_farm(auth.signed_in(request, db), farm)
+    auth.check_farm(auth.signed_in(request, db), farm, db)
     target = _label_target(db, kb, farm, body.problem_id, body.target)
     if labelcheck.check(kb, body.product, farm.crop, target, body.lang)["tone"] != "unknown":
         return {"suggestion": None}  # a product we know about gets the verified answer only

@@ -322,51 +322,64 @@ def ws_user(ws: WebSocket, db: Session) -> User | None:
 # Who may see what
 # --------------------------------------------------------------------------
 
-def can_open_farm(user: User | None, farm: Farm, db: Session | None = None) -> bool:
+def can_open_farm(user: User | None, farm: Farm, db: Session) -> bool:
     """Who may see this farm: the farmer whose it is, or a verified officer.
 
-    `db` is what makes the officer half true. Without it an expert is taken at
-    their word — which is how an account that signed up as an officer two
-    minutes ago, and that no district office has verified, could open any
-    farmer's live walk or fetch the photograph of any farmer's field. The
-    routers already refused them a case through require_verified; the farm
-    itself did not. Pass the session wherever one is at hand."""
+    `db` is what makes the officer half true, so it is not optional. It used
+    to be, and a caller without a session took an expert at their word: the
+    spray check reads its farm id from the request body, where the router's
+    gate never looks, and so any officer account — one signed up two minutes
+    ago, or the shared demo officer — could ask which disease any farmer's
+    field had. The officer rule lives in _officer_farms, which the farm list
+    reads too, so the door and the list cannot drift apart again."""
     if not config.AUTH_ENFORCE:
         return True
     if user is None:
         return False
     if user.role == "expert":
-        if db is None:
-            return True            # no session here: the router's own gate stands
-        profile = expert_profile(db, user)
-        if profile is None or not profile.verified:
-            return False
-        if farm.is_demo != user.is_demo:
-            return False           # the demo line runs through officers too
-        if profile.supervisor:
-            return True
-        # An officer opens the farm behind a case on their own desk. Scoping the
-        # case list and leaving the farm open would have been no scoping at all:
-        # the farmer's name, village, photographs and history are on this side
-        # of it too. An unplaced case counts — nobody covers that district yet,
-        # so it belongs to whoever can take it.
-        from app.models import Case, Problem  # noqa: PLC0415  (models imports auth's siblings)
-
-        return db.scalar(
-            select(Case.id).join(Problem, Problem.id == Case.problem_id)
-            .where(Problem.farm_id == farm.id,
-                   or_(Case.assigned_to == user.id, Case.assigned_to.is_(None)))
-            .limit(1)
-        ) is not None
+        scope = _officer_farms(db, user)
+        return scope is not None and db.scalar(scope.where(Farm.id == farm.id).limit(1)) is not None
     return farm.user_id == user.id or (user.is_demo and farm.is_demo)
 
 
+def _officer_farms(db: Session, user: User):
+    """The farms an officer may open, as a query of their ids; None for none.
+
+    An officer the district office has not verified opens nothing. The demo
+    line runs through officers too: a showcase officer never sees a real field
+    and a real one never a made-up field. A supervisor opens their side of the
+    line. Any other officer opens the farm behind a case on their own desk:
+    scoping the case list and leaving the farm open would have been no scoping
+    at all, since the farmer's name, village, photographs and history are on
+    this side of it too. An unplaced case counts — nobody covers that district
+    yet, so it belongs to whoever can take it."""
+    from app.models import Case  # noqa: PLC0415  (models imports auth's siblings)
+
+    profile = expert_profile(db, user)
+    if profile is None or not profile.verified:
+        return None
+    q = select(Farm.id).where(Farm.is_demo.is_(bool(user.is_demo)))
+    if profile.supervisor:
+        return q
+    on_desk = (select(Problem.farm_id).join(Case, Case.problem_id == Problem.id)
+               .where(or_(Case.assigned_to == user.id, Case.assigned_to.is_(None))))
+    return q.where(Farm.id.in_(on_desk))
+
+
 def farm_ids_for(db: Session, user: User | None) -> list[int] | None:
-    """Farms this user may list; None means all (auth off, or an expert)."""
-    if not config.AUTH_ENFORCE or (user and user.role == "expert"):
+    """Farms this user may list; None means all, and only with sign-in off.
+
+    The same rule as can_open_farm, read as a list. An officer used to be
+    handed None here — "all" — which listed every real farmer's name, village
+    and field position to any account that had filled in the officer form, and
+    to the public demo officer, while the farm's own page rightly refused them."""
+    if not config.AUTH_ENFORCE:
         return None
     if user is None:
         return []
+    if user.role == "expert":
+        scope = _officer_farms(db, user)
+        return [] if scope is None else list(db.scalars(scope.order_by(Farm.id)).all())
     q = select(Farm.id).where(Farm.user_id == user.id)
     if user.is_demo:
         q = select(Farm.id).where((Farm.user_id == user.id) | Farm.is_demo.is_(True))
@@ -517,6 +530,7 @@ def signed_in(request: Request, db: Session) -> User | None:
     return user
 
 
-def check_farm(user: User | None, farm: Farm) -> None:
-    if not can_open_farm(user, farm):
+def check_farm(user: User | None, farm: Farm, db: Session) -> None:
+    """For a farm named in a request body, where the router's gate cannot see it."""
+    if not can_open_farm(user, farm, db):
         raise AuthError(403, say("not_your_farm"))
