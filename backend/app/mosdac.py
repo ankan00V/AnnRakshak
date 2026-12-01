@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import shutil
 import tempfile
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -37,7 +38,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import cache
-from app.config import BACKEND_DIR, MOSDAC_DATASET, MOSDAC_PASSWORD, MOSDAC_USERNAME
+from app.config import DATA_DIR, MOSDAC_DATASET, MOSDAC_PASSWORD, MOSDAC_USERNAME
 from app.db import SessionLocal
 from app.models import Farm, SatRain
 
@@ -61,7 +62,13 @@ MIN_COVERAGE = 0.5
 30-minute slots were read: the average rate over the slots we have, times 24 h."""
 MAX_PIXEL_DEG = 0.1
 TIMEOUT_S = 60.0
-WORK_DIR = BACKEND_DIR / ".data" / "mosdac"
+WORK_DIR = DATA_DIR / "mosdac"
+"""Where a granule sits while it is read. Under DATA_DIR like everything else
+the server writes: in the image that is the /data volume. It was beside the
+code, so in a container the 10 MB downloads went into the writable layer."""
+STALE_WORK_S = 3600
+"""A download directory older than this is left over from a cycle that was
+killed mid-file (a redeploy, an out-of-memory kill): nothing is still using it."""
 IST = timezone(timedelta(hours=5, minutes=30))
 
 _state: dict = {"last_run": None, "last_granule": None, "error": None, "files": 0, "locked_out": False}
@@ -256,6 +263,23 @@ _tried: set[tuple[tuple[float, float], datetime]] = set()
 (off the disc, no data): never fetched again for it."""
 
 
+def _clear_leftovers(now_s: float | None = None) -> None:
+    """Remove what an interrupted cycle left behind. A finished cycle's
+    temporary directory goes with it; a killed one's .part file stays, ten
+    megabytes at a time, until something removes it."""
+    now_s = now_s or time.time()
+    for left in WORK_DIR.iterdir():
+        try:
+            if now_s - left.stat().st_mtime < STALE_WORK_S:
+                continue
+            if left.is_dir():
+                shutil.rmtree(left, ignore_errors=True)
+            else:
+                left.unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
 def ingest(db: Session, now: datetime | None = None, *, client: httpx.Client | None = None) -> dict:
     """One cycle. New images from the last day are read at every farm spot;
     then a spot that is behind — a farm added since those images came — has
@@ -269,6 +293,7 @@ def ingest(db: Session, now: datetime | None = None, *, client: httpx.Client | N
     own = client is None
     client = client or httpx.Client(timeout=TIMEOUT_S, follow_redirects=True)
     WORK_DIR.mkdir(parents=True, exist_ok=True)
+    _clear_leftovers()
     stored = 0
     try:
         entries = [e for e in search((since - timedelta(days=1)).date(), now.date() + timedelta(days=1), client=client)
