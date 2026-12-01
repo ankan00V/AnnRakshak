@@ -57,6 +57,43 @@ def test_a_missing_asset_is_a_404_and_not_the_shell(served):
     assert served.get("/officer/queue").status_code == 200
 
 
+def test_an_api_path_nobody_answers_is_a_json_404_not_the_app(served):
+    """A phone on an old build calling an endpoint since removed got the app's
+    HTML with a 200, and the error surfaced as a JSON parse failure somewhere
+    else entirely."""
+    for path in ("/api/does-not-exist", "/api/farmer/old-endpoint", "/api", "/media/nothing-here"):
+        r = served.get(path)
+        assert r.status_code == 404, path
+        assert r.json() == {"detail": "not found"}, path
+    # an app route that merely starts with the same letters is still the app
+    assert served.get("/apiary-guide").status_code == 200
+
+
+def test_ready_answers_only_when_the_database_does(monkeypatch):
+    """/health is liveness; /ready is what a load balancer routes on. With the
+    database down or hung, it must say so instead of "ok"."""
+    import time
+
+    from app import main
+
+    with TestClient(main.app) as c:
+        r = c.get("/ready")
+        assert r.status_code == 200 and r.json()["status"] == "ready" and r.json()["database"] == "ok"
+
+        def down():
+            raise OSError("connection refused")
+        monkeypatch.setattr(main, "_database_answers", down)
+        r = c.get("/ready")
+        assert r.status_code == 503 and r.json() == {"status": "not ready", "database": "unreachable"}
+
+        monkeypatch.setattr(main, "READY_TIMEOUT_S", 0.2)
+        monkeypatch.setattr(main, "_database_answers", lambda: time.sleep(1))
+        began = time.monotonic()
+        r = c.get("/ready")
+        assert r.status_code == 503, "a hung pool was reported ready"
+        assert time.monotonic() - began < 0.9, "the probe waited on the hung database"
+
+
 def test_health_says_little_in_production(monkeypatch):
     """/health is the one route with no session in front of it, so whatever it
     prints, it prints to the internet. A container needs "ok" and whether the
@@ -86,13 +123,16 @@ def built(tmp_path):
     from app.main import SelectiveGZip, mount_web
 
     web = tmp_path / "web"
-    for d in ("assets", "fonts", "photos", "field"):
+    for d in ("assets", "fonts", "photos", "field", "brand", "tour", "footage", "help", "demo", "shots"):
         (web / d).mkdir(parents=True)
     (web / "index.html").write_text("<!doctype html><title>AnnRakshak</title>")
     (web / "assets" / "index-abc123.js").write_text("console.log('a farmer');\n" * 200)
     (web / "fonts" / "Inter-latin.woff2").write_bytes(b"wOF2" + b"\0" * 4000)
     (web / "photos" / "hills-900.webp").write_bytes(b"RIFF" + b"\0" * 4000)
     (web / "field" / "maize-800.webp").write_bytes(b"RIFF" + b"\0" * 4000)
+    (web / "brand" / "film.mp4").write_bytes(b"\0\0\0\x18ftypmp42" + b"\0" * 4000)
+    for d in ("tour", "footage", "help", "demo", "shots"):
+        (web / d / "clip.webp").write_bytes(b"RIFF" + b"\0" * 4000)
     (web / "sw.js").write_text("self.addEventListener('fetch', () => {})")
 
     probe = FastAPI()
@@ -122,6 +162,15 @@ def test_fonts_and_photographs_are_kept_for_a_week_and_not_squeezed_again(built)
         assert r.status_code == 200, path
         assert r.headers["cache-control"] == "public, max-age=604800", path
         assert "content-encoding" not in r.headers, path   # woff2 and webp are compressed already
+
+
+def test_the_films_and_screens_are_kept_for_a_week_too(built):
+    """Tens of megabytes a farmer on 3G must not fetch again on every visit."""
+    for path in ("/brand/film.mp4", "/tour/clip.webp", "/footage/clip.webp", "/help/clip.webp",
+                 "/demo/clip.webp", "/shots/clip.webp"):
+        r = built.get(path)
+        assert r.status_code == 200, path
+        assert r.headers["cache-control"] == "public, max-age=604800", path
 
 
 def test_the_worker_and_the_shell_are_always_asked_for_again(built):
