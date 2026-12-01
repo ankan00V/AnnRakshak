@@ -26,7 +26,6 @@ Both are offered to the farmer in their own account, and both are logged.
 
 from __future__ import annotations
 
-from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -54,6 +53,7 @@ from app.models import (
     User,
     UserSession,
 )
+from app import clock
 
 
 def _farms(db: Session, user: User) -> list[Farm]:
@@ -76,7 +76,7 @@ def export_account(db: Session, user: User) -> dict:
         return list(db.scalars(select(model).where(where)).all()) if farm_ids else []
 
     return {
-        "exported_at": datetime.now().isoformat(),
+        "exported_at": clock.now().isoformat(),
         "account": {"name": user.name, "phone": user.phone, "email": user.email,
                     "email_not_yet_confirmed": user.pending_email,
                     "role": user.role, "language": user.lang,
@@ -168,7 +168,7 @@ def erase_account(db: Session, user: User) -> dict:
         for case in db.scalars(select(Case).where(Case.problem_id.in_(problem_ids),
                                                   Case.status == "open")).all():
             case.status = "resolved"
-            case.resolved_at = datetime.now()
+            case.resolved_at = clock.now()
 
     profile = db.get(FarmerProfile, user.id)
     if profile is not None:

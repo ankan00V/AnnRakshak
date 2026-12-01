@@ -5,7 +5,7 @@ instead of guessing when a question is outside the app."""
 
 import pytest
 
-from app import config, krishi
+from app import clock, config, krishi
 from app.engine import agroweather
 from app.i18n import LANGS
 from app.models import Alert, Problem
@@ -83,7 +83,7 @@ def test_finds_the_right_topic(question, screen, want):
 @pytest.fixture()
 def krishi_world(world, monkeypatch):  # noqa: F811
     c, _ = world
-    monkeypatch.setattr(agroweather, "now_ist", lambda: NOW)
+    monkeypatch.setattr(clock, "now", lambda: NOW)
     # Offline and repeatable: no live translator or language model in tests
     # (a test that wants one patches it in itself).
     from app import llm, voice

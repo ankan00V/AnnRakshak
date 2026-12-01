@@ -20,6 +20,7 @@ from app.limits import limit
 from app.engine import labelcheck, vision
 from app.kb import KB, get_kb, tr
 from app.models import Alert, Farm, FollowUp, Problem, SensorReading, TrapReading
+from app import clock
 
 # Every /farms/{farm_id}, /problems/{id}, /alerts/{id} and /followups/{id} URL is
 # checked against the signed-in farmer (app.auth.guard); experts may open any farm.
@@ -339,7 +340,7 @@ def home(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB 
     due = db.scalars(
         select(FollowUp).join(Problem, FollowUp.problem_id == Problem.id)
         .where(Problem.farm_id == farm.id, Problem.season_no == farm.season_no,
-               FollowUp.response.is_(None), FollowUp.due_on <= date.today())
+               FollowUp.response.is_(None), FollowUp.due_on <= clock.today())
     ).all()
     # Each follow-up card names the problem it asks about; the problem may be
     # older than the eight listed below, so it is looked up on its own.
@@ -531,7 +532,7 @@ def harvest(farm_id: int, body: HarvestIn, request: Request, db: Session = Depen
     its history, the risk engine stops warning about a crop that is no longer
     there, and the days-after-sowing stop running away."""
     farm = _own_farm(db, farm_id, request)
-    if body.harvested_on and body.harvested_on > date.today():
+    if body.harvested_on and body.harvested_on > clock.today():
         raise HTTPException(422, "a harvest cannot be in the future")
     if body.harvested_on and body.harvested_on < farm.sowing_date:
         raise HTTPException(422, "a harvest cannot be before the sowing")
@@ -609,7 +610,7 @@ def add_trap(farm_id: int, body: TrapIn, request: Request,
     if body.target not in kb.targets or kb.targets[body.target]["crop"] != farm.crop:
         raise HTTPException(422, f"{body.target} is not a {farm.crop} pest")
     db.add(TrapReading(farm_id=farm.id, **body.model_dump(exclude={"recorded_on"}),
-                       recorded_on=body.recorded_on or date.today()))
+                       recorded_on=body.recorded_on or clock.today()))
     db.commit()
     return services.run_risk(db, kb, farm)
 

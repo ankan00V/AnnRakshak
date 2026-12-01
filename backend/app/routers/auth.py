@@ -49,6 +49,7 @@ from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
 from app.limits import client_ip, limit
 from app.models import ExpertProfile, Farm, FarmerProfile, User
+from app import clock
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -584,7 +585,7 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
                     state=state, district=district, taluka=taluka, village=village, lat=lat, lon=lon,
                     area_acres=f.area_acres, irrigation=f.irrigation, soil_ph=f.soil_ph,
                     location_source="gps" if body.location_from_gps else "district",
-                    soil_ph_on=date.today() if f.soil_ph is not None else None))
+                    soil_ph_on=clock.today() if f.soil_ph is not None else None))
     auth.start_session(db, user, response, request.headers.get("user-agent"))
     db.commit()
     return _me(db, user)
@@ -939,7 +940,7 @@ def my_data(request: Request, db: Session = Depends(get_db)):
     if me is None:
         raise HTTPException(401, "sign in first")
     data = erasure.export_account(db, me)
-    name = f"annrakshak-{me.id}-{date.today().isoformat()}.pdf"
+    name = f"annrakshak-{me.id}-{clock.today().isoformat()}.pdf"
     return Response(content=report.render(data, me.lang),
                     media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})

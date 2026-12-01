@@ -14,6 +14,7 @@ from pathlib import Path
 
 from app.config import KB_DIR
 from app.i18n import AUTHORED, lookup, lookup_reviewed
+from app import clock
 
 LANGS = ("en", "hi", "mr")
 TIER_ORDER = {"cultural": 0, "biological": 1, "chemical": 2}
@@ -120,7 +121,7 @@ class KB:
 
     def stage_for(self, crop: str, sowing: date, today: date | None = None,
                   date_basis: str | None = None, state: str | None = None) -> tuple[str, int]:
-        das = ((today or date.today()) - self.sown_on(crop, sowing, date_basis, state)).days
+        das = ((today or clock.today()) - self.sown_on(crop, sowing, date_basis, state)).days
         stages = self.crops[crop]["stages"]
         for s in stages:
             lo, hi = s["das"]

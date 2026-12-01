@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -49,6 +48,7 @@ from app.db import SessionLocal
 from app.engine import gate, prior, vision
 from app.kb import KB, get_kb
 from app.models import Case, Diagnosis, Farm, Problem
+from app import clock
 
 WITHDRAWN = "withdrawn"
 REASON_UPDATED = "reason_updated"
@@ -161,7 +161,7 @@ def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = No
             heatmap=topk.heatmap,
         ))
         if action == WITHDRAWN:
-            now = datetime.now(UTC)
+            now = clock.now()
             case.status, case.resolved_at = "resolved", now
             problem.status, problem.resolved_at = "resolved", now
         elif action == REASON_UPDATED:

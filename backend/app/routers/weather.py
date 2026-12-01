@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -35,6 +34,7 @@ from app.kb import KB, get_kb, tr
 from app.limits import limit as rate_limit
 from app.mailer import valid_address
 from app.models import Farm, Notice, PushSubscription, SprayLog, User
+from app import clock
 
 router = APIRouter(prefix="/api", tags=["weather"], dependencies=[Depends(auth.require())])
 
@@ -87,7 +87,7 @@ def _bundle(farm: Farm) -> dict:
 def weather(farm_id: int, lang: str = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     farm = _farm(db, farm_id)
     b = _bundle(farm)
-    now = agroweather.now_ist()
+    now = clock.now()
     stage, das = kb.stage_of(farm, now.date())
     v = agromet.view(b, kb.agromet, farm.crop, stage, now, lang, sprays=notify.recent_sprays(db, farm, now),
                      needs_spray=notify.needs_spray(db, farm))
@@ -120,7 +120,7 @@ def satellite_view(farm_id: int, db: Session = Depends(get_db), kb: KB = Depends
     farm = _farm(db, farm_id)
     if not satellite.configured():
         return {"available": False, "reason": "not_configured"}
-    now = agroweather.now_ist()
+    now = clock.now()
     try:
         s = watch.satellite_summary(db, kb, farm, now)
         db.commit()  # a newly created field polygon
@@ -138,7 +138,7 @@ def satellite_view(farm_id: int, db: Session = Depends(get_db), kb: KB = Depends
 @router.get("/farms/{farm_id}/notices")
 def notices(farm_id: int, lang: str = "en", limit: int = 30, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     farm = _farm(db, farm_id)
-    now = agroweather.now_ist()
+    now = clock.now()
     rows = db.scalars(select(Notice).where(Notice.farm_id == farm.id)
                       .order_by(Notice.created_at.desc(), Notice.id.desc()).limit(min(limit, 100))).all()
     unread = db.scalar(select(func.count(Notice.id)).where(Notice.farm_id == farm.id, Notice.read_at.is_(None),
@@ -158,7 +158,7 @@ def mark_read(farm_id: int, body: ReadIn, db: Session = Depends(get_db)):
         q = q.where(Notice.id.in_(body.ids))
     rows = db.scalars(q).all()
     for n in rows:
-        n.read_at = datetime.now()
+        n.read_at = clock.now()
     db.commit()
     return {"marked": len(rows)}
 
@@ -316,7 +316,7 @@ def log_spray(farm_id: int, body: SprayIn, request: Request, lang: str = "en", d
               kb: KB = Depends(get_kb)):
     farm = _writable_farm(db, farm_id, request)
     rate_limit(f"spray:{farm_id}", 20, 3600)
-    now = agroweather.now_ist()
+    now = clock.now()
     row = SprayLog(farm_id=farm.id, product=(body.product or "").strip() or None, sprayed_at=now)
     db.add(row)
     db.commit()
@@ -379,7 +379,7 @@ def email_test(farm_id: int, request: Request, db: Session = Depends(get_db), kb
         b = agroweather.bundle(farm.lat, farm.lon)
     except agroweather.AgroWeatherUnavailable:
         b = None
-    status, err = notify.email_test(db, kb, farm, b, agroweather.now_ist())
+    status, err = notify.email_test(db, kb, farm, b, clock.now())
     db.commit()
     if status == "failed":
         raise HTTPException(502, f"email not sent ({err})")
@@ -392,7 +392,7 @@ def email_summary(farm_id: int, request: Request, db: Session = Depends(get_db),
     if not farm.email:
         raise HTTPException(409, "add an email address first")
     rate_limit(f"email-summary:{farm_id}", 5, 3600)
-    status = notify.email_digest(db, kb, farm, _bundle(farm), agroweather.now_ist(), manual=True)
+    status = notify.email_digest(db, kb, farm, _bundle(farm), clock.now(), manual=True)
     db.commit()
     if status == "failed":
         raise HTTPException(502, "email not sent")

@@ -37,7 +37,6 @@ from __future__ import annotations
 import hmac
 import logging
 import re
-from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
@@ -49,6 +48,7 @@ from app.db import get_db
 from app.kb import KB, get_kb
 from app.limits import client_ip, limit
 from app.models import Farm, FollowUp, Problem, User
+from app import clock
 
 router = APIRouter(prefix="/api/sms", tags=["sms"])
 log = logging.getLogger("annrakshak.sms")
@@ -101,7 +101,7 @@ def _pending(db: Session, farms: list[Farm]) -> FollowUp | None:
     on any of the number's fields — the one the farmer just read."""
     due = db.scalars(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
         Problem.farm_id.in_([f.id for f in farms]), FollowUp.response.is_(None),
-        FollowUp.due_on <= date.today())).all()
+        FollowUp.due_on <= clock.today())).all()
     if not due:
         return None
     return max(due, key=lambda f: (f.reminded_at is not None, f.reminded_at or f.due_on, f.due_on, f.id))

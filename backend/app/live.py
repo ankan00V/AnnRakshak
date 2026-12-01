@@ -8,7 +8,7 @@ from __future__ import annotations
 import contextlib
 import copy
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from app.engine import fieldnow, risk, vision
 from app.engine.livescan import LiveSession
 from app.kb import KB, tr, trl
 from app.models import Diagnosis, Farm, LiveScan, Problem, SensorReading
+from app import clock
 
 FAR_FROM_FARM_KM = 2.0  # GPS further than this from the registered farm is flagged
 
@@ -28,7 +29,7 @@ FAR_FROM_FARM_KM = 2.0  # GPS further than this from the registered farm is flag
 # --------------------------------------------------------------------------
 
 def soil_ph_for(db: Session, farm: Farm, lat: float, lon: float, lang: str) -> dict | None:
-    since = date.today() - timedelta(days=14)
+    since = clock.today() - timedelta(days=14)
     sensor = db.scalars(select(SensorReading).where(
         SensorReading.farm_id == farm.id, SensorReading.soil_ph.is_not(None), SensorReading.on >= since,
     ).order_by(SensorReading.on.desc())).first()
@@ -49,7 +50,7 @@ def soil_ph_for(db: Session, farm: Farm, lat: float, lon: float, lang: str) -> d
 def soil_moisture_for(db: Session, farm: Farm, modelled: dict | None) -> dict | None:
     recent = db.scalars(select(SensorReading).where(
         SensorReading.farm_id == farm.id, SensorReading.soil_moisture_pct.is_not(None),
-        SensorReading.on >= date.today() - timedelta(days=2),
+        SensorReading.on >= clock.today() - timedelta(days=2),
     ).order_by(SensorReading.on.desc())).first()
     if recent:
         return {"value_pct": recent.soil_moisture_pct, "how": "measured", "source": "your field sensor",
@@ -85,7 +86,7 @@ def context(db: Session, kb: KB, farm: Farm, lat: float | None, lon: float | Non
     dist = services.haversine_km(lat, lon, farm.lat, farm.lon) if gps else 0.0
     now = fieldnow.conditions_now(lat, lon, lang)
     window = services.weather_for(db, farm)
-    today = date.today()
+    today = clock.today()
     forecast = None
     if window:
         ahead = [d for d in window.days if d.on > today][:3]

@@ -27,6 +27,7 @@ import httpx
 
 from app import cache
 from app.config import AGRO_API_KEY, DATA_DIR
+from app import clock
 
 BASE = "https://api.agromonitoring.com/agro/1.0"
 MIN_HA = 1.2
@@ -133,7 +134,7 @@ def parse_history(rows: list[dict]) -> list[dict]:
 
 
 def ndvi_series(polyid: str, today: date | None = None) -> list[dict]:
-    today = today or date.today()
+    today = today or clock.today()
     end = int(time.time())
     start = int((datetime.combine(today - timedelta(days=HISTORY_DAYS), datetime.min.time())).timestamp())
     return _cached(f"sat:ndvi:{polyid}:{today}", NDVI_TTL_S,
@@ -167,7 +168,7 @@ def summarize(series: list[dict], crop: str, stage: str, today: date | None = No
     quiet = stage in QUIET_STAGES.get(crop, set())
     drop = bool(prev and change is not None and change <= -DROP and gap is not None and gap <= DROP_WITHIN_DAYS
                 and not quiet)
-    age = ((today or date.today()) - date.fromisoformat(last["on"])).days
+    age = ((today or clock.today()) - date.fromisoformat(last["on"])).days
     return {"available": True, "latest": last, "previous": prev, "change": change, "days_between": gap,
             "band": band(last["mean"]), "drop": drop, "quiet_stage": quiet, "age_days": age,
             "series": series[-12:]}

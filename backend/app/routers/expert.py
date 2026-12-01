@@ -3,7 +3,7 @@ decisions. Every verdict becomes a labelled field confirmation."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -15,6 +15,7 @@ from app import auth, office, services
 from app.db import get_db
 from app.kb import KB, get_kb
 from app.models import Case, Farm, Problem
+from app import clock
 
 router = APIRouter(prefix="/api/cases", tags=["expert"],
                    dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified)])
@@ -63,10 +64,10 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
     if target:
         q = q.where(Problem.target == target)
     if overdue:
-        q = q.where(Case.created_at < datetime.now() - timedelta(hours=office.SLA_HOURS))
+        q = q.where(Case.created_at < clock.now() - timedelta(hours=office.SLA_HOURS))
     # A snoozed case is out of the way until its time comes, not gone.
-    q = (q.where(Case.snoozed_until.is_not(None), Case.snoozed_until > datetime.now()) if snoozed
-         else q.where(or_(Case.snoozed_until.is_(None), Case.snoozed_until <= datetime.now())))
+    q = (q.where(Case.snoozed_until.is_not(None), Case.snoozed_until > clock.now()) if snoozed
+         else q.where(or_(Case.snoozed_until.is_(None), Case.snoozed_until <= clock.now())))
     if q_text:
         like = f"%{q_text.strip()}%"
         q = q.where(or_(Farm.farmer_name.ilike(like), Farm.village.ilike(like), Farm.district.ilike(like)))
@@ -155,7 +156,7 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
     case = _case_for(request, db, case_id)
     if case.status != "open":
         raise HTTPException(409, "case is already resolved")
-    case.snoozed_until = datetime.now() + timedelta(hours=body.hours)
+    case.snoozed_until = clock.now() + timedelta(hours=body.hours)
     office.record(db, actor=auth.current_user(request, db), action="snooze", subject="case",
                   subject_id=case.id, detail={"hours": body.hours, "note": body.note})
     db.commit()

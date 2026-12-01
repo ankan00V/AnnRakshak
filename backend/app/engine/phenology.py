@@ -37,6 +37,7 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 
 from app.config import WEATHER_CACHE_DIR
+from app import clock
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -121,7 +122,7 @@ def fetch_series(lat: float, lon: float, start: date, *, today: date | None = No
     that contributes nothing, which is honest — we never invent warmth.
     """
     lat, lon = round(lat, 2), round(lon, 2)
-    today = today or date.today()
+    today = today or clock.today()
     if _fresh(lat, lon, start):
         return read_series(lat, lon, start)
 
@@ -196,7 +197,7 @@ def predict(kb, farm, *, today: date | None = None, allow_fetch: bool = False,
     prediction is served from what the sweep has already cached, and a field
     with nothing cached gets the calendar answer rather than a slow one.
     """
-    today = today or date.today()
+    today = today or clock.today()
     crop = kb.crops[farm.crop]
     sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, getattr(farm, "state", None))
 

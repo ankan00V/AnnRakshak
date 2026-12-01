@@ -23,12 +23,18 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    func,
 )
 from sqlalchemy import event
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
+from app import clock
 from app.db import Base
+
+# Every "when" column below is stamped by the app (clock.now, India's wall
+# clock), not by the database. server_default=func.now() was the database's
+# clock, UTC on Neon and in SQLite, and the rest of the app reads these columns
+# back against India's: a case opened at 10:00 in Pune was stored as 04:30 and
+# looked five and a half hours old the moment it was made.
 
 MODEL_VERSION_LEN = 255
 """How much room a model's name gets.
@@ -82,7 +88,7 @@ class User(Base):
     that person from signing up with it, and have the app write to a stranger."""
     lang: Mapped[str] = mapped_column(String(2), default="en")
     is_demo: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
     email_pref: Mapped[str | None] = mapped_column(String(10))
     """Whether this person wants email at all: 'off', 'warnings' or 'all'.
@@ -248,7 +254,7 @@ class Farm(Base):
     """This farm's field polygon at AgroMonitoring (satellite NDVI and soil)."""
     """Secret for the one-click unsubscribe link; never shown in the app."""
     is_demo: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
     status: Mapped[str] = mapped_column(String(10), default="growing", index=True)
     """'growing', 'dormant' or 'fallow'. A farm row is the field, not the sowing.
@@ -318,7 +324,7 @@ class Season(Base):
     harvested_on: Mapped[date] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(String(200))
     """The farmer's own word on how it went, if they gave one."""
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
     farm: Mapped[Farm] = relationship(back_populates="seasons")
 
@@ -335,7 +341,7 @@ class Problem(Base):
     """Current best label. Null while nobody — model or human — has settled it."""
     status: Mapped[str] = mapped_column(String(20), default="open")
     severity: Mapped[str] = mapped_column(String(10), default="medium")
-    opened_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    opened_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
     client_ref: Mapped[str | None] = mapped_column(String(64), index=True)
     """The phone's own name for the photo that opened this, when it was kept
@@ -362,7 +368,7 @@ class Diagnosis(Base):
     model_version: Mapped[str] = mapped_column(String(MODEL_VERSION_LEN))
     is_stub: Mapped[bool] = mapped_column(default=True)
     heatmap: Mapped[dict | None] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
 
 class Observation(Base):
@@ -377,7 +383,7 @@ class Observation(Base):
     cue_id: Mapped[str | None] = mapped_column(String(60))
     question: Mapped[str] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(String(FIELD_NOTE_LEN))
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
 
 class Advisory(Base):
@@ -389,7 +395,7 @@ class Advisory(Base):
     source: Mapped[str] = mapped_column(String(20))
     """'model' when the gate advised, 'doubt_doctor' when a cue resolved it,
     'expert' when an agronomist confirmed or corrected."""
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
 
 class FollowUp(Base):
@@ -414,7 +420,7 @@ class Case(Base):
     problem_id: Mapped[int] = mapped_column(ForeignKey("problem.id"), index=True)
     status: Mapped[str] = mapped_column(String(20), default="open", index=True)
     reason: Mapped[str] = mapped_column(String(REASON_LEN))
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
     assigned_to: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"), index=True)
     """The officer this case was routed to (app.engine.assign). None when the
@@ -453,7 +459,7 @@ class OfficerAction(Base):
     subject: Mapped[str | None] = mapped_column(String(40))
     subject_id: Mapped[int | None] = mapped_column(Integer)
     detail: Mapped[dict | None] = mapped_column(JSON)
-    at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=clock.now, index=True)
     is_demo: Mapped[bool] = mapped_column(default=False)
 
 
@@ -467,7 +473,7 @@ class OfficerAdvisory(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     issued_by: Mapped[int] = mapped_column(ForeignKey("app_user.id"))
-    issued_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    issued_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
     target: Mapped[str] = mapped_column(String(60))
     crop: Mapped[str] = mapped_column(String(30))
     districts: Mapped[list] = mapped_column(JSON)
@@ -496,7 +502,7 @@ class Confirmation(Base):
     expert_name: Mapped[str] = mapped_column(String(80))
     notes: Mapped[str | None] = mapped_column(Text)
     referred_to_lab: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
     __table_args__ = (
         CheckConstraint("verdict IN ('confirmed', 'corrected')", name="ck_confirmation_verdict"),
@@ -558,7 +564,7 @@ class TrapReading(Base):
     traps: Mapped[int] = mapped_column(Integer, default=1)
     nights: Mapped[int] = mapped_column(Integer, default=1)
     recorded_on: Mapped[date] = mapped_column(Date)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
     __table_args__ = (
         CheckConstraint("count >= 0 AND traps > 0 AND nights > 0", name="ck_trap_positive"),
@@ -606,7 +612,7 @@ class LiveScan(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"))
     season_no: Mapped[int] = mapped_column(default=1, index=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
     lat: Mapped[float | None] = mapped_column(Float)
     lon: Mapped[float | None] = mapped_column(Float)
     location_source: Mapped[str] = mapped_column(String(10), default="farm")
@@ -658,7 +664,7 @@ class PushSubscription(Base):
     endpoint: Mapped[str] = mapped_column(Text, unique=True)
     p256dh: Mapped[str] = mapped_column(String(200))
     auth: Mapped[str] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
     last_ok_at: Mapped[datetime | None] = mapped_column(DateTime)
     failures: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -673,7 +679,7 @@ class SprayLog(Base):
     season_no: Mapped[int] = mapped_column(default=1, index=True)
     product: Mapped[str | None] = mapped_column(String(120))
     sprayed_at: Mapped[datetime] = mapped_column(DateTime)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
 
 class EmailLog(Base):

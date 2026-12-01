@@ -46,6 +46,7 @@ from app.engine import agromet, risk
 from app.kb import KB, tr, trl
 from app.models import (Alert, EmailLog, Farm, FollowUp, Notice, Problem, PushSubscription, SmsLog, SprayLog,
                         User)
+from app import clock
 
 log = logging.getLogger("annrakshak.notify")
 
@@ -138,7 +139,7 @@ def push(db: Session, farm_id: int, payload: dict) -> dict:
             webpush({"endpoint": s.endpoint, "keys": {"p256dh": s.p256dh, "auth": s.auth}},
                     json.dumps(payload, ensure_ascii=False), vapid_private_key=vapid(),
                     vapid_claims={"sub": VAPID_SUBJECT}, ttl=6 * 3600, timeout=10)
-            s.last_ok_at, s.failures = datetime.now(), 0
+            s.last_ok_at, s.failures = clock.now(), 0
             out["sent"] += 1
         except WebPushException as e:
             status = e.response.status_code if e.response is not None else None
@@ -254,7 +255,7 @@ def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: st
     # whose own has no data left: push reaches neither. The key carries the
     # label, so a corrected verdict is news and the same one sent twice is not.
     out["sms"] = text_farm(db, farm, kind="verdict", ref=f"verdict:{problem_id}:{target or 'none'}",
-                           text=f"AnnRakshak: {title}. {body}", link=app_url(url), now=datetime.now())
+                           text=f"AnnRakshak: {title}. {body}", link=app_url(url), now=clock.now())
     db.commit()  # the verdict itself is already committed; this keeps the push and SMS records
     return out
 
@@ -458,7 +459,7 @@ def deliver_push(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
             c = alert_card(kb, a, farm.lang)
             push(db, farm.id, _payload(c["title"], c["text"], "/app/alerts", f"alert:{a.id}", c["severity"]))
             sent += 1
-        a.notified_at = datetime.now()
+        a.notified_at = clock.now()
     return sent
 
 
@@ -512,7 +513,7 @@ def digest_data(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime) ->
 
 def _log(db: Session, farm: Farm, kind: str, key: str, subject: str, status: str, error: str | None) -> EmailLog:
     row = EmailLog(farm_id=farm.id, kind=kind, dedupe_key=key, to_addr=farm.email, subject=subject[:300],
-                   status=status, error=error, sent_at=datetime.now())
+                   status=status, error=error, sent_at=clock.now())
     db.add(row)
     db.flush()
     return row

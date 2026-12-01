@@ -11,7 +11,7 @@ import httpx
 import numpy as np
 import pytest
 
-from app import mosdac
+from app import clock, mosdac
 from app.db import Base, SessionLocal, engine
 from app.engine import agroweather
 from app.engine.weather import Day, Window, merge_rain
@@ -159,7 +159,7 @@ def test_observed_rain_replaces_the_models_only_for_well_covered_past_days(db):
 
 
 def test_the_weather_bundle_carries_observed_rain_without_editing_the_cache(db, monkeypatch):
-    today = agroweather.now_ist().date()
+    today = clock.today()
     y = today - timedelta(days=1)
     cached = {"days": [{"on": y.isoformat(), "rain": 0.0}, {"on": today.isoformat(), "rain": 0.0}]}
     monkeypatch.setattr(mosdac, "observed_days", lambda db, lat, lon: {y: {"mm": 17.0, "coverage": 0.9}})

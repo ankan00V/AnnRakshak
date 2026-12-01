@@ -29,6 +29,7 @@ from app.db import SessionLocal
 from app.engine import agromet, agroweather, satellite
 from app.kb import KB, get_kb
 from app.models import Alert, Farm, Notice
+from app import clock
 
 log = logging.getLogger("annrakshak.watch")
 
@@ -131,7 +132,7 @@ def cycle(db: Session | None = None, kb: KB | None = None, now: datetime | None 
     own = db is None
     db = db or SessionLocal()
     kb = kb or get_kb()
-    now = now or agroweather.now_ist()
+    now = now or clock.now()
     stats = Counter()
     try:
         farms = db.scalars(select(Farm)).all()

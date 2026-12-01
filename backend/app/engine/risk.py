@@ -14,6 +14,7 @@ from app.engine.weather import Day, Window
 from app.i18n import LANGS
 from app.kb import tr
 from app.config import SATELLITE_MAX_AGE_DAYS
+from app import clock
 
 LEVELS = ("low", "medium", "high")
 
@@ -198,7 +199,7 @@ def score_rule(
 ) -> Score:
     """Weather and/or phenology. Trap and spread are scored separately because
     they are driven by events, not by the calendar."""
-    today = today or date.today()
+    today = today or clock.today()
     w, ph = rule.get("weather"), rule.get("phenology")
     if not w and not ph:
         return Score(target, False, "low", "none", detail={"why": "trap-only rule"})
@@ -281,7 +282,7 @@ def score_traps(target: str, rule: dict, readings: list[dict], today: date | Non
     trap = rule.get("trap")
     if not trap or not readings:
         return Score(target, False, "low", "trap")
-    today = today or date.today()
+    today = today or clock.today()
     nightly: dict[date, float] = {}
     for r in readings:
         rate = r["count"] / (r["traps"] * r["nights"])
