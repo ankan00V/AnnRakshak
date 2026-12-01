@@ -71,14 +71,25 @@ PROBLEM_KIND = {
     "disease": {"en": "a fungal or bacterial disease", "hi": "फफूँद या जीवाणु रोग", "mr": "बुरशी किंवा जिवाणूजन्य रोग"},
     "virus": {"en": "a virus spread by insects", "hi": "कीटों से फैलने वाला वायरस", "mr": "कीटकांमुळे पसरणारा विषाणू"},
     "pest": {"en": "an insect pest", "hi": "कीट", "mr": "कीड"},
+    "deficiency": {"en": "a nutrient shortage, which no pesticide treats",
+                   "hi": "पोषक तत्व की कमी, जिसे कोई कीटनाशक ठीक नहीं करता",
+                   "mr": "अन्नद्रव्यांची कमतरता, जी कोणतेही कीटकनाशक दूर करत नाही"},
+    "disorder": {"en": "a crop disorder, not a pest or disease, which no pesticide treats",
+                 "hi": "फसल का विकार, कीट या रोग नहीं, जिसे कोई कीटनाशक ठीक नहीं करता",
+                 "mr": "पिकाचा विकार, कीड किंवा रोग नाही, जो कोणतेही कीटकनाशक दूर करत नाही"},
 }
 # Which pesticide classes can plausibly act on each problem kind. A virus has no
 # chemical cure, but its insect vector does, so insecticides are not a class
-# mismatch for a virus.
+# mismatch for a virus. A nutrient shortage or a disorder (leaf reddening,
+# herbicide drift) is not something any pesticide acts on, so every class is
+# the wrong class there — and these are exactly the problems a farmer is most
+# tempted to spray for.
 CLASS_FITS = {
     "disease": {"fungicide"},
     "virus": {"insecticide"},
     "pest": {"insecticide"},
+    "deficiency": set(),
+    "disorder": set(),
 }
 
 

@@ -20,6 +20,9 @@ TIER_ORDER = {"cultural": 0, "biological": 1, "chemical": 2}
 MIN_TASKS = 2
 TECH_TYPES = ("biocontrol", "variety", "practice", "monitoring", "app", "reference")
 TECH_AUDIENCES = ("farmer", "official")
+TARGET_KINDS = ("disease", "virus", "pest", "deficiency", "disorder")
+"""Every kind of problem a target can be. The spray check answers each one
+(app.engine.labelcheck.CLASS_FITS); a kind it did not know crashed it."""
 
 
 class KBError(ValueError):
@@ -263,6 +266,8 @@ def validate(kb: KB) -> list[str]:
             errors.append(f"target {tid}: id must be namespaced by crop")
         if t["tier"] not in ("diagnosable", "inspection"):
             errors.append(f"target {tid}: bad tier {t['tier']}")
+        if t.get("kind") not in TARGET_KINDS:
+            errors.append(f"target {tid}: unknown kind {t.get('kind')}")
         if tid not in kb.advisories:
             errors.append(f"target {tid}: no advisory")
         if tid not in kb.rules:
