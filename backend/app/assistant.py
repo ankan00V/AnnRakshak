@@ -12,11 +12,16 @@ What it may say is fenced, because a farmer acts on it:
     through the same functions the screens use. A farmer's lookups see only
     that farmer's fields (the router resolves them from the session); an
     officer's see only what Darpan already shows them.
-  * The answer is checked before anyone sees it (`grounded`): every number in
-    it must appear in what the lookups returned or in the question, and every
-    pesticide it names must be one a lookup returned. An answer that fails is
-    dropped and the caller's fixed answer is given instead — the same answer
-    the app gave before any of this existed.
+  * The answer is checked before anyone sees it (app.grounding): every number,
+    amount, pesticide (by ingredient or trade name, banned or not) and pest or
+    disease name in it must be one the lookups returned. The farmer's question
+    is not evidence: "can I mix 5 ml chlorpyrifos?" must not come back as the
+    app's own "mix 5 ml chlorpyrifos". An answer that fails is dropped and the
+    caller's fixed answer is given instead — the same answer the app gave
+    before any of this existed.
+  * The farmer's name, email, phone and village never reach the model. They
+    are swapped for markers in everything it is sent (`Private`), and the
+    server writes them back into the answer after the check.
   * No model, a timeout, a malformed reply: None, and the fixed answer stands.
 """
 
@@ -28,7 +33,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from app import clock, llm
+from app import clock, grounding, llm
 from app.kb import KB, tr
 
 log = logging.getLogger("annrakshak.assistant")
@@ -59,31 +64,47 @@ class Tool:
             "parameters": {"type": "object", "properties": self.params, "required": self.required}}}
 
 
-NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+def grounded(kb: KB, answer: str, evidence: str, question: str = "") -> bool:
+    """Nothing in `answer` that `evidence` does not hold (app.grounding).
+    `question` lets a number the farmer typed be repeated, never an amount."""
+    why = grounding.why_not(kb, answer, evidence, question)
+    if why:
+        log.info("assistant answer dropped: %s", why)
+    return why is None
 
 
-def _numbers(text: str) -> set[float]:
-    out = set()
-    for n in NUMBER.findall(text or ""):
-        try:
-            out.add(round(float(n.replace(",", ".")), 3))
-        except ValueError:
-            continue
-    return out
+PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
-def grounded(kb: KB, answer: str, evidence: str) -> bool:
-    """Every number and every pesticide in `answer` is in `evidence`."""
-    have = _numbers(evidence)
-    if not _numbers(answer) <= have:
-        return False
-    low_answer, low_evidence = answer.lower(), evidence.lower()
-    for p in kb.pesticides.values():
-        for name in [p["name"], *p.get("aliases", [])]:
-            n = name.lower()
-            if len(n) >= 5 and re.search(rf"(?<!\w){re.escape(n)}(?!\w)", low_answer) and n not in low_evidence:
-                return False
-    return True
+@dataclass
+class Private:
+    """The farmer's own details that the model is never sent: marker -> value.
+
+    Groq is a provider outside India. Krishi used to send the farmer's name,
+    sign-in email, phone and village with every personal question, whether it
+    needed them or not. Now each goes out as a marker ("<<name>>"), the model
+    may use the marker where the value belongs, and `fill` writes the value
+    back once the answer has passed its check — so "what is my phone number"
+    is still answered, without the number leaving the server."""
+    values: dict[str, str]
+
+    def mask(self, text: str) -> str:
+        # Longest first: a village inside a longer place name is replaced as
+        # part of the longer one.
+        for marker, value in sorted(self.values.items(), key=lambda kv: -len(kv[1])):
+            if value and len(value) >= 3:
+                text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", marker, text, flags=re.I)
+        # Any phone or email left over (one a lookup printed): nobody's to send.
+        return EMAIL.sub("<<email hidden>>", PHONE.sub("<<phone hidden>>", text))
+
+    def fill(self, text: str) -> str:
+        for marker, value in self.values.items():
+            text = text.replace(marker, value)
+        return text
+
+
+NO_PRIVATE = Private({})
 
 
 CONJUNCTIONS = (" and ", " aur ", " ani ", " आणि ", " और ", " also ", " bhi ", " तसेच ", " then ", " plus ",
@@ -96,16 +117,22 @@ def compound(text: str) -> bool:
     return len(t.split()) >= 5 and (any(c in t for c in CONJUNCTIONS) or t.count("?") > 1)
 
 
-def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str) -> dict | None:
-    """Ask, look up, answer. `shape` is "farmer" ({text, points}) or "officer" ({lines})."""
+def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str, facts: str = "",
+        private: Private = NO_PRIVATE) -> dict | None:
+    """Ask, look up, answer. `shape` is "farmer" ({text, points}) or "officer" ({lines}).
+
+    `facts` is the data the instructions carry (the farmer's field sheet, the
+    officer's districts): with what the lookups return, it is all the answer
+    may quote. Not the instructions' own wording — Darpan's says "compare
+    blast in Bhandara and Gondia" as an example, which is no evidence that
+    there is blast — and not the question."""
     if not llm.enabled() or not (question or "").strip():
         return None
     by_name = {t.name: t for t in tools}
-    messages: list[dict] = [{"role": "system", "content": system},
-                            {"role": "user", "content": " ".join(question.split())[:400]}]
-    # What it may quote: the question, its own instructions (the farmer's field
-    # sheet, the Kisan Call Centre's number) and what the lookups return.
-    evidence: list[str] = [question, system]
+    question = private.mask(" ".join(question.split())[:400])
+    messages: list[dict] = [{"role": "system", "content": private.mask(system)},
+                            {"role": "user", "content": question}]
+    evidence: list[str] = [private.mask(facts)]
     go: list[dict] = []
     used: list[str] = []
     verbatim: list[str] = []
@@ -141,7 +168,7 @@ def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str) ->
                     go.append(g)
             if tool is not None and tool.verbatim and result.get("text") and result["text"] not in verbatim:
                 verbatim.append(result["text"])
-            content = json.dumps(result, ensure_ascii=False, default=str)[:MAX_TOOL_CHARS]
+            content = private.mask(json.dumps(result, ensure_ascii=False, default=str)[:MAX_TOOL_CHARS])
             evidence.append(content)
             messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": content})
     if not final:
@@ -158,8 +185,7 @@ def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str) ->
         points = [str(x).strip() for x in (got.get("points") or []) if str(x).strip()][:6]
         said = " ".join([text, *points])
         out = {"text": text, "steps": points}
-    if not said or not grounded(kb, said, "\n".join(evidence)):
-        log.info("assistant answer dropped: not grounded in its lookups")
+    if not said or not grounded(kb, said, "\n".join(evidence), question):
         return None
     if verbatim and shape == "farmer":
         out["steps"] = [*verbatim, *[p for p in out["steps"] if p not in verbatim]][:7]
@@ -171,7 +197,9 @@ def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str) ->
 # ==========================================================================
 
 KRISHI_SYSTEM = """You are Krishi, the assistant inside AnnRakshak, an Indian crop-protection app. \
-You are talking to one farmer about their own fields and about using the app. Today is {today}.
+You are talking to one farmer about their own fields and about using the app. Today is {today}. \
+Details such as <<name>> or <<place of field 1>> stand for the farmer's own; write the marker \
+itself where it belongs and the app fills it in.
 
 Their fields (use the field number in lookups; the one open on screen is field {current}):
 {fields}
@@ -198,6 +226,9 @@ in {language}, as JSON and nothing else:
 {{"text": "the answer in one or two short sentences", "points": ["one short line per detail, at most 6"]}}
 Short, plain words for someone reading a phone in the sun. No markdown, no greeting."""
 
+
+KCC_LINE = "Kisan Call Centre: 1800-180-1551, free."
+"""What Krishi's instructions let it quote besides the lookups."""
 
 SPRAY_WORDS = ("spray", "छिड़क", "छिडक", "फवार", "chhidak", "chidak", "favar")
 
@@ -299,9 +330,12 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
         return {"field": own.index(f) + 1, "expected_harvest": h.on.isoformat(), "how_sure": h.confidence,
                 "worked_out_from": h.basis}
 
-    fields = "\n".join(k.facts(db, kb, user, own, lang).splitlines()) if user is not None else \
-        "\n".join(f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}, {f.area_acres} acres, {f.district}"
-                  for i, f in enumerate(own, 1)) or "No field registered yet."
+    if user is not None:
+        fields, private = k.facts(db, kb, user, own, lang)
+    else:
+        fields, private = "\n".join(f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}, {f.area_acres} acres, "
+                                    f"{f.district}" for i, f in enumerate(own, 1)), NO_PRIVATE
+    fields = fields or "No field registered yet."
     F = {"field_no": {"type": "integer", "description": "the field number; leave out for the field on screen"}}
     tools = [
         Tool("field_today", "What to do in this field today: checks due, alerts, follow-ups.", F, [], live(k._today)),
@@ -331,7 +365,8 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
     ]
     system = KRISHI_SYSTEM.format(today=clock.today().isoformat(), current=current or 1, fields=fields,
                                   language=llm.LANG_NAME.get(lang, "English"))
-    out = run(kb, system=system, question=question, tools=tools, shape="farmer")
+    out = run(kb, system=system, question=question, tools=tools, shape="farmer",
+              facts=f"{fields}\n{KCC_LINE}", private=private)
     if out is None:
         return None
     # When to spray is the app's to say, not the model's. If the answer talks
@@ -348,7 +383,7 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
             out["steps"] = ([window] if text != window else []) + [p for p in keep if p != window]
             out["text"] = text
     return {"topic": "assistant", "score": 1.0, "text": out["text"], "steps": out["steps"], "go": out["go"],
-            "used": out["used"]}
+            "used": out["used"], "private": private}
 
 
 # ==========================================================================
@@ -431,7 +466,7 @@ def darpan(db, kb: KB, *, question: str, demo: bool, officer) -> dict | None:
     who = (f"The officer is {officer.name}, covering {', '.join(me['districts'])}." if officer is not None and
            me.get("districts") else "The officer covers every district.")
     out = run(kb, system=DARPAN_SYSTEM.format(today=clock.today().isoformat(), who=who), question=question,
-              tools=tools, shape="officer")
+              tools=tools, shape="officer", facts=f"Today is {clock.today().isoformat()}. {who}")
     if out is None:
         return None
     return {"intent": "assistant", "lines": out["lines"], "go": out["go"], "used": out["used"], "asked": question}

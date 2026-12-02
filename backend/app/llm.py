@@ -72,6 +72,10 @@ empty.
 Never name a pesticide, a dose or a chemical: the app has a separate checked \
 advisory for that. Never mention any other farmer.
 
+Some facts are markers such as <<name>>, <<phone>> or <<place of field 1>>: \
+they stand for the farmer's own details, which the app fills in. Write the \
+marker exactly as it is where that detail belongs.
+
 Write for someone reading a small phone screen in bright sun, who may read \
 slowly. Reply in {language} as JSON and nothing else:
 

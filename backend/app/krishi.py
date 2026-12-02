@@ -492,6 +492,7 @@ def answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: 
         if helped is not None:
             out = {**helped, "suggestions": out.get("suggestions", [])}
     out["lang"] = said
+    private = out.pop("private", None) or assistant.NO_PRIVATE
     if roman and said != "en":
         native = [out.get("text") or "", *(out.get("steps") or [])]
         styled = _restyle_keeping_names(kb, text or "", native, said)
@@ -501,6 +502,12 @@ def answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: 
             # Buttons in the same letters as the answer: the English labels.
             out["go"] = [{"to": g["to"], "label": _english_label(g["to"], out.get("topic")) or g["label"]}
                          for g in out.get("go") or []]
+    # The farmer's own details go back in last, after every model has seen
+    # the answer (the romanised rewrite is a model too).
+    for key in ("text", "speak"):
+        if out.get(key):
+            out[key] = private.fill(out[key])
+    out["steps"] = [private.fill(x) for x in out.get("steps") or []]
     return out
 
 
@@ -548,6 +555,8 @@ def _restyle_keeping_names(kb: KB, question: str, lines: list[str], lang: str) -
     joined = "\n".join(styled)
     if any(joined.count(f"<<{i}>>") < 1 for i in range(len(held))):
         return None
+    if any(m not in joined for m in set(re.findall(r"<<[^<>]+>>", "\n".join(lines)))):
+        return None  # the farmer's own name or village was dropped
     for i, english in enumerate(held):
         styled = [x.replace(f"<<{i}>>", english) for x in styled]
     return styled
@@ -811,32 +820,48 @@ def _cases(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
 # read another farmer's rows — there is no query here that could.
 # --------------------------------------------------------------------------
 
-def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> str:
-    """Everything Krishi may say about this farmer, as plain lines. Nothing
-    here is generated: each line is a column of their own rows."""
+def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> tuple[str, assistant.Private]:
+    """Everything Krishi may say about this farmer, as plain lines, and the
+    details the model is not sent. Nothing here is generated: each line is a
+    column of their own rows.
+
+    The sheet goes to the language model, so the farmer's name, sign-in email,
+    phone, home village and each field's village, and the names of the experts
+    who answered them, are markers in it ("<<name>>"); the second value holds
+    what each stands for, and the server fills it in after the answer has been
+    checked (assistant.Private)."""
     if user is None:
-        return ""
+        return "", assistant.NO_PRIVATE
     out: list[str] = []
+    private: dict[str, str] = {}
+
+    def hide(marker: str, value: str | None) -> str:
+        private[f"<<{marker}>>"] = value or ""
+        return f"<<{marker}>>"
+
     prof = db.get(FarmerProfile, user.id)
     place = ", ".join(x for x in (prof.village, prof.taluka, prof.district, prof.state) if x) if prof else ""
-    out.append(f"Farmer's name: {user.name}")
+    if user.name:
+        out.append(f"Farmer's name: {hide('name', user.name)}")
     if user.email:
-        out.append(f"Sign-in email: {user.email}")
+        out.append(f"Sign-in email: {hide('email', user.email)}")
     if user.phone:
-        out.append(f"Phone on the account: {user.phone}")
+        out.append(f"Phone on the account: {hide('phone', user.phone)}")
     if place:
-        out.append(f"Home village/district: {place}")
+        out.append(f"Home village/district: {hide('home', place)}")
     if prof and prof.total_land_acres:
         out.append(f"Total land: {prof.total_land_acres} acres")
     out.append(f"App language: {lang}")
     out.append(f"Number of fields registered: {len(farms)}")
 
     today = clock.today()
+    experts: dict[str, str] = {}
     for i, f in enumerate(farms, 1):
         stage, das = kb.stage_of(f, today)
         where = ", ".join(x for x in (f.village, f.taluka, f.district, f.state) if x)
         line = (f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}"
-                f"{f' variety {f.variety}' if f.variety else ''}, {f.area_acres} acres, at {where}. "
+                f"{f' variety {f.variety}' if f.variety else ''}, {f.area_acres} acres, at "
+                f"{hide(f'place of field {i}', where)}. "
                 f"{'Transplanted' if f.date_basis == 'transplanted' else 'Sown'} "
                 f"{f.sowing_date.strftime('%d %b %Y')}, {das} days after sowing, now at the "
                 f"{kb.stage_name(f.crop, stage, 'en')} stage.")
@@ -852,57 +877,46 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> str:
                 select(Problem).where(Problem.farm_id == f.id).order_by(Problem.id.desc())).all()[:3], "en"):
             name = p["name"] or "an unidentified problem"
             if p["expert"]:
-                out.append(f"  Field {i} problem: {name} — the expert {p['expert']['expert_name']} "
+                who = p["expert"]["expert_name"]
+                marker = experts.setdefault(who, hide(f"expert {len(experts) + 1}", who))
+                out.append(f"  Field {i} problem: {name} — the expert {marker} "
                            f"{p['expert']['verdict']} it.")
             elif p["case"] and p["case"]["status"] == "open":
                 out.append(f"  Field {i} problem: {name} — waiting for an expert.")
             else:
                 out.append(f"  Field {i} problem: {name} — {p['status']}.")
-    return "\n".join(out)
+    return "\n".join(out), assistant.Private(private)
 
 
-NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-
-
-def _values(text: str) -> set[float]:
-    out = set()
-    for n in NUMBER.findall(text or ""):
-        try:
-            out.add(float(n.replace(",", ".")))
-        except ValueError:
-            continue
-    return out
-
-
-def grounded(reply: str, source: str) -> bool:
-    """True when every number in `reply` is one of the farmer's own.
+def grounded(kb: KB, reply: str, source: str, question: str = "") -> bool:
+    """True when `reply` says nothing the farmer's own rows do not (app.grounding).
 
     A model asked to answer from facts mostly does, and occasionally rounds an
-    acre or invents a day. Numbers are what a farmer acts on, so any number not
-    in their own rows sends the answer back and the templated one is shown.
+    acre, invents a day, or adds a pesticide or a disease of its own. Any of
+    those sends the answer back and the templated one is shown.
 
-    Compared by value, not by spelling: "3 acres" is a fair way to say "3.0
-    acres" and "6 July" to say "06 Jul", and rejecting those would throw away
-    good answers. An invented 5 acres still has no 5 to match."""
-    have = _values(source)
-    return _values(reply) <= have
+    Numbers are compared by value, not by spelling: "3 acres" is a fair way to
+    say "3.0 acres" and "6 July" to say "06 Jul", and rejecting those would
+    throw away good answers. An invented 5 acres still has no 5 to match."""
+    return assistant.grounded(kb, reply, source, question)
 
 
 def _personal(db: Session, kb: KB, user, farms: list[Farm], question: str, lang: str, screen: str | None) -> dict | None:
     """Answer a question about the farmer's own field from their own rows."""
     if user is None or not llm.enabled():
         return None
-    sheet = facts(db, kb, user, farms, lang)
+    sheet, private = facts(db, kb, user, farms, lang)
     if not sheet:
         return None
-    said = llm.say(question, sheet, lang)
+    asked = private.mask(question)
+    said = llm.say(asked, sheet, lang)
     if said is None:
         return None
     text, steps = said
-    if not grounded(" ".join([text, *steps]), sheet):
+    if not grounded(kb, " ".join([text, *steps]), sheet, asked):
         return None
     return {"topic": PERSONAL, "score": 1.0, "text": text, "steps": steps, "go": _go([GO["home"]], lang),
-            "suggestions": suggestions(screen, lang)}
+            "suggestions": suggestions(screen, lang), "private": private}
 
 
 def _english(text: str, lang: str) -> str | None:

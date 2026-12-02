@@ -105,6 +105,62 @@ def test_an_answer_naming_a_pesticide_no_lookup_returned_is_thrown_away():
     assert not assistant.grounded(kb, "Use Beauveria at 9 ml per litre.", evidence)
 
 
+@pytest.mark.parametrize("said", [
+    "Spray monocrotophos on the maize today.",       # banned for many uses, and not in the app's 56
+    "Use Coragen for the borer.",                    # a trade name
+    "Spray chloropyriphos.",                         # a misspelling is the same pesticide
+    "Mix five ml per litre.",                        # an amount in words has no digit to check
+    "Your maize has turcicum leaf blight; act now.",  # a diagnosis from words
+])
+def test_an_answer_adding_a_pesticide_brand_amount_or_disease_of_its_own_is_refused(said):
+    evidence = "Field 1: maize, 3 acres. Weather: humid, 28 C. Fall armyworm: high risk."
+    assert not assistant.grounded(kb, said, evidence)
+
+
+def test_the_farmers_question_is_not_evidence_for_a_dose_or_a_pesticide(world, scripted):
+    """'can I mix 5 ml chlorpyrifos per litre?' answered 'Yes, mix 5 ml
+    chlorpyrifos per litre' passed, because the question counted as evidence."""
+    replies, _ = scripted
+    replies += [{"content": "", "tool_calls": [call("app_help", question="spray check")]},
+                {"content": json.dumps({"text": "Yes, mix 5 ml chlorpyrifos per litre.", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        out = krishi.answer(db, kb, text="can i mix 5 ml chlorpyrifos per litre and spray it on my maize?",
+                            topic=None, screen="home", lang="en", farm=farms[0], user=user, farms=farms)
+    assert out["topic"] != "assistant" and "5 ml" not in out["text"]
+    # A number the farmer typed that is not an amount may be repeated.
+    assert assistant.grounded(kb, "Rain is likely in the next 3 days.", "Rain likely.", "will it rain in 3 days")
+
+
+def test_the_farmers_name_and_phone_never_reach_the_model_but_reach_the_farmer(world, scripted):
+    replies, sent = scripted
+    replies += [{"content": json.dumps({"text": "Your name is <<name>> and your phone is <<phone>>.",
+                                        "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        out = krishi.answer(db, kb, text="what is my name and my phone number?", topic=None, screen="home",
+                            lang="en", farm=farms[0], user=user, farms=farms)
+    to_model = json.dumps(sent, ensure_ascii=False)
+    assert "Asha" not in to_model and "9800000001" not in to_model
+    assert out["topic"] == "assistant" and out["text"] == "Your name is Asha and your phone is +919800000001."
+
+
+def test_a_personal_answer_sends_markers_not_the_farmers_details(world, scripted, monkeypatch):
+    seen = []
+
+    def say(question, facts, lang):
+        seen.append(question + facts)
+        return "You are <<name>>, with 3.0 acres of maize.", []
+
+    monkeypatch.setattr(llm, "say", say)
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        out = krishi.answer(db, kb, text=None, topic=krishi.PERSONAL, screen="home", lang="en",
+                            farm=farms[0], user=user, farms=farms)
+    assert seen and "Asha" not in seen[0] and "9800000001" not in seen[0]
+    assert out["topic"] == krishi.PERSONAL and out["text"] == "You are Asha, with 3.0 acres of maize."
+
+
 def test_no_model_means_the_fixed_answer(world, scripted):
     replies, sent = scripted  # no replies: the model "fails"
     with SessionLocal() as db:
