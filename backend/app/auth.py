@@ -358,7 +358,10 @@ def can_open_farm(user: User | None, farm: Farm, db: Session | None = None) -> b
                    or_(Case.assigned_to == user.id, Case.assigned_to.is_(None)))
             .limit(1)
         ) is not None
-    return farm.user_id == user.id or (user.is_demo and farm.is_demo)
+    # A demo visitor reads the shared demo fields and their own, not every field
+    # on the demo line: the line also holds the shared fields' neighbours, and
+    # the fields other visitors registered, which are theirs.
+    return farm.user_id == user.id or (user.is_demo and is_shared_demo(farm))
 
 
 def farm_ids_for(db: Session, user: User | None) -> list[int] | None:
@@ -369,7 +372,12 @@ def farm_ids_for(db: Session, user: User | None) -> list[int] | None:
         return []
     q = select(Farm.id).where(Farm.user_id == user.id)
     if user.is_demo:
-        q = select(Farm.id).where((Farm.user_id == user.id) | Farm.is_demo.is_(True))
+        # The shared fields (they belong to nobody) and the visitor's own. Not
+        # every is_demo field: the seeded neighbours that a confirmed demo case
+        # warns are somebody else's fields, and so is what another visitor
+        # registered.
+        q = select(Farm.id).where((Farm.user_id == user.id)
+                                  | (Farm.is_demo.is_(True) & Farm.user_id.is_(None)))
     return list(db.scalars(q).all())
 
 
