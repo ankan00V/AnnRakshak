@@ -546,6 +546,70 @@ def test_correction_feeds_prior_and_accuracy(client):
     assert s["accuracy_by_label"][0]["model_label"] == "rice_sheath_blight"
 
 
+def _demo_case_in(district: str = "Bhandara") -> int:
+    """An open case on a shared demo farm in a real district, as the seeded
+    walkthrough has them. Built directly: a demo account cannot diagnose."""
+    from app.models import Diagnosis
+    with SessionLocal() as db:
+        demo = Farm(farmer_name="Demo Sunita", crop="rice", sowing_date=date.today() - timedelta(days=60),
+                    district=district, lat=21.17, lon=79.65, area_acres=2, is_demo=True)
+        db.add(demo)
+        db.flush()
+        problem = Problem(farm_id=demo.id, status="open")
+        db.add(problem)
+        db.flush()
+        db.add(Diagnosis(problem_id=problem.id, topk=[{"target": "rice_sheath_blight", "confidence": 0.5}],
+                         gate_outcome="escalate", gate_reason="BELOW_GATE", confidence=0.5,
+                         model_version="test", is_stub=False))
+        case = Case(problem_id=problem.id, status="open", reason="BELOW_GATE")
+        db.add(case)
+        db.commit()
+        return case.id
+
+
+def test_a_demo_verdict_leaves_the_real_districts_prior_alone(client):
+    """Demo farms sit in real districts and the prior is keyed by district. A
+    judge confirming a walkthrough case in Bhandara used to move what every
+    real Bhandara farmer was diagnosed with."""
+    from app.kb import get_kb
+    from app.models import LabelPrior
+    case_id = _demo_case_in()
+    with SessionLocal() as db:
+        services.resolve_case(db, get_kb(), db.get(Case, case_id), verdict="corrected",
+                              final_label="rice_false_smut", expert_name="A judge",
+                              notes=None, referred_to_lab=False)
+        assert db.scalars(select(LabelPrior)).all() == []
+        assert services.prior_counts(db, "Bhandara", "rice") == {}
+
+
+def test_a_restart_takes_the_demo_verdicts_back_out_of_the_prior(client):
+    """Databases that learnt from demo verdicts before the line was drawn are
+    counted again at boot, from the real verdicts alone."""
+    from app.db import init_db
+    from app.models import Confirmation, LabelPrior
+    real_case = diagnose(client, 1, "unsure")["case"]["id"]
+    client.post(f"/api/cases/{real_case}/resolve", json={
+        "verdict": "corrected", "final_label": "rice_false_smut", "expert_name": "KVK"})
+    demo_case = _demo_case_in()
+    with SessionLocal() as db:
+        # What the old code did on a demo verdict: the same counts again.
+        case = db.get(Case, demo_case)
+        db.add(Confirmation(case_id=case.id, problem_id=case.problem_id, verdict="corrected",
+                            model_label="rice_sheath_blight", final_label="rice_false_smut",
+                            expert_name="A judge"))
+        case.status = "resolved"
+        for row in db.scalars(select(LabelPrior)).all():
+            row.confirmed, row.corrected = row.confirmed * 2, row.corrected * 2
+        db.add(LabelPrior(district="Bhandara", crop="rice", target="rice_blast", confirmed=3, corrected=0))
+        db.commit()
+
+    init_db()
+
+    with SessionLocal() as db:
+        assert services.prior_counts(db, "Bhandara", "rice") == {
+            "rice_false_smut": (1, 0), "rice_sheath_blight": (0, 1)}
+
+
 def test_the_summary_counts_one_side_of_the_demo_line(client):
     """The dashboard's headline and the queue below it must agree. The summary
     used to read every farm, so a demo case was counted for a real district."""

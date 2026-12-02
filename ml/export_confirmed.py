@@ -19,6 +19,14 @@ a photo confirmed twice — the same upload checked again — which would count
 once in the data and twice in the weights. Both by perceptual hash (dHash,
 Hamming <= 4), against ml/artifacts/split.json's held-out photos and against
 what this export has already taken.
+
+Verdicts on the shared demo farms are left out as well. Those are judges and
+visitors pressing Confirm on a walkthrough, not an agronomist looking at a
+field, and a label is only as good as the person who gave it.
+
+Each copy is named c<confirmation>_d<diagnosis>.jpg, and that name is how an
+erasure finds it again: deleting a field or an account removes its copies here
+and their manifest rows (backend/app/erasure.forget_photos).
 """
 
 from __future__ import annotations
@@ -64,6 +72,14 @@ def class_for(target: str, classes: list[str], c2t: dict[str, str]) -> str | Non
     return target if target in matches else matches[0]
 
 
+def trainable(db) -> list[Confirmation]:
+    """Every verdict worth learning from: given on a real farm, oldest first."""
+    return list(db.scalars(
+        select(Confirmation).join(Problem, Problem.id == Confirmation.problem_id)
+        .join(Farm, Farm.id == Problem.farm_id)
+        .where(Farm.is_demo.is_(False)).order_by(Confirmation.id)).all())
+
+
 def main() -> None:
     meta = json.loads((ART / "meta.json").read_text())
     classes, c2t = meta["classes"], meta["class_to_target"]
@@ -76,7 +92,7 @@ def main() -> None:
     rows, skipped = [], Counter()
     shutil.rmtree(OUT, ignore_errors=True)  # an earlier export's leftovers would not be in this manifest
     with SessionLocal() as db:
-        for conf in db.scalars(select(Confirmation).order_by(Confirmation.id)).all():
+        for conf in trainable(db):
             problem = db.get(Problem, conf.problem_id)
             farm = db.get(Farm, problem.farm_id) if problem else None
             cls = class_for(conf.final_label, classes, c2t)

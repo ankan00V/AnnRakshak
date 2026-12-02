@@ -1389,9 +1389,14 @@ def resolve_case(
     # A sentinel is not one of the model's labels, so it teaches the prior
     # nothing about what to predict — but being wrong still counts against the
     # label the model did put forward.
-    if not special:
+    #
+    # A verdict on a shared demo farm teaches nothing. Those farms sit in real
+    # districts and the prior is keyed by district, so a judge pressing Confirm
+    # on a walkthrough would move what every real farmer there is told.
+    learns = not farm.is_demo
+    if learns and not special:
         bump(final_label, "confirmed")
-    if model_label and model_label != final_label and model_label in kb.targets:
+    if learns and model_label and model_label != final_label and model_label in kb.targets:
         bump(model_label, "corrected")
 
     if special:

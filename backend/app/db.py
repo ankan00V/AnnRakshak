@@ -178,6 +178,7 @@ def init_db(bind=None) -> None:
     _add_indexes(eng, insp)
     _backfill_expert_ranks(eng)
     _dedupe_open_followups(eng)
+    _recount_label_prior(eng)
 
 
 # Designation ids that were in use before the sign-up form fixed the vocabulary.
@@ -215,6 +216,37 @@ def _dedupe_open_followups(bind) -> None:
             "  SELECT MIN(id) FROM followup WHERE response IS NULL GROUP BY problem_id"
             ")"
         ))
+
+
+def _recount_label_prior(bind) -> None:
+    """Count the district prior again from the verdicts on real fields.
+
+    resolve_case used to teach the prior from every verdict, including the
+    ones judges and visitors gave on the shared demo farms. Those farms sit in
+    real districts and the prior is keyed by district, so a walkthrough in
+    Bhandara moved what every real farmer there was diagnosed with. The
+    counts are only ever a tally of Confirmation rows, so they can be put back
+    exactly: each row becomes the number of real verdicts that agree with its
+    label, and the number that corrected the model away from it.
+
+    Updates and deletes only, never inserts, so two workers booting together
+    reach the same table instead of colliding on its key. A verdict whose field
+    the farmer has since deleted no longer counts, which is what deleting it
+    asked for. Safe to repeat: on a clean table it changes nothing.
+    """
+    from sqlalchemy import text  # noqa: PLC0415
+
+    real = ("FROM confirmation c JOIN problem p ON p.id = c.problem_id "
+            "JOIN farm f ON f.id = p.farm_id "
+            "WHERE NOT f.is_demo AND f.district = label_prior.district "
+            "AND f.crop = label_prior.crop")
+    with bind.begin() as conn:
+        conn.execute(text(
+            f"UPDATE label_prior SET "
+            f"confirmed = (SELECT COUNT(*) {real} AND c.final_label = label_prior.target), "
+            f"corrected = (SELECT COUNT(*) {real} AND c.model_label = label_prior.target "
+            f"             AND c.final_label <> c.model_label)"))
+        conn.execute(text("DELETE FROM label_prior WHERE confirmed = 0 AND corrected = 0"))
 
 
 def _backfill_expert_ranks(bind) -> None:
