@@ -573,6 +573,8 @@ def safe(monkeypatch):
     monkeypatch.setattr(config, "EMAIL_BACKEND", "smtp")
     monkeypatch.setattr(config, "TURNSTILE_SECRET", "0xAREALSECRETFROMCLOUDFLARE")
     monkeypatch.setattr(config, "SMS_BACKEND", "off")
+    monkeypatch.setattr(config, "TRUST_PROXY_SET", True)
+    monkeypatch.setattr(config, "AUTH_ENFORCE", True)
     return monkeypatch
 
 

@@ -25,6 +25,7 @@ from app.auth import can_open_farm, current_user
 from app.db import get_db, init_db
 from app.models import Diagnosis, Farm, Problem
 from app.engine import vision
+from app.headers import SecurityHeaders
 from app.kb import get_kb
 from app import voice
 from app import cache, mosdac, notify, runtime, watch
@@ -162,6 +163,9 @@ class SelectiveGZip(GZipMiddleware):
 # compresslevel 6: nearly all of level 9's saving for a fraction of the CPU,
 # which matters on the one small container this runs on.
 app.add_middleware(SelectiveGZip, minimum_size=1024, compresslevel=6)
+# Added last, so outermost: every response gets them, an error page and a
+# compressed one included (headers.py says which and why).
+app.add_middleware(SecurityHeaders)
 
 
 @app.exception_handler(Exception)

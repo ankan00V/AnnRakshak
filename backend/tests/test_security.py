@@ -308,3 +308,38 @@ def test_an_officer_asking_to_be_erased_is_told_not_crashed(client, mail):
     with SessionLocal() as db:
         assert db.get(User, uid) is not None and db.get(ExpertProfile, uid) is not None
     assert client.get("/api/auth/me").status_code == 200     # still signed in, nothing half-done
+
+
+# --------------------------------------------------------------------------
+# F58: every response says it may not be framed, sniffed or scripted from afar
+# --------------------------------------------------------------------------
+
+def test_every_response_carries_the_security_headers(client):
+    for path in ("/health", "/api/farms", "/no/such/page"):
+        r = client.get(path)
+        csp = r.headers.get("content-security-policy", "")
+        assert "frame-ancestors 'none'" in csp and "object-src 'none'" in csp, path
+        assert "script-src 'self' https://challenges.cloudflare.com" in csp
+        assert "unsafe-inline" not in csp.split("script-src")[1].split(";")[0]
+        assert r.headers["x-frame-options"] == "DENY"
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+
+
+def test_hsts_only_once_the_site_is_on_https(monkeypatch):
+    from app import headers
+
+    monkeypatch.setattr(config, "COOKIE_SECURE", False)
+    assert "Strict-Transport-Security" not in headers.headers_for("annrakshak.in")
+    monkeypatch.setattr(config, "COOKIE_SECURE", True)
+    out = headers.headers_for("annrakshak.in")
+    assert out["Strict-Transport-Security"].startswith("max-age=")
+    # The live walk's socket is named for its own host, over TLS once on HTTPS.
+    assert "wss://annrakshak.in" in out["Content-Security-Policy"]
+
+
+def test_a_forged_host_header_cannot_write_into_the_policy():
+    from app import headers
+
+    csp = headers.policy("evil.test; script-src *")
+    assert "evil.test" not in csp and "script-src *" not in csp
