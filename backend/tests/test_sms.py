@@ -573,6 +573,8 @@ def safe(monkeypatch):
     monkeypatch.setattr(config, "EMAIL_BACKEND", "smtp")
     monkeypatch.setattr(config, "TURNSTILE_SECRET", "0xAREALSECRETFROMCLOUDFLARE")
     monkeypatch.setattr(config, "SMS_BACKEND", "off")
+    monkeypatch.setattr(config, "REDIS_URL", "redis://cache:6379/0")
+    monkeypatch.setattr(config, "VAPID_PRIVATE_KEY", "-----BEGIN PRIVATE KEY-----\\n...")
     return monkeypatch
 
 

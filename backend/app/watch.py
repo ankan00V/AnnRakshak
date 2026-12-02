@@ -7,9 +7,11 @@
   4. delivery: in-app at once, phone, email and SMS per app.notify's policy;
   5. the 6 am summary email.
 
-One failing farm never stops the sweep. In production run exactly one watcher
-(ANNRAKSHAK_WATCH=off on the other API workers): notices are deduplicated by
-constraint, but two watchers could each push the same notice.
+One failing farm never stops the sweep. Any number of API containers may run
+the watcher: a lease in Redis lets one of them sweep, and a lock keeps a sweep
+started by hand from running beside the scheduled one. Notices are deduplicated
+by constraint, but two sweeps at once could each push the same notice, so both
+fail closed: with Redis configured and not answering, nobody sweeps.
 """
 
 from __future__ import annotations
@@ -174,6 +176,29 @@ def cycle(db: Session | None = None, kb: KB | None = None, now: datetime | None 
     return dict(stats) | {"at": now.isoformat()}
 
 
+SWEEP_LOCK = "watch-sweep"
+LEASE_S = WATCH_MINUTES * 60 + 120
+"""Outlives a sweep interval, so the leader keeps the lease; if the leader dies
+another container takes over once it lapses."""
+
+
+class SweepBusy(RuntimeError):
+    """A sweep is already running somewhere in this deployment."""
+
+
+def sweep() -> dict:
+    """One cycle, never two at once: the scheduled sweep and the supervisor's
+    "run now" take the same lock. The lock lapses with the lease if the process
+    holding it dies mid-sweep."""
+    token = cache.acquire(SWEEP_LOCK, LEASE_S)
+    if token is None:
+        raise SweepBusy("a sweep is already running")
+    try:
+        return cycle()
+    finally:
+        cache.release(SWEEP_LOCK, token)
+
+
 async def run_forever() -> None:
     """Started by the app's lifespan. First sweep shortly after start-up."""
     from starlette.concurrency import run_in_threadpool  # noqa: PLC0415
@@ -181,11 +206,12 @@ async def run_forever() -> None:
     await asyncio.sleep(10)
     while True:
         try:
-            # Many API instances, one watcher: the lease outlives a sweep interval
-            # so the leader keeps it; if the leader dies another takes over.
-            if cache.leader("watch", WATCH_MINUTES * 60 + 120):
-                stats = await run_in_threadpool(cycle)
+            # Many API instances, one watcher.
+            if cache.leader("watch", LEASE_S):
+                stats = await run_in_threadpool(sweep)
                 log.info("watch: %s", stats)
+        except SweepBusy:
+            log.info("watch: a sweep started by hand is still running; next interval")
         except Exception:  # noqa: BLE001
             log.exception("watch: sweep failed")
         await asyncio.sleep(timedelta(minutes=WATCH_MINUTES).total_seconds())

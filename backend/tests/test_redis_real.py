@@ -108,6 +108,20 @@ def test_only_one_instance_holds_the_watcher_lease(real, monkeypatch):
     assert cache.leader("watch", 30), "the holder lost its own lease on renewal"
 
 
+def test_one_sweep_at_a_time_and_only_its_holder_lets_go(real, monkeypatch):
+    """The release is a compare-and-delete script: it runs on the server."""
+    monkeypatch.setattr(cache, "REDIS_URL", URL)
+    monkeypatch.setattr(cache, "_client", None)
+    monkeypatch.setattr(cache, "_down_until", 0.0)
+    held = cache.acquire("watch-sweep", 30)
+    assert held and cache.acquire("watch-sweep", 30) is None
+    cache.release("watch-sweep", "another-container:token")
+    assert cache.acquire("watch-sweep", 30) is None, "a lock was released by someone who did not hold it"
+    cache.release("watch-sweep", held)
+    assert real.get(cache.NS + "lock:watch-sweep") is None
+    assert cache.acquire("watch-sweep", 30)
+
+
 def test_an_event_published_on_one_instance_reaches_another(real, monkeypatch):
     """The message shape the listener parses is the server's, not ours."""
     monkeypatch.setattr(cache, "REDIS_URL", URL)

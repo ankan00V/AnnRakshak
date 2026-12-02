@@ -53,10 +53,21 @@ service into an HTTP client for whoever asks — including at addresses only thi
 machine can reach. A leading dot matches any host under that domain. Set
 ANNRAKSHAK_PUSH_HOSTS to add a self-hosted push service."""
 
-TRUST_PROXY = _flag("ANNRAKSHAK_TRUST_PROXY", False)
-"""Whether X-Forwarded-For may be believed. On behind a load balancer or
-reverse proxy that sets it; off otherwise, because a client can send that
-header itself and a per-IP limit that believes it is no limit at all."""
+def _hops(name: str) -> int:
+    """How many proxies in front of this server append to X-Forwarded-For:
+    off is none, on is one, a number is that many."""
+    raw = (os.environ.get(name) or "").strip().lower()
+    if raw.isdigit():
+        return int(raw)
+    return 1 if raw in ("on", "true", "yes") else 0
+
+
+PROXY_HOPS = _hops("ANNRAKSHAK_TRUST_PROXY")
+"""How much of X-Forwarded-For may be believed. Each proxy appends the address
+it was called from, so the entry written by the last trusted proxy, counting
+from the right, is the caller; anything to its left the caller could have
+typed. Off (0) without a proxy, because then the whole header is the caller's."""
+TRUST_PROXY = PROXY_HOPS > 0
 
 PUBLIC_DOCS = _flag("ANNRAKSHAK_PUBLIC_DOCS", not PROD)
 """/docs and /openapi.json. On for a laptop and for a judge reading the API;
@@ -516,6 +527,21 @@ def start_checks() -> list[str]:
         # to the district's cases.
         problems.append("TURNSTILE_SECRET is one of Cloudflare's test keys: the box on sign-in "
                         "is shown and answered but refuses nobody")
+    if not REDIS_URL:
+        # The watcher's one-at-a-time lease, the per-IP limits on sign-in
+        # codes and an alert reaching a tab another container holds all live
+        # in Redis. Without it each container is its own leader and its own
+        # limit, and a second one sends every alert, push and SMS twice.
+        problems.append("REDIS_URL is not set: with more than one container every alert goes out from "
+                        "each of them, and every rate limit counts per container")
+    if not VAPID_PRIVATE_KEY:
+        # Generated into DATA_DIR otherwise: one key per container (and a new
+        # one with every lost volume), so phones subscribed through one are
+        # refused by the push service when another sends, and dropped after
+        # five refusals. python -m app.admin vapid-key makes one.
+        problems.append("VAPID_PRIVATE_KEY is not set: each container signs phone notifications with its "
+                        "own key and phones subscribed through another stop hearing (python -m app.admin "
+                        "vapid-key makes one)")
     problems += sms_problems()
     return problems
 

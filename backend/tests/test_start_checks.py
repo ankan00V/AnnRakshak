@@ -24,6 +24,8 @@ def safe(monkeypatch):
     monkeypatch.setattr(config, "PUBLIC_APP_URL", "https://annrakshak.in")
     monkeypatch.setattr(config, "EMAIL_BACKEND", "ses")
     monkeypatch.setattr(config, "TURNSTILE_SECRET", "0xAREALSECRETFROMCLOUDFLARE")
+    monkeypatch.setattr(config, "REDIS_URL", "redis://cache:6379/0")
+    monkeypatch.setattr(config, "VAPID_PRIVATE_KEY", "-----BEGIN PRIVATE KEY-----\\n...")
     return monkeypatch
 
 
@@ -38,6 +40,9 @@ def test_a_sound_configuration_has_nothing_to_say(safe):
     ("DB_URL", "sqlite:///./annrakshak.db", "SQLite"),
     ("PUBLIC_APP_URL", "http://localhost:5173", "PUBLIC_URL"),
     ("EMAIL_BACKEND", "outbox", "EMAIL_BACKEND"),
+    ("REDIS_URL", None, "REDIS_URL"),
+    ("REDIS_URL", "", "REDIS_URL"),
+    ("VAPID_PRIVATE_KEY", None, "VAPID_PRIVATE_KEY"),
 ])
 def test_each_setting_is_caught_on_its_own(safe, attr, value, expect):
     safe.setattr(config, attr, value)

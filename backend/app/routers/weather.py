@@ -439,4 +439,9 @@ def unsubscribe_one_click(token: str = "", db: Session = Depends(get_db)):
              dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified),
                            Depends(auth.require_supervisor)])
 async def watch_run():
-    return await run_in_threadpool(watch.cycle)
+    """One sweep now. Refused while another is running, here or on another
+    container: two at once would each send the same alert."""
+    try:
+        return await run_in_threadpool(watch.sweep)
+    except watch.SweepBusy:
+        raise HTTPException(409, "a sweep is already running; its alerts are on their way") from None
