@@ -312,6 +312,30 @@ def test_every_registration_says_where_it_was_read():
             assert all(kb.targets[t]["crop"] == reg["crop"] for t in reg["targets"]), (ing, reg)
 
 
+def test_registrations_agree_with_the_register_text():
+    """registrations.json is read by hand, and reading by hand missed two
+    cotton rows in the middle of chlorpyrifos 20% EC's block: the spray check
+    told a farmer a registered cotton use was "not listed for Cotton". When the
+    register text is present (data/raw is not committed), the diff script must
+    find nothing: no crop the register lists that we do not, none we list that
+    it does not, and every `line` where the product's block starts."""
+    import importlib.util
+
+    script = config.BACKEND_DIR.parent / "data" / "check_registrations.py"
+    spec = importlib.util.spec_from_file_location("check_registrations", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    if not mod.RAW.exists():
+        pytest.skip("the CIB&RC register text (data/raw/cibrc) is not on this machine")
+    assert mod.check() == []
+
+
+def test_a_registered_cotton_use_of_chlorpyrifos_is_not_refused():
+    chk = lambda q, t: labelcheck.check(kb, q, "cotton", t, "en")["code"]  # noqa: E731
+    assert chk("chlorpyrifos", "cotton_aphid") == "NO_OBJECTION_FOUND"
+    assert chk("chlorpyrifos", "cotton_jassid") == "NOT_FOR_TARGET"
+
+
 # --- risk ------------------------------------------------------------------
 
 def _window(days, rh, tmin, tmax, rain=0.0, start=date(2026, 9, 1)):
