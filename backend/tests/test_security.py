@@ -278,3 +278,19 @@ def test_a_code_already_sent_is_not_taken_once_paused(client, mail):
     wrong = "000000" if good["code"] != "000000" else "111111"
     assert client.post("/api/auth/login", json=good | {"code": wrong}).status_code == 429
     assert client.post("/api/auth/login", json=good).status_code == 429
+
+
+# --------------------------------------------------------------------------
+# F51: Darpan finds a farmer only among the fields the officer may open
+# --------------------------------------------------------------------------
+
+def test_darpan_does_not_find_a_farmer_off_the_officers_desk(client, mail):
+    uid = _expert(client, mail, verified=True, supervisor=False)
+    mine = _real_farm("Sunita Mine", case_for=uid)
+    _real_farm("Ramesh Patil", district="Latur")
+    out = client.post("/api/darpan/ask", json={"text": "find ramesh"}).json()
+    assert out["intent"] == "farm"
+    assert "Ramesh" not in " ".join(out["lines"]) and not any("/officer/farm/" in g["to"] for g in out["go"])
+    out = client.post("/api/darpan/ask", json={"text": "find sunita"}).json()
+    assert "Sunita Mine" in " ".join(out["lines"])
+    assert out["go"][0]["to"] == f"/officer/farm/{mine}"

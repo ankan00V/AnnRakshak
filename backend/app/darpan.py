@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import assistant, cropqa, llm, office, services
+from app import assistant, auth, cropqa, llm, office, services
 from app.kb import KB, tr
 from app.models import Alert, Case, Confirmation, ExpertProfile, Farm, Problem, User
 
@@ -548,12 +548,25 @@ def _rainfall(db, kb, *, demo, args, officer, text):
 
 
 def _farm(db, kb, *, demo, args, officer, text):
+    """A farmer or village by name, among the fields this officer may open.
+
+    It searched every farmer in the state, for any verified officer, and
+    handed back names, crops, villages and a link: a directory of farmers by
+    surname, when everywhere else an officer sees only the fields behind the
+    cases on their desk (or, for a supervisor, their side of the demo line).
+    It reads the same rule as the farm list now (auth.farm_ids_for), so a
+    name it finds is a field the link will open, and one it cannot open is
+    not mentioned at all, not even as a count."""
     words = [w for w in _norm(text).split() if len(w) > 2]
     farms = _farms(db, demo)
+    allowed = auth.farm_ids_for(db, officer)  # None only with sign-in switched off
+    if allowed is not None:
+        mine = set(allowed)
+        farms = [f for f in farms if f.id in mine]
     hits = [f for f in farms
             if any(w in _norm(f.farmer_name or "") or w in _norm(f.village or "") for w in words)]
     if not hits:
-        return {"lines": ["I could not find a farmer or village by that name."],
+        return {"lines": ["I could not find a farmer or village by that name among the fields you can open."],
                 "go": [_link("Search the queue", "/officer/queue")]}
     lines = [f"{len(hits)} match{'es' if len(hits) != 1 else ''}:"]
     lines += [f"· {f.farmer_name} — {f.crop}, {f.village or f.district}" for f in hits[:5]]
