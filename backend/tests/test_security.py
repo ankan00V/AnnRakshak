@@ -294,3 +294,17 @@ def test_darpan_does_not_find_a_farmer_off_the_officers_desk(client, mail):
     out = client.post("/api/darpan/ask", json={"text": "find sunita"}).json()
     assert "Sunita Mine" in " ".join(out["lines"])
     assert out["go"][0]["to"] == f"/officer/farm/{mine}"
+
+
+# --------------------------------------------------------------------------
+# F53: an officer asking to be erased is told who closes the account
+# --------------------------------------------------------------------------
+
+def test_an_officer_asking_to_be_erased_is_told_not_crashed(client, mail):
+    uid = _expert(client, mail, verified=True)
+    r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "officer_record"
+    assert "district office" in r.json()["detail"]["message"] or "जिल्हा" in r.json()["detail"]["message"]
+    with SessionLocal() as db:
+        assert db.get(User, uid) is not None and db.get(ExpertProfile, uid) is not None
+    assert client.get("/api/auth/me").status_code == 200     # still signed in, nothing half-done

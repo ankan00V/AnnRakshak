@@ -94,6 +94,15 @@ MESSAGES = {
                          "विकल्प (किसान या अधिकारी) चुनें, या साइन अप करें।",
                    "mr": "या मोबाइल नंबर किंवा ईमेलने या प्रकारचे खाते नाही. नंबर तपासा, वर दुसरा "
                          "पर्याय (शेतकरी किंवा अधिकारी) निवडा, किंवा साइन अप करा."},
+    "officer_erase": {"en": "An officer's account holds the district's record of the cases you answered and the "
+                            "advisories you sent, so it is closed by your district office, not here. Ask your "
+                            "supervisor to close it.",
+                      "hi": "अधिकारी के खाते में आपके जवाब दिए मामलों और भेजी गई सलाहों का जिले का रिकॉर्ड होता है, "
+                            "इसलिए इसे यहाँ से नहीं, आपका जिला कार्यालय बंद करता है। इसे बंद करने के लिए अपने "
+                            "पर्यवेक्षक से कहें।",
+                      "mr": "अधिकाऱ्याच्या खात्यात तुम्ही उत्तर दिलेल्या प्रकरणांचा आणि पाठवलेल्या सल्ल्यांचा "
+                            "जिल्ह्याच्या नोंदी असतात, म्हणून ते इथून नाही तर तुमचे जिल्हा कार्यालय बंद करते. ते बंद "
+                            "करण्यासाठी तुमच्या पर्यवेक्षकांना सांगा."},
     "no_email": {"en": "This account has no email to send the code to. Call the Kisan Call Centre, 1800-180-1551.",
                  "hi": "इस खाते में कोड भेजने के लिए ईमेल नहीं है। किसान कॉल सेंटर 1800-180-1551 पर फ़ोन करें।",
                  "mr": "या खात्यात कोड पाठवण्यासाठी ईमेल नाही. किसान कॉल सेंटर 1800-180-1551 वर फोन करा."},
@@ -1006,6 +1015,14 @@ def erase_me(body: EraseIn, request: Request, response: Response, db: Session = 
         raise HTTPException(422, "type DELETE to confirm")
     if me.is_demo:
         raise HTTPException(403, "the demo account is shared; it is not anyone's to erase")
+    if me.role != "farmer":
+        # Erasure is written for a farmer: their fields, photographs and
+        # messages. An officer's cases, verdicts and advisories point at their
+        # account and are the district's record, so deleting it failed on
+        # those references with a 500 and erased nothing. Their screen never
+        # offered the button; this says so to anyone who calls the door.
+        lang = me.lang if me.lang in LANGS else "en"
+        raise HTTPException(409, {"code": "officer_record", "message": _say("officer_erase", lang)})
     removed = erasure.erase_account(db, me)
     response.delete_cookie(auth.COOKIE, path="/")
     return {"erased": True, **removed}

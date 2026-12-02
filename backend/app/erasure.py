@@ -113,7 +113,11 @@ def export_account(db: Session, user: User) -> dict:
 def erase_account(db: Session, user: User) -> dict:
     """Erase the person. Keep the district's disease record, with nobody in it.
 
-    Returns what was removed, so the farmer is told rather than reassured."""
+    Returns what was removed, so the farmer is told rather than reassured.
+    A farmer's account only: an officer's is the district's record of cases
+    and advisories that point at it (see routers/auth.py erase_me)."""
+    if user.role != "farmer":
+        raise ValueError("erase_account erases a farmer's account")
     farms = _farms(db, user)
     farm_ids = [f.id for f in farms]
     problem_ids = list(db.scalars(select(Problem.id).where(Problem.farm_id.in_(farm_ids))).all()) \
