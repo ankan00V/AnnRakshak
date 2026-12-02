@@ -37,6 +37,18 @@ def between(b: dict, start: datetime, end: datetime) -> list[dict]:
     return [h for h in b["hours"] if start <= _t(h["t"]) < end]
 
 
+def rain_rows(b: dict, start: datetime, end: datetime) -> list[dict]:
+    """The hourly rows whose rain fell between `start` and `end`.
+
+    An hourly rain figure covers the hour BEFORE its time label (Open-Meteo's
+    convention, and the one parse_owm_forecast follows): the 14:00 row is the
+    rain from 13:00 to 14:00. Selecting rows by label, as between() does, read
+    every rain window one hour early — the hour just before a shower showed as
+    a good time to spray, and rain that fell before a spray 'washed it off'.
+    A row counts when any part of its hour lies inside the period."""
+    return [h for h in b["hours"] if start < _t(h["t"]) < end + timedelta(hours=1)]
+
+
 def days_ahead(b: dict, today: date, n: int) -> list[dict]:
     return [d for d in b["days"] if 0 <= (date.fromisoformat(d["on"]) - today).days < n]
 
@@ -79,7 +91,8 @@ def spray_hours(b: dict, now: datetime, cfg: dict, horizon: int = 48) -> list[di
     out = []
     for h in upcoming(b, now, horizon):
         t = _t(h["t"])
-        ahead = between(b, t, t + timedelta(hours=cfg["rain_free_hours"] + 1))
+        # The hour of spraying, then the rain-free period the product needs.
+        ahead = rain_rows(b, t, t + timedelta(hours=cfg["rain_free_hours"] + 1))
         prob = max((x.get("prob") or 0 for x in ahead), default=0)
         rain = max((x.get("precip") or 0 for x in ahead), default=0)
         wind, gust, temp = h.get("wind") or 0, h.get("gust") or 0, h.get("temp")
@@ -280,7 +293,7 @@ def evaluate(b: dict, am: dict, crop: str, stage: str, now: datetime, *,
         t0 = _t(s["at"]) if isinstance(s["at"], str) else s["at"]
         if now - t0 > timedelta(hours=24) or t0 > now:
             continue
-        win = between(b, t0, t0 + timedelta(hours=th["rain_after_spray_hours"]))
+        win = rain_rows(b, t0, t0 + timedelta(hours=th["rain_after_spray_hours"]))
         mm = sum(h.get("precip") or 0 for h in win)
         if mm >= th["rain_after_spray_mm"]:
             done = t0 + timedelta(hours=th["rain_after_spray_hours"]) <= now

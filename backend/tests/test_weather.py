@@ -185,6 +185,23 @@ def test_an_explicit_zero_percent_chance_is_not_useful_rain():
     assert agromet.water_balance(b, NOW.date(), 1.2, AM["thresholds"], "maize", False)["verdict"] == "irrigate"
 
 
+def test_rain_is_read_for_the_hour_it_fell_in():
+    """An hourly rain figure covers the hour before its label. Rain labelled
+    14:00 fell 13:00–14:00: within four hours of a 09:00 spray that ends at
+    10:00, so 09:00 is not a good hour; and rain labelled 10:00 fell before a
+    10:00 spray, so it did not wash it off."""
+    b = bundle(hour=lambda t, row: row.update(precip=3.0, prob=90) if t == NOW.replace(hour=14) else None)
+    by_hour = {h["t"]: h["status"] for h in agromet.spray_hours(b, NOW - timedelta(hours=1), AM["spray"])}
+    assert by_hour["2026-09-15T09:00"] != "good" and by_hour["2026-09-15T14:00"] == "good"
+    before = bundle(hour=lambda t, row: row.update(precip=3.0, prob=90) if t == NOW else None)
+    spray = {"id": 3, "at": NOW, "product": None}
+    assert "rain_after_spray" not in {a["rule"] for a in agromet.evaluate(
+        before, AM, "rice", "tillering", NOW + timedelta(hours=2), sprays=[spray])}
+    last = bundle(hour=lambda t, row: row.update(precip=3.0, prob=90) if t == NOW + timedelta(hours=6) else None)
+    assert "rain_after_spray" in {a["rule"] for a in agromet.evaluate(
+        last, AM, "rice", "tillering", NOW + timedelta(hours=7), sprays=[spray])}
+
+
 def test_every_rule_renders_in_every_language():
     b = bundle()
     fake_values = {
