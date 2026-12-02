@@ -809,6 +809,27 @@ def test_a_farmer_can_take_their_data_and_have_it_erased(client, mail):
 
     assert client.post("/api/auth/me/erase", json={"confirm": "no"}).status_code == 422
 
+    # What the person said and grew, beside the verdict the district keeps: a
+    # season with their own harvest note, an expert's words about their field,
+    # the phone's name for the photo, and the copy the training export took.
+    from app.models import Problem, Season
+    with SessionLocal() as db:
+        problem = db.get(Problem, r["problem_id"])
+        problem.client_ref = "IMG_20260914_0712.jpg"
+        db.add(Season(farm_id=farm_id, season_no=1, crop="rice", sowing_date=date(2025, 6, 20),
+                      harvested_on=date(2025, 10, 30), note="Sold to the trader in Tumsar"))
+        case = Case(problem_id=problem.id, status="resolved", reason="FARMER_REQUEST")
+        db.add(case)
+        db.flush()
+        db.add(Confirmation(case_id=case.id, problem_id=problem.id, verdict="confirmed",
+                            final_label="rice_blast", expert_name="Dr. Kale",
+                            notes="Ramesh's plot by the canal, next to his brother's"))
+        db.commit()
+    copy = config.CONFIRMED_EXPORT_DIR / "rice_blast" / f"c1_d{r['diagnosis_id']}.jpg"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_bytes(_leaf_jpeg())
+    config.CONFIRMED_MANIFEST.write_text(f"path,district\n{copy},Bhandara\n")
+
     gone = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
     assert gone.status_code == 200 and gone.json()["photographs"] == 1
     assert client.get("/api/auth/me").status_code == 401        # the session went with them
@@ -820,7 +841,13 @@ def test_a_farmer_can_take_their_data_and_have_it_erased(client, mail):
         assert farm.farmer_name == "(erased)" and farm.user_id is None
         assert farm.village is None and farm.phone is None
         assert db.scalar(select(Diagnosis).where(Diagnosis.image_path.is_not(None))) is None
+        assert db.scalars(select(Season).where(Season.farm_id == farm_id)).all() == []
+        assert db.get(Problem, r["problem_id"]).client_ref is None
+        kept = db.scalar(select(Confirmation).where(Confirmation.problem_id == r["problem_id"]))
+        assert kept.final_label == "rice_blast" and kept.notes is None   # the verdict, not the words
     assert not (UPLOAD_DIR / photo).exists()                     # the file, not only the row
+    assert not copy.exists()                                     # and the copy made for training
+    assert str(copy) not in config.CONFIRMED_MANIFEST.read_text()
 
 
 def _case_on(desk_id: int | None) -> int:

@@ -115,6 +115,13 @@ SARVAM_LANG = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN", "bn": "bn-IN", "ta":
 KB_DIR = BACKEND_DIR / "kb"
 DATA_DIR = Path(os.environ.get("ANNRAKSHAK_DATA_DIR", BACKEND_DIR / ".data"))
 UPLOAD_DIR = DATA_DIR / "uploads"
+CONFIRMED_EXPORT_DIR = Path(os.environ.get("ANNRAKSHAK_CONFIRMED_DIR",
+                                           BACKEND_DIR.parent / "data" / "processed" / "confirmed"))
+"""Where ml/export_confirmed.py copies expert-confirmed farmer photos for the
+next training run, one file per photo named c<confirmation>_d<diagnosis>.jpg.
+The copies are still the farmer's photographs: erasing the farmer, or deleting
+the field, removes them here too (erasure.forget_photos)."""
+CONFIRMED_MANIFEST = CONFIRMED_EXPORT_DIR.parent / "confirmed.csv"
 WEATHER_CACHE_DIR = DATA_DIR / "weather"
 DB_URL = os.environ.get("ANNRAKSHAK_DB_URL", f"sqlite:///{DATA_DIR / 'annrakshak.db'}")
 

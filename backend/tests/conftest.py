@@ -7,6 +7,10 @@ from urllib.parse import urlsplit
 # Point the app at a throwaway data dir BEFORE app.config is imported.
 _tmp = tempfile.mkdtemp(prefix="annrakshak-test-")
 os.environ["ANNRAKSHAK_DATA_DIR"] = _tmp
+# Erasing an account deletes its photographs' training copies, found by
+# diagnosis id. Test ids start at 1 like the real ones, so left pointing at
+# data/processed this suite would delete real exported photos.
+os.environ["ANNRAKSHAK_CONFIRMED_DIR"] = str(Path(_tmp) / "confirmed")
 # Hermetic: never call the paid Sarvam API from tests (load_dotenv does not
 # override an already-set variable, so an empty value wins over .env).
 os.environ["SARVAM_API_KEY"] = ""

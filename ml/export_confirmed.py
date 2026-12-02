@@ -36,15 +36,23 @@ sys.path.insert(0, str(ROOT / "data"))
 
 from sqlalchemy import select  # noqa: E402
 
-from app.config import UPLOAD_DIR  # noqa: E402
+from app.config import CONFIRMED_EXPORT_DIR, CONFIRMED_MANIFEST, UPLOAD_DIR  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.models import Confirmation, Diagnosis, Farm, Problem  # noqa: E402
 from ingest_more import dhash, near  # noqa: E402
 from PIL import Image  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
-OUT = ROOT / "data" / "processed" / "confirmed"
-MANIFEST = ROOT / "data" / "processed" / "confirmed.csv"
+OUT = CONFIRMED_EXPORT_DIR
+MANIFEST = CONFIRMED_MANIFEST
+
+
+def _shown(path: Path) -> str:
+    """The manifest's path: relative to the repo when the export is inside it."""
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
 
 
 def class_for(target: str, classes: list[str], c2t: dict[str, str]) -> str | None:
@@ -94,7 +102,7 @@ def main() -> None:
                 dst = OUT / cls / f"c{conf.id}_d{d.id}.jpg"
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, dst)
-                rows.append({"path": str(dst.relative_to(ROOT)), "train_class": cls, "target": conf.final_label,
+                rows.append({"path": _shown(dst), "train_class": cls, "target": conf.final_label,
                              "crop": cls.split("_")[0], "source": "confirmed", "bg": "field",
                              "verdict": conf.verdict, "model_label": conf.model_label or "",
                              "district": farm.district if farm else "", "confirmed_at": conf.created_at.isoformat()})
@@ -104,7 +112,7 @@ def main() -> None:
         w.writeheader()
         w.writerows(rows)
     by = Counter((r["train_class"], r["verdict"]) for r in rows)
-    print(f"exported {len(rows)} expert-labelled field photos -> {MANIFEST.relative_to(ROOT)}")
+    print(f"exported {len(rows)} expert-labelled field photos -> {_shown(MANIFEST)}")
     for (c, v), n in sorted(by.items()):
         print(f"  {c:32s} {v:9s} {n}")
     for why, n in skipped.items():

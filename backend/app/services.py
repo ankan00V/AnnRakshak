@@ -21,7 +21,7 @@ from sqlalchemy import delete as sql_delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.i18n import month_name as i18n_month
-from app import config
+from app import config, erasure
 from app.config import (
     CASE_ETA_MINUTES_PER_POSITION,
     CASE_RESPONSE_HOURS,
@@ -477,6 +477,9 @@ def delete_farm(db: Session, farm: Farm) -> None:
     """
     pids = list(db.scalars(select(Problem.id).where(Problem.farm_id == farm.id)))
     cids = list(db.scalars(select(Case.id).where(Case.problem_id.in_(pids)))) if pids else []
+    # Read before the rows go: once they have, nothing names these files, and
+    # a later erasure of the account could not find them either.
+    photos = erasure.photos_of(db, pids)
 
     # Confirmations point at both a case and a problem, so they go first.
     if cids:
@@ -495,6 +498,7 @@ def delete_farm(db: Session, farm: Farm) -> None:
         db.execute(sql_delete(model).where(model.farm_id == farm.id))
     db.delete(farm)
     db.commit()
+    erasure.forget_photos(photos)   # the photographs too, not only their rows
 
 
 def alert_view(kb: KB, a: Alert, lang: str) -> dict:

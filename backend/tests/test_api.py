@@ -1321,6 +1321,42 @@ def test_a_farmer_can_delete_a_field_and_its_history(client):
         assert db.get(Farm, 2) is not None, "a neighbour's field was taken too"
 
 
+def _training_copy(diagnosis_id: int, kept_id: int) -> tuple:
+    """A training export holding a copy of this diagnosis's photo and one other,
+    laid out the way ml/export_confirmed.py writes it."""
+    import csv
+    folder = config.CONFIRMED_EXPORT_DIR / "rice_blast"
+    folder.mkdir(parents=True, exist_ok=True)
+    mine, theirs = folder / f"c7_d{diagnosis_id}.jpg", folder / f"c8_d{kept_id}.jpg"
+    for p in (mine, theirs):
+        p.write_bytes(_leaf_jpeg())
+    with config.CONFIRMED_MANIFEST.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["path", "district"])
+        w.writeheader()
+        w.writerows([{"path": str(mine), "district": "Bhandara"}, {"path": str(theirs), "district": "Latur"}])
+    return mine, theirs
+
+
+def test_deleting_a_field_deletes_its_photographs_too(client):
+    """The rows went and the files stayed, with nothing left that named them —
+    so not even erasing the account later could find them again. The copies
+    the training export took are the farmer's photographs as well."""
+    from app.config import UPLOAD_DIR
+    mine = diagnose(client, 1, "clear")
+    other = diagnose(client, 2, "clear")
+    photo = UPLOAD_DIR / mine["image_url"].removeprefix("/media/")
+    neighbour = UPLOAD_DIR / other["image_url"].removeprefix("/media/")
+    copy, kept = _training_copy(mine["diagnosis_id"], other["diagnosis_id"])
+    assert photo.exists() and copy.exists()
+
+    assert client.delete("/api/farms/1").status_code == 204
+
+    assert not photo.exists() and not copy.exists()
+    assert neighbour.exists() and kept.exists(), "a neighbour's photographs went too"
+    manifest = config.CONFIRMED_MANIFEST.read_text()
+    assert f"d{mine['diagnosis_id']}.jpg" not in manifest and "Latur" in manifest
+
+
 def test_a_harvest_cannot_predate_the_sowing(client):
     r = client.post("/api/farms/1/harvest", json={"harvested_on": "2020-01-01"})
     assert r.status_code == 422

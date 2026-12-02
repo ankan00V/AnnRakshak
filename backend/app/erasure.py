@@ -10,8 +10,10 @@ Erasure here means two different things, deliberately:
 
   The person goes.   Name, phone, email, village, the field's coordinates, the
                      sessions, the push subscriptions, the record of every
-                     email and SMS we sent them and every reply, and every photograph they uploaded —
-                     the files, not only the rows.
+                     email and SMS we sent them and every reply, their season
+                     history and its notes, what an expert wrote about their
+                     field, and every photograph they uploaded — the files, not
+                     only the rows, and the copies the training export made.
 
   The disease stays. A confirmed case of bacterial blight in Bhandara in
                      September is a public-health fact about a district, not a
@@ -26,16 +28,20 @@ Both are offered to the farmer in their own account, and both are logged.
 
 from __future__ import annotations
 
+import csv
+import re
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import UPLOAD_DIR
+from app import config
 from app.models import (
     Advisory,
     Alert,
     Case,
+    Confirmation,
     Diagnosis,
     EmailLog,
     Farm,
@@ -47,6 +53,7 @@ from app.models import (
     OtpChallenge,
     Problem,
     PushSubscription,
+    Season,
     SensorReading,
     SmsLog,
     SprayLog,
@@ -58,6 +65,63 @@ from app.models import (
 
 def _farms(db: Session, user: User) -> list[Farm]:
     return list(db.scalars(select(Farm).where(Farm.user_id == user.id)).all())
+
+
+_EXPORTED = re.compile(r"^c\d+_d(\d+)\.jpg$")
+"""How ml/export_confirmed.py names a copy: c<confirmation id>_d<diagnosis id>."""
+
+
+def photos_of(db: Session, problem_ids: list[int]) -> list[tuple[int, str | None]]:
+    """(diagnosis id, file name) for every reading of these problems — what
+    forget_photos needs, read before the rows that name the files go."""
+    if not problem_ids:
+        return []
+    return [(d_id, path) for d_id, path in db.execute(
+        select(Diagnosis.id, Diagnosis.image_path).where(Diagnosis.problem_id.in_(problem_ids))).all()]
+
+
+def forget_photos(photos: Iterable[tuple[int, str | None]]) -> int:
+    """Remove these photographs from disk: the upload, and every copy of it the
+    training export took. Returns how many distinct uploads went.
+
+    Call it after the commit that removed or cleared the rows. The other order
+    can lose a file whose row a failed commit then keeps, which is a broken
+    picture on a farmer's screen; this order at worst leaves a file nothing
+    points at, and only until the next erase.
+
+    The training copies are the farmer's photographs too. Without this an
+    expert-confirmed photo outlived the account that sent it, in
+    data/processed/confirmed, beside a manifest naming its district."""
+    photos = list(photos)
+    names = {name for _, name in photos if name}
+    for name in names:
+        (config.UPLOAD_DIR / name).unlink(missing_ok=True)
+    _drop_training_copies({d_id for d_id, _ in photos})
+    return len(names)
+
+
+def _drop_training_copies(diagnosis_ids: set[int]) -> None:
+    """Delete exported copies of these diagnoses' photos, and their manifest rows."""
+    folder = config.CONFIRMED_EXPORT_DIR
+    if not diagnosis_ids or not folder.is_dir():
+        return
+    dropped: set[str] = set()
+    for path in folder.glob("*/*.jpg"):
+        m = _EXPORTED.match(path.name)
+        if m and int(m.group(1)) in diagnosis_ids:
+            path.unlink(missing_ok=True)
+            dropped.add(path.name)
+    manifest = config.CONFIRMED_MANIFEST
+    if not dropped or not manifest.is_file():
+        return
+    with manifest.open(newline="") as f:
+        reader = csv.DictReader(f)
+        fields = reader.fieldnames or ["path"]
+        keep = [row for row in reader if (row.get("path") or "").rsplit("/", 1)[-1] not in dropped]
+    with manifest.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows(keep)
 
 
 def export_account(db: Session, user: User) -> dict:
@@ -119,15 +183,17 @@ def erase_account(db: Session, user: User) -> dict:
     problem_ids = list(db.scalars(select(Problem.id).where(Problem.farm_id.in_(farm_ids))).all()) \
         if farm_ids else []
 
-    photos = 0
+    photos = photos_of(db, problem_ids)   # read now: the paths are cleared below
     if problem_ids:
         for d in db.scalars(select(Diagnosis).where(Diagnosis.problem_id.in_(problem_ids))).all():
-            if d.image_path:
-                path = UPLOAD_DIR / d.image_path
-                path.unlink(missing_ok=True)          # the file, not only the row
-                d.image_path = None
-                photos += 1
+            d.image_path = None
             d.topk = []       # the model's ranked guesses about this field
+        for p in db.scalars(select(Problem).where(Problem.id.in_(problem_ids))).all():
+            p.client_ref = None   # the phone's own name for the photo
+        # The verdict is the district's record; what the expert wrote about
+        # this farmer's field, in their own words, is not.
+        for c in db.scalars(select(Confirmation).where(Confirmation.problem_id.in_(problem_ids))).all():
+            c.notes = None
 
     # Everything that is about the person or their doorstep rather than about a
     # disease in a district.
@@ -142,6 +208,10 @@ def erase_account(db: Session, user: User) -> dict:
         (SprayLog, SprayLog.farm_id.in_(farm_ids) if farm_ids else None),
         (SensorReading, SensorReading.farm_id.in_(farm_ids) if farm_ids else None),
         (TrapReading, TrapReading.farm_id.in_(farm_ids) if farm_ids else None),
+        # Which crop they grew each year and the note they wrote at harvest:
+        # a history of one field, which the rounded coordinates below would
+        # still tie to a family.
+        (Season, Season.farm_id.in_(farm_ids) if farm_ids else None),
         (FollowUp, FollowUp.problem_id.in_(problem_ids) if problem_ids else None),
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
@@ -175,4 +245,5 @@ def erase_account(db: Session, user: User) -> dict:
         db.delete(profile)
     db.delete(user)
     db.commit()
-    return {"farms": len(farms), "problems": len(problem_ids), "photographs": photos}
+    gone = forget_photos(photos)   # the files, not only the rows
+    return {"farms": len(farms), "problems": len(problem_ids), "photographs": gone}
