@@ -71,14 +71,34 @@ def lookup(english: str, lang: str) -> str | None:
     return (glossary_name(english, lang) if lang not in AUTHORED else None) or memory(lang).get(english)
 
 
+AI_REVIEWER = re.compile(r"\bAI\b|claude|gpt|gemini|llm|machine|back-translat", re.I)
+"""A reviewer name that is a model, not a person. An AI reading its own
+back-translation is a check, not a review: it cannot tell a Tamil farmer's
+word for "weed killer" from a dictionary's, and twice it approved a line that
+said the opposite of the English. So its pass never unlocks a pesticide
+warning, whatever the file says."""
+
+
+def is_native_review(reviewer: str | None) -> bool:
+    return bool(reviewer and reviewer.strip()) and not AI_REVIEWER.search(reviewer)
+
+
 @lru_cache
 def reviewed(lang: str) -> frozenset[str]:
     """English lines a native speaker has approved or corrected for `lang`
-    (review_translations.py --import)."""
+    (review_translations.py --import --reviewer NAME).
+
+    A line counts only when the file also says who approved it and that
+    someone is a person: a "reviewed" entry with no name, or an AI's name,
+    is ignored. Lines that were once marked by an AI pass kept showing the
+    machine Tamil of "Do not spray this" as if a farmer's neighbour had read
+    it."""
     f = MEMORY_DIR / f"{lang}.json"
     if lang in AUTHORED or not f.exists():
         return frozenset()
-    return frozenset(json.loads(f.read_text(encoding="utf-8")).get("reviewed") or [])
+    data = json.loads(f.read_text(encoding="utf-8"))
+    by = data.get("reviewed_by") or {}
+    return frozenset(x for x in data.get("reviewed") or [] if is_native_review(by.get(x)))
 
 
 def lookup_reviewed(english: str, lang: str) -> str | None:

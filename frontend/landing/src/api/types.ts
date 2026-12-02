@@ -550,6 +550,8 @@ export interface LabelVerdict {
   /** No record of this input: the app may fetch an AI note from
    *  /api/labelcheck/note, which never waits the verdict above. */
   note_available?: boolean
+  /** The warning is the English: no native speaker has checked it in this language yet. */
+  in_english?: boolean
   target: string | null
 }
 

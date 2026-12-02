@@ -227,9 +227,10 @@ export default function Spray() {
                   </h2>
                   {v.product && <p className={`mt-1 text-[14px] ${tone.sub}`}>{v.product}</p>}
                 </div>
-                <ListenButton text={v.message} lang={lang} label={t('listen')} stopLabel={t('stop')} compact tone={v.tone === 'stop' ? 'light' : 'dark'} />
+                <ListenButton text={v.message} lang={v.in_english ? 'en' : lang} label={t('listen')} stopLabel={t('stop')} compact tone={v.tone === 'stop' ? 'light' : 'dark'} />
               </div>
-              <p className="mt-4 text-[16px] leading-relaxed">{v.message}</p>
+              <p className="mt-4 text-[16px] leading-relaxed" lang={v.in_english ? 'en' : undefined}>{v.message}</p>
+              {v.in_english && <p className={`mt-2 text-[13px] ${tone.sub}`}>{t('sprayInEnglish')}</p>}
               {note && (
                 <div className={`mt-4 rounded-[20px] p-4 ${v.tone === 'stop' ? 'bg-white/10' : 'bg-white/80'}`}>
                   <p className={`flex items-center gap-1.5 text-[13px] font-semibold ${tone.sub}`}>

@@ -584,6 +584,7 @@ const en = {
   vetoTitle: 'Do not spray this',
   noObjectionTitle: 'No objection found',
   neverSafeNote: 'We only warn about wrong sprays. We never call a pesticide "safe" — the printed label decides the dose.',
+  sprayInEnglish: 'This warning is in English until someone who speaks your language has checked its translation.',
   forProblem: 'Checking against',
   noDiagnosisYet: 'No diagnosed problem yet',
   latestDiagnosis: 'latest diagnosis',

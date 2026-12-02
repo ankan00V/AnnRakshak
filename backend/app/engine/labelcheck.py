@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 
+from app.i18n import AUTHORED
 from app.kb import KB, tr, tr_reviewed
 
 VERDICTS = {
@@ -131,8 +132,8 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
     def verdict(code: str, **fmt) -> dict:
         # Reviewed translations only: an unchecked machine translation of a
         # pesticide warning is worse than the English (app.i18n.lookup_reviewed).
-        text = tr_reviewed(VERDICTS[code], lang)
-        text = text.format(**fmt) if fmt else text
+        raw = tr_reviewed(VERDICTS[code], lang)
+        text = raw.format(**fmt) if fmt else raw
         tone = "ok" if code == "NO_OBJECTION_FOUND" else "unknown" if code == "NOT_IN_RECORDS" else "stop"
         return {
             "code": code,
@@ -150,6 +151,10 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
             # and is_veto stays true for both so nothing downstream treats an
             # unrecognised input as approved.
             "tone": tone,
+            # The warning is still the English, in a language a native speaker
+            # has not yet checked it in. Said, so the screen can tell the
+            # farmer why, rather than look like a missed translation.
+            "in_english": lang not in AUTHORED and raw == VERDICTS[code]["en"],
         }
 
     if ingredient is None:
