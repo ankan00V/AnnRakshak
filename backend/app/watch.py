@@ -41,7 +41,8 @@ def issue_notices(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: dat
     stage, _ = kb.stage_of(farm, now.date())
     advs = agromet.evaluate(bundle, kb.agromet, farm.crop, stage, now,
                             sprays=notify.recent_sprays(db, farm, now),
-                            needs_spray=notify.needs_spray(db, farm)) if bundle else []
+                            needs_spray=notify.needs_spray(db, farm),
+                            irrigation=farm.irrigation) if bundle else []
     advs += extra or []
     have = set(db.scalars(select(Notice.dedupe_key).where(Notice.farm_id == farm.id)).all())
     new = []

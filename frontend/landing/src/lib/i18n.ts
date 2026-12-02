@@ -278,6 +278,8 @@ const en = {
   wv_hold_rain: 'Rain is coming — hold irrigation',
   wv_ok: 'No irrigation needed now',
   wv_stop_stage: 'Crop is maturing — irrigation is normally stopped',
+  wv_dry: 'Dry spell — hoe lightly and mulch to keep the moisture in',
+  wv_rain_due: 'Short of water, but useful rain is coming',
   fullWeather: 'Full weather & advice',
   wmo_clear: 'Clear',
   wmo_partly: 'Partly cloudy',

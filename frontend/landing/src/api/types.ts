@@ -904,7 +904,7 @@ export interface WaterBalance {
   etc_today?: number | null
   next3_rain?: number
   next3_useful_days?: number
-  verdict?: 'irrigate' | 'hold_rain' | 'ok' | 'stop_stage'
+  verdict?: 'irrigate' | 'dry' | 'hold_rain' | 'rain_due' | 'ok' | 'stop_stage'
 }
 
 export interface SprayHour {

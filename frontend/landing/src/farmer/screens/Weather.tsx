@@ -338,7 +338,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
       </div>
     </div>
   )
-  const need = w.verdict === 'irrigate'
+  const need = w.verdict === 'irrigate' || w.verdict === 'dry'
   return (
     <section className={`${PANEL} p-2`}>
       <div className="relative h-[110px] overflow-hidden rounded-[22px] bg-leaf-deep">

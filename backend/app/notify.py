@@ -481,7 +481,8 @@ def digest_data(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime) ->
     stage, das = kb.stage_of(farm, now.date())
     sprays = recent_sprays(db, farm, now)
     needs = needs_spray(db, farm)
-    view = agromet.view(bundle, kb.agromet, farm.crop, stage, now, lang, sprays=sprays, needs_spray=needs)
+    view = agromet.view(bundle, kb.agromet, farm.crop, stage, now, lang, sprays=sprays, needs_spray=needs,
+                        irrigation=farm.irrigation)
     words = kb.agromet["words"]
     days3 = [d | {"label": agromet.day_word(date.fromisoformat(d["on"]), now.date(), words, lang)} for d in view["daily"][:3]]
     spray_label = None

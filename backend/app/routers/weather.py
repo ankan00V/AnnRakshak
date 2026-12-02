@@ -90,7 +90,7 @@ def weather(farm_id: int, lang: str = "en", db: Session = Depends(get_db), kb: K
     now = agroweather.now_ist()
     stage, das = kb.stage_of(farm, now.date())
     v = agromet.view(b, kb.agromet, farm.crop, stage, now, lang, sprays=notify.recent_sprays(db, farm, now),
-                     needs_spray=notify.needs_spray(db, farm))
+                     needs_spray=notify.needs_spray(db, farm), irrigation=farm.irrigation)
     risks = services.risk_scores(db, kb, farm, now.date(), services.weather_for(db, farm))
     return v | {
         "crop": {"id": farm.crop, "name": tr(kb.crops[farm.crop]["names"], lang), "stage": stage,

@@ -154,6 +154,37 @@ def test_water_balance_asks_for_irrigation_in_a_dry_week_but_not_at_maturity():
     assert wb["verdict"] == "stop_stage"
 
 
+def test_a_rainfed_field_is_never_told_to_irrigate():
+    """Most kharif fields have no well or canal. The same dry week is a
+    'dry spell' note with what can be done without water, never 'irrigate',
+    and never 'hold irrigation' either."""
+    b = bundle()
+    r = rules(b, "maize", "silking", irrigation="rainfed")
+    assert "irrigate" not in r and "dry_spell" in r and not r["dry_spell"]["notify"]
+    assert agromet.water_balance(b, NOW.date(), 1.2, AM["thresholds"], "maize", False, "rainfed")["verdict"] == "dry"
+    wet = bundle(hour=lambda t, row: row.update(precip=1.0, prob=80) if ahead(t, 1, 20) else None)
+    assert "rain_skip_irrigation" in rules(wet) and "rain_skip_irrigation" not in rules(wet, irrigation="rainfed")
+    assert "irrigate" in rules(b, "maize", "silking", irrigation="borewell")
+
+
+def test_rain_coming_to_a_dry_rainfed_field_is_said_as_rain_coming():
+    b = bundle(day=lambda d, row: row.update(rain=12.0, prob=80) if d == NOW.date() + timedelta(days=1) else None)
+    assert agromet.water_balance(b, NOW.date(), 1.2, AM["thresholds"], "maize", False, "rainfed")["verdict"] == "rain_due"
+
+
+def test_the_irrigate_notice_is_said_once_per_dry_spell():
+    """Keyed by the day, the same shortfall went out every morning."""
+    tue = rules(bundle(), "maize", "silking")["irrigate"]["key"]
+    wed = {a["rule"]: a for a in agromet.evaluate(bundle(now=NOW + timedelta(days=1)), AM, "maize", "silking",
+                                                   NOW + timedelta(days=1))}["irrigate"]["key"]
+    assert tue == wed == "irrigate:2026-09-14"
+
+
+def test_an_explicit_zero_percent_chance_is_not_useful_rain():
+    b = bundle(day=lambda d, row: row.update(rain=8.0, prob=0) if d == NOW.date() + timedelta(days=1) else None)
+    assert agromet.water_balance(b, NOW.date(), 1.2, AM["thresholds"], "maize", False)["verdict"] == "irrigate"
+
+
 def test_every_rule_renders_in_every_language():
     b = bundle()
     fake_values = {
@@ -164,6 +195,7 @@ def test_every_rule_renders_in_every_language():
         "fungal_weather": {"hours": 20, "tmin": 22, "tmax": 27},
         "spray_no_window": {"reasons": [["rain", 70], ["calm", None]]},
         "rain_skip_irrigation": {"mm": 14, "prob": 80}, "irrigate": {"etc": 30, "rain": 2, "deficit": 28},
+        "dry_spell": {"etc": 30, "rain": 2, "deficit": 28},
         "heat_people": {"day": "2026-09-15", "uv": 9, "tmax": 37, "feels": 42}, "cold": {"day": "2026-09-16", "tmin": 8},
         "fog": {"when": "2026-09-16T06:00", "vis": 300},
         "spray_window": {"start": "2026-09-15T16:00", "end": "2026-09-15T18:00", "wind": 7},

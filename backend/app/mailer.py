@@ -68,6 +68,14 @@ T = {
     "w_irrigate_why": {"en": "{deficit} mm short this week, no useful rain ahead",
                        "hi": "इस हफ़्ते {deficit} मिमी पानी कम, आगे काम की बारिश नहीं",
                        "mr": "या आठवड्यात {deficit} मिमी पाणी कमी, पुढे उपयोगी पाऊस नाही"},
+    "w_dry": {"en": "Dry spell — save moisture", "hi": "सूखा दौर — नमी बचाएँ", "mr": "कोरडा खंड — ओलावा टिकवा"},
+    "w_dry_why": {"en": "{deficit} mm short this week: hoe lightly and mulch",
+                  "hi": "इस हफ़्ते {deficit} मिमी पानी कम: हल्की गुड़ाई करें, मल्च बिछाएँ",
+                  "mr": "या आठवड्यात {deficit} मिमी पाणी कमी: हलकी कोळपणी करा, आच्छादन करा"},
+    "w_rain_due": {"en": "Rain is coming", "hi": "बारिश आने वाली है", "mr": "पाऊस येत आहे"},
+    "w_rain_due_why": {"en": "{deficit} mm short now; useful rain in the next 3 days",
+                       "hi": "अभी {deficit} मिमी कमी; अगले 3 दिनों में काम की बारिश",
+                       "mr": "सध्या {deficit} मिमी कमी; पुढील 3 दिवसांत उपयोगी पाऊस"},
     "w_hold_rain": {"en": "Hold irrigation", "hi": "सिंचाई रोकें", "mr": "पाणी देणे थांबवा"},
     "w_hold_rain_why": {"en": "Useful rain is on the way", "hi": "काम की बारिश आने वाली है",
                         "mr": "उपयोगी पाऊस येणार आहे"},
@@ -255,8 +263,9 @@ def lights(d: dict, lang: str) -> list[tuple[str, str, str, str]]:
     wb = w.get("water") or {}
     if wb.get("available"):
         v = wb["verdict"]
-        color = {"irrigate": RED, "hold_rain": GREEN, "ok": GREEN, "stop_stage": GREY}.get(v, GREY)
-        why = t(f"w_{v}_why", lang, deficit=_n(wb.get("deficit"))) if v in ("irrigate", "hold_rain", "ok", "stop_stage") else ""
+        color = {"irrigate": RED, "dry": AMBER, "hold_rain": GREEN, "rain_due": GREEN, "ok": GREEN,
+                 "stop_stage": GREY}.get(v, GREY)
+        why = t(f"w_{v}_why", lang, deficit=_n(wb.get("deficit"))) if f"w_{v}_why" in T else ""
         rows.append((color, t("water", lang), t(f"w_{v}", lang), why))
 
     rain_after = next((a for a in w["advisories"] if a["rule"] == "rain_after_spray"), None)

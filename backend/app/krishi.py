@@ -141,6 +141,16 @@ TEXT = {
     "water_stop_stage": {"en": "Your crop is maturing — irrigation is normally stopped at this stage.",
                          "hi": "फसल पक रही है — इस अवस्था में आम तौर पर सिंचाई बंद कर दी जाती है।",
                          "mr": "पीक पक्व होत आहे — या अवस्थेत सहसा सिंचन थांबवले जाते."},
+    # A rainfed field: no well or canal, so the answer is never 'irrigate'.
+    "water_dry": {"en": "Your {crop} is short of water: it used about {etc} mm this week and useful rain gave {rain} mm. "
+                        "Hoe lightly between rows and mulch with crop residue to keep the moisture in; hold fertiliser until it rains.",
+                  "hi": "आपकी {crop} को पानी कम मिल रहा है: इस हफ़्ते लगभग {etc} मिमी पानी लगा और काम की बारिश से {rain} मिमी मिला। "
+                        "नमी बचाने के लिए कतारों के बीच हल्की गुड़ाई करें और फसल अवशेष बिछाएँ; बारिश तक खाद रोकें।",
+                  "mr": "तुमच्या {crop} पिकाला पाणी कमी पडत आहे: या आठवड्यात सुमारे {etc} मिमी पाणी लागले आणि उपयोगी पावसातून {rain} मिमी मिळाले. "
+                        "ओलावा टिकवण्यासाठी ओळींमध्ये हलकी कोळपणी करा व पिकाचे अवशेष पसरा; पाऊस येईपर्यंत खत थांबवा."},
+    "water_rain_due": {"en": "Your crop is short of water, but useful rain is expected in the next 3 days ({mm} mm).",
+                       "hi": "फसल को पानी कम मिला है, पर अगले 3 दिनों में काम की बारिश की उम्मीद है ({mm} मिमी)।",
+                       "mr": "पिकाला पाणी कमी पडले आहे, पण पुढील 3 दिवसांत उपयोगी पावसाचा अंदाज आहे ({mm} मिमी)."},
     "water_unknown": {"en": "There isn't enough recent weather for your field to judge water yet. Push a finger 5 cm into the soil: if it's dry, irrigate.",
                       "hi": "आपके खेत के पानी का अंदाज़ा लगाने के लिए अभी पर्याप्त मौसम आँकड़े नहीं हैं। मिट्टी में 5 सेमी उंगली डालें: सूखी हो तो सिंचाई करें।",
                       "mr": "तुमच्या शेताच्या पाण्याचा अंदाज लावण्यासाठी अद्याप पुरेशी हवामान माहिती नाही. मातीत 5 सेमी बोट घाला: कोरडी असेल तर पाणी द्या."},
@@ -679,7 +689,7 @@ def _weather_view(db: Session, kb: KB, farm: Farm, lang: str) -> dict | None:
     now = agroweather.now_ist()
     stage, _ = kb.stage_of(farm, now.date())
     return agromet.view(b, kb.agromet, farm.crop, stage, now, lang, sprays=notify.recent_sprays(db, farm, now),
-                        needs_spray=notify.needs_spray(db, farm))
+                        needs_spray=notify.needs_spray(db, farm), irrigation=farm.irrigation)
 
 
 def _crop(kb: KB, farm: Farm, lang: str) -> str:
@@ -771,6 +781,9 @@ def _water(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
         "hold_rain": lambda: _t("water_hold_rain", lang, mm=round(w["next3_rain"])),
         "ok": lambda: _t("water_ok", lang),
         "stop_stage": lambda: _t("water_stop_stage", lang),
+        "dry": lambda: _t("water_dry", lang, crop=_crop(kb, farm, lang), etc=round(w["etc_week"]),
+                          rain=round(w["eff_rain_week"])),
+        "rain_due": lambda: _t("water_rain_due", lang, mm=round(w["next3_rain"])),
     }[verdict]()
     return {"text": text, "steps": [], "go": _go([GO["weather"]], lang)}
 
