@@ -350,6 +350,12 @@ def _pred_view(kb: KB, p: gate.Prediction, lang: str) -> dict:
     return v | {"confidence": round(p.confidence, 4)}
 
 
+def name_of(kb: KB, target: str, lang: str) -> str:
+    """What a target, a crop's healthy class or an unknown class is called in
+    `lang`, the same way a result names it."""
+    return _pred_view(kb, gate.Prediction(target, 1.0), lang)["name"]
+
+
 def db_seasons_count(farm: Farm) -> int:
     """How many seasons this field has finished. Lazily loaded, so a view that
     does not ask pays nothing."""
@@ -945,6 +951,40 @@ def _advise(db: Session, kb: KB, problem: Problem, target: str, source: str, lan
     }
 
 
+def read_photo(db: Session, kb: KB, farm: Farm, image_bytes: bytes, scenario: str | None = None):
+    """The model's guesses on one photo of this field, and what the gate makes
+    of them. Reads the district's confirmed cases for the prior; writes nothing."""
+    raw = vision.classify(image_bytes, farm.crop, scenario)
+    topk = prior.apply_prior(raw, prior_counts(db, farm.district, farm.crop))
+    decision = gate.decide(
+        topk,
+        farm_crop=farm.crop,
+        tier_of=lambda t: kb.targets.get(t, {}).get("tier"),
+        has_advisory=lambda t: t in kb.advisories,
+        cue_for=kb.cue_for,
+    )
+    return topk, decision
+
+
+def _decision_view(kb: KB, topk, decision, lang: str) -> dict:
+    """The part of a photo check's answer that is the model's and the gate's,
+    shared by a saved check and an example."""
+    return {
+        "is_stub": topk.is_stub,
+        "model_version": topk.model_version,
+        "heatmap": topk.heatmap,
+        "prior_bias": topk.prior_bias,
+        "gate": {
+            "outcome": decision.outcome,
+            "reason": decision.reason,
+            "confidence": round(decision.confidence, 4),
+            "threshold": decision.threshold,
+            "alternatives": [_pred_view(kb, p, lang) for p in decision.alternatives],
+        },
+        "message": msg(decision.reason, lang),
+    }
+
+
 def diagnose(
     db: Session, kb: KB, farm: Farm, image_bytes: bytes, lang: str, scenario: str | None = None,
     client_ref: str | None = None,
@@ -971,15 +1011,7 @@ def diagnose(
             "case": case_brief(db, case),
         }
 
-    raw = vision.classify(image_bytes, farm.crop, scenario)
-    topk = prior.apply_prior(raw, prior_counts(db, farm.district, farm.crop))
-    decision = gate.decide(
-        topk,
-        farm_crop=farm.crop,
-        tier_of=lambda t: kb.targets.get(t, {}).get("tier"),
-        has_advisory=lambda t: t in kb.advisories,
-        cue_for=kb.cue_for,
-    )
+    topk, decision = read_photo(db, kb, farm, image_bytes, scenario)
     diag = Diagnosis(
         problem_id=problem.id,
         image_path=image_path,
@@ -994,21 +1026,7 @@ def diagnose(
     db.add(diag)
     db.flush()
 
-    result = base | {
-        "diagnosis_id": diag.id,
-        "is_stub": topk.is_stub,
-        "model_version": topk.model_version,
-        "heatmap": topk.heatmap,
-        "prior_bias": topk.prior_bias,
-        "gate": {
-            "outcome": decision.outcome,
-            "reason": decision.reason,
-            "confidence": round(decision.confidence, 4),
-            "threshold": decision.threshold,
-            "alternatives": [_pred_view(kb, p, lang) for p in decision.alternatives],
-        },
-        "message": msg(decision.reason, lang),
-    }
+    result = base | {"diagnosis_id": diag.id} | _decision_view(kb, topk, decision, lang)
 
     if decision.outcome == "advise":
         top = decision.alternatives[0].target
@@ -1030,6 +1048,54 @@ def diagnose(
 
     db.commit()
     return result
+
+
+def example_result(db: Session, kb: KB, farm: Farm, image_bytes: bytes, image_url: str,
+                   lang: str) -> dict:
+    """What a photo check says about a held-out test photo on this field, kept
+    nowhere.
+
+    A shared demo field is read-only: every visitor is handed the same four, so
+    a visitor's photo check written onto one would be in front of the next
+    visitor, and a judge. But a demo that cannot show a diagnosis does not show
+    the app. So a sample photo goes through exactly the model, prior and gate a
+    farmer's photo does, and the answer is returned and forgotten: no problem,
+    no case, no follow-up, no file. The same shape as diagnose(), with no
+    problem_id, so nothing on the screen can act on it as if it were saved."""
+    base = {"problem_id": None, "image_url": image_url}
+    if not kb.crops[farm.crop]["photo_diagnosis"]:
+        return base | {
+            "is_stub": False, "model_version": "none",
+            "gate": {"outcome": "escalate", "reason": "CROP_NOT_SUPPORTED", "confidence": 0.0,
+                     "threshold": 0.0, "alternatives": []},
+            "message": msg("CROP_NOT_SUPPORTED", lang),
+        }
+    topk, decision = read_photo(db, kb, farm, image_bytes)
+    result = base | _decision_view(kb, topk, decision, lang)
+    if decision.outcome == "advise":
+        top = decision.alternatives[0].target
+        if gate.is_healthy(top):
+            result["healthy_note"] = advisory_engine.healthy_note(lang)
+        else:
+            result["advisory"] = advisory_engine.compose(kb, top, lang, farm.area_acres)
+    elif decision.outcome == "clarify":
+        cue = next(c for c in kb.cues if c["id"] == decision.cue_id)
+        result["clarify"] = _clarify_view(kb, cue, decision.alternatives[0].target, lang)
+    return result
+
+
+def example_answer(kb: KB, farm: Farm, cue_id: str, answer: str, lang: str) -> dict:
+    """The Doubt Doctor's answer on an example, kept nowhere: the same rule
+    answer_clarify() applies (app.engine.doubt), without the problem to record
+    it on. Raises ValueError for a question this crop does not have."""
+    cue = next((c for c in kb.cues if c["id"] == cue_id), None)
+    if cue is None or not any(kb.targets.get(t, {}).get("crop") == farm.crop for t in cue["pair"]):
+        raise ValueError(f"unknown cue {cue_id}")
+    resolved = doubt.resolve(cue, answer)
+    if resolved is None:
+        return {"problem_id": None, "outcome": "escalate", "message": msg("ANSWER_DID_NOT_DISCRIMINATE", lang)}
+    return {"problem_id": None, "outcome": "advise", "resolved_target": resolved,
+            "advisory": advisory_engine.compose(kb, resolved, lang, farm.area_acres)}
 
 
 def _clarify_view(kb: KB, cue: dict, top: str, lang: str) -> dict:
