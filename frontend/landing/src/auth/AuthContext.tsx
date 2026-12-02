@@ -3,6 +3,8 @@ import { api, ApiError, UNAUTHORIZED } from '../api/client'
 import type { Me } from '../api/types'
 import { clearCache } from '../lib/hooks'
 import { LANG_KEY } from '../lib/i18n'
+import { clearOutbox } from '../lib/outbox'
+import { forgetPush, pushEndpoint, pushFarm } from '../lib/push'
 
 interface AuthState {
   me: Me | null
@@ -44,6 +46,17 @@ function remember(me: Me | null) {
   } catch {
     /* private mode */
   }
+}
+
+/** What a phone keeps of an account outside the screen — notifications on the
+ *  lock screen, photographs waiting for signal — that the person now signing
+ *  in may not see. A family or village phone changes hands: the push belongs
+ *  to the browser, not to whoever is signed in, and a waiting photo is someone
+ *  else's field. `farms` are the fields that stay (none, on a log-out). */
+function leaveOnly(farms: number[]) {
+  const theirs = pushFarm()
+  if (theirs != null && !farms.includes(theirs)) void forgetPush()
+  void clearOutbox((q) => farms.includes(q.farmId)).catch(() => undefined)
 }
 
 function recalled(): Me | null {
@@ -124,6 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearCache()
     remember(m)
     demoTab(m.is_demo)
+    leaveOnly(m.farm_ids ?? [])
     try {
       // The farmer app reads these when it opens: their language, and their field
       // when they have exactly one (several: they pick).
@@ -154,7 +168,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setSignedOut(true)
     setMe(null)
-    await api.logout().catch(() => undefined)
+    // The push address is read on the phone and handed to the log-out itself,
+    // which drops it while the session can still prove the farm is theirs;
+    // the browser then stops listening whatever the server says.
+    const endpoint = await pushEndpoint()
+    void clearOutbox().catch(() => undefined)
+    await Promise.allSettled([api.logout(endpoint), forgetPush()])
   }, [])
 
   const update = useCallback((m: Me) => {

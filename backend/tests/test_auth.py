@@ -1165,6 +1165,33 @@ def test_a_stranger_cannot_silence_a_farmers_phone(client, mail):
         assert db.query(PushSubscription).count() == 0
 
 
+def test_logging_out_stops_this_phones_notifications_and_only_this_phones(client, mail):
+    """On a shared phone the next person must not see the last farmer's
+    verdicts on the lock screen. The phone hands its push address to the
+    log-out; a stranger's address handed in the same way is left alone."""
+    farmer_signup(client, mail)
+    farm_id = client.get("/api/auth/me").json()["farm_ids"][0]
+    keys = {"p256dh": "B" * 60, "auth": "a" * 16}
+    this_phone = "https://fcm.googleapis.com/fcm/send/this-phone"
+    other_phone = "https://fcm.googleapis.com/fcm/send/their-own-other-phone"
+    for endpoint in (this_phone, other_phone):
+        assert client.post(f"/api/farms/{farm_id}/push/subscribe",
+                           json={"endpoint": endpoint, "keys": keys}).status_code == 201
+
+    with TestClient(app) as stranger:
+        farmer_signup(stranger, mail, phone="9876500004", email="other3@example.com")
+        assert stranger.post("/api/auth/logout", json={"push_endpoint": this_phone}).status_code == 200
+    with SessionLocal() as db:
+        assert db.query(PushSubscription).count() == 2, "a stranger's log-out took someone else's phone"
+
+    assert client.post("/api/auth/logout", json={"push_endpoint": this_phone}).json() == {"signed_out": True}
+    with SessionLocal() as db:
+        left = [s.endpoint for s in db.query(PushSubscription).all()]
+    assert left == [other_phone]
+    # And logging out with no session and no body still just works.
+    assert client.post("/api/auth/logout").status_code == 200
+
+
 def test_spent_codes_and_finished_sessions_are_forgotten(client, mail):
     """Neither table was ever pruned. A challenge row holds the address its
     code was sent to — including for people who never finished signing up —

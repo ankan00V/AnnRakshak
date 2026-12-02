@@ -48,7 +48,7 @@ from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
 from app.limits import client_ip, limit
-from app.models import ExpertProfile, Farm, FarmerProfile, User
+from app.models import ExpertProfile, Farm, FarmerProfile, PushSubscription, User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -969,8 +969,28 @@ def erase_me(body: EraseIn, request: Request, response: Response, db: Session = 
     return {"erased": True, **removed}
 
 
+class LogoutIn(BaseModel):
+    # This browser's push address, if it has one. Sent by the phone that is
+    # logging out, so the farm's alerts stop reaching it.
+    push_endpoint: str | None = Field(default=None, max_length=2000)
+
+
 @router.post("/logout")
-def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+def logout(request: Request, response: Response, body: LogoutIn | None = None,
+           db: Session = Depends(get_db)):
+    """End this session, and the notifications this phone was getting for it.
+
+    A push subscription is the browser's, not the session's: before this, the
+    farmer who logged out of a shared phone went on having their verdicts and
+    pest alerts — the disease by name — shown on its lock screen to whoever
+    held it next. Only a subscription on a farm this account can open is
+    dropped: the address alone proves nothing about whose it is."""
+    me = auth.current_user(request, db)   # logging out never needs a session
+    if me is not None and body is not None and body.push_endpoint:
+        sub = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.push_endpoint))
+        farm = db.get(Farm, sub.farm_id) if sub is not None else None
+        if farm is not None and auth.can_open_farm(me, farm, db):
+            db.delete(sub)
     auth.end_session(db, request.cookies.get(auth.COOKIE), response)
     db.commit()
     return {"signed_out": True}

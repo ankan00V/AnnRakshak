@@ -174,7 +174,9 @@ export const api = {
   signupFarmer: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/farmer', json(body)),
   signupExpert: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/expert', json(body)),
   demoLogin: (role: Role) => req<Me>('/api/auth/demo', json({ role })),
-  logout: () => req<{ signed_out: boolean }>('/api/auth/logout', { method: 'POST' }),
+  /** `pushEndpoint`: this browser's notifications, dropped with the session. */
+  logout: (pushEndpoint?: string | null) =>
+    req<{ signed_out: boolean }>('/api/auth/logout', json({ push_endpoint: pushEndpoint ?? null })),
 
   /** Everything this account holds, as a PDF in the farmer's own language.
    *  A browser download, not a fetch: the server renders it, names it and the
