@@ -337,6 +337,14 @@ OTP_DIGITS = 6
 OTP_TTL_MINUTES = 5
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_SECONDS = 30
+OTP_WRONG_PER_DAY = 15
+"""Wrong codes one number or email may take in OTP_LOCK_HOURS, across every
+code sent to it. Five tries a code and five codes a quarter hour was 2,400
+guesses a day against one officer's account, every day, which over a few
+weeks is a real chance of walking in. Past this many, no code is sent to or
+checked for that destination until the oldest wrong one is a day old, and the
+account's owner is told by email."""
+OTP_LOCK_HOURS = 24
 SESSION_HOURS = 24
 
 #: How long a demo session lives on the server. A demo is somebody looking
@@ -350,13 +358,15 @@ SINGLE_SESSION = True
 browser at a time. Demo accounts are exempt: judges share them."""
 COOKIE_SECURE = _flag("ANNRAKSHAK_COOKIE_SECURE", PROD)  # on behind HTTPS
 
-SPENT_CODE_DAYS = int(os.environ.get("ANNRAKSHAK_SPENT_CODE_DAYS") or 1)
+SPENT_CODE_DAYS = max(1, int(os.environ.get("ANNRAKSHAK_SPENT_CODE_DAYS") or 1))
 """How long a used or expired one-time code is kept before the row goes.
 
 A challenge row holds the address the code was sent to — of anyone who ever
 asked for one, including people who never finished signing up. The code is good
 for five minutes, so nothing needs the row a day later, and a table that only
-ever grows is both a bill and a list of everybody's phone number."""
+ever grows is both a bill and a list of everybody's phone number. Never less
+than a day: the day's wrong codes (OTP_WRONG_PER_DAY) are counted from these
+rows."""
 
 DEAD_SESSION_DAYS = int(os.environ.get("ANNRAKSHAK_DEAD_SESSION_DAYS") or 30)
 """How long a finished session is kept after it expired or was revoked — long

@@ -88,15 +88,12 @@ MESSAGES = {
     "phone_taken": {"en": "This mobile number is already registered. Please log in.",
                     "hi": "यह मोबाइल नंबर पहले से पंजीकृत है। कृपया लॉग इन करें।",
                     "mr": "हा मोबाइल नंबर आधीच नोंदणीकृत आहे. कृपया लॉग इन करा."},
-    "no_account": {"en": "No account with this mobile number or email yet. Please sign up.",
-                   "hi": "इस मोबाइल नंबर या ईमेल से कोई खाता नहीं है। कृपया साइन अप करें।",
-                   "mr": "या मोबाइल नंबर किंवा ईमेलने कोणतेही खाते नाही. कृपया साइन अप करा."},
-    "is_farmer": {"en": "This account is registered as a farmer. Choose Farmer above.",
-                  "hi": "यह खाता किसान के रूप में पंजीकृत है। ऊपर किसान चुनें।",
-                  "mr": "हे खाते शेतकरी म्हणून नोंदणीकृत आहे. वर शेतकरी निवडा."},
-    "is_expert": {"en": "This account is registered as an expert. Choose Expert / Officer above.",
-                  "hi": "यह खाता विशेषज्ञ के रूप में पंजीकृत है। ऊपर विशेषज्ञ / अधिकारी चुनें।",
-                  "mr": "हे खाते तज्ज्ञ म्हणून नोंदणीकृत आहे. वर तज्ज्ञ / अधिकारी निवडा."},
+    "no_account": {"en": "No account of this kind with this mobile number or email. Check it, choose "
+                         "the other option above (Farmer or Officer), or sign up.",
+                   "hi": "इस मोबाइल नंबर या ईमेल से इस तरह का कोई खाता नहीं है। नंबर जाँचें, ऊपर दूसरा "
+                         "विकल्प (किसान या अधिकारी) चुनें, या साइन अप करें।",
+                   "mr": "या मोबाइल नंबर किंवा ईमेलने या प्रकारचे खाते नाही. नंबर तपासा, वर दुसरा "
+                         "पर्याय (शेतकरी किंवा अधिकारी) निवडा, किंवा साइन अप करा."},
     "no_email": {"en": "This account has no email to send the code to. Call the Kisan Call Centre, 1800-180-1551.",
                  "hi": "इस खाते में कोड भेजने के लिए ईमेल नहीं है। किसान कॉल सेंटर 1800-180-1551 पर फ़ोन करें।",
                  "mr": "या खात्यात कोड पाठवण्यासाठी ईमेल नाही. किसान कॉल सेंटर 1800-180-1551 वर फोन करा."},
@@ -369,10 +366,12 @@ def request_otp(body: OtpIn, request: Request, response: Response, db: Session =
     else:
         identifier = body.identifier or ""
         user = _lookup(db, identifier, lang)
-        if user is None:
+        # One answer for "nobody" and "somebody of the other kind". Naming the
+        # role told anyone with a phone book which numbers belong to district
+        # officers; the person who simply tapped the wrong tab is told to try
+        # the other one, which is all they needed.
+        if user is None or user.role != body.role:
             raise HTTPException(404, _say("no_account", lang))
-        if user.role != body.role:
-            raise HTTPException(409, _say(f"is_{user.role}", lang))
         if "@" not in identifier and user.role == "farmer" and user.phone and sms.enabled("otp"):
             routes.append(("sms", user.phone))
         if user.email:

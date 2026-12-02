@@ -15,7 +15,9 @@ from sqlalchemy import select
 from app.db import SessionLocal
 from app.main import app
 from app.models import Case, ExpertProfile, Farm, Problem, User
-from tests.test_auth import (_expert, client, expert_signup, farmer_signup, mail)  # noqa: F401  (fixtures)
+from app import config
+from tests.test_auth import (_expert, client, code_of, expert_signup, farmer_signup, login,  # noqa: F401
+                             mail)  # fixtures
 
 SOWN = date.today() - timedelta(days=40)
 
@@ -147,3 +149,132 @@ def test_a_demo_already_written_on_is_put_back(client):
         db.commit()
     me = client.post("/api/auth/demo", json={"role": "farmer"}).json()
     assert me["name"] == "Demo farmer" and me["pending_email"] is None
+
+
+# --------------------------------------------------------------------------
+# F11: behind the proxy, the caller is read from the right of the header
+# --------------------------------------------------------------------------
+
+def _request(xff: str | None, peer="172.18.0.1"):
+    from starlette.requests import Request
+
+    headers = [(b"x-forwarded-for", xff.encode())] if xff is not None else []
+    return Request({"type": "http", "method": "GET", "path": "/", "headers": headers, "client": (peer, 5000),
+                    "query_string": b""})
+
+
+def test_with_no_proxy_the_header_is_ignored(monkeypatch):
+    from app import limits
+
+    monkeypatch.setattr(config, "TRUST_PROXY", 0)
+    assert limits.client_ip(_request("1.2.3.4")) == "172.18.0.1"
+
+
+def test_behind_one_proxy_the_address_it_wrote_is_believed_not_the_callers(monkeypatch):
+    """The leftmost entry is whatever the caller typed; the proxy appends the
+    address it really saw to the right. Reading the left gave anyone a fresh
+    identity, and a fresh allowance of sign-in codes, on every request."""
+    from app import limits
+
+    monkeypatch.setattr(config, "TRUST_PROXY", 1)
+    assert limits.client_ip(_request("1.2.3.4, 10.0.0.9")) == "10.0.0.9"
+    assert limits.client_ip(_request("9.9.9.9, 8.8.8.8, 10.0.0.9")) == "10.0.0.9"
+    assert limits.client_ip(_request("10.0.0.9")) == "10.0.0.9"
+    # A proxy that wrote nothing leaves the peer, never a guess.
+    assert limits.client_ip(_request(None)) == "172.18.0.1"
+
+
+def test_two_proxies_count_two_hops_in(monkeypatch):
+    from app import limits
+
+    monkeypatch.setattr(config, "TRUST_PROXY", 2)
+    assert limits.client_ip(_request("6.6.6.6, 10.0.0.9, 192.168.1.5")) == "10.0.0.9"
+
+
+def test_a_signed_in_caller_is_counted_as_themselves(client, mail):
+    """A village on one mobile network shares an address; a limit for one
+    person is kept per account wherever the account is known."""
+    from app import limits
+
+    uid = _expert(client, mail, verified=True)
+    req = _request(None)
+    with SessionLocal() as db:
+        req.state.ar_user = db.get(User, uid)
+    assert limits.caller(req) == f"user:{uid}"
+    assert limits.caller(_request(None)) == "ip:172.18.0.1"
+
+
+# --------------------------------------------------------------------------
+# F57: translation is a paid call and is counted like one
+# --------------------------------------------------------------------------
+
+def test_translation_is_rate_limited_per_account(client, mail, monkeypatch):
+    from app import cache, voice
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(voice, "translate", lambda text, source, target: text.upper())
+    _expert(client, mail, verified=True)
+    body = {"text": "pani", "source": "mr", "target": "en"}
+    for _ in range(voice.TRANSLATE_PER_MINUTE):
+        assert client.post("/api/voice/translate", json=body).status_code == 200
+    assert client.post("/api/voice/translate", json=body).status_code == 429
+
+
+# --------------------------------------------------------------------------
+# F170: wrong codes are counted across codes, for a day
+# --------------------------------------------------------------------------
+
+def _wrong_tries(client, mail, identifier: str, n: int) -> list:
+    """Type `n` wrong codes at the login for `identifier`, a fresh code each
+    time one runs out of tries, as somebody working through guesses would."""
+    out, cid, left, wrong = [], None, 0, ""
+    for _ in range(n):
+        if left == 0:
+            r = client.post("/api/auth/otp", json={"role": "expert", "purpose": "login",
+                                                   "identifier": identifier})
+            if r.status_code != 200:
+                return [*out, r]
+            cid, left = r.json()["challenge_id"], config.OTP_MAX_ATTEMPTS
+            wrong = "000000" if code_of(mail) != "000000" else "111111"
+        out.append(client.post("/api/auth/login", json={"challenge_id": cid, "code": wrong, "role": "expert"}))
+        left -= 1
+    return out
+
+
+def test_a_days_wrong_codes_pause_sign_in_and_tell_the_owner(client, mail):
+    """Five tries a code and five codes a quarter hour was 2,400 guesses a day
+    at one officer's account, every day. Now a day holds fifteen."""
+    from app.models import OtpChallenge
+
+    _expert(client, mail, verified=True, email="officer@kvk.org.in")
+    client.post("/api/auth/logout")
+    tries = _wrong_tries(client, mail, "officer@kvk.org.in", config.OTP_WRONG_PER_DAY)
+    assert len(tries) == config.OTP_WRONG_PER_DAY
+    assert all(r.status_code == 400 for r in tries[:-1])
+    assert tries[-1].status_code == 429 and "paused" in tries[-1].json()["detail"]
+    alarm = [m for m in mail if m["to"] == "officer@kvk.org.in" and "trying to sign in" in m["subject"]]
+    assert len(alarm) == 1
+    # No new code is sent while paused, and the pause says how long.
+    sent = len(mail)
+    r = client.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": "officer@kvk.org.in"})
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0 and len(mail) == sent
+    # A day after the first wrong code, the door opens again.
+    with SessionLocal() as db:
+        for ch in db.scalars(select(OtpChallenge)):
+            ch.created_at -= timedelta(hours=config.OTP_LOCK_HOURS + 1)
+            ch.expires_at -= timedelta(hours=config.OTP_LOCK_HOURS + 1)
+        db.commit()
+    assert login(client, mail, "officer@kvk.org.in", role="expert").status_code == 200
+
+
+def test_a_code_already_sent_is_not_taken_once_paused(client, mail):
+    """The right code in hand does not get round the pause: the guesser may be
+    holding one of their own."""
+    _expert(client, mail, verified=True, email="officer@kvk.org.in")
+    client.post("/api/auth/logout")
+    _wrong_tries(client, mail, "officer@kvk.org.in", config.OTP_WRONG_PER_DAY - 1)
+    r = client.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": "officer@kvk.org.in"})
+    good = {"challenge_id": r.json()["challenge_id"], "code": code_of(mail), "role": "expert"}
+    wrong = "000000" if good["code"] != "000000" else "111111"
+    assert client.post("/api/auth/login", json=good | {"code": wrong}).status_code == 429
+    assert client.post("/api/auth/login", json=good).status_code == 429

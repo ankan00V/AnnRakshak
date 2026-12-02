@@ -6,7 +6,8 @@ the expert console and the officials' dashboard, and may open any farm a case
 comes from. Both sign in with their mobile number or email.
 
 One-time codes: 6 digits, kept only as a salted SHA-256, 5 minutes, 5 tries,
-a 30-second wait between sends, rate limited per destination and per IP.
+a 30-second wait between sends, rate limited per destination and per IP, and
+no more than 15 wrong tries a day for one destination across all its codes.
 Where a code goes is decided in routers/auth.py: a farmer's mobile number gets
 it by SMS when a provider is configured (app/sms.py), and everything else — an
 email address, an officer, or SMS that is off or failed — gets it by email.
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import re
 import secrets
 from datetime import datetime, timedelta
@@ -31,7 +33,7 @@ from starlette.requests import HTTPConnection
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app import config
+from app import config, mailer
 from app.kb import tr
 from app.db import get_db
 from app.models import Alert, Farm, FollowUp, OtpChallenge, Problem, User, UserSession
@@ -74,6 +76,27 @@ MESSAGES = {
                    "mr": "खूप वेळा चुकीचा कोड टाकला. नवीन कोड मागा."},
     "otp_wrong": {"en": "Wrong code. {left} tries left.", "hi": "गलत कोड। {left} कोशिश बाकी।",
                   "mr": "चुकीचा कोड. {left} प्रयत्न बाकी."},
+    "otp_paused": {"en": "Too many wrong codes were typed for this number or email, so sign-in for it is "
+                         "paused. Please try again in about {h} hours.",
+                   "hi": "इस नंबर या ईमेल के लिए बहुत बार गलत कोड डाला गया, इसलिए इसका साइन इन रोका गया है। "
+                         "लगभग {h} घंटे बाद फिर कोशिश करें।",
+                   "mr": "या नंबर किंवा ईमेलसाठी खूप वेळा चुकीचा कोड टाकला गेला, म्हणून याचे साइन इन थांबवले "
+                         "आहे. सुमारे {h} तासांनी पुन्हा प्रयत्न करा."},
+    "otp_alarm_subject": {"en": "Someone is trying to sign in to your AnnRakshak account",
+                          "hi": "कोई आपके AnnRakshak खाते में साइन इन करने की कोशिश कर रहा है",
+                          "mr": "कोणीतरी तुमच्या AnnRakshak खात्यात साइन इन करण्याचा प्रयत्न करत आहे"},
+    "otp_alarm_text": {"en": "{n} wrong sign-in codes were typed for your account in the last day, so codes "
+                             "for it are paused for up to {h} hours. Nobody got in. If this was you, wait "
+                             "and try again. If it was not, you need do nothing; if it keeps happening, "
+                             "tell your district agriculture office.",
+                       "hi": "पिछले एक दिन में आपके खाते के लिए {n} बार गलत साइन-इन कोड डाला गया, इसलिए "
+                             "इसके कोड {h} घंटे तक रोके गए हैं। कोई अंदर नहीं आया। अगर यह आप थे, तो रुककर "
+                             "फिर कोशिश करें। अगर नहीं, तो आपको कुछ नहीं करना है; बार-बार हो तो अपने जिला कृषि "
+                             "कार्यालय को बताएँ।",
+                       "mr": "गेल्या एका दिवसात तुमच्या खात्यासाठी {n} वेळा चुकीचा साइन-इन कोड टाकला गेला, "
+                             "म्हणून त्याचे कोड {h} तासांपर्यंत थांबवले आहेत. कोणीही आत आले नाही. हे तुम्ही "
+                             "असाल तर थांबून पुन्हा प्रयत्न करा. नसाल तर तुम्हाला काहीही करायचे नाही; पुन्हा "
+                             "पुन्हा होत असेल तर तुमच्या जिल्हा कृषी कार्यालयाला कळवा."},
 }
 
 
@@ -175,8 +198,54 @@ def hold_otp(ch: OtpChallenge, response: Response, holder: str | None) -> None:
                         max_age=config.OTP_TTL_MINUTES * 60)
 
 
+def _wrong_codes(db: Session, dest: str) -> tuple[int, datetime | None]:
+    """Wrong codes typed for `dest` in the last OTP_LOCK_HOURS, across every
+    code sent there, and when the oldest code with a wrong try was asked for.
+
+    Counted from the challenge rows themselves, which already hold the tries:
+    a try that let the person in is the one right answer, every other is
+    wrong. Nothing new is stored, so nothing new has to be forgotten."""
+    since = now() - timedelta(hours=config.OTP_LOCK_HOURS)
+    rows = db.execute(select(OtpChallenge.attempts, OtpChallenge.consumed_at, OtpChallenge.created_at)
+                      .where(OtpChallenge.destination == dest, OtpChallenge.created_at >= since)).all()
+    wrong = [(tries - (1 if used else 0), at) for tries, used, at in rows]
+    return sum(n for n, _ in wrong), min((at for n, at in wrong if n > 0), default=None)
+
+
+def _paused_hours(db: Session, dest: str) -> int:
+    """Hours until `dest` may be sent or checked a code again; 0 when it may now."""
+    wrong, oldest = _wrong_codes(db, dest)
+    if wrong < config.OTP_WRONG_PER_DAY or oldest is None:
+        return 0
+    left = (oldest + timedelta(hours=config.OTP_LOCK_HOURS) - now()).total_seconds()
+    return max(1, -(-int(left) // 3600))
+
+
+def _refuse_if_paused(db: Session, dest: str, lang: str) -> None:
+    hours = _paused_hours(db, dest)
+    if hours:
+        raise AuthError(429, say("otp_paused", lang, h=hours), headers={"Retry-After": str(hours * 3600)})
+
+
+def _warn_owner(db: Session, dest: str, wrong: int) -> None:
+    """Tell the person whose account is being guessed at, once, by email.
+
+    The pause also keeps the real owner out for a while, so they deserve to
+    know why — and an officer whose account is being worked at deserves to
+    know that too. Only an address already on an account is written to: a
+    stranger's sign-up attempt reaches nobody."""
+    user = db.scalar(select(User).where(or_(User.email == dest, User.phone == dest)))
+    if user is None or not user.email:
+        return
+    lang = user.lang or "en"
+    hours = config.OTP_LOCK_HOURS
+    text = say("otp_alarm_text", lang, n=wrong, h=hours)
+    mailer.send(user.email, say("otp_alarm_subject", lang), text, f"<p>{html.escape(text)}</p>")
+
+
 def issue_otp(db: Session, *, channel: str, dest: str, purpose: str, role: str,
               lang: str = "en") -> tuple[OtpChallenge, str]:
+    _refuse_if_paused(db, dest, lang)
     last = db.scalar(select(OtpChallenge).where(OtpChallenge.destination == dest)
                      .order_by(OtpChallenge.id.desc()).limit(1))
     if last and (now() - last.created_at).total_seconds() < config.OTP_RESEND_SECONDS:
@@ -202,10 +271,15 @@ def check_otp(db: Session, public_id: str, code: str, *, purpose: str, lang: str
         raise AuthError(400, say("otp_expired", lang))
     if ch.attempts >= config.OTP_MAX_ATTEMPTS:
         raise AuthError(429, say("otp_locked", lang))
+    _refuse_if_paused(db, ch.destination, lang)
     ch.attempts += 1
     ok = hmac.compare_digest(ch.code_hash, _hash(ch.salt, (code or "").strip()))
     if not ok:
         db.commit()  # the failed attempt counts even though we raise
+        wrong, _ = _wrong_codes(db, ch.destination)
+        if wrong == config.OTP_WRONG_PER_DAY:
+            _warn_owner(db, ch.destination, wrong)  # the try that started the pause, and only that one
+            raise AuthError(429, say("otp_paused", lang, h=config.OTP_LOCK_HOURS))
         left = config.OTP_MAX_ATTEMPTS - ch.attempts
         raise AuthError(400, say("otp_wrong", lang, left=left) if left else say("otp_locked", lang))
     ch.consumed_at = now()

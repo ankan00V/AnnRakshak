@@ -180,10 +180,13 @@ def test_login_by_phone_or_email_sends_the_code_to_email(client, mail):
 
 def test_login_errors_are_clear(client, mail):
     assert expert_signup(client, mail).status_code == 201
+    # An officer's address typed on the farmer tab gets the same answer as a
+    # number nobody holds: the role is not told to whoever asks (F173).
     r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "dr.kale@kvk.org.in"})
-    assert r.status_code == 409 and "expert" in r.json()["detail"]
+    wrong_tab = r.json()["detail"]
+    assert r.status_code == 404 and "expert" not in wrong_tab.lower() and "Officer" in wrong_tab
     r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "9999999999"})
-    assert r.status_code == 404
+    assert r.status_code == 404 and r.json()["detail"] == wrong_tab
     r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "12345"})
     assert r.status_code == 422
 
