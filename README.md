@@ -262,9 +262,14 @@ deployed one — a photo that is not a crop withdraws its case, one still needin
 an expert keeps its place with a current reason, and a model that is now
 confident changes nothing by itself. Dry run unless asked otherwise.
 
-**Behind a proxy.** Set `ANNRAKSHAK_TRUST_PROXY=on` only when something in front
-really does set `X-Forwarded-For`; otherwise that header is whatever the caller
-typed and every per-IP limit counts a fiction.
+**Behind a proxy.** Set `ANNRAKSHAK_TRUST_PROXY` to the number of proxies in
+front that append to `X-Forwarded-For` (`1` for the usual TLS proxy, `0` for
+none; production refuses to start until it is set). The caller is read that many
+hops in from the right of the header, because the left is whatever the caller
+typed. Left at 0 behind a proxy, every request seems to come from the proxy and
+one caller's sign-in codes use up everyone's. The proxy must append to the
+header (nginx `$proxy_add_x_forwarded_for`) or replace it, never pass it along
+untouched.
 
 ## Data
 

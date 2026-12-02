@@ -17,12 +17,14 @@ services:
       ANNRAKSHAK_ENV: production
       ANNRAKSHAK_DB_URL: postgresql+psycopg://annrakshak:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/annrakshak
       REDIS_URL: redis://cache:6379/0
-      # ANNRAKSHAK_TRUST_PROXY stays off here. This file publishes the API
-      # straight onto the host, so X-Forwarded-For is whatever the caller
-      # typed, and believing it would hand anyone a fresh identity for every
-      # per-IP limit — including the one on sign-in codes. Turn it on only
-      # once something in front really does set it, and stop publishing 8010
-      # when you do.
+      # One proxy in front: the TLS proxy on this host that 8010 is published
+      # to (below, on the loopback only, so nothing else can reach it). The
+      # caller is read from the right of X-Forwarded-For, one hop in, which is
+      # the address that proxy saw; whatever a caller writes to the left is
+      # ignored. Set it to 0 if you publish 8010 to the world without a proxy,
+      # or every request seems to come from the proxy and one stranger asking
+      # for codes uses up the whole state's allowance.
+      ANNRAKSHAK_TRUST_PROXY: "1"
     volumes:
       # The trained model, read-only: weights change on their own schedule and
       # do not belong in the image.

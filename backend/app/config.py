@@ -53,10 +53,26 @@ service into an HTTP client for whoever asks — including at addresses only thi
 machine can reach. A leading dot matches any host under that domain. Set
 ANNRAKSHAK_PUSH_HOSTS to add a self-hosted push service."""
 
-TRUST_PROXY = _flag("ANNRAKSHAK_TRUST_PROXY", False)
-"""Whether X-Forwarded-For may be believed. On behind a load balancer or
-reverse proxy that sets it; off otherwise, because a client can send that
-header itself and a per-IP limit that believes it is no limit at all."""
+def _hops(name: str) -> int:
+    """How many proxies stand in front of this process: a count, or on/off for one."""
+    raw = (os.environ.get(name) or "").strip().lower()
+    if raw.isdigit():
+        return int(raw)
+    return 1 if raw in ("on", "true", "yes") else 0
+
+
+TRUST_PROXY = _hops("ANNRAKSHAK_TRUST_PROXY")
+"""How many proxies in front of this process set X-Forwarded-For: 0 for none,
+1 for the usual TLS proxy on the same host ("on" means 1).
+
+Each proxy appends the address it saw to the right of that header, and a
+client can write anything it likes to the left. So the caller is read from
+the right, this many hops in — never from the left, which is whoever the
+caller said they were. Left at 0 behind a proxy, every request seems to come
+from the proxy, and one stranger asking for twenty codes locks the whole
+state out of sign-in."""
+TRUST_PROXY_SET = os.environ.get("ANNRAKSHAK_TRUST_PROXY") is not None
+"""Whether the operator said anything at all; production must (start_checks)."""
 
 PUBLIC_DOCS = _flag("ANNRAKSHAK_PUBLIC_DOCS", not PROD)
 """/docs and /openapi.json. On for a laptop and for a judge reading the API;
@@ -505,6 +521,18 @@ def start_checks() -> list[str]:
                         "will not reach anyone")
     if EMAIL_BACKEND == "outbox":
         problems.append("EMAIL_BACKEND is 'outbox': sign-in codes are written to a file, not sent")
+    if not AUTH_ENFORCE:
+        # Kept only so the oldest flow tests can run without signing in. In
+        # front of farmers it opens every farm, case and photograph to anyone.
+        problems.append("ANNRAKSHAK_AUTH is off: every farm, case and photograph is open to anyone "
+                        "without signing in")
+    if not TRUST_PROXY_SET:
+        # Production runs behind a TLS proxy (the camera needs HTTPS). Not
+        # saying how many proxies there are leaves every per-IP limit counting
+        # the proxy, so one caller's sign-in codes use up everyone's.
+        problems.append("ANNRAKSHAK_TRUST_PROXY is not set: say how many proxies stand in front "
+                        "(1 for the usual TLS proxy, 0 for none), or every per-IP limit counts "
+                        "the whole state as one caller")
     if TURNSTILE_SECRET in TURNSTILE_TEST_SECRETS:
         # The quiet one. Leaving the box off is a decision somebody made;
         # leaving Cloudflare's test secret in place looks exactly like having

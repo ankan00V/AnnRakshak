@@ -18,7 +18,7 @@ from app import auth, krishi
 from app.db import get_db
 from app.i18n import TEXT_LANGS
 from app.kb import KB, get_kb
-from app.limits import client_ip, limit
+from app.limits import caller, limit
 from app.models import Farm
 
 router = APIRouter(prefix="/api/krishi", tags=["krishi"])
@@ -54,9 +54,11 @@ class AskIn(BaseModel):
 @router.post("/ask")
 def ask(body: AskIn, request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     # Open on purpose: a farmer may ask before they hand over a phone number.
-    # Sixty a minute from one address was not that farmer, it was a bill.
-    limit(f"krishi:{client_ip(request)}", 15, 60)
+    # Sixty a minute from one address was not that farmer, it was a bill. A
+    # signed-in farmer is counted as themselves, since a whole village on one
+    # mobile network shares an address; a visitor by the address.
     user = auth.current_user(request, db)
+    limit(f"krishi:{caller(request)}", 15 if user is not None else 30, 60)
     if user is not None and user.is_demo:
         if not krishi.demo_allows(body.text, body.topic, body.screen):
             return krishi.demo_reply(user, body.text, _lang(body.lang))

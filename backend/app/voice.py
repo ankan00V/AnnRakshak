@@ -43,6 +43,11 @@ from app.config import (
 TTS_CACHE = DATA_DIR / "tts"
 MAX_TTS_CHARS = 2400  # REST limit is 2,500
 PAID_TTS_PER_MINUTE = 120  # cached audio is free and not counted
+PAID_TRANSLATE_PER_MINUTE = 120
+"""Platform-wide cap on paid (Sarvam) translation, whoever asks for it."""
+TRANSLATE_PER_MINUTE = 30
+"""One account's translations a minute: an officer reading a farmer's note,
+not a script running the key pool dry."""
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
@@ -180,6 +185,9 @@ def stt(audio: bytes, filename: str, lang: str | None) -> dict:
 
 
 def _sarvam_translate(text: str, source: str, target: str) -> str:
+    from app.limits import limit  # noqa: PLC0415
+
+    limit("sarvam:translate:paid", PAID_TRANSLATE_PER_MINUTE, 60)  # the paid pool is everybody's
     resp = pool.call(lambda c: c.text.translate(
         input=text[:1900], source_language_code=SARVAM_LANG[source],
         target_language_code=SARVAM_LANG[target], model=SARVAM_TRANSLATE_MODEL, mode="formal",
@@ -215,9 +223,9 @@ def voice_status():
 
 @router.post("/tts", dependencies=[Depends(require_user)])
 def tts_endpoint(body: TTSIn, request: Request):
-    from app.limits import client_ip, limit  # noqa: PLC0415
+    from app.limits import caller, limit  # noqa: PLC0415
 
-    limit(f"tts:{client_ip(request)}", 90, 60)
+    limit(f"tts:{caller(request)}", 90, 60)
     try:
         return Response(tts(body.text, body.lang), media_type="audio/wav")
     except VoiceUnavailable as exc:
@@ -228,9 +236,9 @@ def tts_endpoint(body: TTSIn, request: Request):
 
 @router.post("/stt", dependencies=[Depends(require_user)])
 async def stt_endpoint(request: Request, audio: UploadFile = File(...), lang: str | None = Form(None)):
-    from app.limits import client_ip, limit  # noqa: PLC0415
+    from app.limits import caller, limit  # noqa: PLC0415
 
-    limit(f"stt:{client_ip(request)}", 30, 60)
+    limit(f"stt:{caller(request)}", 30, 60)
     data = await audio.read()
     if not data:
         raise HTTPException(422, "empty audio")
@@ -251,7 +259,12 @@ class TranslateIn(BaseModel):
 
 
 @router.post("/translate", dependencies=[Depends(require_user)])
-def translate_endpoint(body: TranslateIn):
+def translate_endpoint(body: TranslateIn, request: Request):
+    """A paid call like speech, so counted like speech: the one-tap demo
+    account could otherwise loop it and leave farmers with no translation."""
+    from app.limits import caller, limit  # noqa: PLC0415
+
+    limit(f"translate:{caller(request)}", TRANSLATE_PER_MINUTE, 60)
     try:
         return {"text": translate(body.text, body.source, body.target)}
     except VoiceUnavailable as exc:

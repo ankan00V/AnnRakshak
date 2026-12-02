@@ -47,7 +47,7 @@ from app import auth, config, erasure, geo, mailer, notify, report, services, sm
 from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
-from app.limits import client_ip, limit
+from app.limits import caller, client_ip, limit
 from app.models import ExpertProfile, Farm, FarmerProfile, User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -300,7 +300,8 @@ def check_identifiers(body: CheckIn, request: Request, db: Session = Depends(get
     no longer on screen. It tells no one anything that asking for a code does
     not already tell them.
     """
-    limit(f"check:ip:{client_ip(request)}", 40, 900)
+    # Per address, and generous: farmers on one mobile network share one.
+    limit(f"check:ip:{client_ip(request)}", 60, 900)
     lang = body.lang if body.lang in LANGS else "en"
     field = _taken(db, _optional_email(body.email, lang), _phone(body.phone, lang))
     return {"free": field is None, "field": field,
@@ -342,7 +343,10 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
 
 @router.post("/otp")
 def request_otp(body: OtpIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    limit(f"otp:ip:{client_ip(request)}", 20, 900)
+    # The guard that matters is per destination (_send_code), with the widget
+    # and the daily wrong-code count behind it. This one only stops a single
+    # address spraying codes, and is set for a mobile network's shared address.
+    limit(f"otp:ip:{client_ip(request)}", 60, 900)
     lang = body.lang if body.lang in LANGS else "en"
     # Both sign-up and login start here, so one check covers both screens.
     passed, why = turnstile.verify(body.turnstile_token, client_ip(request))
@@ -819,8 +823,8 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
 
     Only the fields actually sent are touched, so a screen may save one line
     without having to send the whole profile back."""
-    limit(f"profile:{client_ip(request)}", max_hits=30, window_s=60)
     user = auth.current_user(request, db)
+    limit(f"profile:{caller(request)}", max_hits=30, window_s=60)
     if user is None:
         raise HTTPException(401, "not signed in")
     sent = body.model_dump(exclude_unset=True)

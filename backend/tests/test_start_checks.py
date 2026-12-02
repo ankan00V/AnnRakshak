@@ -24,6 +24,8 @@ def safe(monkeypatch):
     monkeypatch.setattr(config, "PUBLIC_APP_URL", "https://annrakshak.in")
     monkeypatch.setattr(config, "EMAIL_BACKEND", "ses")
     monkeypatch.setattr(config, "TURNSTILE_SECRET", "0xAREALSECRETFROMCLOUDFLARE")
+    monkeypatch.setattr(config, "AUTH_ENFORCE", True)
+    monkeypatch.setattr(config, "TRUST_PROXY_SET", True)
     return monkeypatch
 
 
@@ -38,6 +40,12 @@ def test_a_sound_configuration_has_nothing_to_say(safe):
     ("DB_URL", "sqlite:///./annrakshak.db", "SQLite"),
     ("PUBLIC_APP_URL", "http://localhost:5173", "PUBLIC_URL"),
     ("EMAIL_BACKEND", "outbox", "EMAIL_BACKEND"),
+    # The switch the oldest tests use to skip signing in: in front of farmers
+    # it opens every farm, case and photograph to anyone (F52).
+    ("AUTH_ENFORCE", False, "ANNRAKSHAK_AUTH"),
+    # Behind the TLS proxy production needs, an unset count makes every
+    # per-IP limit one bucket for the whole state (F11).
+    ("TRUST_PROXY_SET", False, "TRUST_PROXY"),
 ])
 def test_each_setting_is_caught_on_its_own(safe, attr, value, expect):
     safe.setattr(config, attr, value)
