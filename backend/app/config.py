@@ -69,6 +69,10 @@ from the right, is the caller; anything to its left the caller could have
 typed. Off (0) without a proxy, because then the whole header is the caller's."""
 TRUST_PROXY = PROXY_HOPS > 0
 
+LOG_FORMAT = (os.environ.get("ANNRAKSHAK_LOG_FORMAT") or ("json" if PROD else "text")).strip().lower()
+"""json on a server, one object per line with a request id (app/logs.py);
+text on a laptop, where a person reads them as they scroll past."""
+
 PUBLIC_DOCS = _flag("ANNRAKSHAK_PUBLIC_DOCS", not PROD)
 """/docs and /openapi.json. On for a laptop and for a judge reading the API;
 off in production, where the schema of an authenticated API is not public

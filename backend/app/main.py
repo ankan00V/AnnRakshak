@@ -28,16 +28,13 @@ from app.models import Diagnosis, Farm, Problem
 from app.engine import vision
 from app.kb import get_kb
 from app import voice
-from app import cache, mosdac, notify, runtime, watch
+from app import cache, logs, mosdac, notify, runtime, watch
 from app import krishi as krishi_kb
 from app.routers import auth, darpan, expert, farmer, geo, krishi, live, officials, weather
 from app.routers import sms as sms_replies
 
 
-logging.basicConfig(
-    level=os.environ.get("ANNRAKSHAK_LOG_LEVEL", "INFO").upper(),
-    format="%(asctime)s %(levelname)-8s %(name)s  %(message)s",
-)
+logs.configure(config.LOG_FORMAT, os.environ.get("ANNRAKSHAK_LOG_LEVEL", "INFO"))
 log = logging.getLogger("annrakshak")
 
 
@@ -163,6 +160,9 @@ class SelectiveGZip(GZipMiddleware):
 # compresslevel 6: nearly all of level 9's saving for a fraction of the CPU,
 # which matters on the one small container this runs on.
 app.add_middleware(SelectiveGZip, minimum_size=1024, compresslevel=6)
+# Outermost, so the time it logs is the whole of what the caller waited for
+# and every line written while serving carries the request's id.
+app.add_middleware(logs.RequestLog)
 
 
 @app.exception_handler(Exception)
