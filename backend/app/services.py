@@ -1466,6 +1466,46 @@ def propagate(db: Session, kb: KB, origin: Farm, target: str, case_id: int, toda
 # --------------------------------------------------------------------------
 
 REISSUE_AFTER_DAYS = {"weather": 3, "weather+phenology": 3, "phenology": 7, "trap": 1}
+SPELL_MEMORY_DAYS = 14
+"""How far back a weather alert is remembered when deciding whether a spell
+is news. Twice the window, so a spell can never outlive the memory of it."""
+
+
+def _spell(reason: dict | None) -> tuple[date, date] | None:
+    """The (first, last) days of the weather spell an alert was about."""
+    try:
+        args = (reason or {})["_parts"][0]["args"]
+        return date.fromisoformat(args["first"]), date.fromisoformat(args["last"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _already_warned(db: Session, farm: Farm, s: risk.Score, today: date) -> bool:
+    """Whether this farm has already been told about this.
+
+    A weather alert is about a spell of days, so it is news once per spell: a
+    timer of three days let the same spell, still inside the seven-day window,
+    be warned about a second time, while a fresh spell starting the day after
+    an old one waited. A new alert goes out when its spell does not overlap one
+    already warned about. Everything else keeps its re-issue timer."""
+    if s.trigger in ("weather", "weather+phenology") and s.detail.get("first"):
+        first, last = date.fromisoformat(s.detail["first"]), date.fromisoformat(s.detail["last"])
+        timer = REISSUE_AFTER_DAYS[s.trigger]
+        for reason, issued_on in db.execute(select(Alert.reason, Alert.issued_on).where(
+                Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
+                Alert.issued_on > today - timedelta(days=SPELL_MEMORY_DAYS))).all():
+            spell = _spell(reason)
+            if spell is None:  # an alert from before spells were recorded keeps its old timer
+                if issued_on > today - timedelta(days=timer):
+                    return True
+            elif spell[0] <= last and first <= spell[1]:
+                return True
+        return False
+    window_days = REISSUE_AFTER_DAYS.get(s.trigger, 3)
+    return bool(db.scalar(select(Alert.id).where(
+        Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
+        Alert.issued_on > today - timedelta(days=window_days),
+    )))
 
 
 def weather_for(db: Session, farm: Farm):
@@ -1579,12 +1619,7 @@ def run_risk(db: Session, kb: KB, farm: Farm, today: date | None = None, window=
         is_calendar = s.trigger != "trap"
         if is_calendar and calendar_count >= MAX_RISK_ALERTS_PER_FARM_PER_DAY:
             continue
-        window_days = REISSUE_AFTER_DAYS.get(s.trigger, 3)
-        recent = db.scalar(select(Alert.id).where(
-            Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
-            Alert.issued_on > today - timedelta(days=window_days),
-        ))
-        if recent:
+        if _already_warned(db, farm, s, today):
             continue
         a = Alert(
             farm_id=farm.id, target=s.target, trigger=s.trigger, level=s.level, reason=s.reason,

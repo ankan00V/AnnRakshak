@@ -342,6 +342,65 @@ def test_missing_reading_breaks_a_run():
     assert not _score("rice_brown_spot", w, "flowering", 80).fired
 
 
+def test_a_missing_calendar_day_breaks_a_run():
+    """A day the source had nothing for is a hole, not a neighbour: 27, 28,
+    then 30 Nov to 2 Dec is a run of three, not five."""
+    days = [Day(date(2026, 11, 27) + timedelta(i), 90, 23, 31, 0) for i in range(6) if i != 2]
+    run, first, last = risk.longest_run(days, kb.rules["rice_brown_spot"]["weather"])
+    assert (run, first.on, last.on) == (3, date(2026, 11, 30), date(2026, 12, 2))
+
+
+def test_sensor_days_from_a_fortnight_ago_do_not_join_this_week():
+    """merge_sensor appends older sensor days to the window; two of them and
+    three of this week's are two spells, not five."""
+    old = [Day(date(2026, 11, 18), 95, 23, 31, 0, True), Day(date(2026, 11, 19), 95, 23, 31, 0, True)]
+    week = [Day(date(2026, 11, 28) + timedelta(i), 95, 23, 31, 0) for i in range(3)]
+    assert risk.longest_run(old + week, kb.rules["rice_brown_spot"]["weather"])[0] == 3
+
+
+def test_a_forecast_spell_is_told_as_a_forecast():
+    """Five humid days that have not happened yet are 'expected', not 'stayed'."""
+    s = _score("rice_brown_spot", _window(5, 90, 23, 31, start=date(2026, 9, 16)), "flowering", 80)
+    assert s.fired and "is expected to stay above" in s.reason["en"]
+    assert "stayed" not in s.reason["en"] and "अनुमान" in s.reason["hi"] and "अंदाज" in s.reason["mr"]
+
+
+def test_a_spell_running_through_today_says_it_continues():
+    s = _score("rice_brown_spot", _window(5, 90, 23, 31, start=date(2026, 9, 12)), "flowering", 80)
+    assert s.fired and "has stayed above" in s.reason["en"] and "continuing to 16 Sep" in s.reason["en"]
+
+
+def test_a_spell_that_is_over_is_told_in_the_past():
+    s = _score("rice_brown_spot", _window(5, 90, 23, 31, start=date(2026, 9, 8)), "flowering", 80)
+    assert s.fired and s.reason["en"].startswith("Humidity stayed above")
+
+
+def test_a_current_spell_beats_an_equally_long_one_that_is_over():
+    """Three humid days last week and three in the forecast: the warning is
+    about the three that are coming."""
+    w = kb.rules["rice_blast"]["weather"]
+    past = [Day(date(2026, 9, 8) + timedelta(i), 95, 24, 27, 0) for i in range(3)]
+    dry = [Day(date(2026, 9, 11) + timedelta(i), 50, 24, 27, 0) for i in range(4)]
+    ahead = [Day(date(2026, 9, 15) + timedelta(i), 95, 24, 27, 0) for i in range(3)]
+    run, first, _ = risk.longest_run(past + dry + ahead, w, date(2026, 9, 14))
+    assert (run, first.on) == (3, date(2026, 9, 15))
+
+
+def test_leaf_curl_does_not_fire_in_saturated_air():
+    """Its whitefly multiplies in hot, drier weather: the rule caps humidity
+    at 75%, and a monsoon week at 100% is not that weather."""
+    w = kb.rules["cotton_leaf_curl"]["weather"]
+    assert not risk.favourable(Day(date(2026, 9, 1), 100, 25, 35, 0), w)
+    assert risk.favourable(Day(date(2026, 9, 1), 60, 25, 35, 0), w)
+
+
+def test_every_weather_condition_a_rule_names_is_one_the_engine_checks():
+    """A condition in the knowledge base that nothing reads is a citation for
+    a check that is never made."""
+    for target, rule in kb.rules.items():
+        assert not risk.unknown_weather_keys(rule.get("weather") or {}), target
+
+
 def test_wrong_stage_never_fires():
     assert not _score("rice_brown_spot", _window(10, 95, 23, 31), "nursery", 10).fired
 

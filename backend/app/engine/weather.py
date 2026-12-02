@@ -142,8 +142,11 @@ def fetch_window(lat: float, lon: float, *, client: httpx.Client | None = None) 
                 payload = r.json()
                 if r.status_code != 200 or payload.get("error"):
                     continue
-                days = [d for d in _parse(payload) if d.rh_max is not None]
-                if not days:
+                # A day the model has no humidity for stays in the window, as a
+                # gap: dropped, its neighbours became list neighbours and a run
+                # of favourable days was joined straight across the hole.
+                days = _parse(payload)
+                if not any(d.rh_max is not None for d in days):
                     continue
                 w = Window(days, source, now)
                 _write_cache(lat, lon, w)
