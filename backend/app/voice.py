@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app import bhashini, cache
+from app import bhashini, bodylimit, cache
 from app.auth import require_user
 from app.config import (
     DATA_DIR,
@@ -231,11 +231,11 @@ async def stt_endpoint(request: Request, audio: UploadFile = File(...), lang: st
     from app.limits import client_ip, limit  # noqa: PLC0415
 
     limit(f"stt:{client_ip(request)}", 30, 60)
-    data = await audio.read()
+    # Read in capped chunks: a bare read() pulled the whole file into memory
+    # before the size was even looked at.
+    data = await bodylimit.read_capped(audio, bodylimit.AUDIO_BYTES, "audio too long — keep it under 30 seconds")
     if not data:
         raise HTTPException(422, "empty audio")
-    if len(data) > 5 * 1024 * 1024:
-        raise HTTPException(413, "audio too long — keep it under 30 seconds")
     try:
         return stt(data, audio.filename or "speech.webm", lang if lang in SARVAM_LANG else None)
     except VoiceUnavailable as exc:

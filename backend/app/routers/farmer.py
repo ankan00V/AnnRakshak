@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import auth, cache, config, geo, llm, services, voice
+from app import auth, bodylimit, cache, config, geo, llm, services, voice
 from app.db import get_db
 from app.limits import limit
 from app.engine import labelcheck, vision
@@ -26,8 +26,7 @@ from app.models import Alert, Farm, FollowUp, Problem, SensorReading, TrapReadin
 log = logging.getLogger("annrakshak.farmer")
 router = APIRouter(prefix="/api", tags=["farmer"], dependencies=[Depends(auth.require())])
 Lang = Literal["en", "hi", "mr", "bn", "ta", "te", "kn", "ml", "gu", "pa"]  # Odia off for now: app/i18n.py
-MAX_UPLOAD_BYTES = 12 * 1024 * 1024
-CHUNK_BYTES = 256 * 1024
+MAX_UPLOAD_BYTES = bodylimit.PHOTO_BYTES
 
 
 def _farm(db: Session, farm_id: int) -> Farm:
@@ -664,22 +663,8 @@ class LabelCheckIn(BaseModel):
 
 
 async def _read_capped(upload: UploadFile) -> bytes:
-    """Read an upload, refusing it the moment it goes past the cap.
-
-    `await upload.read()` with no argument returns the whole body, so the
-    server holds whatever was sent before it can decide the file is too big —
-    which makes "too large" an answer you have to buy the memory for. Read it a
-    chunk at a time instead and stop at the first chunk that crosses the line."""
-    chunks, total = [], 0
-    while True:
-        chunk = await upload.read(CHUNK_BYTES)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "image too large (max 12 MB)")
-        chunks.append(chunk)
-    return b"".join(chunks)
+    """The photo's bytes, or a 413 the moment it passes MAX_UPLOAD_BYTES."""
+    return await bodylimit.read_capped(upload, MAX_UPLOAD_BYTES, "image too large (max 12 MB)")
 
 
 def _label_target(db: Session, kb: KB, farm: Farm, problem_id: int | None, target: str | None = None) -> str | None:
