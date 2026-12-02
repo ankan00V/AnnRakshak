@@ -336,3 +336,47 @@ def test_a_romanised_answer_keeps_disease_names_exact(monkeypatch):
     monkeypatch.setattr(llm, "_chat", rewrite)
     out = krishi._restyle_keeping_names(kb, "kaunsi bimari aa sakti hai", lines, "hi")
     assert out and out[1].startswith("Maydis leaf blight") and hi_name not in out[1]
+
+
+class _Status:
+    """A Groq reply with only a status code: a refusal, no body worth reading."""
+
+    def __init__(self, code: int):
+        self.status_code = code
+        self.text = ""
+
+    def json(self):
+        return {"error": {"message": "refused"}}
+
+
+@pytest.mark.parametrize("code", [400, 404, 413, 422])
+def test_a_request_groq_refuses_benches_no_key(monkeypatch, code):
+    """A prompt too long, or one Groq will not take, is refused the same way by
+    every key: it is given up after one try, and no key sits out for it. It
+    used to bench all twelve keys in one call and silence Krishi and Darpan
+    for everyone for a minute."""
+    import httpx
+    from app import llm
+    monkeypatch.setattr(llm, "GROQ_API_KEYS", ["k1", "k2", "k3"])
+    monkeypatch.setattr(llm, "_benched", {})
+    calls: list[int] = []
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (calls.append(1), _Status(code))[1])
+    assert llm._chat([{"role": "user", "content": "q"}], max_tokens=5, temperature=0) is None
+    assert calls == [1] and llm._benched == {}
+    calls.clear()
+    tools = [{"type": "function", "function": {"name": "brief", "parameters": {"type": "object", "properties": {}}}}]
+    if code != 400:  # a 400 from the tool loop has its own recovery, tested in test_assistant
+        assert llm.chat_tools([{"role": "user", "content": "q"}], tools) is None
+        assert calls == [1] and llm._benched == {}
+
+
+@pytest.mark.parametrize("code", [401, 429, 500, 503])
+def test_a_key_that_is_limited_or_down_steps_aside_and_the_next_is_tried(monkeypatch, code):
+    import httpx
+    from app import llm
+    monkeypatch.setattr(llm, "GROQ_API_KEYS", ["k1", "k2"])
+    monkeypatch.setattr(llm, "_benched", {})
+    calls: list[int] = []
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (calls.append(1), _Status(code))[1])
+    assert llm._chat([{"role": "user", "content": "q"}], max_tokens=5, temperature=0) is None
+    assert len(calls) == 2 and len(llm._benched) == 2

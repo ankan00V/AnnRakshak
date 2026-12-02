@@ -1,24 +1,33 @@
-"""The language model (openai/gpt-oss-20b on Groq), used for one job:
-understanding what a farmer typed.
+"""The language model (openai/gpt-oss-20b on Groq): what it may do, and the
+keys it does it with.
 
 Krishi's promise is that it never invents an answer. A language model is very
 good at reading "mera dhan me patta pila ho raha hai kya karu" and very willing
-to invent a pesticide dose, so it is given only the first job:
+to invent a pesticide dose, so every job it has here is fenced in code:
 
-  route(question, topics)  -> the id of one authored topic, or None
+  route(question, topics)   the id of one authored topic, or None. The reply is
+                            checked against the closed list of ids, so a wrong
+                            answer can only open the wrong help page.
+  chat_tools(...)           one turn of Krishi's and Darpan's assistants
+                            (app.assistant): the model calls the app's own
+                            lookups and phrases what they returned. The answer is
+                            checked before anyone sees it (assistant.grounded):
+                            every number, pesticide and pest or disease name must
+                            have come from a lookup, and one that fails is
+                            dropped for the fixed answer.
+  say(question, facts)      phrases facts the server already computed about the
+                            farmer's own fields; checked the same way
+                            (krishi.grounded). The farmer's name, email, phone
+                            and village are not sent: placeholders go out and
+                            the server fills them in afterwards.
+  restyle(question, lines)  the same answer in the farmer's romanised style;
+                            refused if a number changes.
+  suggest(product, ...)     what an unrecognised product is, explanation only;
+                            labelcheck.safe_suggestion vets it.
 
-The reply is checked against the closed list of topic ids before it is used, so
-the worst a wrong answer can do is send the farmer to the wrong help page —
-never to a made-up fact. Everything the farmer then reads still comes from
-kb/krishi.json or from their own field's data.
-
-`say()` is the other half: it phrases facts the server has already computed, in
-the farmer's language, and callers check every number in the reply against
-those facts (see krishi.grounded).
-
-The key is optional. Without it, and on any timeout, error or odd reply, these
-return None and Krishi falls back to its own matcher — which is why nothing
-here raises.
+The keys are optional. Without them, and on any timeout, error or odd reply,
+these return None and every caller falls back to its own fixed answer — which
+is why nothing here raises.
 """
 
 from __future__ import annotations
@@ -91,10 +100,32 @@ _turn = itertools.count()
 _benched: dict[str, float] = {}
 
 
+class RequestRefused(Exception):
+    """Groq refused this request itself (400, 404, 413, 422): too long, a
+    shape it will not take, a moderation stop. Every key would refuse it the
+    same way, so no key is to blame and none is benched."""
+
+
+def _key_at_fault(status: int) -> bool:
+    """Whether a refusal is about the key rather than the request: its rate
+    limit (429), its credentials (401, 403), or the server (408, 5xx). Only
+    these bench a key. One malformed request used to bench all twelve keys in a
+    single call and took Krishi and Darpan offline for everyone for a minute."""
+    return status in (401, 403, 408, 429) or status >= 500
+
+
+def _bench(slot: str, started: float, timeout: float | None) -> None:
+    slow = time.monotonic() - started >= (timeout or LLM_TIMEOUT_S) - 0.5
+    _benched[slot] = time.monotonic() + (BENCH_S if slow else BLIP_S)
+    log.warning("a Groq key sits out %ss", BENCH_S if slow else BLIP_S)
+
+
 def _chat(messages: list[dict], *, max_tokens: int, temperature: float, timeout: float | None = None) -> str | None:
     """Groq keys take turns, so each key's free-tier limit shares the load: each
     call starts one key further on and walks the rest if one is limited. All
-    of them failing returns None, and every caller has its own fallback."""
+    of them failing returns None, and every caller has its own fallback. A
+    request Groq refuses as such is not tried on the other keys and benches
+    none of them."""
     if not GROQ_API_KEYS:
         return None
     start = next(_turn) % len(GROQ_API_KEYS)
@@ -103,12 +134,13 @@ def _chat(messages: list[dict], *, max_tokens: int, temperature: float, timeout:
         if _benched.get(slot, 0) > time.monotonic():
             continue
         started = time.monotonic()
-        out = _groq(messages, key=k, max_tokens=max_tokens, temperature=temperature, timeout=timeout)
+        try:
+            out = _groq(messages, key=k, max_tokens=max_tokens, temperature=temperature, timeout=timeout)
+        except RequestRefused:
+            return None
         if out is not None:
             return out
-        slow = time.monotonic() - started >= (timeout or LLM_TIMEOUT_S) - 0.5
-        _benched[slot] = time.monotonic() + (BENCH_S if slow else BLIP_S)
-        log.warning("a Groq key sits out %ss", BENCH_S if slow else BLIP_S)
+        _bench(slot, started, timeout)
     return None
 
 
@@ -150,11 +182,11 @@ def chat_tools(messages: list[dict], tools: list[dict], *, max_tokens: int = 140
                     return got
                 continue
             log.warning("Groq tool call refused: %s", r.status_code)
+            if not _key_at_fault(r.status_code):
+                return None  # this request's fault: the next key would refuse it too
         except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as e:
             log.warning("Groq tool call failed: %s", type(e).__name__)
-        slow = time.monotonic() - started >= (timeout or LLM_TIMEOUT_S) - 0.5
-        _benched[slot] = time.monotonic() + (BENCH_S if slow else BLIP_S)
-        log.warning("a Groq key sits out %ss", BENCH_S if slow else BLIP_S)
+        _bench(slot, started, timeout)
     return None
 
 
@@ -173,6 +205,9 @@ def _answer_from_refusal(r: httpx.Response, tool_names: set[str]) -> dict | None
 
 def _groq(messages: list[dict], *, max_tokens: int, temperature: float, key: str,
           timeout: float | None) -> str | None:
+    """The reply's text, or None when this key could not answer (timeout,
+    network, rate limit, server error). Raises RequestRefused when Groq refused
+    the request itself."""
     try:
         r = httpx.post(GROQ_URL, headers={"Authorization": f"Bearer {key}"},
                        # reasoning kept low: a farmer is waiting, and for this
@@ -181,6 +216,9 @@ def _groq(messages: list[dict], *, max_tokens: int, temperature: float, key: str
                              "temperature": temperature, "top_p": 0.9, "reasoning_effort": "low"},
                        timeout=timeout or LLM_TIMEOUT_S)
         if r.status_code != 200:
+            if not _key_at_fault(r.status_code):
+                log.warning("Groq refused the request: %s", r.status_code)
+                raise RequestRefused(r.status_code)
             return None
         out = r.json()["choices"][0]["message"]["content"]
     except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
