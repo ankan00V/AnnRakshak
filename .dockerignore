@@ -11,7 +11,17 @@ data/processed
 ml/artifacts
 ml/artifacts_v1
 ml/reports
-backend/data
+# The server's own runtime data: the SQLite database, farmers' photographs,
+# the outbox, the VAPID signing key, cached weather. This line once read
+# backend/data, which matches nothing, and `docker build .` from a working
+# checkout shipped all of it inside the image. Every spelling of it, anywhere.
+backend/.data
+**/.data
+# Local HTTPS certificates (mkcert) and the server's tests, which are not
+# something a server serving farmers should be carrying either.
+**/.certs
+backend/tests
+.env.*
 .env
 .claude
 skills-lock.json

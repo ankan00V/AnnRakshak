@@ -1,0 +1,20 @@
+# Weekly pull requests for what the image and CI are built from. The base
+# images and actions are pinned by tag so a build is the same build twice; this
+# is what moves those pins forward, one reviewed change at a time, instead of a
+# floating tag moving them silently underneath a deploy.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5

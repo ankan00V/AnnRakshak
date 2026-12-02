@@ -14,8 +14,12 @@
 # their own schedule, so it is mounted. Without it the API serves the labelled
 # stub and says so in /health — it starts, it just will not pretend to diagnose.
 
+# One Node for every build of the app: this image, CI (setup-node reads .nvmrc)
+# and a laptop. CI fails if this default and .nvmrc ever disagree.
+ARG NODE_VERSION=24
+
 # ---------------------------------------------------------------- the app ---
-FROM node:22-alpine AS web
+FROM node:${NODE_VERSION}-alpine AS web
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY frontend/landing/package.json frontend/landing/
@@ -24,7 +28,7 @@ COPY frontend/ frontend/
 RUN npm run build -w frontend/landing
 
 # ------------------------------------------------------------- the server ---
-FROM python:3.12-slim AS api
+FROM python:3.12-slim-bookworm AS api
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     ANNRAKSHAK_ENV=production \

@@ -7,6 +7,9 @@
 #              every workspace app
 #   hygiene    no secrets anywhere in history, and none of the files that must
 #              never be committed (.env, assistant and editor settings)
+#   image      the Docker image itself: it builds, it starts, it answers, and it
+#              carries none of the runtime data a working checkout has lying
+#              about (the database, farmers' photographs, the push signing key)
 #
 # Tests never call a real service: tests/conftest.py blanks every key and
 # forces the stub vision model, so this runs without any secrets configured.
@@ -15,11 +18,13 @@
 
 name: CI
 
+# The live work happens on feat/ branches long before a pull request opens;
+# a red build found only then is found the night before a demo.
 on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   workflow_dispatch:
 
 permissions:
@@ -39,8 +44,10 @@ jobs:
       # declared VARCHAR length and cannot ALTER a column type, so the
       # migrations in app/db.py never execute under it and a column too narrow
       # for real data cannot fail. Both have already cost a production bug.
+      # The same major as docker-compose.yml: a test passing on one Postgres
+      # says little about another.
       postgres:
-        image: postgres:18-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: annrakshak_test
@@ -50,6 +57,18 @@ jobs:
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
+          --health-retries 10
+      # The image docker-compose.yml runs. tests/test_redis_real.py replays the
+      # cross-container hand-overs through it: the in-process stand-in the
+      # rest of the suite uses is only our belief about what Redis does.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
@@ -69,10 +88,15 @@ jobs:
       - name: Byte-compile the app
         run: python -m compileall -q backend/app
 
-      - name: Tests (SQLite)
+      # TZ=UTC is what a container runs with. The app keeps its own Indian
+      # clock (app/clock.py) and must not care what the host's is; this run
+      # catches a datetime.now() that slips back in.
+      - name: Tests (SQLite, host clock on UTC)
         working-directory: backend
         env:
           ANNRAKSHAK_AUTH: "off"
+          TZ: UTC
+          ANNRAKSHAK_TEST_REDIS_URL: redis://localhost:6379/15
         run: python -m pytest -q
 
       - name: Tests (Postgres — the engine production actually runs on)
@@ -80,6 +104,7 @@ jobs:
         env:
           ANNRAKSHAK_AUTH: "off"
           ANNRAKSHAK_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/annrakshak_test
+          TZ: Asia/Kolkata
         run: python -m pytest -q
 
   frontend:
@@ -89,9 +114,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # One Node for every build: this file, the Dockerfile and a laptop read
+      # the same .nvmrc, so a build that passes here is the build that ships.
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install (from the lockfile, exactly)
@@ -133,3 +160,68 @@ jobs:
             exit 1
           fi
           echo "clean"
+
+      - name: One Node version, everywhere
+        run: |
+          want=$(tr -d ' v\n' < .nvmrc)
+          got=$(sed -n 's/^ARG NODE_VERSION=//p' Dockerfile)
+          if [ "$want" != "$got" ]; then
+            echo "::error::.nvmrc says Node $want but the Dockerfile builds with $got"
+            exit 1
+          fi
+          echo "node $want"
+
+  image:
+    name: docker image builds, starts and carries no runtime data
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # A checkout someone has been running the server in: the database,
+      # photographs and signing key it would have. The build must leave every
+      # one of them behind, wherever .dockerignore is pointed.
+      - name: Plant the runtime data a working checkout has
+        run: |
+          mkdir -p backend/.data/uploads backend/.certs frontend/landing/.certs
+          echo "farmer phone numbers" > backend/.data/annrakshak.db
+          echo "a field photograph" > backend/.data/uploads/0123.jpg
+          echo "-----BEGIN PRIVATE KEY-----" > backend/.data/vapid_private.pem
+          echo "local certificate" > frontend/landing/.certs/key.pem
+
+      - name: Build the image
+        run: docker build -t annrakshak:ci .
+
+      - name: Nothing from the checkout's runtime data is inside
+        run: |
+          docker run --rm --entrypoint sh annrakshak:ci -c '
+            set -e
+            for p in /app/backend/.data /app/backend/tests /app/backend/.certs; do
+              if [ -e "$p" ]; then echo "::error::$p is in the image"; exit 1; fi
+            done
+            leaked=$(find /app -name "vapid_private.pem" -o -name "*.db" -o -name ".env" | head -5)
+            if [ -n "$leaked" ]; then echo "::error::runtime files in the image: $leaked"; exit 1; fi
+            echo clean'
+
+      - name: It starts and answers
+        run: |
+          docker run -d --name api -p 127.0.0.1:8010:8010 \
+            -e ANNRAKSHAK_ENV=development \
+            -e ANNRAKSHAK_DB_URL=sqlite:////data/annrakshak.db \
+            -e ANNRAKSHAK_WATCH=off \
+            annrakshak:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8010/ready >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker logs api | tail -20
+          curl -fsS http://127.0.0.1:8010/health
+          curl -fsS http://127.0.0.1:8010/ready
+          # a deep link into the app is the app; an API path that does not
+          # exist is a 404 in JSON, not the app's HTML
+          curl -fsS http://127.0.0.1:8010/app/scan | grep -q '<div id="root"'
+          code=$(curl -s -o /tmp/nope -w '%{http_code}' http://127.0.0.1:8010/api/does-not-exist)
+          test "$code" = 404 && grep -q '"detail"' /tmp/nope
+
+      - name: Compose file is valid
+        run: POSTGRES_PASSWORD=ci SITE_ADDRESS=localhost docker compose config -q
