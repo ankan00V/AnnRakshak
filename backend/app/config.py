@@ -280,8 +280,10 @@ supervisor's authority, which is what lets a laptop and a judge's walkthrough
 have somebody who can route a backlog with nobody around to appoint them. Off,
 the post is only the claim the form made and the district office grants both
 (POST /api/officials/officers/{id}/verify). Production sets this off; the first
-supervisor on a new production database comes from seed.py, since by design no
-sign-up can make one."""
+supervisor on a new production database is appointed by whoever runs the
+server, `python -m app.admin make-supervisor`, since by design no sign-up can
+make one and seed.py makes only the demo officer, who never crosses into real
+farmers' cases."""
 # --- Cloudflare Turnstile (the "are you a person" box on sign-in) ---------
 
 TURNSTILE_SITEKEY = os.environ.get("TURNSTILE_SITEKEY", "1x00000000000000000000AA")

@@ -262,6 +262,23 @@ deployed one — a photo that is not a crop withdraws its case, one still needin
 an expert keeps its place with a current reason, and a model that is now
 confident changes nothing by itself. Dry run unless asked otherwise.
 
+**The first supervisor.** Production never lets an officer's sign-up verify
+itself, and only a verified supervisor covering a district can verify an
+officer there, so a new database has nobody who can let the first officer in.
+The person running the server appoints that one, from the server's shell, once
+the officer has signed up from the login screen and their post has been checked:
+
+```bash
+docker compose exec -w /app/backend api python -m app.admin make-supervisor \
+  --email dsao.bhandara@maha.gov.in                 # shows who and where; writes nothing
+docker compose exec -w /app/backend api python -m app.admin make-supervisor \
+  --email dsao.bhandara@maha.gov.in --apply         # appoints, and records it in the office's log
+```
+
+It works only for an officer's own account, never a demo one, and only for
+districts that have no supervisor yet. After that, officers are verified by
+their supervisor in the console, where the district office can see it.
+
 **Behind a proxy.** Set `ANNRAKSHAK_TRUST_PROXY=on` only when something in front
 really does set `X-Forwarded-For`; otherwise that header is whatever the caller
 typed and every per-IP limit counts a fiction.
