@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DATA_DIR, DB_URL
 
+log = logging.getLogger("annrakshak.db")
 
 class Base(DeclarativeBase):
     pass
@@ -94,20 +97,6 @@ ADDED_COLUMNS = {
 # Columns that outgrew their original width. create_all() never alters an
 # existing column, and SQLite does not enforce a VARCHAR length at all, so a
 # column too narrow for real data fails only against Postgres, in production.
-ADDED_INDEXES = {
-    # name -> (table, column). The name is the one SQLAlchemy gives an
-    # index=True column, so a database created fresh and one migrated here end
-    # up identical.
-    #
-    # farm.user_id: every farm list and every ownership check starts with
-    # "whose is it".
-    # diagnosis.image_path: /media/{name} finds the farm behind a photograph
-    # by this column, on every image the app shows — without the index that is
-    # a scan of every diagnosis ever made, per image.
-    "ix_farm_user_id": ("farm", "user_id"),
-    "ix_diagnosis_image_path": ("diagnosis", "image_path"),
-}
-
 WIDENED_COLUMNS = {
     "diagnosis": {"model_version": 255, "gate_reason": 80},
     "live_scan": {"model_version": 255},
@@ -137,32 +126,86 @@ def _widen_columns(eng, insp) -> None:
                     conn.execute(text(f'ALTER TABLE "{table}" ALTER COLUMN {col} TYPE VARCHAR({want})'))
 
 
-def _add_indexes(eng, insp) -> None:
-    """Create the indexes a table gained after it was first created.
+def _add_indexes(eng) -> list[str]:
+    """Create every index the models declare that the database lacks.
 
     create_all() builds a table's indexes with the table. A column that grew an
-    index later — because the query that reads it turned out to be on a hot
-    path — does not get one on a database that already exists, and nothing
-    says so: it stays correct and gets slower. CREATE INDEX IF NOT EXISTS is
-    understood by both SQLite and Postgres, so this is the same one line for
-    either."""
+    index later, because the query that reads it turned out to be on a hot
+    path, got none on a database that already existed, and nothing said so: it
+    stayed correct and got slower every season. This list used to be written
+    by hand and had fallen thirteen indexes behind the models (the overdue
+    sweep's response_due_at, the season-scoped home and alert queries, the
+    client_ref lookup that makes a resent photo idempotent), so it is now read
+    from the models themselves: a fresh database and a migrated one end up
+    with the same indexes, whoever adds the next one.
+
+    Runs after the columns are added, since an index on a column the database
+    does not have yet cannot be built. Returns the names it created."""
+    from sqlalchemy import inspect  # noqa: PLC0415
+
+    insp = inspect(eng)
+    tables = set(insp.get_table_names())
+    made = []
+    for table in Base.metadata.sorted_tables:
+        if table.name not in tables:
+            continue
+        have = {ix["name"] for ix in insp.get_indexes(table.name)}
+        for index in sorted(table.indexes, key=lambda ix: ix.name or ""):
+            if index.name in have:
+                continue
+            index.create(bind=eng, checkfirst=True)
+            made.append(index.name)
+    if made:
+        log.info("added %d index(es) a newer release declares: %s", len(made), ", ".join(made))
+    return made
+
+
+MIGRATION_LOCK = 0x616E6E72
+"""pg_advisory_lock key ('annr'): one migration at a time across containers."""
+
+
+@contextmanager
+def _one_migration_at_a_time(eng) -> Iterator[None]:
+    """Hold the database's migration lock while this process prepares it.
+
+    Two containers starting together each ran create_all and the ALTERs at the
+    same moment: both saw a column missing, both added it, and the loser died
+    on DuplicateColumn (or on a duplicate type for a table both created), so a
+    rolling deploy could crash-loop. A Postgres advisory lock makes the second
+    wait for the first and then find nothing left to do, since every step here
+    is a no-op once applied. The lock belongs to the connection, so a container
+    killed mid-migration lets go of it as its connection drops. SQLite is one
+    file on one machine and needs none."""
     from sqlalchemy import text  # noqa: PLC0415
 
-    with eng.begin() as conn:
-        for name, (table, col) in ADDED_INDEXES.items():
-            if table not in insp.get_table_names():
-                continue
-            if any(ix["name"] == name for ix in insp.get_indexes(table)):
-                continue
-            conn.execute(text(f'CREATE INDEX IF NOT EXISTS {name} ON "{table}" ({col})'))
+    if eng.dialect.name != "postgresql":
+        yield
+        return
+    with eng.connect() as conn:
+        conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": MIGRATION_LOCK})
+        conn.commit()
+        try:
+            yield
+        finally:
+            # A connection that broke has already let go of the lock, and the
+            # migration's own error is the one worth raising.
+            with suppress(Exception):
+                conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": MIGRATION_LOCK})
+                conn.commit()
 
 
 def init_db(bind=None) -> None:
-    from sqlalchemy import inspect, text  # noqa: PLC0415
-
     from app import models  # noqa: F401  registers the tables
 
     eng = bind or engine
+    with _one_migration_at_a_time(eng):
+        _migrate(eng)
+
+
+def _migrate(eng) -> None:
+    """Bring the database up to the models. Every step is safe to repeat."""
+    from sqlalchemy import inspect, text  # noqa: PLC0415
+
     Base.metadata.create_all(bind=eng)
     insp = inspect(eng)
     with eng.begin() as conn:
@@ -175,7 +218,7 @@ def init_db(bind=None) -> None:
                     # `case` is a reserved SQL keyword; quote the table name.
                     conn.execute(text(f"ALTER TABLE \"{table}\" ADD COLUMN {col} {typ}"))
     _widen_columns(eng, insp)
-    _add_indexes(eng, insp)
+    _add_indexes(eng)
     _backfill_expert_ranks(eng)
     _dedupe_open_followups(eng)
 
