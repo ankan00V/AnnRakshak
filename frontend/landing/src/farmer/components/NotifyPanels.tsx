@@ -14,10 +14,14 @@ import { Advisories } from '../screens/Weather'
 export function NoticeInbox() {
   const { farmId, lang, t, setUnread } = useFarmer()
   const n = useAsync(() => api.notices(farmId!, lang), [farmId, lang], ['notices', farmId!, lang].join(':'))
+  const readOnly = useReadOnlyFarm() !== null
   useEffect(() => {
     if (!n.data || n.data.unread === 0) return
+    // A shared demo field is everybody's: seeing its warnings clears the badge
+    // on this screen only, and leaves them unread for the next visitor.
+    if (readOnly) { setUnread(0); return }
     api.markRead(farmId!).then(() => setUnread(0)).catch(() => undefined)
-  }, [n.data, farmId, setUnread])
+  }, [n.data, farmId, setUnread, readOnly])
   const items = n.data?.items ?? []
   const active = items.filter((x) => x.active)
   const past = items.filter((x) => !x.active).slice(0, 5)

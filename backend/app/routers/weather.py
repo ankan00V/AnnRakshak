@@ -17,10 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -136,29 +135,38 @@ def satellite_view(farm_id: int, db: Session = Depends(get_db), kb: KB = Depends
 # --------------------------------------------------------------------------
 
 @router.get("/farms/{farm_id}/notices")
-def notices(farm_id: int, lang: str = "en", limit: int = 30, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+def notices(farm_id: int, lang: str = "en", limit: int = Query(30, ge=1, le=100),
+            db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    # Bounded where it is read: a negative LIMIT is "all rows" to SQLite and
+    # an error to Postgres, and neither is what a phone asked for.
     farm = _farm(db, farm_id)
     now = agroweather.now_ist()
     rows = db.scalars(select(Notice).where(Notice.farm_id == farm.id)
-                      .order_by(Notice.created_at.desc(), Notice.id.desc()).limit(min(limit, 100))).all()
+                      .order_by(Notice.created_at.desc(), Notice.id.desc()).limit(limit)).all()
     unread = db.scalar(select(func.count(Notice.id)).where(Notice.farm_id == farm.id, Notice.read_at.is_(None),
                                                            Notice.valid_until > now)) or 0
     return {"unread": unread, "items": [notify.notice_view(kb, farm, n, lang, now) for n in rows]}
 
 
 class ReadIn(BaseModel):
-    ids: list[int] | None = None
+    ids: list[int] | None = Field(default=None, max_length=100)
 
 
 @router.post("/farms/{farm_id}/notices/read")
-def mark_read(farm_id: int, body: ReadIn, db: Session = Depends(get_db)):
-    farm = _farm(db, farm_id)
+def mark_read(farm_id: int, body: ReadIn, request: Request, db: Session = Depends(get_db)):
+    """The farmer has seen these. Only the farmer can say so: an officer who
+    opens the field to read its notices, or a demo visitor looking round the
+    shared fields, has not — and marking them read would take the warning's
+    badge off the farmer's phone before the farmer saw it."""
+    farm = _writable_farm(db, farm_id, request)
     q = select(Notice).where(Notice.farm_id == farm.id, Notice.read_at.is_(None))
     if body.ids:
         q = q.where(Notice.id.in_(body.ids))
     rows = db.scalars(q).all()
+    # India time, the clock every notice's valid_until is written in.
+    now = agroweather.now_ist()
     for n in rows:
-        n.read_at = datetime.now()
+        n.read_at = now
     db.commit()
     return {"marked": len(rows)}
 

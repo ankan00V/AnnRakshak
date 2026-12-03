@@ -36,6 +36,7 @@ import contextlib
 import json
 import logging
 import math
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -808,14 +809,43 @@ def live_summary(farm_id: int, scan_id: int, lang: str = "en", db: Session = Dep
     return live.render(db, kb, db.get(Farm, farm_id), scan, lang if lang in LANGS else "en")
 
 
+_LOCAL_ORIGIN = re.compile(r"https?://(localhost|127\.0\.0\.1)(:\d+)?")
+
+
+def _own_origin(origin: str) -> bool:
+    """Whether a browser page at `origin` is this app.
+
+    The session cookie rides along on a WebSocket opened from any site — a
+    socket is not subject to CORS — so without this a page elsewhere could
+    open a farmer's walk in the farmer's name, and only the cookie's SameSite
+    setting would stand in the way. The app's own pages: the host this
+    request came to (one origin serves app and API), the public address, the
+    origins named in ANNRAKSHAK_ORIGINS, and, off production, a dev server on
+    this machine."""
+    if origin in (config.PUBLIC_APP_URL, *config.ALLOWED_ORIGINS):
+        return True
+    return not config.PROD and _LOCAL_ORIGIN.fullmatch(origin) is not None
+
+
+def _from_here(ws: WebSocket) -> bool:
+    """A socket opened by the app's own page. A program, not a browser, sends
+    no Origin, and has only the cookie it was given; cross-site forgery is a
+    browser's problem and the browser always says where the page is."""
+    origin = (ws.headers.get("origin") or "").rstrip("/")
+    if not origin:
+        return True
+    host = ws.headers.get("host") or ""
+    if host and origin.split("://", 1)[-1] == host:
+        return True
+    return _own_origin(origin)
+
+
 @router.websocket("/live/{farm_id}")
 async def live_ws(ws: WebSocket, farm_id: int):
-    await ws.accept()
     # Before anything that waits: the order connections arrive in is what
     # decides which of two reconnections with the same token gets the walk.
     opened = time.time()
     kb = get_kb()
-    _listen_lazily()
 
     def may_open(db: Session) -> tuple[str | None, str, int | None]:
         """Whether this call may happen, the field's own language, and who is
@@ -825,20 +855,33 @@ async def live_ws(ws: WebSocket, farm_id: int):
         if farm is None:
             return "FARM_NOT_FOUND", "en", None
         user = auth.ws_user(ws, db)
-        if not auth.can_open_farm(user, farm, db):
-            return "NOT_ALLOWED", "en", None
+        if config.AUTH_ENFORCE and user is None:
+            return "SIGN_IN", "en", None
         # A live walk records a scan against the field it is pointed at, and
         # the shared demo fields are everybody's. Reading one is fine; walking
         # one with a camera writes to what the next visitor sees.
         if auth.is_shared_demo(farm):
             return "DEMO_READ_ONLY", "en", None
+        # A walk is written onto the field's record as the farmer's own look
+        # at it, so it is the farmer's to take. An officer may read the field;
+        # an officer's walk would be filed as the farmer's observation.
+        if not auth.may_change_farm(user, farm):
+            return "NOT_ALLOWED", "en", None
         return None, farm.lang, (user.id if user else None)
 
+    # Who is calling is settled before the socket is accepted, so a stranger
+    # or another site's page is turned away at the handshake (the browser sees
+    # a refused connection) and never holds an open socket here.
+    if not _from_here(ws):
+        await ws.close(code=1008)
+        return
     refusal, farm_lang, user_id = await _in_db(may_open)
     if refusal:
-        await ws.send_json({"type": "error", "code": refusal})
-        await ws.close(code=1000 if refusal == "FARM_NOT_FOUND" else 1008)
+        log.info("live: refused a walk on farm %s (%s)", farm_id, refusal)
+        await ws.close(code=1008)
         return
+    await ws.accept()
+    _listen_lazily()
 
     # A socket that connects and then says nothing is not a call and is not
     # charged as one: counting it would let anyone hold every place in the
@@ -1035,7 +1078,7 @@ async def live_ws(ws: WebSocket, farm_id: int):
                         # Minutes have passed. The session that opened this call may
                         # have been signed out, revoked or expired since; a walk that
                         # is nobody's any more is not written to anybody's field.
-                        if farm is None or not auth.can_open_farm(auth.ws_user(ws, db), farm, db):
+                        if farm is None or not auth.may_change_farm(auth.ws_user(ws, db), farm):
                             return None
                         return live.finish(db, kb, farm, sess, ctx, lang, to_expert)
 

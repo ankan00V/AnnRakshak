@@ -599,9 +599,13 @@ def test_voice_needs_a_signed_in_user(client):
 
 
 def test_live_walk_refuses_someone_elses_farm(client, mail):
+    from starlette.websockets import WebSocketDisconnect
+
     farmer_signup(client, mail)
-    with client.websocket_connect("/api/live/1") as ws:
-        assert ws.receive_json() == {"type": "error", "code": "NOT_ALLOWED"}
+    # Refused at the handshake: the socket is never accepted (F172).
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/api/live/1"):
+        pass
+    assert refused.value.code == 1008
 
 
 def test_verdict_carries_the_signed_in_expert(client, mail):

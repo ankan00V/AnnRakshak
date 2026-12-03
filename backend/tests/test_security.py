@@ -343,3 +343,161 @@ def test_a_forged_host_header_cannot_write_into_the_policy():
 
     csp = headers.policy("evil.test; script-src *")
     assert "evil.test" not in csp and "script-src *" not in csp
+
+
+# --------------------------------------------------------------------------
+# F59: reading a field is not writing to it
+# --------------------------------------------------------------------------
+
+def _notice(farm_id: int) -> int:
+    from app.models import Notice
+
+    with SessionLocal() as db:
+        n = Notice(farm_id=farm_id, rule="heavy_rain", severity="warning", category="rain",
+                   dedupe_key=f"rain-{farm_id}", values={}, created_at=datetime.now(),
+                   valid_until=datetime.now() + timedelta(days=2))
+        db.add(n)
+        db.commit()
+        return n.id
+
+
+def _shared_demo_farm() -> int:
+    with SessionLocal() as db:
+        return db.scalar(select(Farm.id).where(Farm.is_demo.is_(True), Farm.user_id.is_(None)).limit(1))
+
+
+def test_an_officer_reading_a_field_does_not_mark_its_warnings_read(client, mail):
+    """The badge on the farmer's phone is the farmer's: an officer opening the
+    field used to clear it before the farmer had seen the warning."""
+    from app.models import Notice
+
+    uid = _expert(client, mail, verified=True)
+    farm = _real_farm(case_for=uid)
+    nid = _notice(farm)
+    assert client.get(f"/api/farms/{farm}").status_code == 200        # may read the field
+    assert client.post(f"/api/farms/{farm}/notices/read", json={}).status_code in (403, 404)
+    with SessionLocal() as db:
+        assert db.get(Notice, nid).read_at is None
+
+
+def test_a_demo_visitor_does_not_mark_the_shared_fields_warnings_read(client):
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    farm = _shared_demo_farm()
+    _notice(farm)
+    r = client.post(f"/api/farms/{farm}/notices/read", json={})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "demo_read_only"
+
+
+def test_the_farmer_marks_their_own_warnings_read_in_india_time(client, mail):
+    from app.engine import agroweather
+    from app.models import Notice
+
+    assert farmer_signup(client, mail).status_code == 201
+    farm = client.get("/api/farms").json()[0]["id"]
+    nid = _notice(farm)
+    assert client.post(f"/api/farms/{farm}/notices/read", json={}).json() == {"marked": 1}
+    with SessionLocal() as db:
+        read_at = db.get(Notice, nid).read_at
+    assert abs((read_at - agroweather.now_ist()).total_seconds()) < 120
+
+
+def test_a_demo_visitor_cannot_rescore_the_shared_fields(client):
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    r = client.post(f"/api/farms/{_shared_demo_farm()}/risk/run")
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "demo_read_only"
+
+
+def test_rescoring_a_field_is_bounded_per_hour(client, mail, monkeypatch):
+    from app import cache, services
+    from app.routers import farmer
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(services, "run_risk", lambda db, kb, farm: {"issued": []})
+    assert farmer_signup(client, mail).status_code == 201
+    farm = client.get("/api/farms").json()[0]["id"]
+    for _ in range(farmer.RISK_RUNS_PER_HOUR):
+        assert client.post(f"/api/farms/{farm}/risk/run").status_code == 200
+    assert client.post(f"/api/farms/{farm}/risk/run").status_code == 429
+
+
+def test_an_officer_cannot_file_a_walk_on_a_farmers_field(client, mail):
+    """A walk is saved as the farmer's own look at the field; an officer may
+    open the field, but a walk of theirs would be filed in the farmer's name."""
+    from starlette.websockets import WebSocketDisconnect
+    import pytest
+
+    uid = _expert(client, mail, verified=True)
+    farm = _real_farm(case_for=uid)
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(f"/api/live/{farm}"):
+        pass
+
+
+# --------------------------------------------------------------------------
+# F172: the walk's socket is checked at the handshake, Origin included
+# --------------------------------------------------------------------------
+
+def test_a_signed_out_socket_is_refused_before_it_is_accepted(client, mail):
+    from starlette.websockets import WebSocketDisconnect
+    import pytest
+
+    assert farmer_signup(client, mail).status_code == 201
+    farm = client.get("/api/farms").json()[0]["id"]
+    client.post("/api/auth/logout")
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(f"/api/live/{farm}"):
+        pass
+    assert refused.value.code == 1008
+
+
+def test_another_sites_page_cannot_open_a_farmers_walk(client, mail, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+    import pytest
+
+    assert farmer_signup(client, mail).status_code == 201
+    farm = client.get("/api/farms").json()[0]["id"]
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(
+            f"/api/live/{farm}", headers={"origin": "https://evil.test"}):
+        pass
+    assert refused.value.code == 1008
+    # The app's own page, at the host it was served from, is let in.
+    with client.websocket_connect(f"/api/live/{farm}", headers={"origin": "http://testserver"}) as ws:
+        ws.send_json({"type": "start", "lang": "en"})
+        assert ws.receive_json()["type"] == "ready"
+    # And the configured public address, from a different host name.
+    monkeypatch.setattr(config, "PUBLIC_APP_URL", "https://annrakshak.in")
+    with client.websocket_connect(f"/api/live/{farm}", headers={"origin": "https://annrakshak.in"}) as ws:
+        ws.send_json({"type": "start", "lang": "en"})
+        assert ws.receive_json()["type"] == "ready"
+
+
+def test_off_production_a_dev_server_on_this_machine_is_the_app(monkeypatch):
+    from app.routers import live
+
+    monkeypatch.setattr(config, "PUBLIC_APP_URL", "https://annrakshak.in")
+    monkeypatch.setattr(config, "PROD", False)
+    assert live._own_origin("http://localhost:5174")
+    assert not live._own_origin("http://localhost.evil.test")
+    monkeypatch.setattr(config, "PROD", True)
+    assert not live._own_origin("http://localhost:5174")
+
+
+# --------------------------------------------------------------------------
+# F180: what a request may ask for is bounded where it is read
+# --------------------------------------------------------------------------
+
+def test_a_negative_or_huge_notice_limit_is_refused(client, mail):
+    assert farmer_signup(client, mail).status_code == 201
+    farm = client.get("/api/farms").json()[0]["id"]
+    assert client.get(f"/api/farms/{farm}/notices?limit=-1").status_code == 422
+    assert client.get(f"/api/farms/{farm}/notices?limit=5000").status_code == 422
+    assert client.get(f"/api/farms/{farm}/notices?limit=10").status_code == 200
+
+
+def test_a_sensor_batch_is_bounded(client, mail):
+    from app.routers import farmer
+
+    assert farmer_signup(client, mail).status_code == 201
+    farm = client.get("/api/farms").json()[0]["id"]
+    day = {"on": date.today().isoformat(), "rh_max": 80}
+    too_many = [day] * (farmer.MAX_SENSOR_READINGS + 1)
+    assert client.post(f"/api/farms/{farm}/sensor", json=too_many).status_code == 422
+    assert client.post(f"/api/farms/{farm}/sensor", json=[day]).status_code == 201

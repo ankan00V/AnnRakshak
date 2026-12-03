@@ -8,7 +8,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi.concurrency import run_in_threadpool
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -589,9 +589,29 @@ def standing(farm_id: int, request: Request, db: Session = Depends(get_db),
     return services.farm_view(kb, farm, lang)
 
 
+# Each run may go to Open-Meteo for the field, which is rate-limited for the
+# whole service; the app asks once after a farmer saves a reading.
+RISK_RUNS_PER_HOUR = 12
+
+
 @router.post("/farms/{farm_id}/risk/run")
-def run_risk(farm_id: int, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    return services.run_risk(db, kb, _farm(db, farm_id))
+def run_risk(farm_id: int, request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """Score the field now and issue whatever warnings it earns.
+
+    It writes: alerts on the farmer's screen, and a field gone quiet for the
+    season. So it is the farmer's to ask, or a verified officer's whose field
+    it is to open (the router's gate has already asked can_open_farm) — not
+    the shared demo fields' visitors, who would change what the next judge
+    walks into, nor anyone with only a farm id to read."""
+    farm = _farm(db, farm_id)
+    me = auth.signed_in(request, db) if config.AUTH_ENFORCE else None
+    if me is not None and me.role == "expert":
+        if auth.is_shared_demo(farm):
+            raise HTTPException(403, {"code": "demo_read_only"})
+    else:
+        _may_write(db, farm, request)
+    limit(f"risk:farm:{farm.id}", RISK_RUNS_PER_HOUR, 3600)
+    return services.run_risk(db, kb, farm)
 
 
 class TrapIn(BaseModel):
@@ -638,8 +658,14 @@ class SensorIn(BaseModel):
     soil_moisture_pct: float | None = Field(default=None, ge=0, le=100)
 
 
+# A device that was offline sends what it kept; two months of days is more
+# than any field kit holds, and each reading is a lookup of its own.
+MAX_SENSOR_READINGS = 62
+
+
 @router.post("/farms/{farm_id}/sensor", status_code=201)
-def add_sensor(farm_id: int, readings: list[SensorIn], request: Request,
+def add_sensor(farm_id: int, request: Request,
+               readings: list[SensorIn] = Body(max_length=MAX_SENSOR_READINGS),
                db: Session = Depends(get_db)):
     farm = _writable_farm(db, farm_id, request)
     for r in readings:
