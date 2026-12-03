@@ -346,10 +346,19 @@ backup of a real database, loses it, and restores it this way on every change
 to the kit, so these commands are known to work rather than hoped to.
 
 **Behind another proxy.** This compose file's own Caddy is the only proxy it
-trusts. If something else in front (a cloud load balancer) also appends to
-`X-Forwarded-For`, raise `ANNRAKSHAK_TRUST_PROXY` to the number of proxies;
-never set it where the API can be reached directly, or that header is whatever
-the caller typed and every per-IP limit counts a fiction.
+trusts. With a cloud load balancer in front of it, two settings in `.env`
+change together:
+
+- `SITE_TRUSTED_PROXIES`, the balancer's address ranges (for example
+  `10.0.0.0/8`). Without it Caddy throws away the `X-Forwarded-For` the
+  balancer sends and writes the address it saw, which is the balancer's, so
+  every farmer shares one per-IP limit, the 20 sign-in codes in 15 minutes
+  among them, and no setting in the app can get the farmer's address back.
+- `ANNRAKSHAK_TRUST_PROXY=2`, one count for each proxy, once Caddy keeps the
+  balancer's header.
+
+Either one alone still counts every farmer as the balancer. Never set either where the API can be reached directly, or that header
+is whatever the caller typed and every per-IP limit counts a fiction.
 
 ## Data
 

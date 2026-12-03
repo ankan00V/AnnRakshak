@@ -12,6 +12,16 @@
 
 {
 	servers {
+		# Who may tell this proxy who the caller is. Nobody, unless a load
+		# balancer sits in front: then Caddy throws away the X-Forwarded-For it
+		# receives and writes the address it saw, which is the balancer's, and
+		# every farmer shares one per-IP limit (the 20 sign-in codes in 15
+		# minutes among them). Set SITE_TRUSTED_PROXIES in .env to the
+		# balancer's address ranges and Caddy keeps the farmer's address and
+		# appends the balancer's after it; then, and only then, raise
+		# ANNRAKSHAK_TRUST_PROXY to 2 (README, "Behind another proxy"). The
+		# default is this container's own loopback, from which nothing calls.
+		trusted_proxies static {$SITE_TRUSTED_PROXIES:127.0.0.1/32}
 		timeouts {
 			# A slow phone on 2G still sends its headers in seconds; a
 			# client that does not is holding a connection open for nothing.

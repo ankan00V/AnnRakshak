@@ -28,6 +28,8 @@ services:
     image: caddy:2.10-alpine
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env (the DNS name farmers open)}
+      # Only behind a load balancer: its address ranges (deploy/Caddyfile).
+      SITE_TRUSTED_PROXIES: ${SITE_TRUSTED_PROXIES:-127.0.0.1/32}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -56,7 +58,12 @@ services:
       # entry is the farmer's and the per-IP limits (on sign-in codes too)
       # count real callers. Only true because the API is no longer published
       # on the host below; publish 8010 again and turn this off.
-      ANNRAKSHAK_TRUST_PROXY: "1"
+      #
+      # From .env when set, because this block outranks env_file: written as
+      # a bare "1" it silently overrode the 2 an operator behind a load
+      # balancer was told to set. 2 is right only together with
+      # SITE_TRUSTED_PROXIES above (README, "Behind another proxy").
+      ANNRAKSHAK_TRUST_PROXY: ${ANNRAKSHAK_TRUST_PROXY:-1}
       ANNRAKSHAK_COOKIE_SECURE: "on"
     volumes:
       # The trained model, read-only: weights change on their own schedule and

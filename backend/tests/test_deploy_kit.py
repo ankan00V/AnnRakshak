@@ -45,7 +45,30 @@ def test_https_is_in_front_and_the_api_is_reachable_only_through_it():
     # Trusting X-Forwarded-For is safe only while nothing but the proxy can
     # reach the API: a published port lets a caller write the header itself.
     assert "ports" not in api
-    assert api["environment"]["ANNRAKSHAK_TRUST_PROXY"] == "1"
+    # One proxy unless .env says more. A bare "1" here outranked .env and
+    # silently threw away the count an operator behind a balancer set.
+    assert api["environment"]["ANNRAKSHAK_TRUST_PROXY"] == "${ANNRAKSHAK_TRUST_PROXY:-1}"
+
+
+def test_a_load_balancer_in_front_of_caddy_can_be_trusted_from_env():
+    """Caddy keeps an X-Forwarded-For only from a proxy it trusts; from anyone
+    else it writes the address it saw. Behind a balancer that address is the
+    balancer's, every farmer shared one per-IP limit, and raising the app's
+    hop count could not undo it. The ranges come from .env, through compose."""
+    assert "trusted_proxies static {$SITE_TRUSTED_PROXIES:127.0.0.1/32}" in CADDYFILE
+    assert SERVICES["proxy"]["environment"]["SITE_TRUSTED_PROXIES"] == "${SITE_TRUSTED_PROXIES:-127.0.0.1/32}"
+    template = (ROOT / ".env.example").read_text()
+    assert "# SITE_TRUSTED_PROXIES=" in template and "# ANNRAKSHAK_TRUST_PROXY=2" in template
+
+
+def test_two_trusted_proxies_find_the_farmer_behind_a_balancer_and_caddy():
+    """What the two settings together produce. The caller writes anything; the
+    balancer appends the farmer; Caddy, trusting it, appends the balancer."""
+    from app.limits import forwarded_for  # noqa: PLC0415
+
+    assert forwarded_for("6.6.6.6, 203.0.113.7, 10.0.0.5", 2) == "203.0.113.7"
+    # Caddy not told to trust the balancer: only the balancer is left to see.
+    assert forwarded_for("10.0.0.5", 2) == "10.0.0.5"
 
 
 def test_the_proxy_streams_alerts_and_the_live_walk_instead_of_buffering_them():
