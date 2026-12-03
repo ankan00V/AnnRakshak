@@ -67,6 +67,31 @@ def test_the_map_tile_server_reaches_the_built_app():
     assert dockerfile.index("ARG VITE_MAP_TILE_URL") < dockerfile.index("npm run build")
 
 
+def test_the_image_takes_the_server_s_code_and_nothing_else_from_backend():
+    """`COPY backend/ backend/` took whatever a working checkout had lying in
+    backend/: the server's log (phone numbers, emails, an SMS callback secret
+    written before the redaction), translation-review exports, notes. The CI
+    image job plants those and looks; this keeps the Dockerfile honest where
+    there is no Docker to build with."""
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    copies = [line.split()[-2] for line in dockerfile.splitlines()
+              if line.startswith("COPY") and "--from=" not in line and " backend/" in line]
+    assert sorted(copies) == ["backend/app/", "backend/kb/", "backend/requirements.txt"]
+    # What the server reads from disk at run time is all inside those two.
+    config = (ROOT / "backend" / "app" / "config.py").read_text()
+    assert 'KB_DIR = BACKEND_DIR / "kb"' in config
+
+
+@pytest.mark.parametrize("pattern", ["**/*.log", "backend/reviews", "**/*.md", "!**/README.md",
+                                     "**/.DS_Store", "**/.pytest_cache", "**/.ruff_cache",
+                                     "backend/.data", "**/.data", "**/.certs", ".env", ".env.*"])
+def test_the_build_context_leaves_out_what_gitignore_keeps_off_the_repository(pattern):
+    """Belt and braces for the line above, and for the frontend stage, which
+    still copies frontend/ whole."""
+    ignored = [line.strip() for line in (ROOT / ".dockerignore").read_text().splitlines()]
+    assert pattern in ignored
+
+
 def test_redis_is_waited_for_and_has_a_ceiling_that_spares_the_lease():
     cache = SERVICES["cache"]
     cmd = cache["command"]

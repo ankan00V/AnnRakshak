@@ -211,11 +211,18 @@ jobs:
       # one of them behind, wherever .dockerignore is pointed.
       - name: Plant the runtime data a working checkout has
         run: |
-          mkdir -p backend/.data/uploads backend/.certs frontend/landing/.certs
+          mkdir -p backend/.data/uploads backend/.certs frontend/landing/.certs backend/reviews
           echo "farmer phone numbers" > backend/.data/annrakshak.db
           echo "a field photograph" > backend/.data/uploads/0123.jpg
           echo "-----BEGIN PRIVATE KEY-----" > backend/.data/vapid_private.pem
           echo "local certificate" > frontend/landing/.certs/key.pem
+          # What else a checkout collects: the server's log, a translator's
+          # review export, somebody's notes, the Finder's droppings.
+          echo "GET /api/sms/inbound/secret 200 +919800000000" > backend/.uvicorn.log
+          echo "GET /api/sms/inbound/secret 200" > backend/app/stray.log
+          echo "line,hi" > backend/reviews/hi.csv
+          echo "notes about a farmer" > backend/app/notes.md
+          echo "finder" > backend/app/.DS_Store
 
       - name: Build the image
         run: docker build -t annrakshak:ci .
@@ -224,11 +231,17 @@ jobs:
         run: |
           docker run --rm --entrypoint sh annrakshak:ci -c '
             set -e
-            for p in /app/backend/.data /app/backend/tests /app/backend/.certs; do
+            for p in /app/backend/.data /app/backend/tests /app/backend/.certs /app/backend/reviews; do
               if [ -e "$p" ]; then echo "::error::$p is in the image"; exit 1; fi
             done
-            leaked=$(find /app -name "vapid_private.pem" -o -name "*.db" -o -name ".env" | head -5)
+            leaked=$(find /app -name "vapid_private.pem" -o -name "*.db" -o -name ".env" \
+              -o -name "*.log" -o -name ".DS_Store" -o -name "notes.md" | head -5)
             if [ -n "$leaked" ]; then echo "::error::runtime files in the image: $leaked"; exit 1; fi
+            # The server takes its code and its knowledge base and nothing else.
+            got=$(ls -A /app/backend | tr "\n" " ")
+            if [ "$got" != "app kb requirements.txt " ]; then
+              echo "::error::/app/backend holds more than the server runs: $got"; exit 1
+            fi
             echo clean'
 
       - name: It starts and answers

@@ -65,7 +65,17 @@ RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu \
 # Owned by the app's user as they are copied. A `chown -R /app` afterwards
 # wrote every file a second time into a layer of its own, doubling the code
 # and the built app in the image a server has to pull.
-COPY --chown=annrakshak:annrakshak backend/ backend/
+#
+# Only what the server runs: its code and its knowledge base. This was
+# `COPY backend/ backend/`, which took whatever else a working checkout had
+# lying in backend/ — the server's own log (phone numbers, emails, and before
+# the redaction the SMS callback secret in a path), the translation-review
+# exports, notes, the seeding and translation scripts. .dockerignore leaves
+# those out too, but a list of what to leave out is always one file behind;
+# a list of what to take is not. The server's shell commands (app.admin,
+# app.redecide) live in app/.
+COPY --chown=annrakshak:annrakshak backend/app/ backend/app/
+COPY --chown=annrakshak:annrakshak backend/kb/ backend/kb/
 COPY --chown=annrakshak:annrakshak --from=web /build/frontend/landing/dist/ web/
 
 # Not root: a bug in a photo parser should not own the container.
