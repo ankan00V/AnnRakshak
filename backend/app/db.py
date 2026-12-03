@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import Connection, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DATA_DIR, DB_URL
@@ -107,7 +107,7 @@ WIDENED_COLUMNS = {
 }
 
 
-def _widen_columns(eng, insp) -> None:
+def _widen_columns(bind, insp) -> None:
     """Grow any column that is narrower than the model now asks for.
 
     Postgres only: SQLite stores a string whatever the declared length says,
@@ -115,9 +115,9 @@ def _widen_columns(eng, insp) -> None:
     the check makes it a no-op once applied."""
     from sqlalchemy import text  # noqa: PLC0415
 
-    if eng.dialect.name != "postgresql":
+    if bind.dialect.name != "postgresql":
         return
-    with eng.begin() as conn:
+    with _transaction(bind) as conn:
         for table, cols in WIDENED_COLUMNS.items():
             have = {c["name"]: c for c in insp.get_columns(table)}
             for col, want in cols.items():
@@ -126,7 +126,7 @@ def _widen_columns(eng, insp) -> None:
                     conn.execute(text(f'ALTER TABLE "{table}" ALTER COLUMN {col} TYPE VARCHAR({want})'))
 
 
-def _add_indexes(eng) -> list[str]:
+def _add_indexes(bind) -> list[str]:
     """Create every index the models declare that the database lacks.
 
     create_all() builds a table's indexes with the table. A column that grew an
@@ -143,84 +143,128 @@ def _add_indexes(eng) -> list[str]:
     does not have yet cannot be built. Returns the names it created."""
     from sqlalchemy import inspect  # noqa: PLC0415
 
-    insp = inspect(eng)
-    tables = set(insp.get_table_names())
     made = []
-    for table in Base.metadata.sorted_tables:
-        if table.name not in tables:
-            continue
-        have = {ix["name"] for ix in insp.get_indexes(table.name)}
-        for index in sorted(table.indexes, key=lambda ix: ix.name or ""):
-            if index.name in have:
+    with _transaction(bind) as conn:
+        insp = inspect(conn)
+        tables = set(insp.get_table_names())
+        for table in Base.metadata.sorted_tables:
+            if table.name not in tables:
                 continue
-            index.create(bind=eng, checkfirst=True)
-            made.append(index.name)
+            have = {ix["name"] for ix in insp.get_indexes(table.name)}
+            for index in sorted(table.indexes, key=lambda ix: ix.name or ""):
+                if index.name in have:
+                    continue
+                index.create(bind=conn, checkfirst=True)
+                made.append(index.name)
     if made:
         log.info("added %d index(es) a newer release declares: %s", len(made), ", ".join(made))
     return made
 
 
 MIGRATION_LOCK = 0x616E6E72
-"""pg_advisory_lock key ('annr'): one migration at a time across containers."""
+"""pg_advisory_xact_lock key ('annr'): one migration at a time across containers."""
+
+MIGRATION_LOCK_WAIT = "120s"
+"""How long a booting container waits for another's migration before it gives up.
+
+A migration here is a few ALTERs and indexes and takes seconds. A wait longer
+than this means something is holding the lock that is not migrating, and the
+boot should say so rather than sit unready with nothing in the log."""
+
+
+class MigrationLockTimeout(RuntimeError):
+    """Another connection held the migration lock for longer than MIGRATION_LOCK_WAIT."""
 
 
 @contextmanager
-def _one_migration_at_a_time(eng) -> Iterator[None]:
-    """Hold the database's migration lock while this process prepares it.
+def _transaction(bind) -> Iterator[Connection]:
+    """The connection a migration step works on.
+
+    Inside init_db that is the migration's own connection, already in the
+    transaction that holds the lock: a step that opened its own would run on
+    another pooled connection, outside the lock and outside the transaction.
+    Called on its own (a test, a one-off repair) it is a transaction of its own."""
+    if isinstance(bind, Connection):
+        yield bind
+        return
+    with bind.begin() as conn:
+        yield conn
+
+
+def _take_migration_lock(conn: Connection) -> None:
+    """Hold the database's migration lock until this transaction ends.
 
     Two containers starting together each ran create_all and the ALTERs at the
     same moment: both saw a column missing, both added it, and the loser died
     on DuplicateColumn (or on a duplicate type for a table both created), so a
-    rolling deploy could crash-loop. A Postgres advisory lock makes the second
-    wait for the first and then find nothing left to do, since every step here
-    is a no-op once applied. The lock belongs to the connection, so a container
-    killed mid-migration lets go of it as its connection drops. SQLite is one
-    file on one machine and needs none."""
-    from sqlalchemy import text  # noqa: PLC0415
+    rolling deploy could crash-loop. The lock makes the second wait for the
+    first and then find nothing left to do, since every step is a no-op once
+    applied.
 
-    if eng.dialect.name != "postgresql":
-        yield
-        return
-    with eng.connect() as conn:
-        conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": MIGRATION_LOCK})
-        conn.commit()
-        try:
-            yield
-        finally:
-            # A connection that broke has already let go of the lock, and the
-            # migration's own error is the one worth raising.
-            with suppress(Exception):
-                conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": MIGRATION_LOCK})
-                conn.commit()
+    It is a transaction lock, not a session lock, because production reaches
+    Postgres through a pooler in transaction mode (PgBouncer, Supabase's
+    port 6543). Such a pooler hands the server connection to somebody else at
+    every commit. A session lock taken there stayed on whichever backend the
+    pooler had lent, the unlock ran on another backend and did nothing, and
+    every later boot that landed elsewhere waited on it forever, unready, with
+    nothing in the log. A transaction lock lives exactly as long as the one
+    transaction that does the whole migration, and Postgres lets it go at
+    commit, at rollback, or when a killed container's connection drops.
+
+    The wait has a deadline (MIGRATION_LOCK_WAIT), so a boot that cannot get
+    the lock stops with a message instead of hanging. The same timeout bounds
+    each ALTER's wait for its table: an ALTER queued behind a long query would
+    otherwise hold up every query to that table behind it."""
+    from sqlalchemy import text  # noqa: PLC0415
+    from sqlalchemy.exc import OperationalError  # noqa: PLC0415
+
+    conn.execute(text("SELECT set_config('lock_timeout', :wait, true)"), {"wait": MIGRATION_LOCK_WAIT})
+    try:
+        conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": MIGRATION_LOCK})
+    except OperationalError as e:
+        if getattr(e.orig, "sqlstate", None) != "55P03":  # lock_not_available
+            raise
+        raise MigrationLockTimeout(
+            f"another connection has held the migration lock for {MIGRATION_LOCK_WAIT}. If no other "
+            "container is starting, an older release may have left a session lock behind on a pooled "
+            "connection; find it with SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND "
+            f"objid = {MIGRATION_LOCK}, and end it with pg_terminate_backend(pid)") from e
 
 
 def init_db(bind=None) -> None:
+    """Bring the database up to the models, in one transaction under one lock.
+
+    Postgres DDL is transactional, so the tables, columns, indexes and
+    backfills all commit together or not at all: a boot that fails half way
+    leaves the database as it found it. SQLite is one file on one machine and
+    needs no lock."""
     from app import models  # noqa: F401  registers the tables
 
     eng = bind or engine
-    with _one_migration_at_a_time(eng):
-        _migrate(eng)
+    with eng.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            _take_migration_lock(conn)
+        _migrate(conn)
 
 
-def _migrate(eng) -> None:
+def _migrate(conn: Connection) -> None:
     """Bring the database up to the models. Every step is safe to repeat."""
     from sqlalchemy import inspect, text  # noqa: PLC0415
 
-    Base.metadata.create_all(bind=eng)
-    insp = inspect(eng)
-    with eng.begin() as conn:
-        for table, cols in ADDED_COLUMNS.items():
-            have = {c["name"] for c in insp.get_columns(table)}
-            for col, typ in cols.items():
-                if eng.dialect.name == "postgresql":
-                    typ = typ.replace("DATETIME", "TIMESTAMP")
-                if col not in have:
-                    # `case` is a reserved SQL keyword; quote the table name.
-                    conn.execute(text(f"ALTER TABLE \"{table}\" ADD COLUMN {col} {typ}"))
-    _widen_columns(eng, insp)
-    _add_indexes(eng)
-    _backfill_expert_ranks(eng)
-    _dedupe_open_followups(eng)
+    Base.metadata.create_all(bind=conn)
+    insp = inspect(conn)
+    for table, cols in ADDED_COLUMNS.items():
+        have = {c["name"] for c in insp.get_columns(table)}
+        for col, typ in cols.items():
+            if conn.dialect.name == "postgresql":
+                typ = typ.replace("DATETIME", "TIMESTAMP")
+            if col not in have:
+                # `case` is a reserved SQL keyword; quote the table name.
+                conn.execute(text(f"ALTER TABLE \"{table}\" ADD COLUMN {col} {typ}"))
+    _widen_columns(conn, insp)
+    _add_indexes(conn)
+    _backfill_expert_ranks(conn)
+    _dedupe_open_followups(conn)
 
 
 # Designation ids that were in use before the sign-up form fixed the vocabulary.
@@ -252,7 +296,7 @@ def _dedupe_open_followups(bind) -> None:
     """
     from sqlalchemy import text  # noqa: PLC0415
 
-    with bind.begin() as conn:
+    with _transaction(bind) as conn:
         conn.execute(text(
             "DELETE FROM followup WHERE response IS NULL AND id NOT IN ("
             "  SELECT MIN(id) FROM followup WHERE response IS NULL GROUP BY problem_id"
@@ -282,7 +326,7 @@ def _backfill_expert_ranks(bind) -> None:
     """
     from sqlalchemy import text  # noqa: PLC0415
 
-    with bind.begin() as conn:
+    with _transaction(bind) as conn:
         for old, new in RENAMED_DESIGNATIONS.items():
             conn.execute(text("UPDATE expert_profile SET designation = :new WHERE designation = :old"),
                          {"new": new, "old": old})

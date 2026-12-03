@@ -4,7 +4,10 @@ The indexes a column grew after its table existed used to be listed by hand,
 and the list fell thirteen behind the models: the overdue sweep, the season's
 alerts and the resent-photo lookup all ran as full scans on the long-lived
 database while every fresh test database had the index. And two containers
-booting together both ran the migrations at once.
+booting together both ran the migrations at once. Then the lock that
+serialised them was a session lock, which a transaction-mode pooler (how
+production reaches Postgres) leaks onto whichever backend it lent: the next
+boot waited on it forever.
 """
 
 from __future__ import annotations
@@ -13,10 +16,11 @@ import threading
 import time
 
 import pytest
-from sqlalchemy import inspect, text
+from sqlalchemy import event, inspect, text
 
+from app import db as dbmod
 from app import models  # noqa: F401  registers the tables
-from app.db import MIGRATION_LOCK, Base, engine, init_db
+from app.db import MIGRATION_LOCK, Base, MigrationLockTimeout, engine, init_db
 
 
 def _declared() -> dict[str, set[str]]:
@@ -63,6 +67,35 @@ def test_booting_twice_adds_nothing(fresh):
     assert _present() == before
 
 
+def test_the_whole_migration_is_one_transaction_on_one_connection(fresh):
+    """What lets the lock work through a transaction-mode pooler.
+
+    Such a pooler lends a server connection for one transaction at a time.
+    Every statement of a boot's migration has to travel in the transaction
+    that holds the lock, or it runs on a backend that does not hold it; and
+    a commit part way would hand the lock's backend to somebody else."""
+    seen: list[tuple[str, object]] = []
+
+    def on_execute(conn, _cursor, statement, *_):
+        seen.append(("sql", id(conn.connection.dbapi_connection)))
+
+    def on_commit(conn):
+        seen.append(("commit", id(conn.connection.dbapi_connection)))
+
+    event.listen(engine, "before_cursor_execute", on_execute)
+    event.listen(engine, "commit", on_commit)
+    try:
+        init_db()
+    finally:
+        event.remove(engine, "before_cursor_execute", on_execute)
+        event.remove(engine, "commit", on_commit)
+
+    assert seen, "the migration ran no statements"
+    assert len({who for _, who in seen}) == 1, "a migration step ran on another pooled connection"
+    assert [kind for kind, _ in seen].count("commit") == 1, "the migration committed part way"
+    assert seen[-1][0] == "commit"
+
+
 postgres_only = pytest.mark.skipif(engine.dialect.name != "postgresql",
                                    reason="advisory locks are Postgres's; run with ANNRAKSHAK_TEST_DB_URL")
 
@@ -103,3 +136,60 @@ def test_containers_booting_together_onto_an_empty_database_all_start():
         t.join(60)
     assert errors == []
     assert all(names <= _present()[t] for t, names in _declared().items())
+
+
+def _lock_holders(conn) -> list[int]:
+    return list(conn.scalars(text(
+        "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid::bigint = :k AND granted"),
+        {"k": MIGRATION_LOCK}))
+
+
+@postgres_only
+def test_the_lock_is_held_by_the_migrating_connection_and_let_go_at_commit(fresh, monkeypatch):
+    """No unlock is sent, because through a pooler it would reach another
+    backend and do nothing. Postgres lets go of the lock when the migration's
+    own transaction commits."""
+    migrate, during = dbmod._migrate, {}
+
+    def watched(conn):
+        with engine.connect() as other:
+            during["holders"] = _lock_holders(other)
+        during["migrator"] = conn.scalar(text("SELECT pg_backend_pid()"))
+        migrate(conn)
+
+    sent: list[str] = []
+
+    def on_execute(_conn, _cursor, statement, *_):
+        sent.append(statement)
+
+    monkeypatch.setattr(dbmod, "_migrate", watched)
+    event.listen(engine, "before_cursor_execute", on_execute)
+    try:
+        init_db()
+    finally:
+        event.remove(engine, "before_cursor_execute", on_execute)
+
+    assert during["holders"] == [during["migrator"]], "the lock sat on a connection that was not migrating"
+    assert not any("advisory_unlock" in s for s in sent)
+    with engine.connect() as conn:
+        assert _lock_holders(conn) == [], "the lock outlived the migration"
+
+
+@postgres_only
+def test_a_boot_that_cannot_get_the_lock_stops_and_says_so(fresh, monkeypatch):
+    """A lock left behind (an older release's session lock on a pooled
+    backend) used to keep the next boot waiting for ever, unready, with
+    nothing in the log."""
+    monkeypatch.setattr(dbmod, "MIGRATION_LOCK_WAIT", "300ms")
+    with engine.connect() as holder:
+        holder.execute(text("SELECT pg_advisory_lock(:k)"), {"k": MIGRATION_LOCK})
+        holder.commit()
+        try:
+            started = time.monotonic()
+            with pytest.raises(MigrationLockTimeout, match="pg_terminate_backend"):
+                init_db()
+            assert time.monotonic() - started < 10
+        finally:
+            holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": MIGRATION_LOCK})
+            holder.commit()
+    init_db()  # and once it is gone, the next boot goes through
