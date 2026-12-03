@@ -187,12 +187,22 @@ class SweepBusy(RuntimeError):
     """A sweep is already running somewhere in this deployment."""
 
 
+class SweepUnreachable(RuntimeError):
+    """Redis holds the sweep lock and is not answering, so nobody can say
+    whether a sweep is running, and none may start until it answers."""
+
+
 def sweep() -> dict:
     """One cycle, never two at once: the scheduled sweep and the supervisor's
     "run now" take the same lock. The lock lapses with the lease if the process
     holding it dies mid-sweep."""
     token = cache.acquire(SWEEP_LOCK, LEASE_S)
     if token is None:
+        # No lock either way, for different reasons. A supervisor told "one is
+        # already running, its alerts are on their way" while Redis was down
+        # waited for alerts that nothing was going to send.
+        if cache.coordinated() and cache.client() is None:
+            raise SweepUnreachable("the shared lock is unreachable")
         raise SweepBusy("a sweep is already running")
     started = time.monotonic()
     try:
@@ -225,6 +235,8 @@ async def run_forever() -> None:
                 log.info("watch: %s", stats)
         except SweepBusy:
             log.info("watch: a sweep started by hand is still running; next interval")
+        except SweepUnreachable:
+            log.warning("watch: redis stopped answering before the sweep could start; next interval")
         except Exception:  # noqa: BLE001
             log.exception("watch: sweep failed")
         await asyncio.sleep(timedelta(minutes=WATCH_MINUTES).total_seconds())

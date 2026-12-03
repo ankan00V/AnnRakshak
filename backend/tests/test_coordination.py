@@ -113,6 +113,29 @@ def test_run_now_is_refused_while_a_sweep_runs(client, mail, monkeypatch):  # no
     assert client.post("/api/officials/watch/run").json() == {"farms": 0}
 
 
+def test_with_redis_down_a_sweep_says_it_cannot_start_not_that_one_is_running(redis_down):
+    """acquire() answers None both when somebody holds the lock and when Redis,
+    which holds it, is not answering. Only the first means alerts are coming."""
+    ran = []
+    redis_down.setattr(watch, "cycle", lambda: ran.append(1) or {"farms": 0})
+    with pytest.raises(watch.SweepUnreachable):
+        watch.sweep()
+    assert ran == []
+
+
+def test_run_now_with_redis_down_says_no_sweep_will_run(client, mail, monkeypatch):  # noqa: F811
+    """It used to answer 409 "already running; its alerts are on their way",
+    and a supervisor waited for alerts nothing was going to send."""
+    monkeypatch.setattr(watch, "cycle", lambda: {"farms": 0})
+    _expert(client, mail, verified=True, supervisor=True)
+    monkeypatch.setattr(cache, "REDIS_URL", "redis://cache:6379/0")
+    monkeypatch.setattr(cache, "client", lambda: None)
+    r = client.post("/api/officials/watch/run")
+    assert r.status_code == 503
+    assert "unreachable" in r.json()["detail"] and "on their way" not in r.json()["detail"]
+    assert r.headers["Retry-After"] == str(cache.RETRY_AFTER_S)
+
+
 # --- who is asking, behind a proxy -------------------------------------------
 
 @pytest.mark.parametrize("header,hops,caller", [

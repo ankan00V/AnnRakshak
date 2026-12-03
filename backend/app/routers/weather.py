@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app import auth, config, live, notify, runtime, services, watch
+from app import auth, cache, config, live, notify, runtime, services, watch
 from app.config import EMAIL_BACKEND, PUSH_HOSTS
 from app.db import get_db
 from app.engine import agromet, agroweather, satellite
@@ -440,8 +440,13 @@ def unsubscribe_one_click(token: str = "", db: Session = Depends(get_db)):
                            Depends(auth.require_supervisor)])
 async def watch_run():
     """One sweep now. Refused while another is running, here or on another
-    container: two at once would each send the same alert."""
+    container: two at once would each send the same alert. Refused too while
+    Redis, which holds that lock, is not answering, and then it says so: that
+    is no sweep at all, not one already on its way."""
     try:
         return await run_in_threadpool(watch.sweep)
     except watch.SweepBusy:
         raise HTTPException(409, "a sweep is already running; its alerts are on their way") from None
+    except watch.SweepUnreachable:
+        raise HTTPException(503, "the shared lock is unreachable; no sweep will run until Redis answers",
+                            headers={"Retry-After": str(cache.RETRY_AFTER_S)}) from None
