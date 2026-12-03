@@ -34,7 +34,7 @@ import uuid
 import httpx
 from sqlalchemy.orm import Session
 
-from app import cache, config
+from app import cache, config, metrics
 from app.kb import tr
 from app.models import SmsLog
 from app import clock
@@ -326,6 +326,7 @@ def _twilio(to: str, text: str) -> tuple[str, str | None]:
     return "sent", None
 
 
+@metrics.counts_outbound("sms")
 def send(to: str, text: str, *, kind: str, variables: dict | None = None) -> tuple[str, str | None]:
     """Returns (status, error): ('sent'|'outbox', None), ('limited', why) or
     ('failed', why). Never raises: a provider that is down must not turn a

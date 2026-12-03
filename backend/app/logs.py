@@ -11,7 +11,8 @@ the same request. So, in production:
     same id returned to the caller in X-Request-ID, so a farmer's screenshot
     of an error leads to the lines behind it;
   * one line per request with its status and how long it took, which is the
-    latency figure, measured where the work is done.
+    latency figure, measured where the work is done (and counted for
+    /metrics, app/metrics.py).
 
 Rotation is the container runtime's job (docker-compose.yml caps each
 container's log at 5 files of 10 MB): this process writes to stdout and never
@@ -33,6 +34,8 @@ import uuid
 from collections.abc import Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
+
+from app import metrics
 
 request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
@@ -178,10 +181,15 @@ class RequestLog:
         finally:
             # The container's health probe asks every thirty seconds; a line
             # for each would bury the requests farmers made.
+            seconds = time.perf_counter() - started
             path = redact(scope.get("path", ""))
             method = scope.get("method", "WS")
-            quiet = path in ("/health", "/ready") and status == 200
+            # The template that answered (/api/farms/{farm_id}): what the
+            # metrics count by, and what a log store groups lines by.
+            route = metrics.route_of(scope)
+            metrics.request_done(method, route, status, seconds)
+            quiet = path in ("/health", "/ready", "/metrics") and status == 200
             access.log(logging.DEBUG if quiet else logging.INFO, "%s %s %s", method, path, status,
-                       extra={"method": method, "path": path, "status": status,
-                              "ms": round((time.perf_counter() - started) * 1000, 1)})
+                       extra={"method": method, "path": path, "route": route, "status": status,
+                              "ms": round(seconds * 1000, 1)})
             request_id.reset(token)

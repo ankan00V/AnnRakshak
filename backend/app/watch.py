@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -25,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth, cache, notify, services
+from app import auth, cache, metrics, notify, services
 from app.config import DIGEST_HOUR, WATCH_MINUTES
 from app.db import SessionLocal
 from app.engine import agromet, agroweather, satellite
@@ -193,10 +194,22 @@ def sweep() -> dict:
     token = cache.acquire(SWEEP_LOCK, LEASE_S)
     if token is None:
         raise SweepBusy("a sweep is already running")
+    started = time.monotonic()
     try:
-        return cycle()
+        stats = cycle()
+    except Exception:
+        metrics.WATCH_FAILURES.inc()
+        raise
     finally:
         cache.release(SWEEP_LOCK, token)
+    # A watcher that stopped sweeping is silent by nature: no alert is also
+    # what a quiet week looks like. The last success, as a time a monitor can
+    # compare with now, is what tells the two apart.
+    metrics.WATCH_LAST_SUCCESS.set(time.time())
+    metrics.WATCH_DURATION.set(time.monotonic() - started)
+    if stats.get("errors"):
+        metrics.WATCH_ERRORS.inc(stats["errors"])
+    return stats
 
 
 async def run_forever() -> None:

@@ -73,6 +73,11 @@ LOG_FORMAT = (os.environ.get("ANNRAKSHAK_LOG_FORMAT") or ("json" if PROD else "t
 """json on a server, one object per line with a request id (app/logs.py);
 text on a laptop, where a person reads them as they scroll past."""
 
+METRICS_TOKEN = (os.environ.get("ANNRAKSHAK_METRICS_TOKEN") or "").strip()
+"""The bearer token a scraper presents for /metrics in production (app/metrics.py).
+Unset there, /metrics answers 404 to everyone: request rates and outbound counts
+are not a secret, and they are not public business either."""
+
 PUBLIC_DOCS = _flag("ANNRAKSHAK_PUBLIC_DOCS", not PROD)
 """/docs and /openapi.json. On for a laptop and for a judge reading the API;
 off in production, where the schema of an authenticated API is not public

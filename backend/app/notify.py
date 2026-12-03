@@ -32,7 +32,7 @@ from pywebpush import WebPushException, webpush
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import cache, config, live, mailer, services, sms
+from app import cache, config, live, mailer, metrics, services, sms
 from app.config import (
     DATA_DIR,
     MAX_ALERT_EMAILS_PER_FARM_PER_DAY,
@@ -155,6 +155,9 @@ def push(db: Session, farm_id: int, payload: dict) -> dict:
         except Exception:  # noqa: BLE001  a broken push service must not stop the watcher
             s.failures += 1
             out["failed"] += 1
+    for outcome, n in out.items():
+        if n:
+            metrics.OUTBOUND.inc(n, channel="push", outcome=outcome)
     return out
 
 

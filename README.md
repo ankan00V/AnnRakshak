@@ -249,7 +249,12 @@ serves; `/ready` says the database answers too, and is what the container's
 health check and any load balancer should ask. In production every log line
 is one JSON object carrying the request it belongs to (the same id the caller
 gets back in `X-Request-ID`, and Caddy's in its own line), with one line per
-request giving its status and time. Each container's log is capped at five
+request giving its status and time. `/metrics` gives the numbers a pilot is
+run from, in Prometheus's format: requests and their time by route, when the
+watcher last finished a sweep, SMS, emails and notifications sent and failed,
+and whether the photo model is the stub. In production a scraper presents
+`ANNRAKSHAK_METRICS_TOKEN` and asks `api:8010` on the compose network; Caddy
+refuses `/metrics` from the internet. Each container's log is capped at five
 files of 10 MB, and each container has a ceiling on CPU and memory; the photo
 model sizes its threads to the API's.
 

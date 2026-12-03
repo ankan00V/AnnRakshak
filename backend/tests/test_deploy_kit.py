@@ -53,6 +53,8 @@ def test_the_proxy_streams_alerts_and_the_live_walk_instead_of_buffering_them():
     assert "flush_interval -1" in CADDYFILE
     assert "Strict-Transport-Security" in CADDYFILE
     assert "{$SITE_ADDRESS}" in CADDYFILE
+    # The app's own numbers stay on the compose network.
+    assert "respond /metrics 404" in CADDYFILE
     # The app compresses its own responses and never the event stream.
     assert not any(line.strip().startswith("encode") for line in CADDYFILE.splitlines())
 

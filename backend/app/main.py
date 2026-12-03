@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import os
 import re
@@ -9,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
@@ -28,7 +29,7 @@ from app.models import Diagnosis, Farm, Problem
 from app.engine import vision
 from app.kb import get_kb
 from app import voice
-from app import cache, logs, mosdac, notify, runtime, watch
+from app import cache, logs, metrics, mosdac, notify, runtime, watch
 from app import krishi as krishi_kb
 from app.routers import auth, darpan, expert, farmer, geo, krishi, live, officials, weather
 from app.routers import sms as sms_replies
@@ -148,7 +149,9 @@ class SelectiveGZip(GZipMiddleware):
 
     The phone this is for is on 2G or 3G: the farmer app's first load is about
     a quarter of its size compressed. No proxy in front of this process is
-    guaranteed to do it (docker-compose publishes this port directly)."""
+    guaranteed to do it, and the Caddy that docker-compose.yml puts in front
+    deliberately does not (deploy/Caddyfile): this process knows which
+    responses must not be held back to be squeezed."""
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "http" and "gzip" in Headers(scope=scope).get("accept-encoding", ""):
@@ -293,6 +296,22 @@ async def ready():
     ok = checks["database"] == "ok"
     return JSONResponse(status_code=200 if ok else 503,
                         content={"status": "ready" if ok else "not ready", **checks})
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics_page(request: Request):
+    """This container's numbers, for a Prometheus-style scraper (app/metrics.py).
+
+    Open on a laptop. In production only with ANNRAKSHAK_METRICS_TOKEN as a
+    bearer token, and a 404 to everyone while none is set, so an unconfigured
+    server says nothing about itself. Compared in constant time: the token is
+    a password."""
+    if PROD:
+        given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not config.METRICS_TOKEN or not hmac.compare_digest(given.encode(), config.METRICS_TOKEN.encode()):
+            raise HTTPException(404, "not found")
+    metrics.MODEL_STUB.set(1 if vision.model_status()["is_stub"] else 0)
+    return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 # --------------------------------------------------------------------------

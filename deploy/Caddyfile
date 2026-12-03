@@ -38,6 +38,10 @@
 		max_size 20MB
 	}
 
+	# The app's numbers are for the scraper on the compose network, which
+	# asks api:8010 directly; from the internet there is nothing there.
+	respond /metrics 404
+
 	# No `encode` here: the app compresses its own responses and knows which
 	# ones must not be (the alert stream, photographs, audio).
 	reverse_proxy api:8010 {
