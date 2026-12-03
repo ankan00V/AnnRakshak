@@ -337,14 +337,32 @@ OTP_DIGITS = 6
 OTP_TTL_MINUTES = 5
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_SECONDS = 30
-OTP_WRONG_PER_DAY = 15
-"""Wrong codes one number or email may take in OTP_LOCK_HOURS, across every
-code sent to it. Five tries a code and five codes a quarter hour was 2,400
-guesses a day against one officer's account, every day, which over a few
-weeks is a real chance of walking in. Past this many, no code is sent to or
-checked for that destination until the oldest wrong one is a day old, and the
-account's owner is told by email."""
+OTP_WRONG_PER_DEVICE = 10
+"""Wrong codes one device may type for one number or email in a day before it
+is made to wait. A device is the browser that asked for the code (its holder
+cookie) or the address it asked from, so clearing cookies does not start a
+new count.
+
+Five tries a code and five codes a quarter hour was 2,400 guesses a day at one
+officer's account, every day. Past this many the device waits OTP_BACKOFF_MINUTES,
+twice as long for every OTP_BACKOFF_STEP more, up to OTP_BACKOFF_MAX_HOURS:
+about forty-five guesses a day from one place instead of thousands.
+
+It is the guesser who waits, not the number. A pause on the number itself
+was a way to lock a farmer out of their own account for a day: anyone who
+knew the number could type fifteen wrong codes at it."""
+OTP_WRONG_PER_DAY = 30
+"""Wrong codes one number or email may take in a day, from everywhere, before
+it is treated as under attack from many places at once (a single device is
+held to OTP_WRONG_PER_DEVICE well before this). Then a new code for it is sent
+only after the same growing wait, a code is checked only from the browser it
+was issued to, and the owner is told by email. The wait is bounded and the
+code already on the owner's screen still works: slowed, never locked out."""
+OTP_BACKOFF_MINUTES = 15
+OTP_BACKOFF_STEP = 5
+OTP_BACKOFF_MAX_HOURS = 6
 OTP_LOCK_HOURS = 24
+"""The window wrong codes are counted over."""
 SESSION_HOURS = 24
 
 #: How long a demo session lives on the server. A demo is somebody looking
@@ -365,7 +383,7 @@ A challenge row holds the address the code was sent to — of anyone who ever
 asked for one, including people who never finished signing up. The code is good
 for five minutes, so nothing needs the row a day later, and a table that only
 ever grows is both a bill and a list of everybody's phone number. Never less
-than a day: the day's wrong codes (OTP_WRONG_PER_DAY) are counted from these
+than a day: the day's wrong codes (OTP_WRONG_PER_DEVICE) are counted from these
 rows."""
 
 DEAD_SESSION_DAYS = int(os.environ.get("ANNRAKSHAK_DEAD_SESSION_DAYS") or 30)

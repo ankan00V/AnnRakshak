@@ -221,63 +221,121 @@ def test_translation_is_rate_limited_per_account(client, mail, monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# F170: wrong codes are counted across codes, for a day
+# F170: wrong codes are counted across codes, for a day — against the guesser
 # --------------------------------------------------------------------------
 
-def _wrong_tries(client, mail, identifier: str, n: int) -> list:
+GUESSER, OWNER = "203.0.113.9", "198.51.100.7"
+
+
+def _wrong_tries(c, mail, identifier: str, n: int) -> list:
     """Type `n` wrong codes at the login for `identifier`, a fresh code each
     time one runs out of tries, as somebody working through guesses would."""
     out, cid, left, wrong = [], None, 0, ""
     for _ in range(n):
         if left == 0:
-            r = client.post("/api/auth/otp", json={"role": "expert", "purpose": "login",
-                                                   "identifier": identifier})
+            r = c.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": identifier})
             if r.status_code != 200:
                 return [*out, r]
             cid, left = r.json()["challenge_id"], config.OTP_MAX_ATTEMPTS
             wrong = "000000" if code_of(mail) != "000000" else "111111"
-        out.append(client.post("/api/auth/login", json={"challenge_id": cid, "code": wrong, "role": "expert"}))
+        out.append(c.post("/api/auth/login", json={"challenge_id": cid, "code": wrong, "role": "expert"}))
         left -= 1
     return out
 
 
-def test_a_days_wrong_codes_pause_sign_in_and_tell_the_owner(client, mail):
+def _officer_signed_out(client, mail, monkeypatch) -> str:
+    """An officer's account to guess at, with each browser known by the
+    address it calls from (one proxy in front, as deployed)."""
+    monkeypatch.setattr(config, "TRUST_PROXY", 1)
+    _expert(client, mail, verified=True, email="officer@kvk.org.in")
+    client.post("/api/auth/logout")
+    return "officer@kvk.org.in"
+
+
+def _browser(ip: str) -> TestClient:
+    return TestClient(app, headers={"x-forwarded-for": ip})
+
+
+def test_a_guessers_wrong_codes_make_the_guesser_wait_and_tell_the_owner(client, mail, monkeypatch):
     """Five tries a code and five codes a quarter hour was 2,400 guesses a day
-    at one officer's account, every day. Now a day holds fifteen."""
+    at one officer's account. Now one device gets ten, then waits."""
+    who = _officer_signed_out(client, mail, monkeypatch)
+    with _browser(GUESSER) as guesser:
+        tries = _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)
+        assert all(r.status_code == 400 for r in tries[:-1])
+        assert tries[-1].status_code == 429 and "from here" in tries[-1].json()["detail"]
+        alarm = [m for m in mail if m["to"] == who and "trying to sign in" in m["subject"]]
+        assert len(alarm) == 1 and "Nobody got in" in alarm[0]["text"]
+        sent = len(mail)
+        r = guesser.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+        assert r.status_code == 429 and 0 < int(r.headers["retry-after"]) <= 20 * 60 and len(mail) == sent
+    # Clearing cookies does not make a new guesser: the address is the same.
+    with _browser(GUESSER) as fresh:
+        r = fresh.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+        assert r.status_code == 429
+
+
+def test_the_owner_signs_in_while_the_guesser_waits(client, mail, monkeypatch):
+    """Anyone who knew a number could type fifteen wrong codes at it and keep
+    its owner out for a day. The wait is the guesser's alone."""
+    who = _officer_signed_out(client, mail, monkeypatch)
+    for place in (GUESSER, "203.0.113.10"):       # twenty wrong codes, from two places
+        with _browser(place) as guesser:
+            assert _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)[-1].status_code == 429
+    with _browser(OWNER) as owner:
+        assert login(owner, mail, who, role="expert").status_code == 200
+
+
+def test_the_wait_grows_with_more_wrong_codes_and_is_never_a_days_ban():
+    from app import auth
+
+    now = auth.now()
+    free = config.OTP_WRONG_PER_DEVICE
+    first = auth._wait(free, free, now)
+    assert abs(first - config.OTP_BACKOFF_MINUTES * 60) <= 1
+    assert auth._wait(free - 1, free, now) == 0
+    assert auth._wait(free + config.OTP_BACKOFF_STEP, free, now) > first        # it grows
+    assert auth._wait(10_000, free, now) <= config.OTP_BACKOFF_MAX_HOURS * 3600   # and stops growing
+    assert config.OTP_BACKOFF_MAX_HOURS < 24
+    # A wait counts from the last wrong code: an old one has run out.
+    assert auth._wait(free, free, now - timedelta(minutes=config.OTP_BACKOFF_MINUTES + 1)) == 0
+
+
+def test_a_guesser_whose_wait_ran_out_waits_longer_next_time(client, mail, monkeypatch):
     from app.models import OtpChallenge
 
-    _expert(client, mail, verified=True, email="officer@kvk.org.in")
-    client.post("/api/auth/logout")
-    tries = _wrong_tries(client, mail, "officer@kvk.org.in", config.OTP_WRONG_PER_DAY)
-    assert len(tries) == config.OTP_WRONG_PER_DAY
-    assert all(r.status_code == 400 for r in tries[:-1])
-    assert tries[-1].status_code == 429 and "paused" in tries[-1].json()["detail"]
-    alarm = [m for m in mail if m["to"] == "officer@kvk.org.in" and "trying to sign in" in m["subject"]]
-    assert len(alarm) == 1
-    # No new code is sent while paused, and the pause says how long.
-    sent = len(mail)
-    r = client.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": "officer@kvk.org.in"})
-    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0 and len(mail) == sent
-    # A day after the first wrong code, the door opens again.
-    with SessionLocal() as db:
-        for ch in db.scalars(select(OtpChallenge)):
-            ch.created_at -= timedelta(hours=config.OTP_LOCK_HOURS + 1)
-            ch.expires_at -= timedelta(hours=config.OTP_LOCK_HOURS + 1)
-        db.commit()
-    assert login(client, mail, "officer@kvk.org.in", role="expert").status_code == 200
+    who = _officer_signed_out(client, mail, monkeypatch)
+    with _browser(GUESSER) as guesser:
+        _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)
+        with SessionLocal() as db:   # the first wait passes
+            for ch in db.scalars(select(OtpChallenge)):
+                ch.created_at -= timedelta(minutes=config.OTP_BACKOFF_MINUTES + 6)
+                ch.expires_at -= timedelta(minutes=config.OTP_BACKOFF_MINUTES + 6)
+            db.commit()
+        tries = _wrong_tries(guesser, mail, who, config.OTP_BACKOFF_STEP)
+        assert [r.status_code for r in tries] == [400] * config.OTP_BACKOFF_STEP
+        r = guesser.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+        assert r.status_code == 429 and int(r.headers["retry-after"]) > config.OTP_BACKOFF_MINUTES * 60 + 60
 
 
-def test_a_code_already_sent_is_not_taken_once_paused(client, mail):
-    """The right code in hand does not get round the pause: the guesser may be
-    holding one of their own."""
-    _expert(client, mail, verified=True, email="officer@kvk.org.in")
-    client.post("/api/auth/logout")
-    _wrong_tries(client, mail, "officer@kvk.org.in", config.OTP_WRONG_PER_DAY - 1)
-    r = client.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": "officer@kvk.org.in"})
-    good = {"challenge_id": r.json()["challenge_id"], "code": code_of(mail), "role": "expert"}
-    wrong = "000000" if good["code"] != "000000" else "111111"
-    assert client.post("/api/auth/login", json=good | {"code": wrong}).status_code == 429
-    assert client.post("/api/auth/login", json=good).status_code == 429
+def test_under_attack_from_many_places_the_owners_own_code_still_works(client, mail, monkeypatch):
+    """Many guessers at once slow new codes for the number, and a code is then
+    taken only from the browser it was sent for — which still lets the owner,
+    holding the code on their own screen, straight in."""
+    who = _officer_signed_out(client, mail, monkeypatch)
+    with _browser(OWNER) as owner:
+        r = owner.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+        mine = {"challenge_id": r.json()["challenge_id"], "code": code_of(mail), "role": "expert"}
+        places = -(-config.OTP_WRONG_PER_DAY // config.OTP_WRONG_PER_DEVICE)
+        for i in range(places):
+            with _browser(f"203.0.113.{20 + i}") as guesser:
+                _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)
+        with _browser("203.0.113.99") as another:
+            r = another.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+            assert r.status_code == 429 and "slowed down" in r.json()["detail"]
+            # The owner's challenge, typed from somewhere else, is not taken.
+            assert another.post("/api/auth/login", json=mine).status_code == 400
+        assert owner.post("/api/auth/login", json=mine).status_code == 200
 
 
 # --------------------------------------------------------------------------

@@ -328,8 +328,10 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
     if held is not None:
         return held
     limit(f"otp:dest:{dest}", 5, 900)
-    ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, lang=lang)
-    auth.hold_otp(ch, response, holder)
+    holder = auth.new_holder(holder)
+    ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, holder=holder,
+                              ip=client_ip(request), lang=lang)
+    auth.hold_otp(response, holder)
     if channel == "sms":
         status, err = sms.send(dest, sms.otp_text(code, config.OTP_TTL_MINUTES, lang), kind="otp",
                                variables={"otp": code, "mins": config.OTP_TTL_MINUTES})
@@ -400,9 +402,15 @@ def request_otp(body: OtpIn, request: Request, response: Response, db: Session =
             "digits": config.OTP_DIGITS}
 
 
-def _verified(db: Session, body, purpose: str, role: str):
+def _check(db: Session, request: Request, body, purpose: str, lang: str):
+    """The code typed, checked as coming from this browser and this address."""
+    return auth.check_otp(db, body.challenge_id, body.code, purpose=purpose, lang=lang,
+                          holder=request.cookies.get(auth.OTP_HOLDER_COOKIE), ip=client_ip(request))
+
+
+def _verified(db: Session, request: Request, body, purpose: str, role: str):
     lang = body.lang if body.lang in LANGS else "en"
-    ch = auth.check_otp(db, body.challenge_id, body.code, purpose=purpose, lang=lang)
+    ch = _check(db, request, body, purpose, lang)
     if ch.role != role:
         raise HTTPException(400, _say("other_code", lang))
     return ch
@@ -571,7 +579,7 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
         lat, lon = at["lat"], at["lon"]
     phone = _phone(body.phone, body.lang)
     given_email = _optional_email(body.email, body.lang)
-    ch = _verified(db, body, "signup", "farmer")
+    ch = _verified(db, request, body, "signup", "farmer")
     if ch.channel == "sms":
         # The code proved this number. A different one in the form would be an
         # account on a phone nobody has shown they hold.
@@ -616,7 +624,7 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
     if bad:
         raise HTTPException(422, _say("pick_lists", lang, items=", ".join(bad[:5])))
     phone = _phone(body.phone, lang)
-    ch = _verified(db, body, "signup", "expert")
+    ch = _verified(db, request, body, "signup", "expert")
     if ch.channel != "email":  # an officer's account is their checked work email; codes never go by SMS
         raise HTTPException(400, _say("other_code", lang))
     _unused(db, ch.destination, phone, lang)
@@ -674,7 +682,7 @@ class LoginIn(BaseModel):
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    ch = _verified(db, body, "login", body.role)
+    ch = _verified(db, request, body, "login", body.role)
     # The account is found by what the code was sent to: the number for an SMS,
     # the address for an email.
     user = _by(db, User.phone if ch.channel == "sms" else User.email, ch.destination)
@@ -961,7 +969,7 @@ def verify_email(body: EmailCodeIn, request: Request, db: Session = Depends(get_
         raise HTTPException(401, "not signed in")
     _refuse_demo(user)
     lang = body.lang if body.lang in LANGS else "en"
-    ch = auth.check_otp(db, body.challenge_id, body.code, purpose="email", lang=lang)
+    ch = _check(db, request, body, "email", lang)
     # A code for some other address, or one asked for before the address was
     # changed again, proves nothing about the one now waiting.
     if ch.destination != user.pending_email:

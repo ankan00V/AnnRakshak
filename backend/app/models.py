@@ -189,6 +189,9 @@ class OtpChallenge(Base):
     # Hash of the token in the httponly cookie of the device that asked for this
     # code: only that device is handed the challenge again (auth.pending_otp).
     holder_hash: Mapped[str | None] = mapped_column(String(64))
+    # Hash of the address that asked: wrong codes are counted per device, and a
+    # device that clears its cookies is still asking from the same place.
+    asked_from: Mapped[str | None] = mapped_column(String(64))
 
 
 class UserSession(Base):
