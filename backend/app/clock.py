@@ -20,7 +20,11 @@ date.today() or func.now() for a value it keeps or compares.
 Tests replace `now` (monkeypatch.setattr(clock, "now", ...)); `today` follows
 it, so a test that moves the clock moves the date with it.
 
-Data written before this module existed keeps whichever clock wrote it.
+Data written before this module existed keeps whichever clock wrote it, and
+nothing shifts it: a row does not say which clock that was (a container's UTC
+or a laptop's IST). On a server that ran in UTC those rows read five and a
+half hours old once, at the upgrade; the README's deploy notes say what that
+does to open cases and sign-ins on the day.
 """
 
 from __future__ import annotations

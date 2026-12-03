@@ -299,6 +299,19 @@ deployed one — a photo that is not a crop withdraws its case, one still needin
 an expert keeps its place with a current reason, and a model that is now
 confident changes nothing by itself. Dry run unless asked otherwise.
 
+**Upgrading a database from before India's clock.** Every time the app keeps
+is now India's (`app/clock.py`). A server that ran in UTC, as the container
+and Neon's own clock both do, stamped what it wrote before that release five
+and a half hours behind, and those rows are now read on India's clock. Once,
+at the upgrade: cases already open show waits five and a half hours too long,
+and the first overdue sweep may pass some of them to the next officer early;
+sign-ins and codes issued in the last hours end early, so those farmers sign
+in again; older notices sort a little out of place among new ones. Nothing
+is repaired afterwards because nothing can be: a row does not record which
+clock wrote it, and a laptop in Pune wrote India's time all along. Upgrade at
+a quiet hour, and tell the district offices the waits on that day's open
+cases run long.
+
 **The first supervisor.** Production never lets an officer's sign-up verify
 itself, and only a verified supervisor covering a district can verify an
 officer there, so a new database has nobody who can let the first officer in.
