@@ -18,7 +18,7 @@ check, and the agriculture office is the one who can act at scale.
 
 ## 🌾 AnnRakshak — Project Demo
 
-https://github.com/user-attachments/assets/58cca41c-1418-460b-a6ab-f4ede10069d0
+https://github.com/user-attachments/assets/5f8567ad-7b39-4b0e-b462-34a522b31956
 
 ## Two apps, one system
 
@@ -223,13 +223,40 @@ first-party session cookie, no CORS, and every farmer's photograph fetched with
 the viewer's own session.
 
 ```bash
-cp .env.example .env     # ANNRAKSHAK_PUBLIC_URL, SMTP, GROQ_API_KEY, POSTGRES_PASSWORD
-docker compose up --build
+cp .env.example .env     # fill in its PRODUCTION section: SITE_ADDRESS, POSTGRES_PASSWORD,
+                         # ANNRAKSHAK_PUBLIC_URL, Turnstile, VAPID_PRIVATE_KEY, SMTP
+docker compose up -d --build
 ```
 
-That is the API, Postgres and Redis. The trained model is mounted from
-`ml/artifacts/` rather than baked in — without it the API still starts and
-serves the labelled stub, and `/health` says so.
+That is HTTPS in front (Caddy), the app and API, Postgres, Redis, and a nightly
+backup. The trained model is mounted from `ml/artifacts/` rather than baked
+in — without it the API still starts and serves the labelled stub, and
+`/health` says so.
+
+**HTTPS.** A phone opens its camera, keeps a Secure session cookie and accepts
+notifications only from a secure page, so without HTTPS the scan, the live
+field walk, sign-in and alerts stop at the first farmer. Point a DNS name at
+the machine, open ports 80 and 443, and set `SITE_ADDRESS` to that name: Caddy
+gets and renews the certificate itself (`deploy/Caddyfile`). It streams the
+alert feed and the live walk's WebSocket rather than buffering them, and it is
+the only way in: the API is not published on the host, which is what lets the
+app believe the caller's address Caddy passes on (`ANNRAKSHAK_TRUST_PROXY=1`)
+for its per-IP limits. `SITE_ADDRESS=localhost` tries the whole stack on a
+laptop with a locally trusted certificate.
+
+**Health and logs.** `/health` says the process is up and which model it
+serves; `/ready` says the database answers too, and is what the container's
+health check and any load balancer should ask. In production every log line
+is one JSON object carrying the request it belongs to (the same id the caller
+gets back in `X-Request-ID`, and Caddy's in its own line), with one line per
+request giving its status and time. `/metrics` gives the numbers a pilot is
+run from, in Prometheus's format: requests and their time by route, when the
+watcher last finished a sweep, SMS, emails and notifications sent and failed,
+and whether the photo model is the stub. In production a scraper presents
+`ANNRAKSHAK_METRICS_TOKEN` and asks `api:8010` on the compose network; Caddy
+refuses `/metrics` from the internet. Each container's log is capped at five
+files of 10 MB, and each container has a ceiling on CPU and memory; the photo
+model sizes its threads to the API's.
 
 **What production refuses to do.** With `ANNRAKSHAK_ENV=production` the app
 will not start while any of these is true (`config.start_checks`, one test
@@ -250,11 +277,21 @@ rather than trusting: every other failure here looks like a failure. A test
 Turnstile key looks exactly like success — a real widget, a real round trip,
 a real tick — while the answer was settled before the request arrived.
 
-**Scaling past one container.** The background watcher — weather rules, the risk
-sweep, push and email — must run in exactly one process, or every farmer gets
-each alert twice. Run more API containers with `ANNRAKSHAK_WATCH=off` and leave
-it on in one. Redis carries the live updates between them, so an alert raised in
-one container reaches a tab held open by another.
+**Scaling past one container.** More API containers share the work, and three
+things have to be shared with them:
+
+- **Redis**, which production already refuses to start without. The watcher —
+  weather rules, the risk sweep, push and email — runs in whichever container
+  holds its lease there, so every farmer gets each alert once; if Redis stops
+  answering, nobody sweeps until it is back, rather than everybody.
+- **One `VAPID_PRIVATE_KEY`**, also required in production: a phone subscribed
+  through one container must accept a notification signed by another.
+- **The photographs** in `/data/uploads`. Containers on this machine mount the
+  same `annrakshak-data` volume and share them already (`docker compose up
+  --scale api=2`). Containers on other machines must mount the same shared
+  storage there (NFS, or a managed file share); otherwise a photograph taken
+  through one machine is a broken image, and a missing case file, on the
+  other.
 
 **When a new model ships.** Open cases carry the verdict of whatever model was
 live when the photo arrived. `python -m app.redecide` re-reads them through the
@@ -262,9 +299,79 @@ deployed one — a photo that is not a crop withdraws its case, one still needin
 an expert keeps its place with a current reason, and a model that is now
 confident changes nothing by itself. Dry run unless asked otherwise.
 
-**Behind a proxy.** Set `ANNRAKSHAK_TRUST_PROXY=on` only when something in front
-really does set `X-Forwarded-For`; otherwise that header is whatever the caller
-typed and every per-IP limit counts a fiction.
+**Upgrading a database from before India's clock.** Every time the app keeps
+is now India's (`app/clock.py`). A server that ran in UTC, as the container
+and Neon's own clock both do, stamped what it wrote before that release five
+and a half hours behind, and those rows are now read on India's clock. Once,
+at the upgrade: cases already open show waits five and a half hours too long,
+and the first overdue sweep may pass some of them to the next officer early;
+sign-ins and codes issued in the last hours end early, so those farmers sign
+in again; older notices sort a little out of place among new ones. Nothing
+is repaired afterwards because nothing can be: a row does not record which
+clock wrote it, and a laptop in Pune wrote India's time all along. Upgrade at
+a quiet hour, and tell the district offices the waits on that day's open
+cases run long.
+
+**The first supervisor.** Production never lets an officer's sign-up verify
+itself, and only a verified supervisor covering a district can verify an
+officer there, so a new database has nobody who can let the first officer in.
+The person running the server appoints that one, from the server's shell, once
+the officer has signed up from the login screen and their post has been checked:
+
+```bash
+docker compose exec -w /app/backend api python -m app.admin make-supervisor \
+  --email dsao.bhandara@maha.gov.in                 # shows who and where; writes nothing
+docker compose exec -w /app/backend api python -m app.admin make-supervisor \
+  --email dsao.bhandara@maha.gov.in --apply         # appoints, and records it in the office's log
+```
+
+It works only for an officer's own account, never a demo one, and only for
+districts that have no supervisor yet. After that, officers are verified by
+their supervisor in the console, where the district office can see it.
+
+**Backups and restoring.** The `backup` service saves the database
+(`pg_dump`, with the same Postgres image the database runs) and the
+photographs every night at `BACKUP_AT`, India time, and keeps `BACKUP_KEEP_DAYS`
+nights (14 unless set). A photograph already saved the night before is linked,
+not copied again, so a month of nights costs little more than one. A volume on
+the same disk does not survive the disk: set `BACKUP_PATH` to storage that
+leaves the machine. `docker compose ps` shows the service unhealthy when no
+backup has succeeded for a day.
+
+Erasure reaches the backups too, on a delay: a farmer who deletes their account
+is left out of every later night, and is gone from the backups once the last
+night that held them is pruned, `BACKUP_KEEP_DAYS` after they asked. Keep the
+retention short, and say what it is in the privacy notice.
+
+To restore, stop the app, put back a night, and start it again:
+
+```bash
+docker compose stop api
+docker compose exec backup ls /backups/db /backups/photos      # pick a night
+docker compose exec backup /bin/sh /backup.sh restore-db /backups/db/annrakshak-20261201-023000.dump
+docker compose exec backup /bin/sh /backup.sh restore-photos 20261201
+docker compose start api
+```
+
+`restore-db` replaces what the database holds with the dump; `restore-photos`
+puts that night's photographs back and leaves newer ones alone. CI takes a
+backup of a real database, loses it, and restores it this way on every change
+to the kit, so these commands are known to work rather than hoped to.
+
+**Behind another proxy.** This compose file's own Caddy is the only proxy it
+trusts. With a cloud load balancer in front of it, two settings in `.env`
+change together:
+
+- `SITE_TRUSTED_PROXIES`, the balancer's address ranges (for example
+  `10.0.0.0/8`). Without it Caddy throws away the `X-Forwarded-For` the
+  balancer sends and writes the address it saw, which is the balancer's, so
+  every farmer shares one per-IP limit, the 20 sign-in codes in 15 minutes
+  among them, and no setting in the app can get the farmer's address back.
+- `ANNRAKSHAK_TRUST_PROXY=2`, one count for each proxy, once Caddy keeps the
+  balancer's header.
+
+Either one alone still counts every farmer as the balancer. Never set either where the API can be reached directly, or that header
+is whatever the caller typed and every per-IP limit counts a fiction.
 
 ## Data
 

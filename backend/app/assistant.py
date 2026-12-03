@@ -26,10 +26,9 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from datetime import date
 from typing import Callable
 
-from app import llm
+from app import clock, llm
 from app.kb import KB, tr
 
 log = logging.getLogger("annrakshak.assistant")
@@ -293,7 +292,7 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
         f = field(field_no)
         if f is None:
             return {"error": "no field is registered"}
-        h = services.expected_harvest(kb, f, date.today())
+        h = services.expected_harvest(kb, f, clock.today())
         return {"field": own.index(f) + 1, "expected_harvest": h.on.isoformat(), "how_sure": h.confidence,
                 "worked_out_from": h.basis}
 
@@ -326,7 +325,7 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
         Tool("app_help", "How to use AnnRakshak: screens, photo checks, alerts, account, language.",
              {"question": {"type": "string"}}, ["question"], app_help),
     ]
-    system = KRISHI_SYSTEM.format(today=date.today().isoformat(), current=current or 1, fields=fields,
+    system = KRISHI_SYSTEM.format(today=clock.today().isoformat(), current=current or 1, fields=fields,
                                   language=llm.LANG_NAME.get(lang, "English"))
     out = run(kb, system=system, question=question, tools=tools, shape="farmer")
     if out is None:
@@ -427,7 +426,7 @@ def darpan(db, kb: KB, *, question: str, demo: bool, officer) -> dict | None:
     me = d._me(db, officer, demo)
     who = (f"The officer is {officer.name}, covering {', '.join(me['districts'])}." if officer is not None and
            me.get("districts") else "The officer covers every district.")
-    out = run(kb, system=DARPAN_SYSTEM.format(today=date.today().isoformat(), who=who), question=question,
+    out = run(kb, system=DARPAN_SYSTEM.format(today=clock.today().isoformat(), who=who), question=question,
               tools=tools, shape="officer")
     if out is None:
         return None

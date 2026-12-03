@@ -34,6 +34,7 @@ from app.engine import agromet, agroweather
 from app.i18n import LANGS
 from app.kb import KB, tr, trl
 from app.models import Alert, Farm, FarmerProfile, FollowUp, Problem
+from app import clock
 
 MATCH_MIN = 0.14
 """Below this similarity Krishi says it didn't understand instead of guessing."""
@@ -197,13 +198,6 @@ GO = {
     "scan": {"to": "/app/scan", "label": {"en": "Open Scan", "hi": "जाँच खोलें", "mr": "तपासणी उघडा"}},
     "history": {"to": "/app/history", "label": {"en": "Open History", "hi": "इतिहास खोलें", "mr": "इतिहास उघडा"}},
 }
-
-
-def _today_ist() -> date:
-    """India's date, as every other screen uses (agroweather.now_ist). The
-    server's own clock may run on UTC, which is still "yesterday" for the first
-    five and a half hours of an Indian morning."""
-    return agroweather.now_ist().date()
 
 
 def _t(key: str, lang: str, **kw) -> str:
@@ -676,7 +670,7 @@ def _weather_view(db: Session, kb: KB, farm: Farm, lang: str) -> dict | None:
         return None
     from app import notify  # noqa: PLC0415  (imports the push stack; only needed here)
 
-    now = agroweather.now_ist()
+    now = clock.now()
     stage, _ = kb.stage_of(farm, now.date())
     return agromet.view(b, kb.agromet, farm.crop, stage, now, lang, sprays=notify.recent_sprays(db, farm, now),
                         needs_spray=notify.needs_spray(db, farm))
@@ -687,7 +681,7 @@ def _crop(kb: KB, farm: Farm, lang: str) -> str:
 
 
 def _today(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
-    today = _today_ist()
+    today = clock.today()
     stage, das = kb.stage_of(farm, today)
     steps: list[str] = []
     alerts = db.scalars(select(Alert).where(Alert.farm_id == farm.id, Alert.outcome.is_(None),
@@ -724,7 +718,7 @@ def _weather(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
         return {"text": _t("no_weather", lang), "steps": [], "go": _go([GO["weather"]], lang)}
     cur = v["current"]
     parts = [_t("weather_line", lang, temp=round(cur["temp"]), rh=cur["rh"], prob=cur.get("prob_3h") or 0)]
-    today = agroweather.now_ist().date()
+    today = clock.now().date()
     nxt = [d for d in v["daily"] if date.fromisoformat(d["on"]) > today][:3]
     mm = round(sum(d.get("rain") or 0 for d in nxt))
     parts.append(_t("weather_days", lang, mm=mm) if mm >= 2 else _t("weather_dry", lang))
@@ -734,7 +728,7 @@ def _weather(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
 
 def _when(iso: str, lang: str) -> str:
     t = datetime.fromisoformat(iso)
-    today = agroweather.now_ist().date()
+    today = clock.now().date()
     day = _t("today", lang) if t.date() == today else _t("tomorrow", lang) if t.date() == today + timedelta(days=1) \
         else local_date(t.date(), lang, year=False)
     return f"{day} {t:%H:%M}"
@@ -776,7 +770,7 @@ def _water(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
 
 
 def _risks(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
-    today = _today_ist()
+    today = clock.today()
     scores = services.risk_scores(db, kb, farm, today, services.weather_for(db, farm))
     if not scores:
         return {"text": _t("risks_none", lang), "steps": [], "go": _go([GO["alerts"]], lang)}
@@ -837,7 +831,7 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> str:
     out.append(f"App language: {lang}")
     out.append(f"Number of fields registered: {len(farms)}")
 
-    today = _today_ist()
+    today = clock.today()
     for i, f in enumerate(farms, 1):
         stage, das = kb.stage_of(f, today)
         where = ", ".join(x for x in (f.village, f.taluka, f.district, f.state) if x)
@@ -947,7 +941,7 @@ def _route(text: str, idx: Index, before: str | None = None) -> str | None:
 
 
 def _farm_line(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
-    stage, das = kb.stage_of(farm, _today_ist())
+    stage, das = kb.stage_of(farm, clock.today())
     place = ", ".join(x for x in (farm.village, farm.district) if x)
     crop = _crop(kb, farm, lang) + (f" ({farm.variety})" if farm.variety else "")
     text = _t("farm_line", lang, crop=crop,

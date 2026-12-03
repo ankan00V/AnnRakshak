@@ -90,6 +90,52 @@ def vegetation_fraction(img: Image.Image) -> float:
     return float(plant.mean())
 
 
+CGROUP = Path("/sys/fs/cgroup")
+
+
+def cpu_budget(cgroup: Path = CGROUP, environ=os.environ) -> int:
+    """How many CPUs this process may really use.
+
+    torch sizes its thread pool from the host's core count, which inside a
+    container limited to two CPUs on a sixteen-core machine is sixteen threads
+    taking turns on two: every photo slower, and the database beside it starved
+    while they do. The quota the container runs under is in its cgroup (v2's
+    cpu.max, v1's cfs quota); an operator who knows better sets
+    ANNRAKSHAK_TORCH_THREADS, or OMP_NUM_THREADS as torch itself reads it."""
+    for name in ("ANNRAKSHAK_TORCH_THREADS", "OMP_NUM_THREADS"):
+        if (environ.get(name) or "").strip().isdigit() and int(environ[name]) > 0:
+            return int(environ[name])
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    quota = _cgroup_quota(cgroup)
+    return max(1, min(cores, int(quota)) if quota else cores)
+
+
+def _cgroup_quota(cgroup: Path) -> float | None:
+    """CPUs allowed by the container's quota, or None when it has none."""
+    try:
+        v2 = cgroup / "cpu.max"
+        if v2.is_file():
+            limit, period = v2.read_text().split()[:2]
+            return None if limit == "max" else int(limit) / int(period)
+        limit = int((cgroup / "cpu" / "cpu.cfs_quota_us").read_text())
+        period = int((cgroup / "cpu" / "cpu.cfs_period_us").read_text())
+        return None if limit <= 0 else limit / period
+    except (OSError, ValueError):
+        return None
+
+
+def _cap_threads(torch) -> int:
+    """Hold torch to the CPUs the container has. One inter-op thread: the server
+    runs one photo's layers at a time and parallelises inside each."""
+    n = cpu_budget()
+    torch.set_num_threads(n)
+    try:
+        torch.set_num_interop_threads(1)
+    except RuntimeError:  # already fixed for this process (a reload); intra-op is what matters
+        pass
+    return n
+
+
 @lru_cache
 def _real_model():
     """Load the trained checkpoint if present. Returns None when absent, or when
@@ -103,9 +149,11 @@ def _real_model():
     if meta.get("quick"):
         return None  # a smoke-run checkpoint is not a model; stay on the labelled stub
     try:
+        import torch  # noqa: PLC0415
         from app.engine.model import Classifier  # noqa: PLC0415  needs torch
     except ImportError:
         return None
+    _cap_threads(torch)
     return Classifier(Path(ARTIFACTS), meta)
 
 

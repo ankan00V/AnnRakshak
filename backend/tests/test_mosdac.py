@@ -11,7 +11,7 @@ import httpx
 import numpy as np
 import pytest
 
-from app import mosdac
+from app import clock, mosdac
 from app.db import Base, SessionLocal, engine
 from app.engine import agroweather
 from app.engine.weather import Day, Window, merge_rain
@@ -159,7 +159,7 @@ def test_observed_rain_replaces_the_models_only_for_well_covered_past_days(db):
 
 
 def test_the_weather_bundle_carries_observed_rain_without_editing_the_cache(db, monkeypatch):
-    today = agroweather.now_ist().date()
+    today = clock.today()
     y = today - timedelta(days=1)
     cached = {"days": [{"on": y.isoformat(), "rain": 0.0}, {"on": today.isoformat(), "rain": 0.0}]}
     monkeypatch.setattr(mosdac, "observed_days", lambda db, lat, lon: {y: {"mm": 17.0, "coverage": 0.9}})
@@ -192,3 +192,28 @@ def test_a_farm_added_later_gets_the_last_day_it_missed(db, monkeypatch):
     assert db.query(SatRain).filter(SatRain.lat == 21.17).count() == 3  # the old spot untouched
     again: list[str] = []
     assert mosdac.ingest(db, now, client=_fake_mosdac(now, rates, again))["fetched"] == 0
+
+
+def test_downloads_go_to_the_data_volume_not_beside_the_code():
+    """In the image DATA_DIR is the /data volume; the code directory is the
+    container's writable layer, which no granule should ever land in. The
+    suite's DATA_DIR is a temporary directory, so the two differ here."""
+    from app import config
+    assert mosdac.WORK_DIR == config.DATA_DIR / "mosdac"
+    assert config.BACKEND_DIR not in mosdac.WORK_DIR.parents
+
+
+def test_a_killed_cycles_half_download_is_cleared(monkeypatch, tmp_path):
+    import os
+    import time
+    monkeypatch.setattr(mosdac, "WORK_DIR", tmp_path)
+    dead = tmp_path / "tmpdead"
+    dead.mkdir()
+    (dead / "g.part").write_bytes(b"x" * 1024)
+    busy = tmp_path / "tmpbusy"
+    busy.mkdir()
+    long_ago = time.time() - mosdac.STALE_WORK_S - 60
+    os.utime(dead, (long_ago, long_ago))
+    mosdac._clear_leftovers()
+    assert not dead.exists(), "a dead cycle's .part file was left on the volume"
+    assert busy.exists(), "a directory a running cycle may be using was removed"

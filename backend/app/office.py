@@ -26,7 +26,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import Counter
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -67,6 +67,7 @@ NOTE = {"en": "Officer's note: {note}", "hi": "अधिकारी की ट�
 # spoke to them in their own. The wording below is translated through the same
 # memory as the knowledge base (translate_i18n.py reads this module).
 from app.i18n import LANGS  # noqa: E402
+from app import clock
 
 MAX_FARMS_PER_ISSUE = 5000
 """A single advisory cannot quietly become a state-wide broadcast."""
@@ -104,7 +105,7 @@ def farms_matching(db: Session, *, crop: str, districts: list[str], demo: bool,
             select(Alert.farm_id).join(Farm, Farm.id == Alert.farm_id)
             .where(Alert.target == target, Alert.outcome.is_(None),
                    Alert.season_no == Farm.season_no, Farm.status == "growing",
-                   Alert.issued_on >= date.today() - timedelta(days=14))
+                   Alert.issued_on >= clock.today() - timedelta(days=14))
         ).all()}
         return [f for f in farms if f.id in alerted]
 
@@ -127,7 +128,7 @@ def farms_matching(db: Session, *, crop: str, districts: list[str], demo: bool,
         stages = set(kb.rules.get(target, {}).get("stages") or [])
         if not stages:
             return farms
-        return [f for f in farms if kb.stage_of(f, date.today())[0] in stages]
+        return [f for f in farms if kb.stage_of(f, clock.today())[0] in stages]
 
     return farms
 
@@ -151,7 +152,7 @@ def advisory_targets(db: Session, kb: KB, *, crop: str, demo: bool, lang: str = 
     refused at the last step — an advisory with nothing to go and check is not
     an advisory.
     """
-    since = date.today() - timedelta(days=days)
+    since = clock.today() - timedelta(days=days)
     alerted: Counter[str] = Counter()
     for target, _ in db.execute(
         # One farm counted once per problem however many alerts it carries, and
@@ -235,7 +236,7 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
 
     if audience not in AUDIENCES:
         raise ValueError("unknown audience")
-    today = today or date.today()
+    today = today or clock.today()
     view = preview(db, kb, target=target, crop=crop, districts=districts, kind=kind,
                    note=note, officer=officer.name, demo=demo, audience=audience)
     if view["over_limit"]:
@@ -252,7 +253,7 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
         ).all()
     }
     row = OfficerAdvisory(
-        issued_by=officer.id, issued_at=datetime.now(UTC), target=target, crop=crop,
+        issued_by=officer.id, issued_at=clock.now(), target=target, crop=crop,
         districts=districts, kind=kind, level=level, note=note, farms=0, is_demo=demo,
     )
     db.add(row)
@@ -358,7 +359,7 @@ def record(db: Session, *, actor: User | None, action: str, subject: str | None 
         actor_id=actor.id if actor else None,
         actor_name=actor.name if actor else "system",
         action=action, subject=subject, subject_id=subject_id, detail=detail,
-        at=datetime.now(UTC), is_demo=bool(actor and actor.is_demo),
+        at=clock.now(), is_demo=bool(actor and actor.is_demo),
     ))
     db.flush()
 
@@ -475,7 +476,7 @@ def _biological_step(kb: KB, target: str, lang: str) -> str | None:
 def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en") -> list[dict]:
     """One row per problem building: how many farms, in which districts, and the
     ICAR inputs to stock for it."""
-    since = date.today() - timedelta(days=days)
+    since = clock.today() - timedelta(days=days)
     farms = {f.id: f for f in db.scalars(select(Farm).where(Farm.is_demo.is_(demo))).all()}
     groups: dict[str, dict] = {}
     for a in db.scalars(select(Alert).where(Alert.issued_on >= since)).all():
@@ -515,7 +516,7 @@ def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en") 
             "suggested": [{"input": i["short"], "institute": _institute_name(i),
                            "quantity": (f"{round(g['acres'])} acre-set" + ("" if round(g["acres"]) == 1 else "s")) if "tricho" in i["short"].lower()
                            else f"{len(g['farm_ids'])} unit" + ("" if len(g["farm_ids"]) == 1 else "s"),
-                           "order_by": (date.today() + timedelta(days=LEAD_DAYS)).isoformat()
+                           "order_by": (clock.today() + timedelta(days=LEAD_DAYS)).isoformat()
                            if "tricho" in i["short"].lower() else None}
                           for i in inputs],
         })
@@ -557,7 +558,7 @@ def indent_csv(rows: list[dict]) -> str:
 def trends(db: Session, *, demo: bool, days: int = 14) -> dict:
     """A number without a direction is a poster. Daily counts for the fortnight,
     and this week against the one before it."""
-    start = date.today() - timedelta(days=days - 1)
+    start = clock.today() - timedelta(days=days - 1)
     farm_ids = {f for (f,) in db.execute(select(Farm.id).where(Farm.is_demo.is_(demo))).all()}
 
     def blank() -> dict[str, int]:
@@ -638,9 +639,9 @@ def weekly_report(db: Session, kb: KB, *, demo: bool) -> str:
     """The week, as a file the office can attach to what it files upward."""
     buf = io.StringIO()
     w = csv.writer(buf)
-    since = date.today() - timedelta(days=7)
+    since = clock.today() - timedelta(days=7)
     farms = _farms_by_district(db, demo)
-    w.writerow(["AnnRakshak — week to", date.today().isoformat()])
+    w.writerow(["AnnRakshak — week to", clock.today().isoformat()])
     w.writerow([])
     w.writerow(["District", "Farms", "Open cases", "Resolved this week", "High alerts", "Inspected", "Found"])
     for district, ids in sorted(farms.items()):
@@ -732,7 +733,7 @@ SLA_HOURS = 24
 
 def worklist(db: Session, kb: KB, *, demo: bool, lang: str = "en") -> dict:
     """What needs a person today, in the order it should be dealt with."""
-    now = datetime.now()
+    now = clock.now()
     cases = db.execute(
         select(Case, Farm.district)
         .join(Problem, Problem.id == Case.problem_id)
@@ -747,7 +748,7 @@ def worklist(db: Session, kb: KB, *, demo: bool, lang: str = "en") -> dict:
     ]
     unrouted = [c.id for c, _ in cases if c.assigned_to is None]
 
-    since = date.today() - timedelta(days=7)
+    since = clock.today() - timedelta(days=7)
     building: dict[str, dict] = {}
     farm_ids = {f for (f,) in db.execute(
         select(Farm.id).where(Farm.is_demo.is_(demo))).all()}

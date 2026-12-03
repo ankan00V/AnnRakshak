@@ -35,6 +35,7 @@ from app import config
 from app.kb import tr
 from app.db import get_db
 from app.models import Alert, Farm, FollowUp, OtpChallenge, Problem, User, UserSession
+from app import clock
 
 COOKIE = "ar_session"
 PHONE_RE = re.compile(r"^[6-9]\d{9}$")  # Indian mobile numbers
@@ -82,7 +83,7 @@ def say(key: str, lang: str = "en", **kw) -> str:
 
 
 def now() -> datetime:
-    return datetime.now().replace(microsecond=0)
+    return clock.now().replace(microsecond=0)
 
 
 # --------------------------------------------------------------------------

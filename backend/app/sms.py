@@ -30,14 +30,14 @@ import math
 import re
 import unicodedata
 import uuid
-from datetime import datetime
 
 import httpx
 from sqlalchemy.orm import Session
 
-from app import cache, config
+from app import cache, config, metrics
 from app.kb import tr
 from app.models import SmsLog
+from app import clock
 
 log = logging.getLogger("annrakshak.sms")
 
@@ -287,7 +287,7 @@ def _scrub(s: str) -> str:
 def _outbox(to: str, text: str, kind: str, variables: dict) -> tuple[str, str | None]:
     folder = config.DATA_DIR / "sms-outbox"
     folder.mkdir(parents=True, exist_ok=True)
-    name = f"{datetime.now():%Y%m%d-%H%M%S}-{kind}-{uuid.uuid4().hex[:6]}.txt"
+    name = f"{clock.now():%Y%m%d-%H%M%S}-{kind}-{uuid.uuid4().hex[:6]}.txt"
     head = [f"To: {to}", f"Kind: {kind}", f"Segments: {segments(text)}"]
     head += [f"Var-{k}: {v}" for k, v in variables.items()]
     (folder / name).write_text("\n".join(head) + "\n\n" + text + "\n", encoding="utf-8")
@@ -326,6 +326,7 @@ def _twilio(to: str, text: str) -> tuple[str, str | None]:
     return "sent", None
 
 
+@metrics.counts_outbound("sms")
 def send(to: str, text: str, *, kind: str, variables: dict | None = None) -> tuple[str, str | None]:
     """Returns (status, error): ('sent'|'outbox', None), ('limited', why) or
     ('failed', why). Never raises: a provider that is down must not turn a
@@ -363,7 +364,7 @@ def record(db: Session, *, number: str, direction: str, kind: str, status: str, 
     row = SmsLog(farm_id=farm_id, direction=direction, kind=kind, number=mask(number),
                  ref=(ref or None) and ref[:80], dedupe_key=(ref[:80] if delivered and ref else None),
                  body=(body or None) and body[:400], status=status, error=(error or None) and error[:200],
-                 at=datetime.now())
+                 at=clock.now())
     db.add(row)
     db.flush()
     return row

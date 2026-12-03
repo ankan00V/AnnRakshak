@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import os
 import re
@@ -9,11 +10,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 from starlette.middleware.gzip import GZipMiddleware, GZipResponder
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app import config
@@ -22,21 +24,18 @@ from app.config import (ALLOWED_ORIGINS, BACKEND_DIR, PROD, PUBLIC_DOCS, UPLOAD_
 # `auth` as a bare name is the router imported below; these are the
 # authorisation module's own.
 from app.auth import can_open_farm, current_user
-from app.db import get_db, init_db
+from app.db import engine, get_db, init_db
 from app.models import Diagnosis, Farm, Problem
 from app.engine import vision
 from app.kb import get_kb
 from app import voice
-from app import cache, mosdac, notify, runtime, watch
+from app import cache, logs, metrics, mosdac, notify, runtime, watch
 from app import krishi as krishi_kb
 from app.routers import auth, darpan, expert, farmer, geo, krishi, live, officials, weather
 from app.routers import sms as sms_replies
 
 
-logging.basicConfig(
-    level=os.environ.get("ANNRAKSHAK_LOG_LEVEL", "INFO").upper(),
-    format="%(asctime)s %(levelname)-8s %(name)s  %(message)s",
-)
+logs.configure(config.LOG_FORMAT, os.environ.get("ANNRAKSHAK_LOG_LEVEL", "INFO"))
 log = logging.getLogger("annrakshak")
 
 
@@ -150,7 +149,9 @@ class SelectiveGZip(GZipMiddleware):
 
     The phone this is for is on 2G or 3G: the farmer app's first load is about
     a quarter of its size compressed. No proxy in front of this process is
-    guaranteed to do it (docker-compose publishes this port directly)."""
+    guaranteed to do it, and the Caddy that docker-compose.yml puts in front
+    deliberately does not (deploy/Caddyfile): this process knows which
+    responses must not be held back to be squeezed."""
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "http" and "gzip" in Headers(scope=scope).get("accept-encoding", ""):
@@ -162,6 +163,9 @@ class SelectiveGZip(GZipMiddleware):
 # compresslevel 6: nearly all of level 9's saving for a fraction of the CPU,
 # which matters on the one small container this runs on.
 app.add_middleware(SelectiveGZip, minimum_size=1024, compresslevel=6)
+# Outermost, so the time it logs is the whole of what the caller waited for
+# and every line written while serving carries the request's id.
+app.add_middleware(logs.RequestLog)
 
 
 @app.exception_handler(Exception)
@@ -247,6 +251,69 @@ def health():
     }
 
 
+READY_TIMEOUT_S = 3.0
+"""Longer than this to answer SELECT 1 and the database counts as down: a load
+balancer waiting on a hung pool is a farmer waiting on a spinner."""
+
+
+def _database_answers() -> None:
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+
+
+def _redis_answers() -> bool:
+    r = cache.client()
+    return r is not None and bool(r.ping())
+
+
+@app.get("/ready")
+async def ready():
+    """Can this process serve a farmer right now: /health says it is running,
+    this says the database behind it answers.
+
+    /health never touched the database, so with Postgres down or the pool
+    exhausted the container still said "ok" and the load balancer kept sending
+    farmers to a node where every request failed. A database that does not
+    answer within READY_TIMEOUT_S is a 503 and this node is taken out of
+    rotation until it does.
+
+    Redis is reported, not required: when it drops, every container falls back
+    to its own memory (see app/cache.py) and still serves farmers, so taking
+    them all out of rotation at once would turn a degraded service into none."""
+    checks: dict[str, str] = {}
+    try:
+        await asyncio.wait_for(run_in_threadpool(_database_answers), READY_TIMEOUT_S)
+        checks["database"] = "ok"
+    except Exception as e:  # noqa: BLE001 - any failure, the timeout included, is "not ready"
+        log.warning("not ready: database %s", type(e).__name__)
+        checks["database"] = "unreachable"
+    if config.REDIS_URL:
+        try:
+            up = await asyncio.wait_for(run_in_threadpool(_redis_answers), READY_TIMEOUT_S)
+        except Exception:  # noqa: BLE001
+            up = False
+        checks["redis"] = "ok" if up else "unreachable (each container on its own memory)"
+    ok = checks["database"] == "ok"
+    return JSONResponse(status_code=200 if ok else 503,
+                        content={"status": "ready" if ok else "not ready", **checks})
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics_page(request: Request):
+    """This container's numbers, for a Prometheus-style scraper (app/metrics.py).
+
+    Open on a laptop. In production only with ANNRAKSHAK_METRICS_TOKEN as a
+    bearer token, and a 404 to everyone while none is set, so an unconfigured
+    server says nothing about itself. Compared in constant time: the token is
+    a password."""
+    if PROD:
+        given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not config.METRICS_TOKEN or not hmac.compare_digest(given.encode(), config.METRICS_TOKEN.encode()):
+            raise HTTPException(404, "not found")
+    metrics.MODEL_STUB.set(1 if vision.model_status()["is_stub"] else 0)
+    return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
 # --------------------------------------------------------------------------
 # The browser app, when this process is the one serving it
 # --------------------------------------------------------------------------
@@ -263,10 +330,12 @@ class _Hashed(StaticFiles):
         return response
 
 
-# Fonts and photographs keep their names across deploys, so a week, not a year:
-# long enough that a farmer's phone stops fetching them, short enough that a
-# replaced photograph reaches it.
-_WEEK = ("fonts/", "photos/", "field/")
+# Fonts, photographs and the films keep their names across deploys, so a week,
+# not a year: long enough that a farmer's phone stops fetching them, short
+# enough that a replaced photograph reaches it. The brand film alone is 21 MB
+# and the tour, footage and help clips another ten; without a header a phone on
+# 3G asked for them again, or at best revalidated, on every visit.
+_WEEK = ("fonts/", "photos/", "field/", "brand/", "tour/", "footage/", "help/", "demo/", "shots/")
 
 
 def _cache_for(path: str) -> dict[str, str]:
@@ -282,6 +351,10 @@ def _cache_for(path: str) -> dict[str, str]:
         # at deleted /assets names becomes the app that opens offline.
         return {"Cache-Control": "no-cache"}
     return {}
+
+
+_NOT_THE_APP = frozenset({"api", "media"})
+"""First path segments that belong to the server: an unknown one is a 404."""
 
 
 def mount_web(target, web_dir) -> None:
@@ -301,6 +374,11 @@ def mount_web(target, web_dir) -> None:
         Every route inside a built app (/app/scan, /officer/queue) exists only
         in the browser, so a cold load of one must be answered with index.html
         rather than a 404. Registered last, so every API route wins first."""
+        # The API's own namespaces are never the app. A phone still running an
+        # old build that calls an endpoint since removed must hear "not found"
+        # in the API's JSON, not get a 200 page of HTML it cannot parse.
+        if path.split("/", 1)[0] in _NOT_THE_APP:
+            raise HTTPException(404, "not found")
         wanted = (web_dir / path).resolve()
         if path and root in wanted.parents and wanted.is_file():
             # favicon, manifest, the service worker, fonts and photographs

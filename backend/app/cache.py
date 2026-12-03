@@ -5,6 +5,7 @@ degrades to single-instance behaviour instead of an error.
   get_json / set_json   shared cache (weather bundles, soil, translations)
   hit                   fixed-window rate limits (paid Sarvam calls, emails, pushes)
   leader                "only one watcher runs" across API instances
+  acquire / release     "only one sweep at a time", the manual one included
   publish / listen      in-app events to every instance's open app tabs (SSE)
 
 Keys are namespaced 'ar:'. Values are JSON. Nothing secret is stored.
@@ -18,6 +19,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 from collections.abc import Callable
 
 from app.config import REDIS_URL
@@ -32,6 +34,7 @@ _down_until = 0.0
 _lock = threading.Lock()
 _mem: dict[str, tuple[float, object]] = {}
 _counts: dict[str, tuple[float, int]] = {}
+_locks: dict[str, tuple[float, str]] = {}
 INSTANCE = f"{os.getpid()}-{time.time_ns()}"
 
 
@@ -116,12 +119,24 @@ def hit(key: str, window_s: int) -> int:
     return n + 1
 
 
+def coordinated() -> bool:
+    """Whether this deployment says other instances may exist: it names a
+    Redis. Without one this process is the whole deployment."""
+    return bool(REDIS_URL)
+
+
 def leader(name: str, ttl_s: int) -> bool:
-    """True if this instance holds (or just took) the named lease. Without Redis
-    every process is its own leader — the single-instance case."""
+    """True if this instance holds (or just took) the named lease.
+
+    Without REDIS_URL every process is its own leader: the single-instance
+    case. With one, and Redis not answering, nobody is. This used to answer
+    "yes" on any Redis error, so a blip made every container its own leader at
+    once and each farmer got the same alert, push and SMS from all of them. A
+    sweep missed for a minute is caught up on the next; a duplicate SMS at
+    dawn cannot be taken back."""
     r = client()
     if r is None:
-        return True
+        return not coordinated()
     key = f"{NS}lease:{name}"
     try:
         if r.set(key, INSTANCE, nx=True, ex=ttl_s):
@@ -132,7 +147,50 @@ def leader(name: str, ttl_s: int) -> bool:
         return False
     except Exception as e:  # noqa: BLE001
         _down(e)
-        return True
+        return False
+
+
+# Delete the lock only if it is still the one we took: an expired lock that
+# another instance has since taken must not be released by us.
+_RELEASE = """if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"""
+
+
+def acquire(name: str, ttl_s: int) -> str | None:
+    """Take the named lock for at most ttl_s; a token to release it with, or
+    None when someone holds it (or Redis is configured and not answering,
+    when nobody can say who does)."""
+    key, token = f"{NS}lock:{name}", f"{INSTANCE}:{uuid.uuid4().hex}"
+    r = client()
+    if r is not None:
+        try:
+            return token if r.set(key, token, nx=True, ex=ttl_s) else None
+        except Exception as e:  # noqa: BLE001
+            _down(e)
+    if coordinated():
+        return None
+    with _lock:
+        held = _locks.get(key)
+        if held and held[0] > time.time():
+            return None
+        _locks[key] = (time.time() + ttl_s, token)
+        return token
+
+
+def release(name: str, token: str | None) -> None:
+    """Give back a lock taken by acquire(). Safe to call with None."""
+    if token is None:
+        return
+    key = f"{NS}lock:{name}"
+    r = client()
+    if r is not None:
+        try:
+            r.eval(_RELEASE, 1, key, token)
+            return
+        except Exception as e:  # noqa: BLE001  it expires on its own
+            _down(e)
+    with _lock:
+        if _locks.get(key, (0.0, ""))[1] == token:
+            _locks.pop(key, None)
 
 
 # --------------------------------------------------------------------------

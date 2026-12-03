@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from app import mailer, notify, services, watch
+from app import clock, mailer, notify, services, watch
 from app.db import Base, SessionLocal, engine
 from app.engine import agromet, agroweather
 from app.engine.weather import Day, Window
@@ -371,7 +371,7 @@ def test_weather_endpoint_and_spray_log(world, monkeypatch):
     c, _ = world
     b = bundle(hour=humid)
     monkeypatch.setattr(agroweather, "bundle", lambda lat, lon: b)
-    monkeypatch.setattr(agroweather, "now_ist", lambda: NOW)
+    monkeypatch.setattr(clock, "now", lambda: NOW)
     v = c.get("/api/farms/1/weather?lang=hi").json()
     assert v["crop"]["stage"] == "flowering" and v["crop"]["kc"] == 1.2
     assert any(a["rule"] == "fungal_weather" for a in v["advisories"])

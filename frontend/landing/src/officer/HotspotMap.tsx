@@ -2,6 +2,7 @@ import 'leaflet/dist/leaflet.css'
 import { Circle, CircleMarker, MapContainer, TileLayer, Tooltip } from 'react-leaflet'
 import { useNavigate } from 'react-router-dom'
 import type { Hotspots } from '../api/types'
+import { mapTiles } from './tiles'
 
 const STATUS_COLOR = {
   confirmed: '#b0472a',
@@ -9,8 +10,10 @@ const STATUS_COLOR = {
   suspected: '#c8862d',
 }
 
-// OSM's public tiles are fine for demos; set VITE_MAP_TILE_URL for production.
-const TILE_URL = import.meta.env.VITE_MAP_TILE_URL ?? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+const TILES = mapTiles({
+  VITE_MAP_TILE_URL: import.meta.env.VITE_MAP_TILE_URL,
+  VITE_MAP_TILE_ATTRIBUTION: import.meta.env.VITE_MAP_TILE_ATTRIBUTION,
+})
 
 const LEVEL_COLOR: Record<string, string> = { high: '#b0472a', medium: '#c8862d', low: '#3d6b4a' }
 
@@ -23,9 +26,9 @@ export default function HotspotMap({ data, layers }: {
     <MapContainer center={[19.4, 76.6]} zoom={6.4} zoomSnap={0.2} scrollWheelZoom={false}
       className="w-full h-full rounded-2xl z-0" attributionControl>
       <TileLayer
-        url={TILE_URL}
+        url={TILES.url}
         maxZoom={18}
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        attribution={TILES.attribution}
       />
       {layers.alerts && data.active_alerts.map((a, i) => (
         <CircleMarker key={`a${i}`} center={[a.lat, a.lon]} radius={5}

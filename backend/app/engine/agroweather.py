@@ -35,6 +35,7 @@ from app.config import (
     WEATHER_CACHE_DIR,
     WEATHER_TIMEOUT_S,
 )
+from app import clock
 
 IST = ZoneInfo("Asia/Kolkata")
 OWM_NOW = "https://api.openweathermap.org/data/2.5/weather"
@@ -67,10 +68,6 @@ _mem: dict[tuple[float, float], tuple[float, dict]] = {}
 
 class AgroWeatherUnavailable(RuntimeError):
     pass
-
-
-def now_ist() -> datetime:
-    return datetime.now(IST).replace(tzinfo=None, second=0, microsecond=0)
 
 
 def _key(lat: float, lon: float) -> tuple[float, float]:
@@ -149,7 +146,7 @@ def parse_open_meteo(p: dict, lat: float, lon: float) -> dict:
         raise ValueError("Open-Meteo payload without hourly/daily data")
     has_soil = any(h.get("sm0") is not None for h in hours)
     return {
-        "lat": lat, "lon": lon, "fetched_at": now_ist().isoformat(), "stale": False,
+        "lat": lat, "lon": lon, "fetched_at": clock.now().isoformat(), "stale": False,
         "current": current, "hours": hours, "days": days,
         "source": {"forecast": "Open-Meteo", "current": "Open-Meteo (modelled)",
                    "soil": "Open-Meteo soil model (estimate)" if has_soil else None,
@@ -265,7 +262,7 @@ def _fetch_owm(lat: float, lon: float, client: httpx.Client) -> dict:
     hours, days = parse_owm_forecast(r.json(), lat)
     now = _owm_now(lat, lon, client) or {}
     return {
-        "lat": lat, "lon": lon, "fetched_at": now_ist().isoformat(), "stale": False,
+        "lat": lat, "lon": lon, "fetched_at": clock.now().isoformat(), "stale": False,
         "current": now, "hours": hours, "days": days,
         "source": {"forecast": "OpenWeather 5-day / 3-hour", "current": "OpenWeather (observed)" if now else None,
                    "soil": None, "et0": "Hargreaves (FAO-56 eq. 52) from min/max temperature"},
@@ -362,7 +359,7 @@ def with_observed_rain(b: dict, lat: float, lon: float) -> dict:
         log.warning("satellite rain unavailable: %s", e)
         return b
     trusted = {d.isoformat(): mm for d, mm in mosdac.trusted(days).items()}
-    today = now_ist().date().isoformat()
+    today = clock.now().date().isoformat()
     if not trusted and not last:
         return b
     out = dict(b)  # the cached bundle is shared: copy, never edit it

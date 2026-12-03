@@ -20,7 +20,6 @@ import re
 import smtplib
 import ssl
 import uuid
-from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
@@ -36,6 +35,7 @@ from app.config import (
     SMTP_SECURITY,
     SMTP_USER,
 )
+from app import clock, metrics
 
 OUTBOX = DATA_DIR / "outbox"
 EMBLEM = Path(__file__).parent / "assets" / "emblem-192.png"
@@ -389,6 +389,7 @@ def valid_address(addr: str) -> bool:
     return bool(EMAIL_RE.match(addr or "")) and len(addr) <= 200
 
 
+@metrics.counts_outbound("email")
 def send(to: str, subject: str, text: str, html_body: str, *, unsubscribe_url: str | None = None) -> tuple[str, str | None]:
     """Returns (status, error): ('sent'|'outbox', None) or ('failed', reason). Never raises."""
     msg = EmailMessage()
@@ -419,7 +420,7 @@ def send(to: str, subject: str, text: str, html_body: str, *, unsubscribe_url: s
                 server.send_message(msg)
             return "sent", None
         OUTBOX.mkdir(parents=True, exist_ok=True)
-        name = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.eml"
+        name = f"{clock.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.eml"
         (OUTBOX / name).write_bytes(bytes(msg))
         return "outbox", None
     except (smtplib.SMTPException, OSError) as e:

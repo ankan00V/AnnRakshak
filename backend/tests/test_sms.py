@@ -573,6 +573,8 @@ def safe(monkeypatch):
     monkeypatch.setattr(config, "EMAIL_BACKEND", "smtp")
     monkeypatch.setattr(config, "TURNSTILE_SECRET", "0xAREALSECRETFROMCLOUDFLARE")
     monkeypatch.setattr(config, "SMS_BACKEND", "off")
+    monkeypatch.setattr(config, "REDIS_URL", "redis://cache:6379/0")
+    monkeypatch.setattr(config, "VAPID_PRIVATE_KEY", "-----BEGIN PRIVATE KEY-----\\n...")
     return monkeypatch
 
 
@@ -634,11 +636,11 @@ def test_a_provider_without_headers_puts_the_secret_in_the_path(client, phone, a
 def test_the_path_secret_is_redacted_from_the_access_log():
     import logging
 
-    from app.routers.sms import _HideInboundSecret
+    from app.logs import RedactSecrets
 
     rec = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
                             ("1.2.3.4:5", "POST", f"/api/sms/inbound/{SECRET}", "1.1", 200), None)
-    _HideInboundSecret().filter(rec)
+    RedactSecrets().filter(rec)
     line = rec.getMessage()
     assert SECRET not in line and "/api/sms/inbound/[redacted]" in line
 

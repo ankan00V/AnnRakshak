@@ -66,3 +66,29 @@ if _requested:
 else:
     os.environ["ANNRAKSHAK_DB_URL"] = f"sqlite:///{Path(_tmp) / 'test.db'}"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pytest  # noqa: E402
+
+import offline  # noqa: E402
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "offline_ok: the test means to exercise what the app does when the network is down")
+
+
+@pytest.fixture(autouse=True)
+def _no_internet(request, monkeypatch):
+    """Every test runs with Open-Meteo answered from tests/offline.py and every
+    other outside host refused. A test that reached for one fails at teardown
+    with the host named, even when the app swallowed the error, unless it is
+    marked as a test of the offline path."""
+    offline.install(monkeypatch)
+    offline.attempts.clear()
+    yield
+    tried = sorted(set(offline.attempts))
+    offline.attempts.clear()
+    if tried and request.node.get_closest_marker("offline_ok") is None:
+        pytest.fail(f"this test tried to reach the internet: {', '.join(tried)}. Answer it in "
+                    "tests/offline.py, monkeypatch the call, or mark the test @pytest.mark.offline_ok.",
+                    pytrace=False)

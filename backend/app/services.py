@@ -13,7 +13,7 @@ import json
 import logging
 import math
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 
 from PIL import Image
@@ -62,6 +62,7 @@ from app.models import (
     TrapReading,
     User,
 )
+from app import clock
 
 log = logging.getLogger("annrakshak.services")
 
@@ -247,7 +248,7 @@ def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) ->
     field moves to 'dormant' and asks. Idempotent, and cheap enough to run on
     every read of a farmer's own list.
     """
-    if farm.status != "growing" or (today or date.today()) <= season_end_on(kb, farm, today):
+    if farm.status != "growing" or (today or clock.today()) <= season_end_on(kb, farm, today):
         return False
     farm.status = "dormant"
     return True
@@ -269,7 +270,7 @@ def still_standing(db: Session, kb: KB, farm: Farm, on: date | None = None) -> d
     stopped clock and a disease warning that never arrives. The field goes back
     to growing and asks again in a month rather than staying open for ever.
     """
-    farm.season_check_on = on or date.today()
+    farm.season_check_on = on or clock.today()
     farm.status = "growing"
     db.commit()
     return {"status": farm.status, "season_check_on": farm.season_check_on.isoformat()}
@@ -289,7 +290,7 @@ def farm_view(kb: KB, farm: Farm, lang: str, today: date | None = None) -> dict:
     # saying 380 days while the list said 160.
     harvest = expected_harvest(kb, farm, today)
     over = farm.status == "dormant" or (
-        farm.status == "growing" and (today or date.today()) > end)
+        farm.status == "growing" and (today or clock.today()) > end)
     status = "dormant" if over else farm.status
     # A dormant field's age is frozen at the harvest we predicted, not at the
     # grace deadline that followed it: the grace is how long we waited before
@@ -362,7 +363,7 @@ def close_season(db: Session, farm: Farm, *, on: date | None = None, note: str |
     Nothing is deleted and nothing is cloned: the same row goes quiet until the
     farmer sows again, and the risk engine leaves a fallow field alone rather
     than warning about a crop that is not there."""
-    on = on or date.today()
+    on = on or clock.today()
     ending = farm.season_no
     db.add(Season(farm_id=farm.id, season_no=ending, crop=farm.crop, variety=farm.variety,
                   sowing_date=farm.sowing_date, date_basis=farm.date_basis, harvested_on=on,
@@ -384,7 +385,7 @@ def close_season(db: Session, farm: Farm, *, on: date | None = None, note: str |
         # field whose crop is off sits in a district queue being counted,
         # routed and chased, for a plant nobody can go and look at — the
         # officer's time is the scarcest thing in this system.
-        now = datetime.now(UTC)
+        now = clock.now()
         for case in db.scalars(select(Case).where(Case.problem_id.in_(pids), Case.status == "open")):
             case.status, case.resolved_at = "resolved", now
 
@@ -406,13 +407,13 @@ def sow_again(db: Session, kb: KB, farm: Farm, *, crop: str, sowing_date: date,
     stays the list of their fields."""
     if crop not in kb.crops:
         raise ValueError(f"unknown crop {crop}")
-    if sowing_date > date.today():
+    if sowing_date > clock.today():
         raise ValueError("sowing date is in the future")
     if farm.status != "fallow":
         # A field that went dormant is closed at the season end it stopped at,
         # not at today: that is the honest date for the crop that was on it.
-        assumed = expected_harvest(kb, farm).on if farm.status == "dormant" else date.today()
-        close_season(db, farm, on=min(assumed, sowing_date, date.today()))
+        assumed = expected_harvest(kb, farm).on if farm.status == "dormant" else clock.today()
+        close_season(db, farm, on=min(assumed, sowing_date, clock.today()))
     farm.crop, farm.variety = crop, (variety or None)
     farm.sowing_date, farm.date_basis = sowing_date, date_basis
     farm.status, farm.harvested_on = "growing", None
@@ -534,7 +535,7 @@ def farm_flags(db: Session, kb: KB, farm_ids: list[int], lang: str,
     """
     if not farm_ids:
         return {}
-    since = (today or date.today()) - timedelta(days=PICKER_DAYS)
+    since = (today or clock.today()) - timedelta(days=PICKER_DAYS)
     rows = db.scalars(
         select(Alert).where(Alert.farm_id.in_(farm_ids), Alert.issued_on >= since)
     ).all()
@@ -778,7 +779,7 @@ def workload(db: Session, district: str | None = None, demo: bool = False) -> li
         .where(on_side.c.status == "open")
         .group_by(on_side.c.assigned_to)
     ).all())
-    now = datetime.now()
+    now = clock.now()
     out = []
     for uid, name, districts, designation in rows:
         first = oldest.get(uid)
@@ -818,7 +819,7 @@ def reassign_case(db: Session, case: Case, to_user_id: int | None) -> int | None
         if officer is None or officer.role != "expert":
             raise ValueError("not an officer")
         case.assigned_to = to_user_id
-        case.assigned_at = datetime.now()
+        case.assigned_at = clock.now()
         db.flush()
         return to_user_id
     problem = db.get(Problem, case.problem_id)
@@ -848,7 +849,7 @@ def assign_case(db: Session, case: Case, farm: Farm, exclude: set[int] | None = 
     picked = assign.pick(candidates, exclude=skip)
     if picked is not None:
         case.assigned_to = picked
-        case.assigned_at = datetime.now()
+        case.assigned_at = clock.now()
         case.response_due_at = case.assigned_at + timedelta(hours=CASE_RESPONSE_HOURS)
         db.flush()
     return picked
@@ -863,7 +864,7 @@ def sweep_overdue_cases(db: Session, demo: bool = False, kb: KB | None = None,
     answer is recorded and passed over while anyone else is eligible. After
     MAX_CASE_HANDOVERS the passing stops: a case nobody answers is a staffing
     problem, and circulating it forever is how that stays invisible."""
-    now = now or datetime.now()
+    now = now or clock.now()
     overdue = db.scalars(
         select(Case).join(Problem, Problem.id == Case.problem_id)
         .join(Farm, Farm.id == Problem.farm_id)
@@ -929,7 +930,7 @@ def _schedule_followup(db: Session, problem: Problem, today: date | None = None)
     )
     if open_already:
         return open_already
-    fu = FollowUp(problem_id=problem.id, due_on=(today or date.today()) + timedelta(days=FOLLOWUP_DUE_DAYS))
+    fu = FollowUp(problem_id=problem.id, due_on=(today or clock.today()) + timedelta(days=FOLLOWUP_DUE_DAYS))
     db.add(fu)
     db.flush()
     return fu
@@ -1014,7 +1015,7 @@ def diagnose(
         top = decision.alternatives[0].target
         if gate.is_healthy(top):
             problem.target, problem.status, problem.severity = top, "resolved", "low"
-            problem.resolved_at = datetime.now(UTC)
+            problem.resolved_at = clock.now()
             result["healthy_note"] = advisory_engine.healthy_note(lang)
         else:
             result |= _advise(db, kb, problem, top, "model", lang, farm)
@@ -1026,7 +1027,7 @@ def diagnose(
         result["case"] = case_brief(db, case)
     else:  # retake
         problem.status = "resolved"
-        problem.resolved_at = datetime.now(UTC)
+        problem.resolved_at = clock.now()
 
     db.commit()
     return result
@@ -1177,18 +1178,18 @@ def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, a
             "referred_to_lab": conf.referred_to_lab,
         } if conf else None,
         "followup": {"id": fu.id, "due_on": fu.due_on.isoformat(),
-                     "due": fu.due_on <= date.today()} if fu else None,
+                     "due": fu.due_on <= clock.today()} if fu else None,
     }
 
 
 def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str,
                      *, image_bytes: bytes | None = None, note: str | None = None) -> dict:
     fu.response = response
-    fu.responded_at = datetime.now(UTC)
+    fu.responded_at = clock.now()
     problem = db.get(Problem, fu.problem_id)
     out: dict = {"followup_id": fu.id, "response": response}
     if response == "improved":
-        problem.status, problem.resolved_at = "resolved", datetime.now(UTC)
+        problem.status, problem.resolved_at = "resolved", clock.now()
     elif response == "got_worse":
         problem.severity = "high"
         attach_report(db, problem, image_bytes=image_bytes, note=note, reason="FOLLOWUP_WORSE")
@@ -1276,7 +1277,7 @@ def case_satellite(db: Session, kb: KB, farm: Farm) -> dict | None:
     if not satellite.configured() or not farm.agro_polygon_id:
         return None
     try:
-        stage, _ = kb.stage_of(farm, date.today())
+        stage, _ = kb.stage_of(farm, clock.today())
         s = satellite.summarize(satellite.ndvi_series(farm.agro_polygon_id), farm.crop, stage)
     except satellite.SatelliteUnavailable:
         return None
@@ -1372,7 +1373,7 @@ def resolve_case(
         final_label=final_label, expert_name=expert_name, notes=notes, referred_to_lab=referred_to_lab,
     )
     db.add(conf)
-    case.status, case.resolved_at = "resolved", datetime.now(UTC)
+    case.status, case.resolved_at = "resolved", clock.now()
 
     # Learning from field confirmations: counts only.
     def bump(target: str, field: str):
@@ -1393,7 +1394,7 @@ def resolve_case(
     if special:
         problem.target = None  # neither sentinel is a label the rest of the app can act on
         problem.status = "resolved"
-        problem.resolved_at = datetime.now(UTC)
+        problem.resolved_at = clock.now()
         advice, spread = {"followup": None}, 0
     else:
         advice = _advise(db, kb, problem, final_label, "expert", farm.lang, farm)
@@ -1426,7 +1427,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 def propagate(db: Session, kb: KB, origin: Farm, target: str, case_id: int, today: date | None = None) -> int:
     """Only expert-confirmed cases reach here. An unconfirmed model output must
     never trigger a village-wide alarm."""
-    today = today or date.today()
+    today = today or clock.today()
     rule = kb.rules[target]
     t = kb.targets[target]
     issued = 0
@@ -1477,9 +1478,9 @@ def weather_for(db: Session, farm: Farm):
     # farmer's own sensor or gauge on top: the closer to the field, the later.
     from app import mosdac
     observed = {d: mm for d, mm in mosdac.trusted(mosdac.observed_days(db, farm.lat, farm.lon)).items()
-                if d < date.today()}
+                if d < clock.today()}
     window = merge_rain(window, observed)
-    since = date.today() - timedelta(days=14)
+    since = clock.today() - timedelta(days=14)
     readings = db.scalars(
         select(SensorReading).where(SensorReading.farm_id == farm.id,
                                     SensorReading.season_no == farm.season_no, SensorReading.on >= since)
@@ -1550,7 +1551,7 @@ def risk_scores(db: Session, kb: KB, farm: Farm, today: date, window,
 
 def run_risk(db: Session, kb: KB, farm: Farm, today: date | None = None, window=...,
              satellite: dict | None = None) -> dict:
-    today = today or date.today()
+    today = today or clock.today()
     # A field that is past its season goes quiet here too, rather than being
     # scored for ever. Warning a farmer about blast on a plot cut two months
     # ago is the "without proper prediction" half of the same bug.
@@ -1647,7 +1648,7 @@ def kcc_seasonal(kb: KB, farm: Farm, month: int, lang: str) -> list[dict]:
 def rain_vs_normal(district: str, lat: float, lon: float, today: date | None = None) -> dict | None:
     """This month's rain so far against the IMD 1901-2015 normal for the
     district's subdivision, prorated to today's date."""
-    today = today or date.today()
+    today = today or clock.today()
     normals = rainfall_normals()
     sub = normals["district_to_subdivision"].get(district)
     if sub is None:
@@ -1672,7 +1673,7 @@ def rain_context(kb: KB, farm: Farm, lang: str) -> dict | None:
     rc = rain_vs_normal(farm.district, farm.lat, farm.lon)
     if rc is None or rc.get("observed_mm") is None:
         return rc
-    month_name = i18n_month(date.today().month, lang)
+    month_name = i18n_month(clock.today().month, lang)
     sub_name = rc["subdivision"].title().replace("&", "and")
     rc["text"] = tr(RAIN_CONTEXT, lang).format(
         month=month_name, obs=rc["observed_mm"], exp=rc["expected_to_date_mm"], sub=sub_name,
@@ -1684,7 +1685,7 @@ def rain_context(kb: KB, farm: Farm, lang: str) -> dict | None:
 def weather_summary(window) -> dict | None:
     if window is None:
         return {"source": "unavailable", "days": []}
-    today = date.today()
+    today = clock.today()
     return {
         "source": window.source,
         # A window assembled from a sensor or a fixture may carry no fetch
@@ -1730,7 +1731,7 @@ FARMER_REPORT_Q = "What the farmer reported"
 
 def record_alert_outcome(db: Session, kb: KB, alert: Alert, outcome: str, lang: str,
                          *, image_bytes: bytes | None = None, note: str | None = None) -> dict:
-    alert.outcome, alert.outcome_at = outcome, datetime.now(UTC)
+    alert.outcome, alert.outcome_at = outcome, clock.now()
     out: dict = {"alert_id": alert.id, "outcome": outcome}
     t = kb.targets[alert.target]
     if outcome == "found" and not (t["tier"] == "diagnosable" and kb.crops[t["crop"]]["photo_diagnosis"]):

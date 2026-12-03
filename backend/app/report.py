@@ -31,6 +31,7 @@ from fpdf import FPDF
 from fpdf.enums import Align, XPos, YPos
 
 from app.kb import tr
+from app import clock
 
 ASSETS = Path(__file__).parent / "assets"
 FONTS = ASSETS / "fonts"
@@ -285,7 +286,7 @@ def render(data: dict, lang: str = "en") -> bytes:
     pdf.set_author("AnnRakshak")
     pdf.add_page()
 
-    when = date.today()
+    when = clock.today()
     _stamp(pdf, lang, when)
 
     account = data.get("account") or {}

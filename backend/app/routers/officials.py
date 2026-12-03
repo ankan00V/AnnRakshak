@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from typing import Literal
 
@@ -22,6 +22,7 @@ from app.db import get_db
 from app.engine import vision
 from app.kb import KB, get_kb, tr
 from app.models import Advisory, Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, Problem, User
+from app import clock
 
 router = APIRouter(prefix="/api/officials", tags=["officials"],
                    dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified)])
@@ -148,7 +149,7 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
     me = _me(request, db)
     demo = bool(me and me.is_demo)
     boss = services.is_supervisor(db, me)
-    since = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=days)
+    since = clock.now() - timedelta(days=days)
     confs = {c.problem_id: c for c in db.scalars(select(Confirmation)).all()}
     advised = {a.problem_id for a in db.scalars(select(Advisory)).all()}
     open_case = {c.problem_id for c in db.scalars(select(Case).where(Case.status == "open")).all()}
@@ -197,7 +198,7 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
                                    # last week.
                                    Alert.season_no == Farm.season_no,
                                    Farm.status == "growing",
-                                   Alert.issued_on >= date.today() - timedelta(days=7))).all()
+                                   Alert.issued_on >= clock.today() - timedelta(days=7))).all()
     ]
     return {"points": points, "active_alerts": alerts, "radius_km": services.SPREAD_RADIUS_KM}
 
@@ -312,7 +313,7 @@ def risk_outlook(request: Request, lang: str = "en",
     open alerts from the last 7 days grouped by target, on the caller's side of
     the demo line."""
     demo = _demo(request, db)
-    since = date.today() - timedelta(days=7)
+    since = clock.today() - timedelta(days=7)
     farms = {f.id: f for f in db.scalars(select(Farm).where(Farm.is_demo.is_(demo))).all()}
     groups: dict[str, dict] = {}
     for a in db.scalars(select(Alert).join(Farm, Farm.id == Alert.farm_id)
@@ -351,7 +352,7 @@ def kcc(month: int | None = None, kb: KB = Depends(get_kb)):
     data = services.kcc_signals()
     if not data:
         return {"available": False}
-    m = month or date.today().month
+    m = month or clock.today().month
     groups = []
     for g in data["groups"]:
         names = [tr(kb.targets[t]["names"], "en") for t in g["targets"] if t in kb.targets]
@@ -593,7 +594,7 @@ def record_inspection(alert_id: int, body: OutcomeIn, request: Request, db: Sess
     farm = db.get(Farm, alert.farm_id) if alert else None
     if alert is None or farm is None or (me is not None and farm.is_demo != me.is_demo):
         raise HTTPException(404, "alert not found")
-    alert.outcome, alert.outcome_at = body.outcome, datetime.now()
+    alert.outcome, alert.outcome_at = body.outcome, clock.now()
     office.record(db, actor=me, action="record_inspection", subject="alert", subject_id=alert.id,
                   detail={"outcome": body.outcome, "note": body.note, "farm_id": farm.id})
     db.commit()
@@ -617,7 +618,7 @@ def weekly_report(request: Request, db: Session = Depends(get_db), kb: KB = Depe
     """The week as a file, for what the office files upward."""
     csv_text = office.weekly_report(db, kb, demo=_demo(request, db))
     return Response(csv_text, media_type="text/csv", headers={
-        "Content-Disposition": f'attachment; filename="annrakshak-week-{date.today().isoformat()}.csv"'})
+        "Content-Disposition": f'attachment; filename="annrakshak-week-{clock.today().isoformat()}.csv"'})
 
 
 @router.get("/actions", dependencies=[Depends(auth.require_supervisor)])

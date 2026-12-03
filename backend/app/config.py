@@ -53,10 +53,30 @@ service into an HTTP client for whoever asks — including at addresses only thi
 machine can reach. A leading dot matches any host under that domain. Set
 ANNRAKSHAK_PUSH_HOSTS to add a self-hosted push service."""
 
-TRUST_PROXY = _flag("ANNRAKSHAK_TRUST_PROXY", False)
-"""Whether X-Forwarded-For may be believed. On behind a load balancer or
-reverse proxy that sets it; off otherwise, because a client can send that
-header itself and a per-IP limit that believes it is no limit at all."""
+def _hops(name: str) -> int:
+    """How many proxies in front of this server append to X-Forwarded-For:
+    off is none, on is one, a number is that many."""
+    raw = (os.environ.get(name) or "").strip().lower()
+    if raw.isdigit():
+        return int(raw)
+    return 1 if raw in ("on", "true", "yes") else 0
+
+
+PROXY_HOPS = _hops("ANNRAKSHAK_TRUST_PROXY")
+"""How much of X-Forwarded-For may be believed. Each proxy appends the address
+it was called from, so the entry written by the last trusted proxy, counting
+from the right, is the caller; anything to its left the caller could have
+typed. Off (0) without a proxy, because then the whole header is the caller's."""
+TRUST_PROXY = PROXY_HOPS > 0
+
+LOG_FORMAT = (os.environ.get("ANNRAKSHAK_LOG_FORMAT") or ("json" if PROD else "text")).strip().lower()
+"""json on a server, one object per line with a request id (app/logs.py);
+text on a laptop, where a person reads them as they scroll past."""
+
+METRICS_TOKEN = (os.environ.get("ANNRAKSHAK_METRICS_TOKEN") or "").strip()
+"""The bearer token a scraper presents for /metrics in production (app/metrics.py).
+Unset there, /metrics answers 404 to everyone: request rates and outbound counts
+are not a secret, and they are not public business either."""
 
 PUBLIC_DOCS = _flag("ANNRAKSHAK_PUBLIC_DOCS", not PROD)
 """/docs and /openapi.json. On for a laptop and for a judge reading the API;
@@ -280,8 +300,10 @@ supervisor's authority, which is what lets a laptop and a judge's walkthrough
 have somebody who can route a backlog with nobody around to appoint them. Off,
 the post is only the claim the form made and the district office grants both
 (POST /api/officials/officers/{id}/verify). Production sets this off; the first
-supervisor on a new production database comes from seed.py, since by design no
-sign-up can make one."""
+supervisor on a new production database is appointed by whoever runs the
+server, `python -m app.admin make-supervisor`, since by design no sign-up can
+make one and seed.py makes only the demo officer, who never crosses into real
+farmers' cases."""
 # --- Cloudflare Turnstile (the "are you a person" box on sign-in) ---------
 
 TURNSTILE_SITEKEY = os.environ.get("TURNSTILE_SITEKEY", "1x00000000000000000000AA")
@@ -514,6 +536,21 @@ def start_checks() -> list[str]:
         # to the district's cases.
         problems.append("TURNSTILE_SECRET is one of Cloudflare's test keys: the box on sign-in "
                         "is shown and answered but refuses nobody")
+    if not REDIS_URL:
+        # The watcher's one-at-a-time lease, the per-IP limits on sign-in
+        # codes and an alert reaching a tab another container holds all live
+        # in Redis. Without it each container is its own leader and its own
+        # limit, and a second one sends every alert, push and SMS twice.
+        problems.append("REDIS_URL is not set: with more than one container every alert goes out from "
+                        "each of them, and every rate limit counts per container")
+    if not VAPID_PRIVATE_KEY:
+        # Generated into DATA_DIR otherwise: one key per container (and a new
+        # one with every lost volume), so phones subscribed through one are
+        # refused by the push service when another sends, and dropped after
+        # five refusals. python -m app.admin vapid-key makes one.
+        problems.append("VAPID_PRIVATE_KEY is not set: each container signs phone notifications with its "
+                        "own key and phones subscribed through another stop hearing (python -m app.admin "
+                        "vapid-key makes one)")
     problems += sms_problems()
     return problems
 

@@ -25,6 +25,7 @@ from app.config import (
     WEATHER_PAST_DAYS,
     WEATHER_TIMEOUT_S,
 )
+from app import clock
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 DAILY = "temperature_2m_max,temperature_2m_min,relative_humidity_2m_max,precipitation_sum"
@@ -122,8 +123,8 @@ def fetch_window(lat: float, lon: float, *, client: httpx.Client | None = None) 
                 "archive",
                 ARCHIVE_URL,
                 {
-                    "start_date": (date.today() - timedelta(days=13)).isoformat(),
-                    "end_date": date.today().isoformat(),
+                    "start_date": (clock.today() - timedelta(days=13)).isoformat(),
+                    "end_date": clock.today().isoformat(),
                 },
             ),
         ]
@@ -163,7 +164,7 @@ def fetch_month_rain(lat: float, lon: float, *, client: httpx.Client | None = No
     """Rain from the 1st of this month to today (archive API), cached like the
     window. Returns None rather than a guess when nothing answers."""
     lat, lon = round(lat, 2), round(lon, 2)
-    today = date.today()
+    today = clock.today()
     p = WEATHER_CACHE_DIR / f"month_{lat:.2f}_{lon:.2f}.json"
     now = datetime.now(UTC)
     cached = None

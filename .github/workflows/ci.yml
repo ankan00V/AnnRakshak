@@ -7,6 +7,12 @@
 #              every workspace app
 #   hygiene    no secrets anywhere in history, and none of the files that must
 #              never be committed (.env, assistant and editor settings)
+#   image      the Docker image itself: it builds, it starts, it carries a farmer
+#              from a photograph to advice over HTTP, and it
+#              carries none of the runtime data a working checkout has lying
+#              about (the database, farmers' photographs, the push signing key);
+#              and the rest of the deploy kit: the compose file, the HTTPS
+#              proxy's configuration, and a backup taken and restored
 #
 # Tests never call a real service: tests/conftest.py blanks every key and
 # forces the stub vision model, so this runs without any secrets configured.
@@ -15,11 +21,13 @@
 
 name: CI
 
+# The live work happens on feat/ branches long before a pull request opens;
+# a red build found only then is found the night before a demo.
 on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   workflow_dispatch:
 
 permissions:
@@ -39,8 +47,10 @@ jobs:
       # declared VARCHAR length and cannot ALTER a column type, so the
       # migrations in app/db.py never execute under it and a column too narrow
       # for real data cannot fail. Both have already cost a production bug.
+      # The same major as docker-compose.yml: a test passing on one Postgres
+      # says little about another.
       postgres:
-        image: postgres:18-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: annrakshak_test
@@ -50,6 +60,18 @@ jobs:
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
+          --health-retries 10
+      # The image docker-compose.yml runs. tests/test_redis_real.py replays the
+      # cross-container hand-overs through it: the in-process stand-in the
+      # rest of the suite uses is only our belief about what Redis does.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
@@ -69,10 +91,36 @@ jobs:
       - name: Byte-compile the app
         run: python -m compileall -q backend/app
 
-      - name: Tests (SQLite)
+      # Known vulnerabilities in what the server runs, transitive ones
+      # included: the installed packages are audited, not just the pins. The
+      # server parses farmers' photographs and form posts from the internet,
+      # and Pillow alone carried fifty-odd advisories before this gate.
+      #
+      # Starlette is held at 0.41 by FastAPI 0.115. Its fixes are in Starlette
+      # 1.x, which needs FastAPI 0.135 or later, and that move changes how a
+      # WebSocket closes under the test client (the live walk's reconnection
+      # test then waits on a connection it used to leave behind), so it is a
+      # change of its own, with the live walk re-tested. Until then these are
+      # named one by one rather than the audit switched off; a new advisory
+      # against anything else, Starlette included, still fails the build.
+      - name: Audit dependencies for known vulnerabilities
+        run: |
+          pipx run pip-audit==2.9.0 \
+            --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+            --ignore-vuln PYSEC-2026-161 --ignore-vuln PYSEC-2026-248 \
+            --ignore-vuln PYSEC-2026-249 --ignore-vuln PYSEC-2026-1941 \
+            --ignore-vuln PYSEC-2026-1942 --ignore-vuln PYSEC-2026-2280 \
+            --ignore-vuln PYSEC-2026-2281
+
+      # TZ=UTC is what a container runs with. The app keeps its own Indian
+      # clock (app/clock.py) and must not care what the host's is; this run
+      # catches a datetime.now() that slips back in.
+      - name: Tests (SQLite, host clock on UTC)
         working-directory: backend
         env:
           ANNRAKSHAK_AUTH: "off"
+          TZ: UTC
+          ANNRAKSHAK_TEST_REDIS_URL: redis://localhost:6379/15
         run: python -m pytest -q
 
       - name: Tests (Postgres — the engine production actually runs on)
@@ -80,6 +128,7 @@ jobs:
         env:
           ANNRAKSHAK_AUTH: "off"
           ANNRAKSHAK_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/annrakshak_test
+          TZ: Asia/Kolkata
         run: python -m pytest -q
 
   frontend:
@@ -89,13 +138,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # One Node for every build: this file, the Dockerfile and a laptop read
+      # the same .nvmrc, so a build that passes here is the build that ships.
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install (from the lockfile, exactly)
         run: npm ci
+
+      # What ships to a farmer's phone; build tools never reach it.
+      - name: Audit the app's dependencies for known vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Lint
         run: npm run lint -w frontend/landing
@@ -133,3 +188,146 @@ jobs:
             exit 1
           fi
           echo "clean"
+
+      - name: One Node version, everywhere
+        run: |
+          want=$(tr -d ' v\n' < .nvmrc)
+          got=$(sed -n 's/^ARG NODE_VERSION=//p' Dockerfile)
+          if [ "$want" != "$got" ]; then
+            echo "::error::.nvmrc says Node $want but the Dockerfile builds with $got"
+            exit 1
+          fi
+          echo "node $want"
+
+  image:
+    name: docker image builds, starts and carries no runtime data
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # A checkout someone has been running the server in: the database,
+      # photographs and signing key it would have. The build must leave every
+      # one of them behind, wherever .dockerignore is pointed.
+      - name: Plant the runtime data a working checkout has
+        run: |
+          mkdir -p backend/.data/uploads backend/.certs frontend/landing/.certs backend/reviews
+          echo "farmer phone numbers" > backend/.data/annrakshak.db
+          echo "a field photograph" > backend/.data/uploads/0123.jpg
+          echo "-----BEGIN PRIVATE KEY-----" > backend/.data/vapid_private.pem
+          echo "local certificate" > frontend/landing/.certs/key.pem
+          # What else a checkout collects: the server's log, a translator's
+          # review export, somebody's notes, the Finder's droppings.
+          echo "GET /api/sms/inbound/secret 200 +919800000000" > backend/.uvicorn.log
+          echo "GET /api/sms/inbound/secret 200" > backend/app/stray.log
+          echo "line,hi" > backend/reviews/hi.csv
+          echo "notes about a farmer" > backend/app/notes.md
+          echo "finder" > backend/app/.DS_Store
+
+      - name: Build the image
+        run: docker build -t annrakshak:ci .
+
+      - name: Nothing from the checkout's runtime data is inside
+        run: |
+          docker run --rm --entrypoint sh annrakshak:ci -c '
+            set -e
+            for p in /app/backend/.data /app/backend/tests /app/backend/.certs /app/backend/reviews; do
+              if [ -e "$p" ]; then echo "::error::$p is in the image"; exit 1; fi
+            done
+            leaked=$(find /app -name "vapid_private.pem" -o -name "*.db" -o -name ".env" \
+              -o -name "*.log" -o -name ".DS_Store" -o -name "notes.md" | head -5)
+            if [ -n "$leaked" ]; then echo "::error::runtime files in the image: $leaked"; exit 1; fi
+            # The server takes its code and its knowledge base and nothing else.
+            got=$(ls -A /app/backend | tr "\n" " ")
+            if [ "$got" != "app kb requirements.txt " ]; then
+              echo "::error::/app/backend holds more than the server runs: $got"; exit 1
+            fi
+            echo clean'
+
+      - name: It starts and answers
+        run: |
+          docker run -d --name api -p 127.0.0.1:8010:8010 \
+            -e ANNRAKSHAK_ENV=development \
+            -e ANNRAKSHAK_DB_URL=sqlite:////data/annrakshak.db \
+            -e ANNRAKSHAK_WATCH=off \
+            -e ANNRAKSHAK_AUTH=off \
+            annrakshak:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8010/ready >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker logs api | tail -20
+          curl -fsS http://127.0.0.1:8010/health
+          curl -fsS http://127.0.0.1:8010/ready
+          # a deep link into the app is the app; an API path that does not
+          # exist is a 404 in JSON, not the app's HTML
+          curl -fsS http://127.0.0.1:8010/app/scan | grep -q '<div id="root"'
+          code=$(curl -s -o /tmp/nope -w '%{http_code}' http://127.0.0.1:8010/api/does-not-exist)
+          test "$code" = 404 && grep -q '"detail"' /tmp/nope
+
+      # A farmer's journey through the built image over HTTP: what only
+      # packaging can break (a file .dockerignore left out, an upload folder
+      # the app's user cannot write) breaks here, not in a district.
+      - name: A farm, a photograph, its advice and the office's summary, through the image
+        run: docker exec -i api python - < scripts/image_smoke.py
+
+      # The image's own default is production, and every step above starts it
+      # as development. Started as it ships, with none of production's
+      # settings, it must refuse, say which ones, and say it in the JSON lines
+      # a log shipper reads.
+      - name: Started as production without its settings, it refuses and says why
+        run: |
+          set +e
+          out=$(docker run --rm annrakshak:ci 2>&1)
+          code=$?
+          set -e
+          echo "$out" | tail -5
+          if [ "$code" -eq 0 ]; then echo "::error::production started without its settings"; exit 1; fi
+          echo "$out" | grep -q "refusing to start in production"
+          echo "$out" | grep -q "ANNRAKSHAK_PUBLIC_URL is still localhost"
+          echo "$out" | python3 -c 'import json, sys; [json.loads(l) for l in sys.stdin if l.strip()]'
+
+      # What an operator types after `cp .env.example .env`.
+      - name: Compose file is valid
+        run: |
+          cp .env.example .env
+          POSTGRES_PASSWORD=ci SITE_ADDRESS=localhost docker compose config -q
+
+      - name: The HTTPS proxy's configuration loads
+        run: |
+          docker run --rm -e SITE_ADDRESS=annrakshak.example.in \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            "$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' docker-compose.yml)" \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      # A backup nobody has restored is a hope. This one is taken with the
+      # real pg_dump of the image compose runs, the data is lost, and the
+      # backup is put back with the script's own restore commands.
+      - name: A night's backup restores the database and the photographs
+        run: |
+          pg_image=$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' docker-compose.yml | head -1)
+          docker network create bk
+          docker run -d --name pg --network bk -e POSTGRES_USER=annrakshak \
+            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=annrakshak "$pg_image"
+          # Over TCP: the image's first-boot setup runs a server on the socket
+          # alone, then restarts it, and a socket check would race that.
+          for i in $(seq 1 30); do docker exec pg pg_isready -h 127.0.0.1 -U annrakshak && break; sleep 2; done
+          docker exec pg psql -U annrakshak -v ON_ERROR_STOP=1 \
+            -c "create table farm_case(id int primary key, district text)" \
+            -c "insert into farm_case values (1, 'Bhandara')"
+          mkdir -p /tmp/bk/data/uploads /tmp/bk/backups
+          echo "a field photograph" > /tmp/bk/data/uploads/0001.jpg
+          run() {
+            docker run --rm --network bk -e PGHOST=pg -e PGUSER=annrakshak -e PGPASSWORD=ci \
+              -e PGDATABASE=annrakshak -v "$PWD/deploy/backup.sh:/backup.sh:ro" \
+              -v /tmp/bk/backups:/backups -v /tmp/bk/data:/data \
+              --entrypoint /bin/sh "$pg_image" /backup.sh "$@"
+          }
+          run once
+          docker exec pg psql -U annrakshak -c "drop table farm_case"
+          sudo rm /tmp/bk/data/uploads/0001.jpg
+          run restore-db "/backups/db/$(sudo ls /tmp/bk/backups/db | grep '\.dump$')"
+          run restore-photos "$(sudo ls /tmp/bk/backups/photos)"
+          test "$(docker exec pg psql -U annrakshak -tAc 'select district from farm_case where id = 1')" = Bhandara
+          sudo test -f /tmp/bk/data/uploads/0001.jpg
+          echo restored

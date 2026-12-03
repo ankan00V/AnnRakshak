@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app import assistant, cropqa, llm, office, services
 from app.kb import KB, tr
 from app.models import Alert, Case, Confirmation, ExpertProfile, Farm, Problem, User
+from app import clock
 
 SLA_HOURS = office.SLA_HOURS
 
@@ -235,7 +236,7 @@ def _me(db: Session, officer: User | None, demo: bool) -> dict:
         .join(Farm, Farm.id == Problem.farm_id)
         .where(Case.assigned_to == officer.id, Case.status == "open", Farm.is_demo.is_(demo))
     ).scalars().all()
-    now = datetime.now()
+    now = clock.now()
     waits = [(now - c.created_at).total_seconds() / 3600 for c in mine if c.created_at]
     return {
         "name": officer.name,
@@ -346,7 +347,7 @@ def _queue(db, kb, *, demo, args, officer, text):
     me = _me(db, officer, demo)
     districts, how = _scope(args, me)
     rows = _open_cases(db, demo, districts)
-    now = datetime.now()
+    now = clock.now()
     overdue = [c for c, _ in rows if c.created_at and (now - c.created_at) > timedelta(hours=SLA_HOURS)]
     unrouted = [c for c, _ in rows if c.assigned_to is None]
     by_district = Counter(f.district for _, f in rows)
@@ -393,7 +394,7 @@ def _district(db, kb, *, demo, args, officer, text):
                 "go": [_link("District table", "/officer/map")]}
     farms = _farms(db, demo, name)
     rows = _open_cases(db, demo, name)
-    since = date.today() - timedelta(days=7)
+    since = clock.today() - timedelta(days=7)
     farm_ids = {f.id for f in farms}
     alerts = [a for a in db.scalars(select(Alert).where(Alert.issued_on >= since)).all()
               if a.farm_id in farm_ids]
@@ -603,7 +604,7 @@ def _brief(db, kb, *, demo, args, officer, text):
     me = _me(db, officer, demo)
     districts, how = _scope(args, me)
     rows = _open_cases(db, demo, districts)
-    now = datetime.now()
+    now = clock.now()
     overdue = [c for c, _ in rows if c.created_at and (now - c.created_at) > timedelta(hours=SLA_HOURS)]
     opening = f"{_where(districts, how)}, {len(rows)} case{'s' if len(rows) != 1 else ''} open"
     lines = [opening + (f", {len(overdue)} overdue." if overdue else ", none overdue.")]
@@ -675,7 +676,7 @@ def _pest(db, kb, *, demo, args, officer, text):
     me = _me(db, officer, demo)
     districts, how = _scope(args, me)
     farms = {f.id: f for f in _farms(db, demo, districts) if f.crop == t["crop"]}
-    today = date.today()
+    today = clock.today()
     week, fortnight = today - timedelta(days=7), today - timedelta(days=14)
 
     reports = db.execute(select(Problem.farm_id, Problem.opened_at)
@@ -771,7 +772,7 @@ def hello(db: Session, officer: User | None, *, demo: bool = False) -> dict:
     me = _me(db, officer, demo)
     districts, how = _scope({}, me)
     rows = _open_cases(db, demo, districts)
-    now = datetime.now()
+    now = clock.now()
     overdue = sum(1 for c, _ in rows if c.created_at and (now - c.created_at) > timedelta(hours=SLA_HOURS))
 
     who = f", {me['last']}" if me["last"] else ""
