@@ -26,9 +26,11 @@
 			# A slow phone on 2G still sends its headers in seconds; a
 			# client that does not is holding a connection open for nothing.
 			read_header 30s
-			# A twelve-megabyte photograph over a weak rural connection
-			# takes minutes, not seconds.
-			read_body 5m
+			# No read_body. In Caddy it is a deadline on the whole request
+			# that stays set while the answer is streamed, so an HTTP/1.1
+			# phone's alert stream was cut every time it ran out. The body's
+			# size is capped below instead, and a slow photograph over a weak
+			# rural connection is allowed the minutes it takes.
 			idle 5m
 		}
 	}

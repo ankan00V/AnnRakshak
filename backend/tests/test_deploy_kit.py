@@ -80,6 +80,10 @@ def test_the_proxy_streams_alerts_and_the_live_walk_instead_of_buffering_them():
     assert "respond /metrics 404" in CADDYFILE
     # The app compresses its own responses and never the event stream.
     assert not any(line.strip().startswith("encode") for line in CADDYFILE.splitlines())
+    # read_body is a deadline on the whole request, streamed answer included:
+    # it cut an HTTP/1.1 phone's alert stream every time it ran out.
+    assert not any(line.strip().startswith("read_body") for line in CADDYFILE.splitlines())
+    assert "max_size 20MB" in CADDYFILE
 
 
 def test_the_map_tile_server_reaches_the_built_app():
