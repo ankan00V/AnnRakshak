@@ -1,0 +1,186 @@
+"""The deploy kit: what docker compose up actually puts in front of farmers.
+
+It shipped as the API, Postgres and Redis and nothing else. No HTTPS, so no
+camera, no Secure cookie and no phone alerts for anyone outside localhost; no
+backup of the database or the photographs behind every case; logs that grew
+until the disk was full; and no ceiling on any container, so one heavy
+diagnosis could starve the database beside it. These tests read the files the
+operator runs, and run the backup script itself against a stand-in pg_dump.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+
+ROOT = Path(__file__).resolve().parents[2]
+COMPOSE = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+SERVICES = COMPOSE["services"]
+CADDYFILE = (ROOT / "deploy" / "Caddyfile").read_text()
+BACKUP_SH = ROOT / "deploy" / "backup.sh"
+
+
+# --- compose ----------------------------------------------------------------
+
+@pytest.mark.parametrize("name", sorted(SERVICES))
+def test_every_container_has_a_capped_log_and_a_ceiling(name):
+    svc = SERVICES[name]
+    opts = svc["logging"]["options"]
+    assert svc["logging"]["driver"] == "json-file" and opts["max-size"] and int(opts["max-file"]) <= 10
+    limits = svc["deploy"]["resources"]["limits"]
+    assert limits["cpus"] and limits["memory"]
+
+
+def test_https_is_in_front_and_the_api_is_reachable_only_through_it():
+    proxy, api = SERVICES["proxy"], SERVICES["api"]
+    assert proxy["image"].startswith("caddy:")
+    assert any(str(p).startswith("443:443") for p in proxy["ports"])
+    assert "./deploy/Caddyfile:/etc/caddy/Caddyfile:ro" in proxy["volumes"]
+    # Trusting X-Forwarded-For is safe only while nothing but the proxy can
+    # reach the API: a published port lets a caller write the header itself.
+    assert "ports" not in api
+    assert api["environment"]["ANNRAKSHAK_TRUST_PROXY"] == "1"
+
+
+def test_the_proxy_streams_alerts_and_the_live_walk_instead_of_buffering_them():
+    assert "reverse_proxy api:8010" in CADDYFILE
+    assert "flush_interval -1" in CADDYFILE
+    assert "Strict-Transport-Security" in CADDYFILE
+    assert "{$SITE_ADDRESS}" in CADDYFILE
+    # The app compresses its own responses and never the event stream.
+    assert not any(line.strip().startswith("encode") for line in CADDYFILE.splitlines())
+
+
+def test_the_map_tile_server_reaches_the_built_app():
+    args = SERVICES["api"]["build"]["args"]
+    assert "VITE_MAP_TILE_URL" in args and "VITE_MAP_TILE_ATTRIBUTION" in args
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert 'ARG VITE_MAP_TILE_URL=""' in dockerfile
+    assert dockerfile.index("ARG VITE_MAP_TILE_URL") < dockerfile.index("npm run build")
+
+
+def test_redis_is_waited_for_and_has_a_ceiling_that_spares_the_lease():
+    cache = SERVICES["cache"]
+    cmd = cache["command"]
+    assert cmd[cmd.index("--maxmemory-policy") + 1] == "volatile-lru"
+    assert SERVICES["api"]["depends_on"]["cache"]["condition"] == "service_healthy"
+
+
+def test_the_backup_runs_on_the_database_s_own_image_and_reaches_the_photographs():
+    backup = SERVICES["backup"]
+    assert backup["image"] == SERVICES["db"]["image"], "pg_dump must match the server's major version"
+    assert "./deploy/backup.sh:/backup.sh:ro" in backup["volumes"]
+    assert "annrakshak-data:/data" in backup["volumes"]
+    assert any(v.endswith(":/backups") for v in backup["volumes"])
+    assert "last-success" in " ".join(backup["healthcheck"]["test"])
+
+
+def test_the_env_template_carries_what_production_refuses_to_start_without():
+    template = (ROOT / ".env.example").read_text()
+    for name in ("SITE_ADDRESS", "POSTGRES_PASSWORD", "ANNRAKSHAK_PUBLIC_URL", "TURNSTILE_SITEKEY",
+                 "TURNSTILE_SECRET", "VAPID_PRIVATE_KEY", "SMTP_HOST", "VITE_MAP_TILE_URL",
+                 "BACKUP_KEEP_DAYS"):
+        assert f"{name}=" in template, name
+
+
+# --- the backup script ---------------------------------------------------------
+
+@pytest.fixture()
+def kit(tmp_path):
+    """A stand-in pg_dump on PATH, a photographs folder and an empty backup dir."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "pg_dump"
+    fake.write_text('#!/bin/sh\n'
+                    'for a in "$@"; do case "$a" in --file=*) f="${a#--file=}";; esac; done\n'
+                    'if [ -n "${FAIL_DUMP:-}" ]; then echo half > "$f"; exit 1; fi\n'
+                    'echo "PGDMP stand-in" > "$f"\n')
+    fake.chmod(0o755)
+    photos, backups = tmp_path / "uploads", tmp_path / "backups"
+    photos.mkdir()
+    for name in ("a.jpg", "b.jpg"):
+        (photos / name).write_bytes(name.encode() * 100)
+
+    def run(*args, **env):
+        e = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "BACKUP_DIR": str(backups),
+             "PHOTO_DIR": str(photos), **env}
+        return subprocess.run(["sh", str(BACKUP_SH), *args], env=e, capture_output=True, text=True, timeout=60)
+
+    return run, photos, backups
+
+
+def _nights(backups: Path) -> list[Path]:
+    return sorted((backups / "photos").iterdir())
+
+
+def test_a_night_saves_the_database_and_every_photograph(kit):
+    run, photos, backups = kit
+    r = run("once")
+    assert r.returncode == 0, r.stderr
+    dumps = list((backups / "db").glob("annrakshak-*.dump"))
+    assert len(dumps) == 1 and dumps[0].read_text().startswith("PGDMP")
+    assert not list((backups / "db").glob("*.part"))
+    (night,) = _nights(backups)
+    assert sorted(p.name for p in night.iterdir()) == ["a.jpg", "b.jpg"]
+    assert (night / "a.jpg").read_bytes() == (photos / "a.jpg").read_bytes()
+    assert (backups / "last-success").exists()
+
+
+def test_the_next_night_links_what_it_already_has_and_leaves_out_an_erased_photograph(kit):
+    run, photos, backups = kit
+    assert run("once").returncode == 0
+    (night,) = _nights(backups)
+    earlier = night.rename(night.parent / "20000101")  # as if it were last night
+    (photos / "b.jpg").unlink()  # the farmer erased their account
+    (photos / "c.jpg").write_bytes(b"new today")
+
+    assert run("once").returncode == 0
+    today = _nights(backups)[-1]
+    assert today != earlier
+    assert sorted(p.name for p in today.iterdir()) == ["a.jpg", "c.jpg"]
+    # The same photograph, not a second copy of it.
+    assert (today / "a.jpg").stat().st_ino == (earlier / "a.jpg").stat().st_ino
+    # Still in last night's copy, until that night is pruned.
+    assert (earlier / "b.jpg").exists()
+
+
+def test_nights_older_than_the_retention_are_pruned_and_with_them_an_erased_farmer(kit):
+    run, _, backups = kit
+    assert run("once").returncode == 0
+    (night,) = _nights(backups)
+    old = night.rename(night.parent / "20000101")
+    (dump,) = list((backups / "db").glob("*.dump"))
+    old_dump = dump.rename(dump.parent / "annrakshak-20000101-023000.dump")
+    month_ago = time.time() - 30 * 86400
+    os.utime(old, (month_ago, month_ago))
+    os.utime(old_dump, (month_ago, month_ago))
+
+    assert run("once", BACKUP_KEEP_DAYS="14").returncode == 0
+    assert not old.exists() and not old_dump.exists()
+    assert len(_nights(backups)) == 1 and len(list((backups / "db").glob("*.dump"))) == 1
+
+
+def test_a_failed_dump_is_never_stamped_a_success(kit):
+    run, _, backups = kit
+    r = run("once", FAIL_DUMP="1")
+    assert r.returncode != 0
+    assert not (backups / "last-success").exists()
+    assert not list((backups / "db").glob("*")), "a half-written dump was left looking like a backup"
+
+
+def test_a_night_s_photographs_can_be_put_back(kit):
+    run, photos, _ = kit
+    assert run("once").returncode == 0
+    day = time.strftime("%Y%m%d")
+    for p in photos.iterdir():
+        p.unlink()
+    r = run("restore-photos", day)
+    assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in photos.iterdir()) == ["a.jpg", "b.jpg"]
+    assert run("restore-photos", "19990101").returncode != 0

@@ -1,42 +1,83 @@
-# The whole thing on one machine: the app and API, Postgres, and Redis.
+# The whole thing on one machine: HTTPS in front, the app and API, Postgres,
+# Redis, and the nightly backup.
 #
-#   cp .env.example .env     # fill in SMTP, GROQ_API_KEY, ANNRAKSHAK_PUBLIC_URL
-#   docker compose up --build
+#   cp .env.example .env     # the PRODUCTION section: SITE_ADDRESS, POSTGRES_PASSWORD,
+#                            # ANNRAKSHAK_PUBLIC_URL, SMTP, Turnstile, VAPID_PRIVATE_KEY
+#   docker compose up -d --build
 #
 # Postgres because the migrations in app/db.py cannot run on SQLite and because
 # one container is not the end of this. Redis because the alert a farmer sees
-# in an open tab travels through it, so two API containers can serve the same
-# farmer. Neither is optional in production; both are a line of config away
-# from a managed service.
+# in an open tab travels through it, the watcher's one-at-a-time lease lives in
+# it, and production refuses to start without it. Neither is optional in
+# production; both are a line of config away from a managed service.
+#
+# Every service's log is capped (5 files of 10 MB) and every service has a
+# ceiling on memory and CPU, so neither a chatty night nor one runaway
+# diagnosis can take the machine, and the database, down with it.
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "5"}
 
 services:
+  # HTTPS. The browser opens a camera, keeps a Secure session cookie and
+  # accepts phone notifications only from a secure page, so nothing here works
+  # for a farmer without it. Caddy gets and renews the certificate itself for
+  # SITE_ADDRESS (deploy/Caddyfile says what it does with the live streams).
+  proxy:
+    image: caddy:2.10-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env (the DNS name farmers open)}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data        # the certificate and its account; keep it, or Let's Encrypt rate-limits a re-issue
+      - caddy-config:/config
+    depends_on: [api]
+    deploy: {resources: {limits: {cpus: "0.5", memory: 256M}}}
+    logging: *logging
+    restart: unless-stopped
+
   api:
-    build: .
+    build:
+      context: .
+      # Baked into the app at build time (Vite), so they come from .env here
+      # rather than at run time. Empty: OpenStreetMap's public tiles.
+      args:
+        VITE_MAP_TILE_URL: ${VITE_MAP_TILE_URL:-}
+        VITE_MAP_TILE_ATTRIBUTION: ${VITE_MAP_TILE_ATTRIBUTION:-}
     env_file: [.env]
     environment:
       ANNRAKSHAK_ENV: production
       ANNRAKSHAK_DB_URL: postgresql+psycopg://annrakshak:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/annrakshak
       REDIS_URL: redis://cache:6379/0
-      # ANNRAKSHAK_TRUST_PROXY stays off here. This file publishes the API
-      # straight onto the host, so X-Forwarded-For is whatever the caller
-      # typed, and believing it would hand anyone a fresh identity for every
-      # per-IP limit — including the one on sign-in codes. Turn it on only
-      # once something in front really does set it, and stop publishing 8010
-      # when you do.
+      # One proxy in front, and it is ours: Caddy replaces whatever
+      # X-Forwarded-For a caller sent with the address it saw, so the last
+      # entry is the farmer's and the per-IP limits (on sign-in codes too)
+      # count real callers. Only true because the API is no longer published
+      # on the host below; publish 8010 again and turn this off.
+      ANNRAKSHAK_TRUST_PROXY: "1"
+      ANNRAKSHAK_COOKIE_SECURE: "on"
     volumes:
       # The trained model, read-only: weights change on their own schedule and
       # do not belong in the image.
       - ./ml/artifacts:/app/ml/artifacts:ro
-      # Photographs farmers took, the outbox and the VAPID key. Losing this
-      # volume loses the evidence behind every case.
+      # Photographs farmers took, the outbox and cached weather. Losing this
+      # volume loses the evidence behind every case; the backup service below
+      # copies it every night. A second API container on this machine shares
+      # it; on another machine it needs the same shared storage (README).
       - annrakshak-data:/data
-    # Bound to the loopback: put a TLS-terminating proxy in front and point it
-    # here. The browser needs HTTPS to open a camera at all, so the live field
-    # walk does not work over plain http:// to anything but localhost.
-    ports: ["127.0.0.1:8010:8010"]
+    # Not published on the host: only the proxy reaches it, which is what
+    # makes TRUST_PROXY above safe. `docker compose exec api ...` still works.
+    expose: ["8010"]
     depends_on:
       db: {condition: service_healthy}
-      cache: {condition: service_started}
+      cache: {condition: service_healthy}
+    # The photo model is the hungry part. The app reads this CPU limit and
+    # sizes torch's thread pool to it (engine/vision.py), so a diagnosis
+    # uses two cores, not every core the host has.
+    deploy: {resources: {limits: {cpus: "2", memory: 3G}}}
+    logging: *logging
     restart: unless-stopped
 
   db:
@@ -45,21 +86,77 @@ services:
       POSTGRES_USER: annrakshak
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: annrakshak
+      TZ: Asia/Kolkata
+    # Sized to the 1 GB below: a quarter for shared buffers, the planner told
+    # the rest is cache, and room for two API containers' pools (5 + 10 each)
+    # plus the backup and an operator's psql.
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "effective_cache_size=768MB",
+              "-c", "work_mem=8MB", "-c", "max_connections=60"]
     volumes: [annrakshak-db:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U annrakshak"]
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy: {resources: {limits: {cpus: "1", memory: 1G}}}
+    logging: *logging
     restart: unless-stopped
 
   cache:
     image: redis:7-alpine
-    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    # A ceiling, and what goes when it is reached: only keys that expire
+    # anyway (cached weather, rate-limit windows), least recently used first.
+    # The watcher's lease is renewed every cycle, so it is never the least
+    # recently used.
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no",
+              "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
     volumes: [annrakshak-cache:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy: {resources: {limits: {cpus: "0.5", memory: 384M}}}
+    logging: *logging
+    restart: unless-stopped
+
+  # Every night at BACKUP_AT (India time): a pg_dump of the database and a copy
+  # of the photographs, kept BACKUP_KEEP_DAYS days (deploy/backup.sh; README,
+  # "Backups and restoring"). Same Postgres image as `db`, so pg_dump always
+  # matches the server. Point BACKUP_PATH at storage that leaves the machine.
+  backup:
+    image: postgres:17-alpine
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: annrakshak
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: annrakshak
+      TZ: Asia/Kolkata
+      BACKUP_AT: ${BACKUP_AT:-02:30}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ${BACKUP_PATH:-annrakshak-backups}:/backups
+      # Read and write: `backup.sh restore-photos` puts a night back. The
+      # nightly run only reads it.
+      - annrakshak-data:/data
+    depends_on:
+      db: {condition: service_healthy}
+    # Unhealthy when no backup has succeeded for a day and a bit, so
+    # `docker compose ps` shows it rather than the day a restore is needed.
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -maxdepth 1 -name last-success -mmin -1560 | grep -q ."]
+      interval: 1h
+      start_period: 30m
+    deploy: {resources: {limits: {cpus: "0.5", memory: 512M}}}
+    logging: *logging
     restart: unless-stopped
 
 volumes:
   annrakshak-data:
   annrakshak-db:
   annrakshak-cache:
+  annrakshak-backups:
+  caddy-data:
+  caddy-config:

@@ -9,7 +9,9 @@
 #              never be committed (.env, assistant and editor settings)
 #   image      the Docker image itself: it builds, it starts, it answers, and it
 #              carries none of the runtime data a working checkout has lying
-#              about (the database, farmers' photographs, the push signing key)
+#              about (the database, farmers' photographs, the push signing key);
+#              and the rest of the deploy kit: the compose file, the HTTPS
+#              proxy's configuration, and a backup taken and restored
 #
 # Tests never call a real service: tests/conftest.py blanks every key and
 # forces the stub vision model, so this runs without any secrets configured.
@@ -223,5 +225,47 @@ jobs:
           code=$(curl -s -o /tmp/nope -w '%{http_code}' http://127.0.0.1:8010/api/does-not-exist)
           test "$code" = 404 && grep -q '"detail"' /tmp/nope
 
+      # What an operator types after `cp .env.example .env`.
       - name: Compose file is valid
-        run: POSTGRES_PASSWORD=ci SITE_ADDRESS=localhost docker compose config -q
+        run: |
+          cp .env.example .env
+          POSTGRES_PASSWORD=ci SITE_ADDRESS=localhost docker compose config -q
+
+      - name: The HTTPS proxy's configuration loads
+        run: |
+          docker run --rm -e SITE_ADDRESS=annrakshak.example.in \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            "$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' docker-compose.yml)" \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      # A backup nobody has restored is a hope. This one is taken with the
+      # real pg_dump of the image compose runs, the data is lost, and the
+      # backup is put back with the script's own restore commands.
+      - name: A night's backup restores the database and the photographs
+        run: |
+          pg_image=$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' docker-compose.yml | head -1)
+          docker network create bk
+          docker run -d --name pg --network bk -e POSTGRES_USER=annrakshak \
+            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=annrakshak "$pg_image"
+          # Over TCP: the image's first-boot setup runs a server on the socket
+          # alone, then restarts it, and a socket check would race that.
+          for i in $(seq 1 30); do docker exec pg pg_isready -h 127.0.0.1 -U annrakshak && break; sleep 2; done
+          docker exec pg psql -U annrakshak -v ON_ERROR_STOP=1 \
+            -c "create table farm_case(id int primary key, district text)" \
+            -c "insert into farm_case values (1, 'Bhandara')"
+          mkdir -p /tmp/bk/data/uploads /tmp/bk/backups
+          echo "a field photograph" > /tmp/bk/data/uploads/0001.jpg
+          run() {
+            docker run --rm --network bk -e PGHOST=pg -e PGUSER=annrakshak -e PGPASSWORD=ci \
+              -e PGDATABASE=annrakshak -v "$PWD/deploy/backup.sh:/backup.sh:ro" \
+              -v /tmp/bk/backups:/backups -v /tmp/bk/data:/data \
+              --entrypoint /bin/sh "$pg_image" /backup.sh "$@"
+          }
+          run once
+          docker exec pg psql -U annrakshak -c "drop table farm_case"
+          sudo rm /tmp/bk/data/uploads/0001.jpg
+          run restore-db "/backups/db/$(sudo ls /tmp/bk/backups/db | grep '\.dump$')"
+          run restore-photos "$(sudo ls /tmp/bk/backups/photos)"
+          test "$(docker exec pg psql -U annrakshak -tAc 'select district from farm_case where id = 1')" = Bhandara
+          sudo test -f /tmp/bk/data/uploads/0001.jpg
+          echo restored
