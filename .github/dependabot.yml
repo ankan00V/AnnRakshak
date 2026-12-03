@@ -7,6 +7,11 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
+  # caddy, postgres and redis in docker-compose.yml: the proxy in front of
+  # every farmer and the database are what most need their fixes.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: {interval: weekly}
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
