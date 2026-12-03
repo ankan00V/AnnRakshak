@@ -20,8 +20,9 @@ registered with the provider. Neither configured, nothing is taken.
 Never as a query parameter. A query string is written into every access log
 between the provider and this process — the proxy's, the load balancer's,
 uvicorn's — and a secret in a log is a secret anyone with the logs can use to
-close a farmer's case. A path segment is too, so this module redacts it from
-uvicorn's access log, and a `?key=` is refused outright so nobody registers one.
+close a farmer's case. A path segment is too, so app/logs.py redacts it from
+every line the server writes, and a `?key=` is refused outright so nobody
+registers one.
 
 Everything that arrives is logged (sms_log) and answered with one line: a
 thank-you for an answer, the options for anything we could not read, and the
@@ -36,7 +37,6 @@ from __future__ import annotations
 
 import hmac
 import logging
-import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
@@ -52,25 +52,6 @@ from app import clock
 
 router = APIRouter(prefix="/api/sms", tags=["sms"])
 log = logging.getLogger("annrakshak.sms")
-
-_IN_PATH = re.compile(r"(/api/sms/inbound/)[^/?\s\"]+")
-
-
-class _HideInboundSecret(logging.Filter):
-    """Takes the secret out of the callback URL before uvicorn's access log
-    writes it down. The record's arguments are (client, method, path, version,
-    status); the path is the only one rewritten, and nothing is ever dropped."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        args = record.args
-        if isinstance(args, tuple) and any(isinstance(a, str) and "/api/sms/inbound/" in a for a in args):
-            record.args = tuple(_IN_PATH.sub(r"\1[redacted]", a) if isinstance(a, str) else a for a in args)
-        elif isinstance(record.msg, str) and "/api/sms/inbound/" in record.msg:
-            record.msg = _IN_PATH.sub(r"\1[redacted]", record.msg)
-        return True
-
-
-logging.getLogger("uvicorn.access").addFilter(_HideInboundSecret())
 
 SENDER_FIELDS = ("From", "from", "sender", "mobile", "msisdn", "number")
 TEXT_FIELDS = ("Body", "body", "message", "text", "content", "sms")
@@ -182,7 +163,8 @@ async def inbound(request: Request, db: Session = Depends(get_db), kb: KB = Depe
 async def inbound_with_secret(secret: str, request: Request, db: Session = Depends(get_db),
                               kb: KB = Depends(get_kb)):
     """For a provider whose callback cannot carry a header (MSG91's cannot):
-    the secret is the URL's last segment, redacted from the access log."""
+    the secret is the URL's last segment, redacted from every log line
+    (app/logs.py)."""
     return await _inbound(request, db, kb, secret)
 
 

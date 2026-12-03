@@ -104,3 +104,52 @@ def test_uvicorn_writes_in_the_same_format():
         root.handlers[:] = saved[0]
         root.setLevel(saved[1])
         uv.handlers[:], uv.propagate = uv_saved
+
+
+# --- a secret that travels in the path never reaches a log line ---------------
+
+PATH_SECRET = "s3cr3t-callback-0123456789"
+
+
+def test_the_request_line_does_not_carry_a_secret_in_the_path(client, caplog):
+    """The SMS provider that cannot send a header puts the shared secret in the
+    callback URL. Our own one-line-per-request wrote that URL as it came, in
+    the message and in the path field, so anyone with the logs could replay a
+    farmer's reply."""
+    caplog.set_level(logging.INFO, logger="annrakshak.request")
+    client.post(f"/api/sms/inbound/{PATH_SECRET}", data={"sender": "9876543210", "message": "1"})
+    rec = next(r for r in caplog.records if r.name == "annrakshak.request")
+    assert PATH_SECRET not in rec.getMessage() and PATH_SECRET not in rec.path
+    assert rec.path == "/api/sms/inbound/[redacted]"
+
+
+def test_no_line_through_the_server_s_handler_carries_it_whoever_wrote_it():
+    """uvicorn's access line, our request line, or any other logger quoting a
+    URL: the root handler takes the segment out of each, as JSON and as text."""
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    try:
+        for fmt in ("json", "text"):
+            stream = io.StringIO()
+            logs.configure(fmt)
+            root.handlers[0].setStream(stream)
+            logging.getLogger("uvicorn.access").info(
+                '%s - "%s %s HTTP/%s" %d', "1.2.3.4:5", "POST", f"/api/sms/inbound/{PATH_SECRET}", "1.1", 200)
+            logging.getLogger("annrakshak.request").info(
+                "%s %s %s", "POST", f"/api/sms/inbound/{PATH_SECRET}", 200,
+                extra={"path": f"/api/sms/inbound/{PATH_SECRET}"})
+            logging.getLogger("annrakshak.other").warning(f"retrying /api/sms/inbound/{PATH_SECRET}?x=1")
+            logging.getLogger("annrakshak.other").warning("callback %(url)s",
+                                                          {"url": f"/api/sms/inbound/{PATH_SECRET}"})
+            out = stream.getvalue()
+            assert out.count("/api/sms/inbound/[redacted]") >= 4, out
+            assert PATH_SECRET not in out, f"{fmt}: {out}"
+    finally:
+        root.handlers[:] = saved[0]
+        root.setLevel(saved[1])
+
+
+def test_redaction_leaves_every_other_path_alone():
+    assert logs.redact("/api/sms/inbound") == "/api/sms/inbound"
+    assert logs.redact("/api/farms/12/cases") == "/api/farms/12/cases"
+    assert logs.redact(f"POST /api/sms/inbound/{PATH_SECRET} 200") == "POST /api/sms/inbound/[redacted] 200"

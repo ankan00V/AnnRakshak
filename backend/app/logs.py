@@ -18,7 +18,9 @@ container's log at 5 files of 10 MB): this process writes to stdout and never
 to a file of its own, so it cannot fill the disk by itself.
 
 Nothing secret goes in: the path is logged without its query string, which is
-where one-click unsubscribe tokens travel, and no body or header is logged.
+where one-click unsubscribe tokens travel, no body or header is logged, and a
+secret that travels as a segment of the path (the SMS provider's callback
+secret) is replaced on every line, ours and uvicorn's alike: see redact().
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
@@ -37,6 +40,48 @@ request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 # keeping its name ties its access log to ours. Anything else a caller sends is
 # replaced, so a header cannot write arbitrary text into the logs.
 _GOOD_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+
+# Routes whose URL carries a secret as one of its segments. The fixed part is
+# kept, so a line still says which route was called; what follows is not.
+# One list for the whole server, so a new route of this kind is one line here
+# and every log line, whoever writes it, is covered by the same rule.
+_SECRET_IN_PATH = (
+    # SMS_INBOUND_SECRET, for an SMS provider whose callback cannot send a
+    # header (routers/sms.py). Whoever reads it can close a farmer's case.
+    re.compile(r"(/api/sms/inbound/)[^/?#\s\"']+"),
+)
+
+
+def redact(text: str) -> str:
+    """The text with every secret path segment replaced by [redacted]."""
+    for pattern in _SECRET_IN_PATH:
+        text = pattern.sub(r"\1[redacted]", text)
+    return text
+
+
+def _redact_any(value):
+    return redact(value) if isinstance(value, str) else value
+
+
+class RedactSecrets(logging.Filter):
+    """Takes secret path segments out of a record before anything formats it.
+
+    The message, each of its arguments (uvicorn's access line passes the path
+    as one) and a `path` field given as an extra (our own request line) are
+    rewritten; a record is never dropped. It sits on the one root handler, so
+    it covers every logger that reaches it, and on uvicorn's access logger
+    itself, which writes the full path of every request."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = _redact_any(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(_redact_any(a) for a in record.args)
+        elif isinstance(record.args, Mapping):
+            record.args = {k: _redact_any(v) for k, v in record.args.items()}
+        if isinstance(getattr(record, "path", None), str):
+            record.path = redact(record.path)
+        return True
+
 
 _STANDARD = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
 
@@ -82,6 +127,7 @@ def configure(fmt: str, level: str = "INFO") -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter() if fmt == "json" else
                          _WithRequestId("%(asctime)s %(levelname)-8s %(name)s  %(message)s"))
+    handler.addFilter(RedactSecrets())
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
@@ -92,6 +138,11 @@ def configure(fmt: str, level: str = "INFO") -> None:
 
 
 access = logging.getLogger("annrakshak.request")
+
+# Uvicorn's access logger writes every request's full path. A filter on the
+# logger runs whatever handler a later configuration gives it, so the path is
+# clean even if something replaces the root handler set up above.
+logging.getLogger("uvicorn.access").addFilter(RedactSecrets())
 
 
 class RequestLog:
@@ -127,8 +178,10 @@ class RequestLog:
         finally:
             # The container's health probe asks every thirty seconds; a line
             # for each would bury the requests farmers made.
-            quiet = scope.get("path") in ("/health", "/ready") and status == 200
-            access.log(logging.DEBUG if quiet else logging.INFO, "%s %s %s", scope.get("method", "WS"), scope.get("path", ""), status,
-                        extra={"method": scope.get("method", "WS"), "path": scope.get("path", ""),
-                               "status": status, "ms": round((time.perf_counter() - started) * 1000, 1)})
+            path = redact(scope.get("path", ""))
+            method = scope.get("method", "WS")
+            quiet = path in ("/health", "/ready") and status == 200
+            access.log(logging.DEBUG if quiet else logging.INFO, "%s %s %s", method, path, status,
+                       extra={"method": method, "path": path, "status": status,
+                              "ms": round((time.perf_counter() - started) * 1000, 1)})
             request_id.reset(token)
