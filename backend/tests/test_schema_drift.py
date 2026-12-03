@@ -28,6 +28,12 @@ def _declared() -> dict[str, set[str]]:
 
 
 def _present() -> dict[str, set[str]]:
+    # Through new connections. SQLite compiles `PRAGMA index_list(t)` against
+    # the schema it sees, pysqlite keeps the compiled statement, and a pooled
+    # connection that asked while `t` was dropped keeps answering "no indexes"
+    # after another connection has made it again: the migration's indexes
+    # would be there and this would not see them.
+    engine.dispose()
     insp = inspect(engine)
     return {t: {ix["name"] for ix in insp.get_indexes(t)} for t in _declared()}
 
