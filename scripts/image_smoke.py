@@ -54,11 +54,13 @@ def main() -> None:
         r = c.get(f"/api/problems/{d['problem_id']}/result", params={"lang": "mr"})
         step("the result reopens in Marathi", r.status_code == 200, r.text[:300])
 
-        image = d.get("image_url") or d.get("image")
-        if image:
-            r = c.get(image)
-            step("the photograph is served back", r.status_code == 200 and r.content[:2] == b"\xff\xd8",
-                 r.status_code)
+        # Required, not looked for: a diagnosis that stopped naming its
+        # photograph would otherwise skip this step and still pass.
+        image = d.get("image_url")
+        step("the diagnosis names its photograph", bool(image), sorted(d))
+        r = c.get(image)
+        step("the photograph is served back", r.status_code == 200 and r.content[:2] == b"\xff\xd8",
+             r.status_code)
 
         r = c.get("/api/officials/summary")
         step("the district office's summary opens", r.status_code == 200, r.text[:300])

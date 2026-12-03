@@ -271,6 +271,22 @@ jobs:
       - name: A farm, a photograph, its advice and the office's summary, through the image
         run: docker exec -i api python - < scripts/image_smoke.py
 
+      # The image's own default is production, and every step above starts it
+      # as development. Started as it ships, with none of production's
+      # settings, it must refuse, say which ones, and say it in the JSON lines
+      # a log shipper reads.
+      - name: Started as production without its settings, it refuses and says why
+        run: |
+          set +e
+          out=$(docker run --rm annrakshak:ci 2>&1)
+          code=$?
+          set -e
+          echo "$out" | tail -5
+          if [ "$code" -eq 0 ]; then echo "::error::production started without its settings"; exit 1; fi
+          echo "$out" | grep -q "refusing to start in production"
+          echo "$out" | grep -q "ANNRAKSHAK_PUBLIC_URL is still localhost"
+          echo "$out" | python3 -c 'import json, sys; [json.loads(l) for l in sys.stdin if l.strip()]'
+
       # What an operator types after `cp .env.example .env`.
       - name: Compose file is valid
         run: |
