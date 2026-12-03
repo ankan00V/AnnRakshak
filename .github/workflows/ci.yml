@@ -7,7 +7,8 @@
 #              every workspace app
 #   hygiene    no secrets anywhere in history, and none of the files that must
 #              never be committed (.env, assistant and editor settings)
-#   image      the Docker image itself: it builds, it starts, it answers, and it
+#   image      the Docker image itself: it builds, it starts, it carries a farmer
+#              from a photograph to advice over HTTP, and it
 #              carries none of the runtime data a working checkout has lying
 #              about (the database, farmers' photographs, the push signing key);
 #              and the rest of the deploy kit: the compose file, the HTTPS
@@ -236,6 +237,7 @@ jobs:
             -e ANNRAKSHAK_ENV=development \
             -e ANNRAKSHAK_DB_URL=sqlite:////data/annrakshak.db \
             -e ANNRAKSHAK_WATCH=off \
+            -e ANNRAKSHAK_AUTH=off \
             annrakshak:ci
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8010/ready >/dev/null 2>&1; then break; fi
@@ -249,6 +251,12 @@ jobs:
           curl -fsS http://127.0.0.1:8010/app/scan | grep -q '<div id="root"'
           code=$(curl -s -o /tmp/nope -w '%{http_code}' http://127.0.0.1:8010/api/does-not-exist)
           test "$code" = 404 && grep -q '"detail"' /tmp/nope
+
+      # A farmer's journey through the built image over HTTP: what only
+      # packaging can break (a file .dockerignore left out, an upload folder
+      # the app's user cannot write) breaks here, not in a district.
+      - name: A farm, a photograph, its advice and the office's summary, through the image
+        run: docker exec -i api python - < scripts/image_smoke.py
 
       # What an operator types after `cp .env.example .env`.
       - name: Compose file is valid
