@@ -123,7 +123,9 @@ def parse_history(rows: list[dict]) -> list[dict]:
         data = r.get("data") or {}
         if (r.get("cl") or 0) > MAX_CLOUD or (r.get("dc") or 0) < MIN_COVERAGE or data.get("mean") is None:
             continue
-        on = datetime.fromtimestamp(r["dt"], UTC).date().isoformat()
+        # The day in India: a scene taken after 18:30 UTC is already
+        # tomorrow on the farmer's calendar, and on the app's.
+        on = clock.from_timestamp(r["dt"]).date().isoformat()
         row = {"on": on, "mean": round(data["mean"], 3), "p25": round(data.get("p25", data["mean"]), 3),
                "p75": round(data.get("p75", data["mean"]), 3),
                "source": {"s2": "Sentinel-2", "l8": "Landsat 8"}.get(r.get("type"), r.get("type") or "satellite"),
@@ -136,7 +138,10 @@ def parse_history(rows: list[dict]) -> list[dict]:
 def ndvi_series(polyid: str, today: date | None = None) -> list[dict]:
     today = today or clock.today()
     end = int(time.time())
-    start = int((datetime.combine(today - timedelta(days=HISTORY_DAYS), datetime.min.time())).timestamp())
+    # Midnight in India. A naive datetime's .timestamp() is read on the host's
+    # clock, which moved the window by five and a half hours in the container.
+    start = int(datetime.combine(today - timedelta(days=HISTORY_DAYS), datetime.min.time(),
+                                 tzinfo=clock.IST).timestamp())
     return _cached(f"sat:ndvi:{polyid}:{today}", NDVI_TTL_S,
                    lambda: parse_history(_get("/ndvi/history", {"polyid": polyid, "start": start, "end": end})))
 

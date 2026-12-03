@@ -130,6 +130,29 @@ def test_the_map_fallback_says_it_is_an_area_figure(tmp_path, monkeypatch):
     assert "250 m" not in v["source"] and "area median ~2 km" in v["source"]
 
 
+def test_a_satellite_scene_is_dated_by_india_s_calendar(host_on_utc):
+    """20:00 UTC on the 1st is 01:30 on the 2nd in India, which is the date
+    the farmer and the rest of the app put on it."""
+    from app.engine import satellite
+
+    dt = int(datetime(2026, 8, 1, 20, 0, tzinfo=UTC).timestamp())
+    rows = satellite.parse_history([{"dt": dt, "cl": 0, "dc": 100, "type": "s2", "data": {"mean": 0.6}}])
+    assert rows[0]["on"] == "2026-08-02"
+
+
+def test_the_greenness_history_starts_at_midnight_in_india(host_on_utc, monkeypatch):
+    from datetime import date
+
+    from app.engine import satellite
+
+    asked = {}
+    monkeypatch.setattr(satellite, "_cached", lambda key, ttl, fetch: fetch())
+    monkeypatch.setattr(satellite, "_get", lambda path, params: asked.update(params) or [])
+    satellite.ndvi_series("poly-1", today=date(2026, 8, 31))
+    start = datetime(2026, 8, 31) - timedelta(days=satellite.HISTORY_DAYS)
+    assert asked["start"] == int(start.replace(tzinfo=clock.IST).timestamp())
+
+
 # Calls that read a clock other than the app's. Aware ones (datetime.now(UTC))
 # are fine for measuring how old a cache file is; a naive one is a time the app
 # will store or compare against India's.
