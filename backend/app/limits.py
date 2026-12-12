@@ -4,6 +4,8 @@ and phone notifications — not ordinary reads."""
 
 from __future__ import annotations
 
+import hashlib
+
 from fastapi import HTTPException, Request
 
 from app import cache, config
@@ -45,6 +47,27 @@ def caller(request: Request) -> str:
     account on request.state). Farmers on a mobile network share one public
     address with thousands of strangers (carrier-grade NAT), so a limit meant
     for one person is kept per account wherever an account is known; the
-    address is what is left for somebody who has not signed in."""
+    address is what is left for somebody who has not signed in.
+
+    Except a shared demo account. It is one row that every judge and visitor
+    who presses the button signs in to, so a limit kept per account was one
+    allowance for all of them: one visitor's loop on Krishi or read-aloud
+    starved every other demo tab in the room. A demo is counted per session
+    instead -- each press of the button is its own -- and the press itself is
+    limited per address (config.DEMO_SIGNINS_PER_ADDRESS), so a script cannot
+    mint a fresh allowance for every request."""
     user = getattr(request.state, "ar_user", None)
-    return f"user:{user.id}" if user is not None else f"ip:{client_ip(request)}"
+    if user is None:
+        return f"ip:{client_ip(request)}"
+    if getattr(user, "is_demo", False):
+        return f"user:{user.id}:session:{_session_tag(request)}"
+    return f"user:{user.id}"
+
+
+def _session_tag(request: Request) -> str:
+    """A short, one-way tag for the session cookie this request carries: enough
+    to tell two demo sessions apart, useless as the session itself."""
+    from app.auth import COOKIE  # noqa: PLC0415  (auth reads the database; limits stays light)
+
+    token = request.cookies.get(COOKIE) or ""
+    return hashlib.sha256(f"limit-session:{token}".encode()).hexdigest()[:16] if token else "none"

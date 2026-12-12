@@ -269,6 +269,11 @@ setting up a season adds a few; a script adds them all at once."""
 MAX_ADVISORIES_PER_OFFICER_PER_HOUR = 12
 """An advisory reaches every farm of a crop in a district. A dozen an hour is a
 busy outbreak; more than that is a mistake or a script."""
+DEMO_SIGNINS_PER_ADDRESS = 30
+"""One-tap demo sign-ins from one address in a quarter hour. A demo's
+allowances are kept per session, so that one judge's loop does not starve the
+next; this is what stops a script making itself a fresh session, and a fresh
+allowance, on every request. A room of judges on one network is well inside it."""
 
 SATELLITE_MAX_AGE_DAYS = 10
 """A greenness drop older than this no longer corroborates today's weather rule:

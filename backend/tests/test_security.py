@@ -657,6 +657,95 @@ def test_a_supervisor_lists_their_districts_and_their_queue_not_the_state(client
 
 
 # --------------------------------------------------------------------------
+# Review: a shared demo account is many visitors, counted per session
+# --------------------------------------------------------------------------
+
+def test_two_demo_sessions_do_not_share_one_allowance(client, monkeypatch):
+    """Every judge pressing "demo farmer" is the same row; counted per account,
+    one visitor's loop on Krishi starved every other demo tab in the room."""
+    from app import cache
+
+    monkeypatch.setattr(cache, "_counts", {})
+    with TestClient(app) as one, TestClient(app) as two:
+        one.post("/api/auth/demo", json={"role": "farmer"})
+        two.post("/api/auth/demo", json={"role": "farmer"})
+        ask = {"text": "how do I sign up", "lang": "en"}
+        codes = [one.post("/api/krishi/ask", json=ask).status_code for _ in range(16)]
+        assert codes[:15] == [200] * 15 and codes[15] == 429
+        assert two.post("/api/krishi/ask", json=ask).status_code == 200
+
+
+def test_a_real_account_is_one_allowance_whatever_its_sessions(client, mail):
+    from app import auth, limits
+
+    uid = _expert(client, mail, verified=True)
+    with SessionLocal() as db:
+        user = db.get(User, uid)
+        keys = set()
+        for token in ("session-a", "session-b"):
+            req = _request(None)
+            req.state.ar_user = user
+            req._cookies = {auth.COOKIE: token}
+            keys.add(limits.caller(req))
+    assert keys == {f"user:{uid}"}
+
+
+def test_demo_sign_ins_are_limited_per_address(client, monkeypatch):
+    """Each demo session is its own allowance, so a fresh session must not be
+    free to make on every request."""
+    from app import cache
+    from app.routers import auth as auth_router
+    from app.limits import limit
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(auth_router, "limit", limit)          # the fixture switches it off
+    codes = [client.post("/api/auth/demo", json={"role": "farmer"}).status_code
+             for _ in range(config.DEMO_SIGNINS_PER_ADDRESS + 1)]
+    assert codes[-1] == 429 and set(codes[:-1]) == {200}
+
+
+# --------------------------------------------------------------------------
+# Review: visitors have their own share of the paid translation pool
+# --------------------------------------------------------------------------
+
+def test_visitors_stop_at_their_share_and_farmers_still_get_translations(monkeypatch):
+    from fastapi import HTTPException
+
+    from app import cache, voice
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(voice.pool, "call", lambda fn: type("R", (), {"translated_text": "water"})())
+    with voice.as_guest(True):
+        for _ in range(voice.PAID_TRANSLATE_GUESTS_PER_MINUTE):
+            assert voice._sarvam_translate("pani", "mr", "en") == "water"
+        try:
+            voice._sarvam_translate("pani", "mr", "en")
+            raise AssertionError("a visitor past the share was translated")
+        except HTTPException as exc:
+            assert exc.status_code == 429
+    assert voice._sarvam_translate("pani", "mr", "en") == "water"       # a farmer, same minute
+    assert voice.PAID_TRANSLATE_GUESTS_PER_MINUTE < voice.PAID_TRANSLATE_PER_MINUTE
+
+
+def test_krishi_counts_a_visitors_question_as_a_visitors(client, mail, monkeypatch):
+    """The landing page's Krishi is the main anonymous path to the paid pool."""
+    from app import krishi, voice
+
+    seen: list[bool] = []
+
+    def answer(*a, **k):
+        seen.append(voice._GUEST.get())
+        return {"lines": []}
+
+    monkeypatch.setattr(krishi, "answer", answer)
+    client.post("/api/krishi/ask", json={"text": "पाणी", "lang": "mr"})
+    assert farmer_signup(client, mail).status_code == 201
+    client.post("/api/krishi/ask", json={"text": "पाणी", "lang": "mr"})
+    assert seen == [True, False]
+    assert voice._GUEST.get() is False                  # and the flag did not outlive the request
+
+
+# --------------------------------------------------------------------------
 # GOff11: the office's files show what a farmer typed, and run none of it
 # --------------------------------------------------------------------------
 

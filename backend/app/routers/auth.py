@@ -762,6 +762,9 @@ def demo(body: DemoIn, request: Request, response: Response, db: Session = Depen
     scientist — for judges and field demos. Off when ANNRAKSHAK_DEMO_LOGIN=off."""
     if not config.DEMO_LOGIN:
         raise HTTPException(404, "demo sign-in is off")
+    # Each demo session has its own allowances (limits.caller), so the session
+    # itself is what has to be scarce: per address, generous for a room.
+    limit(f"demo:ip:{client_ip(request)}", config.DEMO_SIGNINS_PER_ADDRESS, 900)
     email = f"demo-{body.role}@annrakshak.local"
     user = _by(db, User.email, email)
     if user is None:
