@@ -357,14 +357,48 @@ def test_warning_email_right_away_and_one_summary_a_day(world):
     assert len(body.split()) < 160
 
 
-def test_unsubscribe_link_turns_emails_off(world):
+def test_unsubscribe_link_asks_and_the_button_turns_emails_off(world):
+    """Opening the link changes nothing: mail scanners open every link in a
+    message before the farmer does, and used to switch their warnings off."""
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in"})
+    with SessionLocal() as db:
+        farm = db.get(Farm, 1)
+        farm.lang = "en"
+        token = farm.email_token
+        db.commit()
+    page = c.get(f"/api/email/unsubscribe?token={token}").text
+    assert '<form method="post"' in page and f"token={token}" in page
+    assert c.get("/api/farms/1/contact").json()["email_pref"] != "off"       # a scanner's visit did nothing
+    assert "any more" in c.post(f"/api/email/unsubscribe?token={token}").text
+    assert c.get("/api/farms/1/contact").json()["email_pref"] == "off"
+    assert "expired" in c.get("/api/email/unsubscribe?token=nope").text
+
+
+def test_a_mail_programs_one_click_unsubscribe_still_acts_at_once(world):
+    """RFC 8058: the mail program POSTs List-Unsubscribe=One-Click to the link."""
     c, _ = world
     c.put("/api/farms/1/contact", json={"email": "sunita@example.in"})
     with SessionLocal() as db:
         token = db.get(Farm, 1).email_token
-    assert "any more" in c.get(f"/api/email/unsubscribe?token={token}").text
+    r = c.post(f"/api/email/unsubscribe?token={token}", data={"List-Unsubscribe": "One-Click"})
+    assert r.status_code == 200
     assert c.get("/api/farms/1/contact").json()["email_pref"] == "off"
-    assert "expired" in c.get("/api/email/unsubscribe?token=nope").text
+
+
+def test_the_unsubscribe_page_speaks_the_farms_language(world):
+    from app.routers.weather import UNSUB_TEXT
+
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in"})
+    with SessionLocal() as db:
+        farm = db.get(Farm, 1)
+        farm.lang = "mr"
+        token = farm.email_token
+        db.commit()
+    page = c.get(f"/api/email/unsubscribe?token={token}").text
+    assert UNSUB_TEXT["ask"]["mr"] in page and UNSUB_TEXT["button"]["mr"] in page and 'lang="mr"' in page
+    assert UNSUB_TEXT["done"]["mr"] in c.post(f"/api/email/unsubscribe?token={token}").text
 
 
 def test_weather_endpoint_and_spray_log(world, monkeypatch):
