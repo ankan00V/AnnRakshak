@@ -296,6 +296,7 @@ class OtpIn(BaseModel):
 class CheckIn(BaseModel):
     email: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=20)
+    turnstile_token: str | None = Field(default=None, max_length=2048)
     lang: str = "en"
 
 
@@ -306,12 +307,21 @@ def check_identifiers(body: CheckIn, request: Request, db: Session = Depends(get
 
     Before this, the only check ran inside /otp, on the last step: a number
     typed on step one came back rejected on step four, naming a field that was
-    no longer on screen. It tells no one anything that asking for a code does
-    not already tell them.
+    no longer on screen.
+
+    The answer says whether a number holds an account, so it is behind the
+    same "are you a person" box as /otp: without it, a phone book run through
+    here at the per-address rate was a list of who uses AnnRakshak. Where the
+    box is switched on, the form skips this early check (a box's token is good
+    for one request, and /otp needs it) and the duplicate is reported when the
+    code is asked for, against the step that holds the field.
     """
     # Per address, and generous: farmers on one mobile network share one.
-    limit(f"check:ip:{client_ip(request)}", 60, 900)
+    limit(f"check:ip:{client_ip(request)}", 40, 900)
     lang = body.lang if body.lang in LANGS else "en"
+    passed, _why = turnstile.verify(body.turnstile_token, client_ip(request))
+    if not passed:
+        raise HTTPException(403, _say("not_a_person", lang))
     field = _taken(db, _optional_email(body.email, lang), _phone(body.phone, lang))
     return {"free": field is None, "field": field,
             "message": _say(f"{field}_taken", lang) if field else None}

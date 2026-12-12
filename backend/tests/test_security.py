@@ -980,3 +980,25 @@ def test_the_map_places_a_field_the_officer_may_not_open_only_roughly(client, ma
     hidden = points[None]
     assert (hidden["lat"], hidden["lon"]) == (21.48, 79.61)                       # anyone else's: about a km
     assert hidden["farmer_name"] is None and theirs not in points
+
+
+# --------------------------------------------------------------------------
+# F173: "is this number free?" is no phone-book oracle
+# --------------------------------------------------------------------------
+
+def test_asking_whether_a_number_is_free_needs_the_person_box(client, mail, monkeypatch):
+    from app import turnstile
+
+    assert farmer_signup(client, mail).status_code == 201
+    client.post("/api/auth/logout")
+    monkeypatch.setattr(turnstile, "configured", lambda: True)
+    monkeypatch.setattr(turnstile.httpx, "post",
+                        lambda *a, **k: type("R", (), {"json": staticmethod(lambda: {"success": False})})())
+    r = client.post("/api/auth/check", json={"phone": "9876543210"})
+    assert r.status_code == 403 and "free" not in r.json()
+    r = client.post("/api/auth/check", json={"phone": "9876543210", "turnstile_token": "forged"})
+    assert r.status_code == 403
+    monkeypatch.setattr(turnstile.httpx, "post",
+                        lambda *a, **k: type("R", (), {"json": staticmethod(lambda: {"success": True})})())
+    r = client.post("/api/auth/check", json={"phone": "9876543210", "turnstile_token": "a-person"})
+    assert r.status_code == 200 and r.json()["field"] == "phone"
