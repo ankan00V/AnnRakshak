@@ -139,6 +139,22 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
     }
 
 
+PIN_GRID_DEG = 0.01
+"""How finely a pin is placed for a field its viewer may not open: about a
+kilometre. Enough to see the shape of an outbreak and where to send a scout;
+not the one field in a small village, which with the crop beside it is close
+to naming the farmer the map deliberately leaves unnamed."""
+
+
+def _pin(farm: Farm, identify: bool) -> tuple[float, float]:
+    """A field's position on the map: exact for a field the viewer may open,
+    snapped to PIN_GRID_DEG for any other."""
+    if identify:
+        return farm.lat, farm.lon
+    return (round(round(farm.lat / PIN_GRID_DEG) * PIN_GRID_DEG, 2),
+            round(round(farm.lon / PIN_GRID_DEG) * PIN_GRID_DEG, 2))
+
+
 @router.get("/hotspots")
 def hotspots(request: Request, days: int = 45, lang: str = "en",
              db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
@@ -147,7 +163,14 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
     # real farmer, and a district officer is never shown a demo pin as a case.
     me = _me(request, db)
     demo = bool(me and me.is_demo)
-    boss = services.is_supervisor(db, me)
+    # The fields this viewer may open, read once for the whole map (the same
+    # rule as auth.can_open_farm; None only with sign-in off).
+    openable = auth.farm_ids_for(db, me)
+    openable_set = set(openable or [])
+
+    def may_open(farm_id: int) -> bool:
+        return openable is None or farm_id in openable_set
+
     since = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=days)
     confs = {c.problem_id: c for c in db.scalars(select(Confirmation)).all()}
     advised = {a.problem_id for a in db.scalars(select(Advisory)).all()}
@@ -175,9 +198,10 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
         # A pin nobody can open is a picture, so it carries the field it stands
         # for — but only for someone who may open that field. For an officer the
         # map is the shape of an outbreak, not a list of their neighbours.
-        identify = boss or auth.can_open_farm(me, f, db)
+        identify = may_open(f.id)
+        lat, lon = _pin(f, identify)
         points.append({
-            "problem_id": p.id, "lat": f.lat, "lon": f.lon, "district": f.district, "crop": f.crop,
+            "problem_id": p.id, "lat": lat, "lon": lon, "district": f.district, "crop": f.crop,
             "target": target, "name": tr(kb.targets[target]["names"], lang) if target in kb.targets else None,
             "status": status, "on": p.opened_at.date().isoformat() if p.opened_at else None,
             "farm_id": f.id if identify else None,
@@ -187,9 +211,10 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
     # so they follow the same line as the pins above.
     farms = {f.id: f for f in db.scalars(select(Farm).where(Farm.is_demo.is_(demo))).all()}
     alerts = [
-        {"lat": farms[a.farm_id].lat, "lon": farms[a.farm_id].lon, "district": farms[a.farm_id].district,
-         "target": a.target, "name": tr(kb.targets[a.target]["names"], lang), "level": a.level,
-         "trigger": a.trigger}
+        dict(zip(("lat", "lon"), _pin(farms[a.farm_id], may_open(a.farm_id))))
+        | {"district": farms[a.farm_id].district,
+           "target": a.target, "name": tr(kb.targets[a.target]["names"], lang), "level": a.level,
+           "trigger": a.trigger}
         for a in db.scalars(select(Alert).join(Farm, Farm.id == Alert.farm_id)
                             .where(Alert.outcome.is_(None), Farm.is_demo.is_(demo),
                                    # This season, and a crop still in the ground: an

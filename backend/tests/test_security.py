@@ -960,3 +960,23 @@ def test_fields_added_in_a_day_are_bounded(client, mail, monkeypatch):
              "lat": 21.2, "lon": 79.7, "area_acres": 1}
     codes = [client.post("/api/farms", json=field).status_code for _ in range(config.FARMS_ADDED_PER_DAY + 1)]
     assert codes[-1] == 429 and set(codes[:-1]) == {201}
+
+
+# --------------------------------------------------------------------------
+# F171: a pin the viewer may not open is placed only roughly
+# --------------------------------------------------------------------------
+
+def test_the_map_places_a_field_the_officer_may_not_open_only_roughly(client, mail):
+    uid = _expert(client, mail, verified=True, supervisor=False)
+    with SessionLocal() as db:
+        other = User(role="expert", name="Colleague", email="colleague@kvk.org.in")
+        db.add(other)
+        db.commit()
+        other_id = other.id
+    mine = _real_farm("Mine", lat=21.38123, lon=79.73456, case_for=uid)
+    theirs = _real_farm("Theirs", lat=21.47891, lon=79.61234, case_for=other_id)
+    points = {p["farm_id"]: p for p in client.get("/api/officials/hotspots").json()["points"]}
+    assert (points[mine]["lat"], points[mine]["lon"]) == (21.38123, 79.73456)     # their own: exact
+    hidden = points[None]
+    assert (hidden["lat"], hidden["lon"]) == (21.48, 79.61)                       # anyone else's: about a km
+    assert hidden["farmer_name"] is None and theirs not in points
