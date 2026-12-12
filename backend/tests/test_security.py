@@ -301,21 +301,101 @@ def test_the_wait_grows_with_more_wrong_codes_and_is_never_a_days_ban():
     assert auth._wait(free, free, now - timedelta(minutes=config.OTP_BACKOFF_MINUTES + 1)) == 0
 
 
-def test_a_guesser_whose_wait_ran_out_waits_longer_next_time(client, mail, monkeypatch):
+def _wait_passes(minutes: int) -> None:
+    """Move every code back `minutes`, as if that long had gone by."""
     from app.models import OtpChallenge
 
+    with SessionLocal() as db:
+        for ch in db.scalars(select(OtpChallenge)):
+            ch.created_at -= timedelta(minutes=minutes)
+            ch.expires_at -= timedelta(minutes=minutes)
+        db.commit()
+
+
+def test_a_guesser_whose_wait_ran_out_waits_again_after_each_wrong_code(client, mail, monkeypatch):
+    """Past the day's allowance every wrong code earns a fresh wait, and the
+    wait doubles every OTP_BACKOFF_STEP codes: one guess per wait, not a
+    fresh handful."""
     who = _officer_signed_out(client, mail, monkeypatch)
     with _browser(GUESSER) as guesser:
         _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)
-        with SessionLocal() as db:   # the first wait passes
-            for ch in db.scalars(select(OtpChallenge)):
-                ch.created_at -= timedelta(minutes=config.OTP_BACKOFF_MINUTES + 6)
-                ch.expires_at -= timedelta(minutes=config.OTP_BACKOFF_MINUTES + 6)
-            db.commit()
-        tries = _wrong_tries(guesser, mail, who, config.OTP_BACKOFF_STEP)
-        assert [r.status_code for r in tries] == [400] * config.OTP_BACKOFF_STEP
-        r = guesser.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
-        assert r.status_code == 429 and int(r.headers["retry-after"]) > config.OTP_BACKOFF_MINUTES * 60 + 60
+        for _ in range(config.OTP_BACKOFF_STEP):
+            _wait_passes(config.OTP_BACKOFF_MINUTES + 6)
+            tries = _wrong_tries(guesser, mail, who, 2)
+            # The first is checked, is wrong, and starts the wait; the second is not checked.
+            assert [r.status_code for r in tries] == [429, 429]
+            r = guesser.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+            assert r.status_code == 429
+        # Fifteen wrong codes: the wait has doubled.
+        assert int(r.headers["retry-after"]) > config.OTP_BACKOFF_MINUTES * 60 + 60
+
+
+def test_codes_collected_beforehand_are_not_checked_once_the_device_must_wait(client, mail, monkeypatch):
+    """The wait used to be enforced only when a code was asked for. A guesser
+    clearing cookies between requests collected five codes from one address
+    while its count was still nought, then typed all twenty-five guesses
+    (seen: 400 x9, 429, 400 x15). The wait holds when a code is checked."""
+    from app.models import OtpChallenge
+
+    who = _officer_signed_out(client, mail, monkeypatch)
+    held = []
+    for _ in range(5):
+        with _browser(GUESSER) as fresh:          # a new browser each time: no cookie carried over
+            r = fresh.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+            assert r.status_code == 200
+            held.append((r.json()["challenge_id"], dict(fresh.cookies)))
+    wrong = "000000" if code_of(mail) != "000000" else "111111"
+    statuses = []
+    with _browser(GUESSER) as guesser:
+        for cid, cookies in held:
+            guesser.cookies.clear()
+            guesser.cookies.update(cookies)
+            for _ in range(config.OTP_MAX_ATTEMPTS):
+                statuses.append(guesser.post("/api/auth/login", json={"challenge_id": cid, "code": wrong,
+                                                                      "role": "expert"}).status_code)
+    free = config.OTP_WRONG_PER_DEVICE
+    assert statuses[:free - 1] == [400] * (free - 1) and statuses[free - 1] == 429
+    assert statuses[free:] == [429] * (len(statuses) - free)
+    with SessionLocal() as db:   # and none of them was even looked at
+        assert sum(db.scalars(select(OtpChallenge.attempts).where(OtpChallenge.purpose == "login"))) == free
+
+
+def test_a_returning_owner_gets_a_code_while_many_places_guess(client, mail, monkeypatch):
+    """Three addresses typing ten wrong codes each slowed new codes for the
+    number to everyone, its owner included, for hours as they rotated. The
+    browser the owner has signed in on before is not slowed."""
+    who = _officer_signed_out(client, mail, monkeypatch)
+    with _browser(OWNER) as owner:
+        assert login(owner, mail, who, role="expert").status_code == 200
+        owner.post("/api/auth/logout")
+        places = -(-config.OTP_WRONG_PER_DAY // config.OTP_WRONG_PER_DEVICE)
+        for i in range(places):
+            with _browser(f"203.0.113.{40 + i}") as guesser:
+                _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)
+        with _browser("198.51.100.99") as stranger:   # a browser that never signed in here is slowed
+            r = stranger.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+            assert r.status_code == 429 and "slowed down" in r.json()["detail"]
+        assert login(owner, mail, who, role="expert").status_code == 200
+
+
+def test_a_known_browser_cookie_is_the_owners_only(client, mail, monkeypatch):
+    """The mark lets a browser past the slowdown on one account; it says
+    nothing about any other, and a made-up one is nobody's."""
+    from app import auth
+    from app.models import User
+
+    who = _officer_signed_out(client, mail, monkeypatch)
+    with _browser(OWNER) as owner:
+        login(owner, mail, who, role="expert")
+        token = owner.cookies.get(auth.KNOWN_DEVICE_COOKIE)
+    assert token
+    farmer_signup(client, mail, phone="9876500077", email="someone.else@example.com")
+    with SessionLocal() as db:
+        assert auth.known_device(db, who, token)
+        assert not auth.known_device(db, "someone.else@example.com", token)
+        assert not auth.known_device(db, who, "made-up")
+        demo = db.scalar(select(User).where(User.is_demo.is_(True)))
+        assert demo is None or not auth.known_device(db, demo.email, token)
 
 
 def test_under_attack_from_many_places_the_owners_own_code_still_works(client, mail, monkeypatch):

@@ -330,7 +330,8 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
     limit(f"otp:dest:{dest}", 5, 900)
     holder = auth.new_holder(holder)
     ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, holder=holder,
-                              ip=client_ip(request), lang=lang)
+                              ip=client_ip(request), lang=lang,
+                              known=request.cookies.get(auth.KNOWN_DEVICE_COOKIE))
     auth.hold_otp(response, holder)
     if channel == "sms":
         status, err = sms.send(dest, sms.otp_text(code, config.OTP_TTL_MINUTES, lang), kind="otp",
@@ -405,7 +406,15 @@ def request_otp(body: OtpIn, request: Request, response: Response, db: Session =
 def _check(db: Session, request: Request, body, purpose: str, lang: str):
     """The code typed, checked as coming from this browser and this address."""
     return auth.check_otp(db, body.challenge_id, body.code, purpose=purpose, lang=lang,
-                          holder=request.cookies.get(auth.OTP_HOLDER_COOKIE), ip=client_ip(request))
+                          holder=request.cookies.get(auth.OTP_HOLDER_COOKIE), ip=client_ip(request),
+                          known=request.cookies.get(auth.KNOWN_DEVICE_COOKIE))
+
+
+def _signed_in_here(db: Session, user: User, request: Request, response: Response) -> None:
+    """A session for a sign-in a code has just proved, on a browser the
+    account now knows (auth.remember_device)."""
+    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    auth.remember_device(db, user, request.cookies.get(auth.KNOWN_DEVICE_COOKIE), response)
 
 
 def _verified(db: Session, request: Request, body, purpose: str, role: str):
@@ -605,7 +614,7 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
                     area_acres=f.area_acres, irrigation=f.irrigation, soil_ph=f.soil_ph,
                     location_source="gps" if body.location_from_gps else "district",
                     soil_ph_on=date.today() if f.soil_ph is not None else None))
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    _signed_in_here(db, user, request, response)
     db.commit()
     return _me(db, user)
 
@@ -664,7 +673,7 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
                          # without anybody around to appoint one.
                          supervisor=(config.EXPERT_AUTO_VERIFY
                                      and body.designation in SUPERVISOR_DESIGNATIONS)))
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    _signed_in_here(db, user, request, response)
     db.commit()
     return _me(db, user)
 
@@ -688,7 +697,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     user = _by(db, User.phone if ch.channel == "sms" else User.email, ch.destination)
     if user is None or user.role != ch.role:
         raise HTTPException(404, _say("no_account", body.lang))
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    _signed_in_here(db, user, request, response)
     db.commit()
     return _me(db, user)
 

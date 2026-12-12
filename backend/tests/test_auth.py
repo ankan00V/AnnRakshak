@@ -1178,7 +1178,8 @@ def test_spent_codes_and_finished_sessions_are_forgotten(client, mail):
     with SessionLocal() as db:
         before = (db.query(OtpChallenge).count(), db.query(UserSession).count())
         assert auth_mod.forget_spent_codes_and_dead_sessions(db) == {"codes_forgotten": 0,
-                                                                    "sessions_forgotten": 0}
+                                                                    "sessions_forgotten": 0,
+                                                                    "devices_forgotten": 0}
         assert (db.query(OtpChallenge).count(), db.query(UserSession).count()) == before
 
 

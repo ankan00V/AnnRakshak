@@ -38,7 +38,7 @@ from sqlalchemy.orm import Session
 from app import config, mailer
 from app.kb import tr
 from app.db import get_db
-from app.models import Alert, Farm, FollowUp, OtpChallenge, Problem, User, UserSession
+from app.models import Alert, Farm, FollowUp, KnownDevice, OtpChallenge, Problem, User, UserSession
 
 COOKIE = "ar_session"
 PHONE_RE = re.compile(r"^[6-9]\d{9}$")  # Indian mobile numbers
@@ -106,17 +106,18 @@ MESSAGES = {
                           "hi": "कोई आपके AnnRakshak खाते में साइन इन करने की कोशिश कर रहा है",
                           "mr": "कोणीतरी तुमच्या AnnRakshak खात्यात साइन इन करण्याचा प्रयत्न करत आहे"},
     "otp_alarm_text": {"en": "{n} wrong sign-in codes were typed for your account in the last day. Nobody got "
-                             "in, and whoever typed them now has to wait longer before each new try. You can "
-                             "still sign in as usual with the code we send you. If this was not you and it "
-                             "keeps happening, tell your district agriculture office.",
+                             "in. If it goes on, new codes for your account will be sent more slowly, but "
+                             "this phone or computer, where you have signed in before, still gets its code "
+                             "as usual. If this was not you and it keeps happening, tell your district "
+                             "agriculture office.",
                        "hi": "पिछले एक दिन में आपके खाते के लिए {n} बार गलत साइन-इन कोड डाला गया। कोई अंदर नहीं "
-                             "आया, और जिसने ये कोड डाले उसे अब हर नई कोशिश से पहले और देर रुकना होगा। आप हमेशा "
-                             "की तरह हमारे भेजे कोड से साइन इन कर सकते हैं। अगर यह आप नहीं थे और बार-बार हो रहा "
-                             "है, तो अपने जिला कृषि कार्यालय को बताएँ।",
+                             "आया। अगर यह जारी रहा, तो आपके खाते के नए कोड धीरे भेजे जाएँगे, लेकिन जिस फ़ोन या "
+                             "कंप्यूटर पर आप पहले साइन इन कर चुके हैं, उस पर कोड हमेशा की तरह मिलेगा। अगर यह आप "
+                             "नहीं थे और बार-बार हो रहा है, तो अपने जिला कृषि कार्यालय को बताएँ।",
                        "mr": "गेल्या एका दिवसात तुमच्या खात्यासाठी {n} वेळा चुकीचा साइन-इन कोड टाकला गेला. "
-                             "कोणीही आत आले नाही, आणि ज्याने हे कोड टाकले त्याला आता प्रत्येक नव्या प्रयत्नापूर्वी "
-                             "जास्त वेळ थांबावे लागेल. आम्ही पाठवलेल्या कोडने तुम्ही नेहमीप्रमाणे साइन इन करू "
-                             "शकता. हे तुम्ही नसाल आणि पुन्हा पुन्हा होत असेल, तर तुमच्या जिल्हा कृषी "
+                             "कोणीही आत आले नाही. हे असेच चालू राहिले तर तुमच्या खात्याचे नवीन कोड हळू पाठवले "
+                             "जातील, पण ज्या फोन किंवा संगणकावर तुम्ही आधी साइन इन केले आहे, तिथे कोड नेहमीप्रमाणे "
+                             "मिळेल. हे तुम्ही नसाल आणि पुन्हा पुन्हा होत असेल, तर तुमच्या जिल्हा कृषी "
                              "कार्यालयाला कळवा."},
 }
 
@@ -231,6 +232,42 @@ def _place_hash(ip: str | None) -> str | None:
     return hashlib.sha256(f"otp-place:{ip}".encode()).hexdigest() if ip else None
 
 
+KNOWN_DEVICE_COOKIE = "ar_known"
+"""Marks a browser that has signed in to an account before (models.KnownDevice)."""
+
+
+def known_device(db: Session, dest: str, token: str | None) -> bool:
+    """Whether the browser carrying `token` has signed in before to the account
+    that `dest` (a number or an email) belongs to."""
+    if not token:
+        return False
+    row = db.scalar(select(KnownDevice).where(KnownDevice.token_hash == _token_hash(token)))
+    if row is None or row.last_used_at < now() - timedelta(days=config.KNOWN_DEVICE_DAYS):
+        return False
+    owner = db.scalar(select(User.id).where(or_(User.email == dest, User.phone == dest)))
+    return owner is not None and owner == row.user_id
+
+
+def remember_device(db: Session, user: User, token: str | None, response: Response) -> None:
+    """After a sign-in, mark this browser as one the account has signed in on.
+
+    A browser already known to this account keeps its token, so a farmer's one
+    phone is one row however often they sign in. The shared demo accounts are
+    left out: every visitor's browser is somebody else's."""
+    if user.is_demo:
+        return
+    row = (db.scalar(select(KnownDevice).where(KnownDevice.token_hash == _token_hash(token)))
+           if token else None)
+    if row is None or row.user_id != user.id:
+        token = secrets.token_urlsafe(24)
+        row = KnownDevice(user_id=user.id, token_hash=_token_hash(token), created_at=now(), last_used_at=now())
+        db.add(row)
+    row.last_used_at = now()
+    response.set_cookie(KNOWN_DEVICE_COOKIE, token, httponly=True, samesite="strict",
+                        secure=config.COOKIE_SECURE, path="/api/auth",
+                        max_age=config.KNOWN_DEVICE_DAYS * 86400)
+
+
 @dataclass
 class _Tally:
     """The day's wrong codes for one number or email: from everywhere, and
@@ -294,7 +331,11 @@ def _warn_owner(db: Session, dest: str, wrong: int) -> None:
     """Tell the person whose account is being guessed at, once, by email.
 
     Only an address already on an account is written to: a stranger's
-    sign-up attempt reaches nobody."""
+    sign-up attempt reaches nobody. A farmer who signs in by phone alone is
+    not told: an SMS in India goes out only on a DLT-registered template
+    (app/sms.py), and none is registered for this message. What protects them
+    is the same either way -- the guesser's own wait, and their own browser
+    exempt from the slowdown on the number (known_device)."""
     user = db.scalar(select(User).where(or_(User.email == dest, User.phone == dest)))
     if user is None or not user.email:
         return
@@ -303,18 +344,35 @@ def _warn_owner(db: Session, dest: str, wrong: int) -> None:
     mailer.send(user.email, say("otp_alarm_subject", lang), text, f"<p>{html.escape(text)}</p>")
 
 
+def _device_wait(db: Session, dest: str, holder: str | None, ip: str | None, known: bool) -> int:
+    """Seconds this device still waits out its own wrong codes for `dest`.
+
+    A device is its holder cookie or its address, so that clearing cookies
+    does not make a guesser new. A browser the account has signed in on before
+    is known by its cookie alone: a village on one mobile network shares an
+    address, and a guesser on the same network must not hold the owner's own
+    phone to the guesser's wait."""
+    t = _tally(db, dest, holder, None if known else ip)
+    return _wait(t.mine, config.OTP_WRONG_PER_DEVICE, t.mine_last)
+
+
 def issue_otp(db: Session, *, channel: str, dest: str, purpose: str, role: str, holder: str,
-              ip: str | None = None, lang: str = "en") -> tuple[OtpChallenge, str]:
+              ip: str | None = None, lang: str = "en", known: str | None = None) -> tuple[OtpChallenge, str]:
     """A new code for `dest`, held by the device whose token is `holder`.
 
     Refused while this device is waiting out its own wrong codes, or while the
     number is being guessed at from many places and the next code is not due
-    yet (config.OTP_WRONG_PER_DEVICE, OTP_WRONG_PER_DAY)."""
-    t = _tally(db, dest, holder, ip)
-    mine = _wait(t.mine, config.OTP_WRONG_PER_DEVICE, t.mine_last)
+    yet (config.OTP_WRONG_PER_DEVICE, OTP_WRONG_PER_DAY) -- except, for the
+    second, on a browser that has signed in to this account before (`known`,
+    its KNOWN_DEVICE_COOKIE). Without that exception three addresses typing
+    ten wrong codes each kept the owner from getting any code at all, for hours
+    at a time, which is the lock-out the per-device wait exists to prevent."""
+    owners = known_device(db, dest, known)
+    mine = _device_wait(db, dest, holder, ip, owners)
     if mine:
         raise _refuse_wait("otp_paused", mine, lang)
-    everyone = _wait(t.total, config.OTP_WRONG_PER_DAY, t.total_last)
+    t = _tally(db, dest, None, None)
+    everyone = 0 if owners else _wait(t.total, config.OTP_WRONG_PER_DAY, t.total_last)
     if everyone:
         raise _refuse_wait("otp_slowed", everyone, lang)
     last = db.scalar(select(OtpChallenge).where(OtpChallenge.destination == dest)
@@ -338,7 +396,7 @@ def _held_here(ch: OtpChallenge, holder: str | None) -> bool:
 
 
 def check_otp(db: Session, public_id: str, code: str, *, purpose: str, holder: str | None = None,
-              ip: str | None = None, lang: str = "en") -> OtpChallenge:
+              ip: str | None = None, lang: str = "en", known: str | None = None) -> OtpChallenge:
     """Check a typed code against its challenge.
 
     The right code from the browser the challenge was issued to is always
@@ -346,7 +404,13 @@ def check_otp(db: Session, public_id: str, code: str, *, purpose: str, holder: s
     the guesser's tries are counted against the guesser (issue_otp), and a
     pause on the number would have handed anyone who knew it a way to keep
     its owner out. Only when the number is under attack from many places is a
-    code refused from any browser but the one that asked for it."""
+    code refused from any browser but the one that asked for it.
+
+    A device waiting out its own wrong codes has nothing checked until the
+    wait is over. The wait used to be enforced only when a new code was asked
+    for, so a guesser could collect five codes first, with fresh cookies and
+    a clean count, and then type all twenty-five guesses; checked here, the
+    tenth wrong code is the last one looked at, however many codes are held."""
     ch = db.scalar(select(OtpChallenge).where(OtpChallenge.public_id == public_id))
     if ch is None or ch.purpose != purpose:
         raise AuthError(400, say("otp_invalid", lang))
@@ -356,17 +420,22 @@ def check_otp(db: Session, public_id: str, code: str, *, purpose: str, holder: s
         raise AuthError(400, say("otp_expired", lang))
     if ch.attempts >= config.OTP_MAX_ATTEMPTS:
         raise AuthError(429, say("otp_locked", lang))
+    owners = known_device(db, ch.destination, known)
+    waiting = _device_wait(db, ch.destination, holder, ip, owners)
+    if waiting:
+        raise _refuse_wait("otp_paused", waiting, lang)
     if not _held_here(ch, holder) and _tally(db, ch.destination, None, None).total >= config.OTP_WRONG_PER_DAY:
         raise AuthError(400, say("otp_invalid", lang))
     ch.attempts += 1
     ok = hmac.compare_digest(ch.code_hash, _hash(ch.salt, (code or "").strip()))
     if not ok:
         db.commit()  # the failed attempt counts even though we raise
-        t = _tally(db, ch.destination, holder, ip)
-        if t.total == config.OTP_WRONG_PER_DEVICE:
-            _warn_owner(db, ch.destination, t.total)  # once, as the day's wrong codes reach the first limit
-        if t.mine == config.OTP_WRONG_PER_DEVICE:
-            raise _refuse_wait("otp_paused", _wait(t.mine, config.OTP_WRONG_PER_DEVICE, t.mine_last), lang)
+        total = _tally(db, ch.destination, None, None).total
+        if total == config.OTP_WRONG_PER_DEVICE:
+            _warn_owner(db, ch.destination, total)  # once, as the day's wrong codes reach the first limit
+        waiting = _device_wait(db, ch.destination, holder, ip, owners)
+        if waiting:
+            raise _refuse_wait("otp_paused", waiting, lang)
         left = config.OTP_MAX_ATTEMPTS - ch.attempts
         raise AuthError(400, say("otp_wrong", lang, left=left) if left else say("otp_locked", lang))
     ch.consumed_at = now()
@@ -440,8 +509,10 @@ def forget_spent_codes_and_dead_sessions(db: Session, when: datetime | None = No
     sessions = db.query(UserSession).filter(
         or_(UserSession.expires_at < when - timedelta(days=config.DEAD_SESSION_DAYS),
             UserSession.revoked_at < when - timedelta(days=config.DEAD_SESSION_DAYS))).delete(synchronize_session=False)
+    devices = db.query(KnownDevice).filter(
+        KnownDevice.last_used_at < when - timedelta(days=config.KNOWN_DEVICE_DAYS)).delete(synchronize_session=False)
     db.commit()
-    return {"codes_forgotten": codes, "sessions_forgotten": sessions}
+    return {"codes_forgotten": codes, "sessions_forgotten": sessions, "devices_forgotten": devices}
 
 
 def user_from_token(db: Session, token: str | None) -> User | None:

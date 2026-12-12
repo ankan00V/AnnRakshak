@@ -41,6 +41,7 @@ from app.models import (
     Farm,
     FarmerProfile,
     FollowUp,
+    KnownDevice,
     LiveScan,
     Notice,
     Observation,
@@ -149,6 +150,7 @@ def erase_account(db: Session, user: User) -> dict:
         (FollowUp, FollowUp.problem_id.in_(problem_ids) if problem_ids else None),
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
+        (KnownDevice, KnownDevice.user_id == user.id),
         # A one-time code is keyed by where it was sent, not by who it was for.
         (OtpChallenge, OtpChallenge.destination.in_([x for x in (user.email, user.phone) if x])),
     ):

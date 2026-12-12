@@ -344,9 +344,11 @@ cookie) or the address it asked from, so clearing cookies does not start a
 new count.
 
 Five tries a code and five codes a quarter hour was 2,400 guesses a day at one
-officer's account, every day. Past this many the device waits OTP_BACKOFF_MINUTES,
-twice as long for every OTP_BACKOFF_STEP more, up to OTP_BACKOFF_MAX_HOURS:
-about forty-five guesses a day from one place instead of thousands.
+officer's account, every day. Past this many the device waits OTP_BACKOFF_MINUTES
+after every wrong code, twice as long for every OTP_BACKOFF_STEP more, up to
+OTP_BACKOFF_MAX_HOURS, and the wait holds when a code is checked as well as
+when one is asked for -- codes collected beforehand are no way around it: about
+thirty guesses a day from one place instead of thousands.
 
 It is the guesser who waits, not the number. A pause on the number itself
 was a way to lock a farmer out of their own account for a day: anyone who
@@ -356,8 +358,9 @@ OTP_WRONG_PER_DAY = 30
 it is treated as under attack from many places at once (a single device is
 held to OTP_WRONG_PER_DEVICE well before this). Then a new code for it is sent
 only after the same growing wait, a code is checked only from the browser it
-was issued to, and the owner is told by email. The wait is bounded and the
-code already on the owner's screen still works: slowed, never locked out."""
+was issued to, and the owner is told by email. The wait is bounded, the code
+already on the owner's screen still works, and a browser the owner has signed
+in on before (auth.known_device) is not slowed at all: slowed, never locked out."""
 OTP_BACKOFF_MINUTES = 15
 OTP_BACKOFF_STEP = 5
 OTP_BACKOFF_MAX_HOURS = 6
@@ -386,6 +389,10 @@ ever grows is both a bill and a list of everybody's phone number. Never less
 than a day: the day's wrong codes (OTP_WRONG_PER_DEVICE) are counted from these
 rows."""
 
+KNOWN_DEVICE_DAYS = int(os.environ.get("ANNRAKSHAK_KNOWN_DEVICE_DAYS") or 180)
+"""How long a browser stays known to an account after it last signed in there
+(models.KnownDevice): a season and more, since a farmer may sign in once a
+sowing."""
 DEAD_SESSION_DAYS = int(os.environ.get("ANNRAKSHAK_DEAD_SESSION_DAYS") or 30)
 """How long a finished session is kept after it expired or was revoked — long
 enough to answer "was this account signed in last week", not forever."""
