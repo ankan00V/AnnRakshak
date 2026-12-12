@@ -160,3 +160,29 @@ def masked(email: str | None) -> str | None:
         return None
     local, domain = email.split("@", 1)
     return f"{local[:1]}•••@{domain}"
+
+
+def rotate(row: KnownDevice, response) -> None:
+    """A fresh secret after every one-tap sign-in. A copied cookie works only
+    until the officer next signs in with the real one. The expiry does not
+    move: trust lasts TRUST_DAYS from the code that granted it, however often
+    it is used."""
+    from app.auth import now as _now  # noqa: PLC0415
+
+    token = secrets.token_urlsafe(32)
+    row.trust_token_hash = _token_hash(token)
+    left = int((row.trusted_until - _now()).total_seconds()) if row.trusted_until else 0
+    response.set_cookie(TRUST_COOKIE, token, httponly=True, samesite="strict", secure=config.COOKIE_SECURE,
+                        path="/api/auth", max_age=max(left, 0))
+
+
+def revoke_all(db: Session, user_id: int) -> int:
+    """No browser signs this officer in with one tap any more. For when the
+    account changes hands in a way that matters: a new email address, or the
+    district office withdrawing their verification."""
+    rows = db.scalars(select(KnownDevice).where(KnownDevice.user_id == user_id,
+                                                KnownDevice.trust_token_hash.is_not(None))).all()
+    for row in rows:
+        row.trust_token_hash = None
+        row.trusted_until = None
+    return len(rows)

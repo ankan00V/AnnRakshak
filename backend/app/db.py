@@ -90,6 +90,7 @@ ADDED_COLUMNS = {
     "otp_challenge": {"holder_hash": "VARCHAR(64)"},
     # An officer's one-tap sign-in on a trusted browser (app.devices).
     "known_device": {"trust_token_hash": "VARCHAR(64)", "trusted_until": "DATETIME"},
+    "user_session": {"via": "VARCHAR(10)"},
 }
 
 

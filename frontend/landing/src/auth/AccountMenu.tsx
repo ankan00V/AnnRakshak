@@ -5,8 +5,9 @@ import { api } from '../api/client'
 import { useAuth } from './AuthContext'
 
 /** Labels for the two things the law gives a farmer over their own data.
- *  Absent, the section is not shown — an officer's account is a different
- *  matter: their cases are a record the district keeps. */
+ *  Absent, the section is not shown. An officer gets it too, with words of
+ *  its own: erasing an officer removes the person and keeps the record of
+ *  their official acts (backend/app/erasure.py:erase_officer). */
 export type PrivacyLabels = {
   yourData: string; downloadData: string; deleteAccount: string; deleteWhat: string
   typeToConfirm: string; confirmWord: string; forever: string; cancel: string; done: string

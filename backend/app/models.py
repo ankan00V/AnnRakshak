@@ -202,6 +202,9 @@ class UserSession(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
     user_agent: Mapped[str | None] = mapped_column(String(200))
+    via: Mapped[str | None] = mapped_column(String(10))
+    """How it began: 'code' (a one-time code), 'device' (one tap on a trusted
+    browser) or 'demo'. A one-tap session may not trust a browser again."""
 
 
 class KnownDevice(Base):
