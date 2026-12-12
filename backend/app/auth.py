@@ -220,7 +220,8 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def start_session(db: Session, user: User, response: Response, user_agent: str | None) -> None:
+def start_session(db: Session, user: User, response: Response, user_agent: str | None,
+                  via: str = "code") -> None:
     """A fresh session. With SINGLE_SESSION the account's other live sessions
     are revoked first: the browser signed in earlier gets a 401 on its next
     call and lands on the sign-in page.
@@ -244,13 +245,23 @@ def start_session(db: Session, user: User, response: Response, user_agent: str |
     lifetime = (timedelta(minutes=config.DEMO_SESSION_MINUTES) if user.is_demo
                 else timedelta(hours=config.SESSION_HOURS))
     db.add(UserSession(user_id=user.id, token_hash=_token_hash(token), created_at=now(),
-                       expires_at=now() + lifetime, user_agent=(user_agent or "")[:200]))
+                       expires_at=now() + lifetime, user_agent=(user_agent or "")[:200],
+                       via=via if via == "device" or not user.is_demo else "demo"))
     user.last_login_at = now()
     # No max_age for a demo: a cookie without one lives only as long as the
     # browser session, which is exactly the rule being asked for here.
     response.set_cookie(COOKIE, token, httponly=True, samesite="lax",
                         secure=config.COOKIE_SECURE, path="/",
                         **({} if user.is_demo else {"max_age": config.SESSION_HOURS * 3600}))
+
+
+def session_of(request: Request, db: Session) -> UserSession | None:
+    """The live session behind this request's cookie, if any."""
+    token = request.cookies.get(COOKIE)
+    if not token:
+        return None
+    return db.scalar(select(UserSession).where(UserSession.token_hash == _token_hash(token),
+                                               UserSession.revoked_at.is_(None)))
 
 
 def end_session(db: Session, token: str | None, response: Response) -> None:

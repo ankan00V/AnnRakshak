@@ -71,6 +71,14 @@ L = {
     "language": {"en": "Language", "hi": "भाषा", "mr": "भाषा"},
     "joined": {"en": "Joined", "hi": "कब जुड़े", "mr": "कधी जोडले"},
     "place": {"en": "Your place", "hi": "आपकी जगह", "mr": "तुमचे ठिकाण"},
+    "officer": {"en": "Your officer record", "hi": "आपका अधिकारी रिकॉर्ड", "mr": "तुमची अधिकारी नोंद"},
+    "designation": {"en": "Post", "hi": "पद", "mr": "पद"},
+    "organisation": {"en": "Office", "hi": "कार्यालय", "mr": "कार्यालय"},
+    "employee_id": {"en": "Employee ID", "hi": "कर्मचारी आईडी", "mr": "कर्मचारी आयडी"},
+    "districts_covered": {"en": "Districts", "hi": "ज़िले", "mr": "जिल्हे"},
+    "reporting_officer": {"en": "Reports to", "hi": "रिपोर्टिंग अधिकारी", "mr": "अहवाल अधिकारी"},
+    "work_done": {"en": "Cases · office actions · advisories", "hi": "मामले · कार्यालय कार्य · सलाहें",
+                  "mr": "प्रकरणे · कार्यालयीन कामे · सल्ले"},
     "district": {"en": "District", "hi": "ज़िला", "mr": "जिल्हा"},
     "taluka": {"en": "Taluka", "hi": "तालुका", "mr": "तालुका"},
     "village": {"en": "Village", "hi": "गाँव", "mr": "गाव"},
@@ -322,6 +330,17 @@ def render(data: dict, lang: str = "en") -> bytes:
         acres = profile.get("total_land_acres")
         _pair(pdf, _t("land", lang), f"{acres} acres" if acres else "—")
         _pair(pdf, _t("consent", lang), _day(profile.get("consent_given_at")))
+
+    officer = data.get("officer") or {}
+    if officer:
+        _heading(pdf, _t("officer", lang))
+        _pair(pdf, _t("designation", lang), str(officer.get("designation") or "—"))
+        _pair(pdf, _t("organisation", lang), str(officer.get("organisation") or "—"))
+        _pair(pdf, _t("employee_id", lang), str(officer.get("employee_id") or "—"))
+        _pair(pdf, _t("districts_covered", lang), ", ".join(officer.get("districts") or []) or "—")
+        _pair(pdf, _t("reporting_officer", lang), str(officer.get("reporting_officer") or "—"))
+        _pair(pdf, _t("work_done", lang), f"{officer.get('cases_assigned', 0)} · {officer.get('office_actions', 0)}"
+                                          f" · {officer.get('advisories_issued', 0)}")
 
     _heading(pdf, _t("farms", lang))
     farms = data.get("farms") or []

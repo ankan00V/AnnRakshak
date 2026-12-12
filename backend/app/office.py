@@ -31,6 +31,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import devices
 from app.kb import KB, tr, trl
 from app.models import (
     Advisory,
@@ -419,6 +420,7 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
     profile.verified = verified
     if not verified:
         profile.supervisor = False   # the badge goes, and the rank with it
+        devices.revoke_all(db, user_id)  # and no one-tap way back in
     elif supervisor is not None:
         profile.supervisor = supervisor
     record(db, actor=by, action="verify_officer" if verified else "unverify_officer",

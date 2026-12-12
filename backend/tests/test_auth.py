@@ -1527,3 +1527,124 @@ def test_an_officers_data_export_lists_their_browsers_but_not_the_hash(client, m
         out = erasure.export_account(db, user)
         h = db.query(KnownDevice).one().device_hash
     assert len(out["devices"]) == 1 and h not in str(out)
+
+
+# --- erasing an officer: the person goes, the record of official acts stays ---
+
+def test_an_officer_can_erase_their_account(client, mail):
+    """It used to fail outright: the officer's profile was never removed, so
+    deleting the account broke a foreign key and the officer got a 500."""
+    from app.models import Case, ExpertProfile, KnownDevice, OfficerAction, User, UserSession
+
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    with SessionLocal() as db:
+        me = db.query(User).filter_by(email="dr.kale@kvk.org.in").one()
+        uid = me.id
+        case_id = _real_case()
+        db.get(Case, case_id).assigned_to = uid
+        resolved = Case(problem_id=db.get(Case, case_id).problem_id, status="resolved", reason="BELOW_GATE",
+                        assigned_to=uid)
+        db.add(resolved)
+        other = Case(problem_id=db.get(Case, case_id).problem_id, status="open", reason="BELOW_GATE",
+                     passed_over=[uid, 999])
+        db.add(other)
+        db.add(OfficerAction(actor_id=uid, actor_name="Dr. S. Kale", action="verify_officer"))
+        db.commit()
+        other_id, resolved_id = other.id, resolved.id
+
+    r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["erased"] is True and out["cases_released"] == 1
+    assert out["kept_as_official_record"]["office_actions"] == 1
+
+    with SessionLocal() as db:
+        u = db.get(User, uid)
+        assert u.name == "(erased officer)" and u.email is None and u.phone is None
+        assert db.get(ExpertProfile, uid) is None
+        assert db.query(UserSession).filter_by(user_id=uid).count() == 0
+        assert db.query(KnownDevice).filter_by(user_id=uid).count() == 0
+        # A farmer's case on their desk goes back to the district's queue.
+        open_case = db.get(Case, case_id)
+        assert open_case.status == "open" and open_case.assigned_to is None
+        # Answered work stays answered, and the office's record keeps its name.
+        assert db.get(Case, resolved_id).assigned_to == uid
+        assert db.get(Case, other_id).passed_over == [999]
+        assert db.query(OfficerAction).filter_by(actor_id=uid).one().actor_name == "Dr. S. Kale"
+    # Signed out, and nothing left to sign in with.
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.post("/api/auth/otp", json={"role": "expert", "purpose": "login",
+                                              "identifier": "dr.kale@kvk.org.in"}).status_code == 404
+
+
+def test_an_erased_officer_can_sign_up_again_with_the_same_address(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert client.post("/api/auth/me/erase", json={"confirm": "DELETE"}).status_code == 200
+    assert expert_signup(client, mail).status_code == 201
+
+
+def test_an_officers_export_carries_their_officer_record(client, mail):
+    from app import erasure, report
+    from app.models import User
+
+    assert expert_signup(client, mail).status_code == 201
+    with SessionLocal() as db:
+        user = db.query(User).filter_by(email="dr.kale@kvk.org.in").one()
+        data = erasure.export_account(db, user)
+    assert data["officer"]["employee_id"] == "KVK-BH-0231" and data["officer"]["districts"] == ["Bhandara", "Gondia"]
+    assert report.render(data, "en")[:4] == b"%PDF"
+    r = client.get("/api/auth/me/data")
+    assert r.status_code == 200 and r.content[:4] == b"%PDF"
+
+
+def _trusted(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    return client.cookies.get("ar_dev")
+
+
+def _session_only(client):
+    for name in list(client.cookies.keys()):
+        if name != "ar_dev":
+            client.cookies.delete(name)
+
+
+def test_a_one_tap_session_cannot_trust_a_browser_again(client, mail):
+    """Trust comes from a code, never from trust: otherwise a stolen cookie
+    could renew itself for ever."""
+    _trusted(client, mail)
+    _session_only(client)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+
+
+def test_every_one_tap_sign_in_changes_the_secret_and_never_the_expiry(client, mail):
+    from app.models import KnownDevice
+
+    old = _trusted(client, mail)
+    with SessionLocal() as db:
+        until = db.query(KnownDevice).one().trusted_until
+    _session_only(client)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 200
+    new = client.cookies.get("ar_dev")
+    assert new and new != old
+    with SessionLocal() as db:
+        assert db.query(KnownDevice).one().trusted_until == until
+    # The copy taken before the real sign-in no longer opens anything.
+    client.cookies.set("ar_dev", old, path="/api/auth")
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+
+
+def test_withdrawing_an_officers_verification_ends_one_tap_sign_in(client, mail):
+    from app import office
+    from app.models import User
+
+    token = _trusted(client, mail)
+    with SessionLocal() as db:
+        uid = db.query(User).filter_by(email="dr.kale@kvk.org.in").one().id
+        office.set_verified(db, uid, False)
+    _session_only(client)
+    client.cookies.set("ar_dev", token, path="/api/auth")
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401

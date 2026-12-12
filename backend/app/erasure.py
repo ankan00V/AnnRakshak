@@ -39,12 +39,15 @@ from app.models import (
     Case,
     Diagnosis,
     EmailLog,
+    ExpertProfile,
     Farm,
     FarmerProfile,
     FollowUp,
     LiveScan,
     Notice,
     Observation,
+    OfficerAction,
+    OfficerAdvisory,
     OtpChallenge,
     Problem,
     PushSubscription,
@@ -60,6 +63,23 @@ from app.models import (
 
 def _farms(db: Session, user: User) -> list[Farm]:
     return list(db.scalars(select(Farm).where(Farm.user_id == user.id)).all())
+
+
+def _officer_section(db: Session, user: User) -> dict:
+    """An officer's own record and the work it is attached to; {} for a farmer."""
+    p = db.get(ExpertProfile, user.id)
+    if user.role != "expert" or p is None:
+        return {}
+    return {
+        "designation": p.designation, "department": p.department, "organisation": p.organisation,
+        "employee_id": p.employee_id, "qualification": p.qualification,
+        "experience_years": p.experience_years, "districts": p.districts, "crops": p.crops,
+        "office_address": p.office_address, "office_phone": p.office_phone,
+        "reporting_officer": p.reporting_name, "verified": p.verified,
+        "cases_assigned": len(db.scalars(select(Case.id).where(Case.assigned_to == user.id)).all()),
+        "office_actions": len(db.scalars(select(OfficerAction.id).where(OfficerAction.actor_id == user.id)).all()),
+        "advisories_issued": len(db.scalars(select(OfficerAdvisory.id).where(OfficerAdvisory.issued_by == user.id)).all()),
+    }
 
 
 def export_account(db: Session, user: User) -> dict:
@@ -105,6 +125,8 @@ def export_account(db: Session, user: User) -> dict:
         "emails_we_sent": [{"kind": e.kind, "subject": e.subject,
                             "at": e.sent_at.isoformat() if e.sent_at else None}
                            for e in rows(EmailLog, EmailLog.farm_id.in_(farm_ids))],
+        # An officer's record as they gave it at sign-up, and what they did.
+        "officer": _officer_section(db, user),
         # An officer's browsers, as the app recognises them (app.devices): the
         # browser and dates, never the stored fingerprint hash.
         "devices": [{"browser": devices.describe(d.user_agent),
@@ -119,10 +141,68 @@ def export_account(db: Session, user: User) -> dict:
     }
 
 
+ERASED_OFFICER = "(erased officer)"
+
+
+def erase_officer(db: Session, user: User) -> dict:
+    """Erase an officer: the person goes, the record of official acts stays.
+
+    What goes: name, email, phone, the profile they signed up with (employee
+    id, office, reporting officer), their sessions, browsers and codes. Their
+    address is free again, so they can sign up afresh.
+
+    What happens to their work: a case still waiting on their desk goes back to
+    the district's queue — a farmer must not wait on an account that no longer
+    exists — and they are dropped from every "passed over" list.
+
+    What stays: the office's audit trail, the advisories they issued and the
+    verdicts they gave. These are official acts that reached farmers, and a
+    district has to be able to answer for them; each already carries the name
+    frozen at the time. The DPDP Act keeps that open where a record must be
+    kept. The account row stays too, as a nameless placeholder those records
+    point to, so nothing that references it has to be rewritten or lost.
+
+    Returns what was erased and what was kept, so the officer is told."""
+    released = 0
+    for case in db.scalars(select(Case).where(Case.assigned_to == user.id)).all():
+        if case.status == "open":
+            case.assigned_to = None
+            case.assigned_at = None
+            case.response_due_at = None
+            released += 1
+    for case in db.scalars(select(Case).where(Case.passed_over.is_not(None))).all():
+        if user.id in (case.passed_over or []):
+            case.passed_over = [x for x in case.passed_over if x != user.id]
+
+    for model, where in (
+        (UserSession, UserSession.user_id == user.id),
+        (KnownDevice, KnownDevice.user_id == user.id),
+        (OtpChallenge, OtpChallenge.destination.in_([x for x in (user.email, user.phone, user.pending_email) if x])),
+    ):
+        for row in db.scalars(select(model).where(where)).all():
+            db.delete(row)
+    profile = db.get(ExpertProfile, user.id)
+    if profile is not None:
+        db.delete(profile)
+
+    kept = {
+        "office_actions": len(db.scalars(select(OfficerAction.id).where(OfficerAction.actor_id == user.id)).all()),
+        "advisories_issued": len(db.scalars(select(OfficerAdvisory.id).where(OfficerAdvisory.issued_by == user.id)).all()),
+        "cases_answered": len(db.scalars(select(Case.id).where(Case.assigned_to == user.id)).all()),
+    }
+    user.name = ERASED_OFFICER
+    user.email = user.phone = user.pending_email = None
+    user.email_pref = user.sms_pref = "off"
+    db.commit()
+    return {"cases_released": released, "kept_as_official_record": kept}
+
+
 def erase_account(db: Session, user: User) -> dict:
     """Erase the person. Keep the district's disease record, with nobody in it.
 
     Returns what was removed, so the farmer is told rather than reassured."""
+    if user.role == "expert":
+        return erase_officer(db, user)
     farms = _farms(db, user)
     farm_ids = [f.id for f in farms]
     problem_ids = list(db.scalars(select(Problem.id).where(Problem.farm_id.in_(farm_ids))).all()) \

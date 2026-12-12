@@ -30,6 +30,24 @@ const TABS: { to: string; end?: boolean; icon: typeof Sunrise; label: string;
   { to: '/officer/officers', icon: Users, label: 'Officers', count: 'officers', supervisorOnly: true },
 ]
 
+/** The officer's own data, and erasing it. Erasing removes the person — name,
+ *  email, phone, office details, sessions, browsers — and keeps the record of
+ *  official acts (verdicts, advisories, the office audit trail), which a
+ *  district must be able to answer for; a case still waiting on this desk goes
+ *  back to the district queue (backend/app/erasure.py:erase_officer). */
+const OFFICER_PRIVACY = {
+  yourData: 'Your data', downloadData: 'Download everything we hold',
+  deleteAccount: 'Delete my account',
+  deleteWhat: 'Your name, email, phone, office details, sign-ins and trusted browsers are erased, and any case still on your desk goes back to the district queue. The verdicts you gave, the advisories you issued and the office audit trail stay, under the name they were recorded with: they are official acts that reached farmers, and the district must be able to answer for them.',
+  typeToConfirm: 'Type DELETE to confirm', confirmWord: 'DELETE', forever: 'Delete my account for good',
+  cancel: 'Cancel', done: 'Your account is erased. Signing you out…',
+  what: 'We keep your officer record, the cases you handled and the actions you took in the office console.',
+  phone: 'Your email and phone are used only to sign you in and to reach you about cases.',
+  cookie: 'One sign-in cookie, and one for a browser you chose to trust. No tracking, no ads.',
+  noAds: 'Nothing is sold or shared for advertising.',
+  server: 'Your record is on our server; the district office sees it to verify you and route cases.',
+}
+
 export default function OfficerShell() {
   const { me } = useAuth()
   const [sweep, setSweep] = useState<string | null>(null)
@@ -85,7 +103,7 @@ export default function OfficerShell() {
               {sweeping ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               <span className="hidden sm:inline">Run risk sweep</span>
             </button>}
-            <AccountMenu profile={{ to: '/officer/profile', label: 'My record' }} />
+            <AccountMenu profile={{ to: '/officer/profile', label: 'My record' }} privacy={OFFICER_PRIVACY} />
           </div>
         </div>
 

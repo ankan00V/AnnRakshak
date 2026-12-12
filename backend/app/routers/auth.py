@@ -91,6 +91,9 @@ MESSAGES = {
     "phone_taken": {"en": "This mobile number is already registered. Please log in.",
                     "hi": "यह मोबाइल नंबर पहले से पंजीकृत है। कृपया लॉग इन करें।",
                     "mr": "हा मोबाइल नंबर आधीच नोंदणीकृत आहे. कृपया लॉग इन करा."},
+    "device_needs_code": {"en": "To trust this device, sign in with a one-time code first.",
+                          "hi": "इस डिवाइस पर भरोसा करने के लिए पहले एक बार के कोड से साइन-इन करें।",
+                          "mr": "या डिव्हाइसवर विश्वास ठेवण्यासाठी आधी एकदाच्या कोडने साइन-इन करा."},
     "device_unknown": {"en": "This device can no longer sign you in with one tap. Use a one-time code instead.",
                        "hi": "यह डिवाइस अब एक टैप से साइन-इन नहीं कर सकता। कृपया एक बार का कोड इस्तेमाल करें।",
                        "mr": "हे डिव्हाइस आता एका टॅपने साइन-इन करू शकत नाही. कृपया एकदाचा कोड वापरा."},
@@ -744,8 +747,9 @@ def device_login(body: DeviceIn, request: Request, response: Response, db: Sessi
         raise HTTPException(401, _say("device_unknown", body.lang))
     user, row = hit
     ua = request.headers.get("user-agent")
-    auth.start_session(db, user, response, ua)
+    auth.start_session(db, user, response, ua, via="device")
     row.last_seen_at = auth.now()
+    devices.rotate(row, response)
     db.commit()
     return _me(db, user)
 
@@ -759,6 +763,11 @@ def device_trust(body: DeviceIn, request: Request, response: Response, db: Sessi
         raise HTTPException(401, "sign in first")
     if me.role != "expert":
         raise HTTPException(403, "only an officer account can trust a device")
+    # Trust is granted by a code, never by trust: a session that began with one
+    # tap cannot extend itself, so a stolen cookie cannot be renewed forever.
+    session = auth.session_of(request, db)
+    if session is not None and session.via == "device":
+        raise HTTPException(403, _say("device_needs_code", body.lang))
     if not devices.trust(db, me, body.device, request.headers.get("user-agent"), response):
         raise HTTPException(422, _say("device_unreadable", body.lang))
     db.commit()
@@ -1017,6 +1026,7 @@ def verify_email(body: EmailCodeIn, request: Request, db: Session = Depends(get_
     if _by(db, User.email, ch.destination) is not None:   # taken while the code was on its way
         raise HTTPException(409, {"message": _say("email_taken", lang), "field": "email"})
     user.email, user.pending_email = ch.destination, None
+    devices.revoke_all(db, user.id)  # a new address: browsers trusted under the old one start over
     for farm in db.scalars(select(Farm).where(Farm.user_id == user.id, Farm.email.is_(None))).all():
         farm.email = user.email
     db.commit()
