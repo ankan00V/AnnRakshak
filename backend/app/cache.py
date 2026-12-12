@@ -31,6 +31,11 @@ _client = None
 _down_until = 0.0
 _lock = threading.Lock()
 _mem: dict[str, tuple[float, object]] = {}
+MEM_MAX = 5000
+"""Entries the in-process cache holds before it forgets the oldest. Without
+Redis this dict is the cache for everything -- weather, translations, place
+lookups anyone can ask for -- and it was never emptied, so a stream of made-up
+questions grew it for as long as the process lived."""
 _counts: dict[str, tuple[float, int]] = {}
 INSTANCE = f"{os.getpid()}-{time.time_ns()}"
 
@@ -90,7 +95,20 @@ def set_json(key: str, value, ttl_s: int) -> None:
             return
         except Exception as e:  # noqa: BLE001
             _down(e)
+    _mem.pop(key, None)  # re-inserted at the end: the newest is the last forgotten
     _mem[key] = (time.time() + ttl_s, value)
+    if len(_mem) > MEM_MAX:
+        _trim()
+
+
+def _trim() -> None:
+    """Drop what has expired, then the oldest, down to three quarters full, so
+    a full cache is trimmed now and then rather than on every write."""
+    now = time.time()
+    for k in [k for k, (exp, _) in list(_mem.items()) if exp <= now]:
+        _mem.pop(k, None)
+    for k in list(_mem)[:max(0, len(_mem) - MEM_MAX * 3 // 4)]:
+        _mem.pop(k, None)
 
 
 # --------------------------------------------------------------------------
