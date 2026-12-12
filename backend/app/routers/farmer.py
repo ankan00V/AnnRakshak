@@ -249,7 +249,12 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
         raise HTTPException(403, "only farmers add farms")
     if body.crop not in kb.crops:
         raise HTTPException(422, f"unsupported crop {body.crop}")
-    farm = Farm(**body.model_dump(), user_id=user.id if user else None)
+    # The district is free text that reaches the office's CSVs and every screen
+    # naming this field: the Government's spelling when it is one, else a name.
+    place = geo.checked_district(None, body.district)
+    if place is None:
+        raise HTTPException(422, "choose the district from the list, or type its name in letters")
+    farm = Farm(**(body.model_dump() | {"district": place[1]}), user_id=user.id if user else None)
     if user is not None:  # the account's contact details reach this field's alerts too
         farm.phone = farm.phone or user.phone
         farm.email = user.email

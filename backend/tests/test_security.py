@@ -654,3 +654,62 @@ def test_a_supervisor_lists_their_districts_and_their_queue_not_the_state(client
     assert home in ids and queued in ids
     assert away not in ids
     assert client.get(f"/api/farms/{away}").status_code in (403, 404)
+
+
+# --------------------------------------------------------------------------
+# GOff11: the office's files show what a farmer typed, and run none of it
+# --------------------------------------------------------------------------
+
+def test_a_cell_a_spreadsheet_would_run_is_written_as_text():
+    import csv
+    import io
+
+    from app import office
+
+    buf = io.StringIO()
+    w = office._Sheet(buf)
+    w.writerow(['=HYPERLINK("http://x.test","Bhandara")', "+1", "-2+3", "@SUM(A1)", "\tx", "\rx",
+                "Bhandara", 3, -4, 2.5, None])
+    row = next(csv.reader(io.StringIO(buf.getvalue())))
+    assert row[:6] == ["'" + v for v in ['=HYPERLINK("http://x.test","Bhandara")', "+1", "-2+3", "@SUM(A1)",
+                                          "\tx", "\rx"]]
+    assert row[6:] == ["Bhandara", "3", "-4", "2.5", ""]       # names and numbers untouched
+
+
+def test_the_weekly_report_does_not_carry_a_live_formula(client):
+    from app import office
+    from app.kb import get_kb
+
+    with SessionLocal() as db:
+        db.add(Farm(farmer_name="X", crop="rice", sowing_date=SOWN, district='=HYPERLINK("http://x.test","B")',
+                    lat=21.2, lon=79.7, area_acres=2, is_demo=False))
+        db.commit()
+        text = office.weekly_report(db, get_kb(), demo=False)
+    assert "'=HYPERLINK" in text
+    assert not any(line.startswith(("=", '"=')) for line in text.splitlines())
+
+
+def test_a_district_must_be_a_place(client, mail):
+    from app import geo
+
+    assert geo.checked_district("Maharashtra", "bhandara") == ("Maharashtra", "Bhandara")
+    assert geo.checked_district("Maharashtra", "Navapur Nagar") == ("Maharashtra", "Navapur Nagar")   # new, still a name
+    assert geo.checked_district(None, "ಬೀದರ್‌") is not None                                       # its own script
+    for bad in ('=HYPERLINK("http://x.test","B")', "+911234", "@cmd", "http://x.test", "-1"):
+        assert geo.checked_district("Maharashtra", bad) is None, bad
+    assert farmer_signup(client, mail, district='=HYPERLINK("http://x.test","B")').status_code == 422
+    assert farmer_signup(client, mail).status_code == 201
+    field = {"farmer_name": "R", "crop": "rice", "sowing_date": SOWN.isoformat(), "lat": 21.2, "lon": 79.7,
+             "area_acres": 1}
+    assert client.post("/api/farms", json=field | {"district": "=1+1"}).status_code == 422
+    assert client.post("/api/farms", json=field | {"district": "bhandara"}).json()["district"] == "Bhandara"
+
+
+def test_every_government_district_passes_as_a_place():
+    from app import geo
+
+    for state, v in geo.places().items():
+        for d in v["districts"]:
+            assert geo.checked_district(state, d["name"]) is not None, d["name"]
+            if d.get("local"):
+                assert geo.is_place_name(d["local"]), d["local"]

@@ -531,10 +531,41 @@ def _institute_name(tech: dict) -> str | None:
     return inst
 
 
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+"""What a spreadsheet reads as the start of a formula when a cell begins with it."""
+
+
+def _cell(value):
+    """One value as a CSV cell a spreadsheet shows and does not run.
+
+    Excel and LibreOffice evaluate a cell that starts with "=" (and "+", "-",
+    "@", a tab or a carriage return) as a formula, quoted or not. These files
+    carry text a farmer typed -- a field's district is free text -- and are
+    opened by a district supervisor and filed upward, so one sign-up could put
+    a live HYPERLINK, or a formula that reads the rest of the sheet out to a
+    web address, in front of the office. A leading apostrophe is the
+    spreadsheet's own "this is text" mark: the cell shows the same characters
+    and nothing runs. Numbers are left alone, so a count is still a count."""
+    if isinstance(value, str) and value.startswith(FORMULA_START):
+        return "'" + value
+    return value
+
+
+class _Sheet:
+    """csv.writer, with every cell passed through _cell. Both of the office's
+    files are written through this, so a new column cannot forget it."""
+
+    def __init__(self, buf: io.StringIO):
+        self._w = csv.writer(buf)
+
+    def writerow(self, row) -> None:
+        self._w.writerow([_cell(v) for v in row])
+
+
 def indent_csv(rows: list[dict]) -> str:
     """The same table as a file the office can attach to an indent."""
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = _Sheet(buf)
     w.writerow(["Problem", "Crop", "Farms", "Acres", "Districts", "High alerts",
                 "Input", "Institute", "Suggested quantity", "Order by"])
     for r in rows:
@@ -637,7 +668,7 @@ def performance(db: Session, *, demo: bool) -> list[dict]:
 def weekly_report(db: Session, kb: KB, *, demo: bool) -> str:
     """The week, as a file the office can attach to what it files upward."""
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = _Sheet(buf)
     since = date.today() - timedelta(days=7)
     farms = _farms_by_district(db, demo)
     w.writerow(["AnnRakshak — week to", date.today().isoformat()])

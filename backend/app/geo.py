@@ -91,6 +91,44 @@ def match_district(state: str | None, district: str | None) -> tuple[str | None,
     return state_hit, hit or (district or None)
 
 
+PLACE_PUNCTUATION = frozenset(" .-'()&\u200c\u200d")
+"""What a place name may hold besides letters and digits: "North 24 Parganas",
+"Sri Potti Sriramulu Nellore (Nellore)", and the zero-width joiners Kannada,
+Malayalam and Devanagari spellings use ("ಬೀದರ್\u200c")."""
+
+
+def is_place_name(name: str | None) -> bool:
+    """Whether a district typed by hand reads as the name of a place.
+
+    A typed district is allowed on purpose -- one created since the
+    Government's list was published is still a real place -- but it is free
+    text that ends up in an officer's weekly CSV and on every screen that names
+    the field, so it has to look like a name: it starts with a letter, in any
+    script, and holds only letters, their vowel signs, digits and the few marks
+    names use. That rules out a spreadsheet formula, a web address or a
+    sentence; every district on the Government's list passes, in English and
+    in its own script."""
+    name = (name or "").strip()
+    if not 2 <= len(name) <= PLACE_LIMITS["district"]:
+        return False
+    if not unicodedata.category(name[0]).startswith("L"):
+        return False
+    return all(unicodedata.category(ch)[0] in "LMN" or ch in PLACE_PUNCTUATION for ch in name)
+
+
+def checked_district(state: str | None, district: str | None) -> tuple[str | None, str | None] | None:
+    """match_district, or None when the district is neither on the Government's
+    list (backend/kb/india_districts.json) nor a plausible name for a place."""
+    state, district = match_district(state, district)
+    official = {_norm(d["name"]): (s, d["name"]) for s, v in places().items() for d in v["districts"]}
+    hit = official.get(_norm(district))
+    if hit is not None:
+        # The Government's spelling, and its state when none was given: a
+        # field added without a state still files under the right district.
+        return (state or hit[0]), (district if _norm(state) == _norm(hit[0]) else hit[1])
+    return (state, district) if is_place_name(district) else None
+
+
 def _cached(key: str, fetch) -> dict | list | None:
     hit = cache.get_json(key)
     if hit is not None:

@@ -160,6 +160,9 @@ MESSAGES = {
     },
     "pick_lists": {"en": "Please choose from the lists: {items}", "hi": "कृपया सूची में से चुनें: {items}",
                    "mr": "कृपया यादीतून निवडा: {items}"},
+    "bad_district": {"en": "Please choose your district from the list, or type its name in letters.",
+                     "hi": "कृपया सूची से अपना ज़िला चुनें, या उसका नाम अक्षरों में लिखें।",
+                     "mr": "कृपया यादीतून तुमचा जिल्हा निवडा, किंवा त्याचे नाव अक्षरांत लिहा."},
     "no_place": {"en": "We could not find that place. Allow location while you are in the field, or check the "
                        "district and village spelling.",
                  "hi": "यह जगह नहीं मिली। खेत में रहते हुए स्थान की अनुमति दें, या ज़िला और गाँव की वर्तनी जाँचें।",
@@ -579,7 +582,10 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
     bad = [f.crop for f in body.farms if f.crop not in kb.crops]
     if bad:
         raise HTTPException(422, _say("pick_lists", body.lang, items=", ".join(bad)))
-    state, district = geo.match_district(body.state, body.district)
+    place = geo.checked_district(body.state, body.district)
+    if place is None:
+        raise HTTPException(422, _say("bad_district", body.lang))
+    state, district = place
     lat, lon = body.lat, body.lon
     if lat is None or lon is None:  # location refused: look the place up instead
         at = geo.locate(state, district, body.village)
@@ -879,8 +885,10 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
         # follow through to them instead of changing one row nobody looks at.
         before = {f: getattr(p, f, None) for f in services.PLACE_FIELDS}
         if sent.get("district") or sent.get("state"):
-            state, district = geo.match_district(sent.get("state") or p.state,
-                                                 sent.get("district") or p.district)
+            place = geo.checked_district(sent.get("state") or p.state, sent.get("district") or p.district)
+            if place is None:
+                raise HTTPException(422, _say("bad_district", user.lang))
+            state, district = place
             p.state, p.district = state, district or p.district
         for f in ("taluka", "village"):
             if f in sent:
