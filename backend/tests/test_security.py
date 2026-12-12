@@ -713,3 +713,29 @@ def test_every_government_district_passes_as_a_place():
             assert geo.checked_district(state, d["name"]) is not None, d["name"]
             if d.get("local"):
                 assert geo.is_place_name(d["local"]), d["local"]
+
+
+# --------------------------------------------------------------------------
+# F169: an account's fields are bounded
+# --------------------------------------------------------------------------
+
+def test_an_account_holds_a_bounded_number_of_fields(client, mail, monkeypatch):
+    from app import cache
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(config, "MAX_FARMS_PER_ACCOUNT", 3)
+    assert farmer_signup(client, mail).status_code == 201           # one field
+    field = {"farmer_name": "R", "crop": "rice", "sowing_date": SOWN.isoformat(), "district": "Bhandara",
+             "lat": 21.2, "lon": 79.7, "area_acres": 1}
+    assert [client.post("/api/farms", json=field).status_code for _ in range(3)] == [201, 201, 409]
+
+
+def test_fields_added_in_a_day_are_bounded(client, mail, monkeypatch):
+    from app import cache
+
+    monkeypatch.setattr(cache, "_counts", {})
+    assert farmer_signup(client, mail).status_code == 201
+    field = {"farmer_name": "R", "crop": "rice", "sowing_date": SOWN.isoformat(), "district": "Bhandara",
+             "lat": 21.2, "lon": 79.7, "area_acres": 1}
+    codes = [client.post("/api/farms", json=field).status_code for _ in range(config.FARMS_ADDED_PER_DAY + 1)]
+    assert codes[-1] == 429 and set(codes[:-1]) == {201}

@@ -11,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import auth, cache, config, geo, llm, services, voice
@@ -241,6 +241,20 @@ def list_farms(request: Request, lang: Lang = "en", db: Session = Depends(get_db
     return [services.farm_view(kb, f, lang) | {"alert": flags.get(f.id)} for f in farms]
 
 
+def _room_for_another_field(db: Session, user) -> None:
+    """Refuse a field past the account's ceiling, or past a day's additions.
+
+    Each field is a weather lookup on every sweep of the watcher, and the test
+    email, summary, push and photo allowances are counted per field, so an
+    account that could add fields without end could multiply every one of
+    those by as many as it liked."""
+    held = db.scalar(select(func.count(Farm.id)).where(Farm.user_id == user.id)) or 0
+    if held >= config.MAX_FARMS_PER_ACCOUNT:
+        raise HTTPException(409, f"an account holds at most {config.MAX_FARMS_PER_ACCOUNT} fields; "
+                                 "remove one you no longer farm first")
+    limit(f"farm-add:user:{user.id}", config.FARMS_ADDED_PER_DAY, 86400)
+
+
 @router.post("/farms", status_code=201)
 def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """Another field for the signed-in farmer (the first comes with sign-up)."""
@@ -249,6 +263,8 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
         raise HTTPException(403, "only farmers add farms")
     if body.crop not in kb.crops:
         raise HTTPException(422, f"unsupported crop {body.crop}")
+    if user is not None:
+        _room_for_another_field(db, user)
     # The district is free text that reaches the office's CSVs and every screen
     # naming this field: the Government's spelling when it is one, else a name.
     place = geo.checked_district(None, body.district)

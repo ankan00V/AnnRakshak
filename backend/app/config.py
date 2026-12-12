@@ -257,6 +257,15 @@ MAX_RISK_ALERTS_PER_FARM_PER_DAY = 3
 """Weather/phenology alerts per farm per day. Spread and trap alerts bypass
 this: a confirmed neighbour or a trap over threshold is stronger evidence."""
 
+MAX_FARMS_PER_ACCOUNT = 20
+"""Fields one farmer's account may hold. Sign-up takes up to six; a family
+working twenty plots is a large holding. Every field is a weather lookup on
+each sweep, and the email, push and diagnosis allowances are counted per
+field, so an account with no ceiling could multiply all of them at will."""
+FARMS_ADDED_PER_DAY = 10
+"""Fields one account may add in a day, under the ceiling above: a farmer
+setting up a season adds a few; a script adds them all at once."""
+
 MAX_ADVISORIES_PER_OFFICER_PER_HOUR = 12
 """An advisory reaches every farm of a crop in a district. A dozen an hour is a
 busy outbreak; more than that is a mistake or a script."""
