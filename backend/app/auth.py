@@ -584,7 +584,15 @@ def _officer_farms(db: Session, user: User):
     scoping the case list and leaving the farm open would have been no scoping
     at all, since the farmer's name, village, photographs and history are on
     this side of it too. An unplaced case counts — nobody covers that district
-    yet, so it belongs to whoever can take it."""
+    yet, so it belongs to whoever can take it.
+
+    A supervisor opens the fields in the districts on their record, and the
+    field behind any case, because routing the whole queue is their job and a
+    case they may route is a case they may read (services.may_see_case). Not
+    every field in the state: most officers who sign up are taluka agriculture
+    officers or KVK scientists, the ranks that may be made supervisors, and the
+    farm list used to hand each of them every farmer's name, village and field
+    position in Maharashtra, case or no case."""
     from app.models import Case  # noqa: PLC0415  (models imports auth's siblings)
 
     profile = expert_profile(db, user)
@@ -592,7 +600,8 @@ def _officer_farms(db: Session, user: User):
         return None
     q = select(Farm.id).where(Farm.is_demo.is_(bool(user.is_demo)))
     if profile.supervisor:
-        return q
+        with_a_case = select(Problem.farm_id).join(Case, Case.problem_id == Problem.id)
+        return q.where(or_(Farm.district.in_(list(profile.districts or [])), Farm.id.in_(with_a_case)))
     on_desk = (select(Problem.farm_id).join(Case, Case.problem_id == Problem.id)
                .where(or_(Case.assigned_to == user.id, Case.assigned_to.is_(None))))
     return q.where(Farm.id.in_(on_desk))

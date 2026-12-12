@@ -639,3 +639,18 @@ def test_a_sensor_batch_is_bounded(client, mail):
     too_many = [day] * (farmer.MAX_SENSOR_READINGS + 1)
     assert client.post(f"/api/farms/{farm}/sensor", json=too_many).status_code == 422
     assert client.post(f"/api/farms/{farm}/sensor", json=[day]).status_code == 201
+
+
+# --------------------------------------------------------------------------
+# F01 (review): a supervisor's farm list is their districts, not the state
+# --------------------------------------------------------------------------
+
+def test_a_supervisor_lists_their_districts_and_their_queue_not_the_state(client, mail):
+    _expert(client, mail, verified=True, supervisor=True)         # covers Bhandara
+    home = _real_farm()
+    away = _real_farm("Far Away", district="Latur")
+    queued = _real_farm("Case In Latur", district="Latur", unplaced=True)
+    ids = {f["id"] for f in client.get("/api/farms").json()}
+    assert home in ids and queued in ids
+    assert away not in ids
+    assert client.get(f"/api/farms/{away}").status_code in (403, 404)
