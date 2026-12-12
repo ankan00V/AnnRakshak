@@ -763,10 +763,12 @@ def device_trust(body: DeviceIn, request: Request, response: Response, db: Sessi
         raise HTTPException(401, "sign in first")
     if me.role != "expert":
         raise HTTPException(403, "only an officer account can trust a device")
-    # Trust is granted by a code, never by trust: a session that began with one
-    # tap cannot extend itself, so a stolen cookie cannot be renewed forever.
+    # Trust is granted by a code, never by trust. Only a session that began
+    # with a one-time code may grant it — not one tap (a stolen cookie must not
+    # renew itself), not a demo, and not a session with no record of how it
+    # began (older than this check): those sign in with a code first.
     session = auth.session_of(request, db)
-    if session is not None and session.via == "device":
+    if session is None or session.via != "code":
         raise HTTPException(403, _say("device_needs_code", body.lang))
     if not devices.trust(db, me, body.device, request.headers.get("user-agent"), response):
         raise HTTPException(422, _say("device_unreadable", body.lang))

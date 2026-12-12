@@ -1648,3 +1648,20 @@ def test_withdrawing_an_officers_verification_ends_one_tap_sign_in(client, mail)
     _session_only(client)
     client.cookies.set("ar_dev", token, path="/api/auth")
     assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+
+
+def test_only_a_session_begun_with_a_code_may_trust_a_browser(client, mail):
+    """Fail closed: a demo session, or one with no record of how it began, is
+    refused as surely as a one-tap one."""
+    from app.models import UserSession
+
+    assert client.post("/api/auth/demo", json={"role": "expert"}).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+    client.post("/api/auth/logout")
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    with SessionLocal() as db:
+        for s in db.query(UserSession).filter(UserSession.revoked_at.is_(None)).all():
+            s.via = None   # a session from before the column existed
+        db.commit()
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
