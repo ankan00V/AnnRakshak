@@ -167,10 +167,16 @@ export const api = {
   checkIdentifiers: (body: { email?: string; phone?: string; lang: Lang }) =>
     req<{ free: boolean; field: string | null; message: string | null }>('/api/auth/check', json(body)),
   requestOtp: (body: { role: Role; purpose: 'signup' | 'login'; email?: string; phone?: string;
-    identifier?: string; lang: Lang; turnstile_token?: string | null }) =>
+    identifier?: string; lang: Lang; turnstile_token?: string | null; device?: string }) =>
     req<OtpSent>('/api/auth/otp', json(body)),
-  login: (challengeId: string, code: string, role: Role, lang: Lang) =>
-    req<Me>('/api/auth/login', json({ challenge_id: challengeId, code, role, lang })),
+  login: (challengeId: string, code: string, role: Role, lang: Lang, device?: string) =>
+    req<Me>('/api/auth/login', json({ challenge_id: challengeId, code, role, lang, device })),
+  /** An officer's second way in: a browser they trusted after signing in with a code. */
+  deviceCheck: (device: string) =>
+    req<{ available: boolean; name?: string | null; email?: string | null }>('/api/auth/device/check', json({ device })),
+  deviceLogin: (device: string, lang: Lang) => req<Me>('/api/auth/device/login', json({ device, lang })),
+  deviceTrust: (device: string, lang: Lang) =>
+    req<{ trusted: boolean; days: number }>('/api/auth/device/trust', json({ device, lang })),
   signupFarmer: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/farmer', json(body)),
   signupExpert: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/expert', json(body)),
   demoLogin: (role: Role) => req<Me>('/api/auth/demo', json({ role })),

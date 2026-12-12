@@ -95,6 +95,11 @@ L = {
     "level": {"en": "Level", "hi": "स्तर", "mr": "पातळी"},
     "issued": {"en": "Sent on", "hi": "कब भेजी", "mr": "कधी पाठवले"},
     "found": {"en": "What you found", "hi": "आपको क्या मिला", "mr": "तुम्हाला काय आढळले"},
+    "devices": {"en": "Browsers you signed in from", "hi": "जिन ब्राउज़रों से आपने साइन-इन किया",
+                "mr": "ज्या ब्राउझरवरून तुम्ही साइन-इन केले"},
+    "browser": {"en": "Browser", "hi": "ब्राउज़र", "mr": "ब्राउझर"},
+    "first_seen": {"en": "First", "hi": "पहली बार", "mr": "पहिल्यांदा"},
+    "last_seen": {"en": "Last", "hi": "आख़िरी बार", "mr": "शेवटचे"},
     "sprays": {"en": "Sprays you recorded", "hi": "आपने दर्ज किए छिड़काव",
                "mr": "तुम्ही नोंदवलेली फवारणी"},
     "product": {"en": "Product", "hi": "उत्पाद", "mr": "उत्पादन"},
@@ -371,6 +376,12 @@ def render(data: dict, lang: str = "en") -> bytes:
     if sprays:
         _table(pdf, [_t("product", lang), _t("at", lang)], [3, 1.4],
                [[str(x.get("product") or ""), _day(x.get("at"))] for x in sprays])
+
+    devs = data.get("devices") or []
+    if devs:  # officers only: farmers' browsers are never recorded
+        _heading(pdf, _t("devices", lang))
+        _table(pdf, [_t("browser", lang), _t("first_seen", lang), _t("last_seen", lang)], [2.4, 1.2, 1.2],
+               [[str(x.get("browser") or ""), _day(x.get("first_seen")), _day(x.get("last_seen"))] for x in devs])
 
     _heading(pdf, _t("emails", lang))
     emails = data.get("emails_we_sent") or []

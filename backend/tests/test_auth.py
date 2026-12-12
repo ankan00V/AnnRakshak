@@ -1413,3 +1413,117 @@ def test_only_the_device_that_asked_is_handed_the_code_again(client, mail, monke
     with TestClient(app, cookies={"ar_otp_hold": "guess"}) as forger:
         assert forger.post("/api/auth/otp", json=ask).status_code == 429
     assert client.post("/api/auth/otp", json=ask).json()["challenge_id"] == first.json()["challenge_id"]
+
+
+# --- an officer's browser: FingerprintJS, and one-tap sign-in on a trusted one ---
+
+DEVICE_A = "a" * 32
+DEVICE_B = "b" * 32
+
+
+def officer_login_on(c: TestClient, mail, device: str, identifier="dr.kale@kvk.org.in"):
+    r = c.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": identifier,
+                                      "device": device})
+    assert r.status_code == 200, r.text
+    return c.post("/api/auth/login", json={"challenge_id": r.json()["challenge_id"], "code": code_of(mail),
+                                           "role": "expert", "device": device})
+
+
+def test_an_officer_is_told_when_their_account_opens_on_a_new_browser(client, mail):
+    from app.models import KnownDevice
+
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200  # first browser: not news
+    assert not [m for m in mail if "New sign-in" in m["subject"]]
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200  # same browser again: not news
+    assert not [m for m in mail if "New sign-in" in m["subject"]]
+    assert officer_login_on(client, mail, DEVICE_B).status_code == 200  # a new one: an email
+    news = [m for m in mail if "New sign-in" in m["subject"]]
+    assert len(news) == 1 and news[0]["to"] == "dr.kale@kvk.org.in"
+    with SessionLocal() as db:
+        rows = db.query(KnownDevice).all()
+        assert len(rows) == 2 and all(r.device_hash not in (DEVICE_A, DEVICE_B) for r in rows)  # hashed, never raw
+
+
+def test_a_farmers_browser_is_never_recorded(client, mail):
+    from app.models import KnownDevice
+
+    assert farmer_signup(client, mail).status_code == 201
+    r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "ramesh@example.com",
+                                           "device": DEVICE_A})
+    client.post("/api/auth/login", json={"challenge_id": r.json()["challenge_id"], "code": code_of(mail),
+                                         "role": "farmer", "device": DEVICE_A})
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+    with SessionLocal() as db:
+        assert db.query(KnownDevice).count() == 0
+
+
+def test_a_trusted_browser_signs_an_officer_in_with_one_tap(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/check", json={"device": DEVICE_A}).json() == {"available": False}
+    r = client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    assert r.status_code == 200 and r.json()["days"] == 30
+    token = client.cookies.get("ar_dev")
+    assert token
+    # The session ends (it does, after 24 hours); the trust stays.
+    client.cookies.delete("annrakshak_session") if "annrakshak_session" in client.cookies else None
+    for name in list(client.cookies.keys()):
+        if name != "ar_dev":
+            client.cookies.delete(name)
+    chk = client.post("/api/auth/device/check", json={"device": DEVICE_A}).json()
+    assert chk["available"] is True and chk["email"] == "d•••@kvk.org.in"
+    r = client.post("/api/auth/device/login", json={"device": DEVICE_A})
+    assert r.status_code == 200 and r.json()["role"] == "expert"
+
+
+def test_one_tap_needs_both_the_cookie_and_the_same_browser(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    token = client.cookies.get("ar_dev")
+    # The cookie copied to a different browser: refused.
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_B}).status_code == 401
+    # The right fingerprint without the cookie (anyone can forge one): refused.
+    client.cookies.clear()
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+    # A made-up cookie: refused.
+    client.cookies.set("ar_dev", "not-the-token", path="/api/auth")
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+    # The real pair: allowed.
+    client.cookies.set("ar_dev", token, path="/api/auth")
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 200
+
+
+def test_signing_out_forgets_the_trusted_browser(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    token = client.cookies.get("ar_dev")
+    client.post("/api/auth/logout")
+    client.cookies.set("ar_dev", token, path="/api/auth")  # even if the browser kept the cookie
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+
+
+def test_trust_runs_out_after_thirty_days(client, mail, monkeypatch):
+    from app import auth as auth_mod
+
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    later = auth_mod.now() + timedelta(days=31)
+    monkeypatch.setattr(auth_mod, "now", lambda: later)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+
+
+def test_an_officers_data_export_lists_their_browsers_but_not_the_hash(client, mail):
+    from app import erasure
+    from app.models import KnownDevice, User
+
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    with SessionLocal() as db:
+        user = db.query(User).filter_by(email="dr.kale@kvk.org.in").one()
+        out = erasure.export_account(db, user)
+        h = db.query(KnownDevice).one().device_hash
+    assert len(out["devices"]) == 1 and h not in str(out)

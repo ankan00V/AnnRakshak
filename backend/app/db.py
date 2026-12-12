@@ -88,6 +88,8 @@ ADDED_COLUMNS = {
                        "declared_at": "DATETIME"},
     "sensor_reading": {"season_no": "INTEGER DEFAULT 1", "soil_ph": "FLOAT", "soil_moisture_pct": "FLOAT"},
     "otp_challenge": {"holder_hash": "VARCHAR(64)"},
+    # An officer's one-tap sign-in on a trusted browser (app.devices).
+    "known_device": {"trust_token_hash": "VARCHAR(64)", "trusted_until": "DATETIME"},
 }
 
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { ApiError, api } from '../api/client'
@@ -12,6 +12,7 @@ import { emailOk, phoneOk } from './helpers'
 import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, Select, Steps } from './parts'
 import { usePublishDraft } from './progress'
 import Turnstile from './Turnstile'
+import { deviceId } from './device'
 
 /** What an expert is asked, and why: it decides which cases reach them and
  *  whether their verdicts can be trusted. Their post and credentials (the
@@ -104,6 +105,12 @@ export default function SignupExpert() {
     window.scrollTo(0, 0)
   }
 
+  // The officer's browser (auth/device.ts): known from sign-up on, so a later
+  // sign-in from another one is reported, and trusted for one tap if asked.
+  const [device, setDevice] = useState<string | undefined>()
+  const [trust, setTrust] = useState(false)
+  useEffect(() => { void deviceId().then(setDevice) }, [])
+
   /** Ask for the code. Two sign-ups can still take the same number between the
    *  check above and this call, so if the server names a field, reopen the step
    *  that holds it with the complaint against the box, rather than reporting a
@@ -111,7 +118,7 @@ export default function SignupExpert() {
   const sendCode = async () => {
     try {
       return await api.requestOtp({ role: 'expert', purpose: 'signup', email: f.email.trim(), phone: f.phone,
-                                    lang, turnstile_token: human })
+                                    lang, turnstile_token: human, device })
     } catch (e) {
       const err = e as ApiError
       if (err.status === 409 && (err.field === 'email' || err.field === 'phone')) {
@@ -382,8 +389,9 @@ export default function SignupExpert() {
             blocked={!f.declaration}
             sendLabel={t('authSendCodeTo').replace('{to}', f.email.trim())}
             request={() => sendCode()}
-            verify={async (challenge_id, code) => signIn(await api.signupExpert({
-              challenge_id, code, name: f.name.trim(), phone: f.phone, lang,
+            verify={async (challenge_id, code) => {
+             const me = await api.signupExpert({
+              challenge_id, code, name: f.name.trim(), phone: f.phone, lang, device,
               designation: f.designation, department: f.department,
               organisation: f.organisation.trim(), employee_id: f.employeeId.trim(),
               joined_service_on: f.joinedService || null, posted_since: f.postedSince || null,
@@ -395,9 +403,22 @@ export default function SignupExpert() {
               reporting_contact: f.reportingContact.trim(), declaration: f.declaration,
               qualification: f.qualification, experience_years: Number(f.experience),
               districts: f.districts, crops: f.crops, specialities: f.specialities, languages: f.languages,
-            }))}
+             })
+             if (trust && device) await api.deviceTrust(device, lang).catch(() => undefined)
+             signIn(me)
+            }}
             submitLabel={t('authCreate')}
           />
+          {device && (
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl bg-[#fbf8f1] p-3 text-[14px] ring-1 ring-soil-dark/10">
+              <input type="checkbox" checked={trust} onChange={(e) => setTrust(e.target.checked)}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-[#1d4a2c]" />
+              <span>
+                <span className="font-semibold text-soil-dark">{t('authTrustDevice')}</span>
+                <span className="mt-0.5 block text-[13px] text-soil-dark/70">{t('authTrustHint')}</span>
+              </span>
+            </label>
+          )}
         </div>
       )}
 

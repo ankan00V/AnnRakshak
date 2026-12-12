@@ -204,6 +204,24 @@ class UserSession(Base):
     user_agent: Mapped[str | None] = mapped_column(String(200))
 
 
+class KnownDevice(Base):
+    """A browser an officer has signed in from, kept as a keyed hash of its
+    FingerprintJS visitor id (app.devices), never the id itself. A sign-in
+    from one the account has not used before emails the officer."""
+    __tablename__ = "known_device"
+    __table_args__ = (UniqueConstraint("user_id", "device_hash", name="uq_known_device"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), index=True)
+    device_hash: Mapped[str] = mapped_column(String(64))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime)
+    user_agent: Mapped[str | None] = mapped_column(String(200))
+    trust_token_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    """SHA-256 of the secret in the officer's "trust this device" cookie."""
+    trusted_until: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class Farm(Base):
     __tablename__ = "farm"
 
