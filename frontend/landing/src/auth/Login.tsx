@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Sprout, UserCheck } from 'lucide-react'
+import { MonitorSmartphone, Sprout, UserCheck } from 'lucide-react'
 import { api, ApiError } from '../api/client'
 import type { Role } from '../api/types'
 import { useFarmer } from '../farmer/FarmerContext'
@@ -9,6 +9,7 @@ import { useAuth } from './AuthContext'
 import { emailOk, phoneOk, smsCodes } from './helpers'
 import { CodePanel, Field, FormCard, Input, Primary } from './parts'
 import Turnstile from './Turnstile'
+import { deviceId } from './device'
 
 export function RoleSwitch({ role, onChange }: { role: Role; onChange: (r: Role) => void }) {
   const { t } = useFarmer()
@@ -40,6 +41,36 @@ export default function Login() {
   const [demoBusy, setDemoBusy] = useState<Role | null>(null)
   const [demoError, setDemoError] = useState<Error | null>(null)
   const options = useAsync(() => api.authOptions(lang), [lang])
+  // An officer has two ways in: a one-time code, always; or, on a browser
+  // they chose to trust after a code, one tap (backend/app/devices.py).
+  const [device, setDevice] = useState<string | undefined>()
+  const [onTap, setOnTap] = useState<{ available: boolean; name?: string | null; email?: string | null } | null>(null)
+  const [tapBusy, setTapBusy] = useState(false)
+  const [tapError, setTapError] = useState<string | null>(null)
+  const [trust, setTrust] = useState(false)
+  useEffect(() => {
+    if (role !== 'expert') return
+    let live = true
+    void deviceId().then((id) => {
+      if (!live || !id) return
+      setDevice(id)
+      api.deviceCheck(id).then((r) => live && setOnTap(r)).catch(() => live && setOnTap(null))
+    })
+    return () => { live = false }
+  }, [role])
+  const tapIn = async () => {
+    if (!device) return
+    setTapBusy(true)
+    setTapError(null)
+    try {
+      signIn(await api.deviceLogin(device, lang))
+    } catch (e) {
+      setTapError((e as ApiError).message)
+      setOnTap(null)
+    } finally {
+      setTapBusy(false)
+    }
+  }
 
   const byEmail = identifier.includes('@')
   const valid = byEmail ? emailOk(identifier) : phoneOk(identifier)
@@ -72,6 +103,19 @@ export default function Login() {
       <FormCard>
         <RoleSwitch role={role} onChange={setRole} />
 
+        {role === 'expert' && onTap?.available && !ready && (
+          <div className="mt-5 rounded-2xl bg-[#eef5ec] p-4 ring-1 ring-leaf-deep/20">
+            <button type="button" onClick={() => void tapIn()} disabled={tapBusy}
+              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] px-4 text-[15px] font-semibold text-cream disabled:opacity-60">
+              <MonitorSmartphone className="h-5 w-5" aria-hidden />
+              {tapBusy ? '…' : t('authDeviceSignIn')}
+            </button>
+            {onTap.email && <p className="mt-2 text-center text-[13px] text-soil-dark/75">{t('authDeviceAs').replace('{who}', onTap.email)}</p>}
+            <p className="mt-3 text-center text-[12px] font-medium uppercase tracking-wide text-soil-dark/50">{t('authDeviceOr')}</p>
+          </div>
+        )}
+        {tapError && <p role="alert" className="mt-3 text-[13px] text-ember">{tapError}</p>}
+
         {!ready ? (
           <form className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); if (valid) setReady(true) }}>
             <Field label={t('authIdentifier')}>
@@ -92,11 +136,27 @@ export default function Login() {
             <CodePanel
               sendLabel={t('authSendCode')}
               request={() => api.requestOtp({ role, purpose: 'login', identifier: identifier.trim(), lang,
-                                              turnstile_token: human })}
-              verify={async (id, code) => signIn(await api.login(id, code, role, lang))}
+                                              turnstile_token: human, device: role === 'expert' ? device : undefined })}
+              verify={async (id, code) => {
+                const me = await api.login(id, code, role, lang, role === 'expert' ? device : undefined)
+                // Trusting is a nicety on top of a sign-in that has already
+                // happened: if it fails, the officer is still in.
+                if (role === 'expert' && trust && device) await api.deviceTrust(device, lang).catch(() => undefined)
+                signIn(me)
+              }}
               submitLabel={t('authVerify')}
               note={note}
             />
+            {role === 'expert' && device && (
+              <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl bg-[#fbf8f1] p-3 text-[14px] ring-1 ring-soil-dark/10">
+                <input type="checkbox" checked={trust} onChange={(e) => setTrust(e.target.checked)}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-[#1d4a2c]" />
+                <span>
+                  <span className="font-semibold text-soil-dark">{t('authTrustDevice')}</span>
+                  <span className="mt-0.5 block text-[13px] text-soil-dark/70">{t('authTrustHint')}</span>
+                </span>
+              </label>
+            )}
           </div>
         )}
 

@@ -34,6 +34,8 @@ Both give a mobile number. Where the code goes follows who is signing in:
 
 from __future__ import annotations
 
+import logging
+
 import json
 from datetime import date
 from typing import Literal
@@ -43,13 +45,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import auth, config, erasure, geo, mailer, notify, report, services, sms, turnstile
+from app import auth, config, devices, erasure, geo, mailer, notify, report, services, sms, turnstile
 from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
 from app.limits import client_ip, limit
 from app.models import ExpertProfile, Farm, FarmerProfile, User
 
+log = logging.getLogger("annrakshak")
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 Role = Literal["farmer", "expert"]
@@ -88,6 +91,12 @@ MESSAGES = {
     "phone_taken": {"en": "This mobile number is already registered. Please log in.",
                     "hi": "यह मोबाइल नंबर पहले से पंजीकृत है। कृपया लॉग इन करें।",
                     "mr": "हा मोबाइल नंबर आधीच नोंदणीकृत आहे. कृपया लॉग इन करा."},
+    "device_unknown": {"en": "This device can no longer sign you in with one tap. Use a one-time code instead.",
+                       "hi": "यह डिवाइस अब एक टैप से साइन-इन नहीं कर सकता। कृपया एक बार का कोड इस्तेमाल करें।",
+                       "mr": "हे डिव्हाइस आता एका टॅपने साइन-इन करू शकत नाही. कृपया एकदाचा कोड वापरा."},
+    "device_unreadable": {"en": "This browser could not be recognised, so it cannot be trusted. You can keep signing in with a code.",
+                          "hi": "यह ब्राउज़र पहचाना नहीं जा सका, इसलिए इस पर भरोसा नहीं किया जा सकता। आप कोड से साइन-इन करते रहें।",
+                          "mr": "हा ब्राउझर ओळखता आला नाही, त्यामुळे त्यावर विश्वास ठेवता येत नाही. तुम्ही कोडने साइन-इन करत राहा."},
     "no_account": {"en": "No account with this mobile number or email yet. Please sign up.",
                    "hi": "इस मोबाइल नंबर या ईमेल से कोई खाता नहीं है। कृपया साइन अप करें।",
                    "mr": "या मोबाइल नंबर किंवा ईमेलने कोणतेही खाते नाही. कृपया साइन अप करा."},
@@ -281,6 +290,8 @@ class OtpIn(BaseModel):
     turnstile_token: str | None = Field(default=None, max_length=2048)
     """What the Cloudflare widget hands back. Checked here because this is the
     call that spends money and reaches a real inbox."""
+    device: str | None = Field(default=None, max_length=64)
+    """An officer's browser, as FingerprintJS names it (app.devices)."""
     lang: str = "en"
 
 
@@ -343,6 +354,11 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
 @router.post("/otp")
 def request_otp(body: OtpIn, request: Request, response: Response, db: Session = Depends(get_db)):
     limit(f"otp:ip:{client_ip(request)}", 20, 900)
+    # One browser asking for officer codes again and again is held back even
+    # when it changes network, which the per-address limit alone cannot see.
+    dev = devices.device_hash(body.device) if body.role == "expert" else None
+    if dev:
+        limit(f"otp:dev:{dev}", 10, 900)
     lang = body.lang if body.lang in LANGS else "en"
     # Both sign-up and login start here, so one check covers both screens.
     passed, why = turnstile.verify(body.turnstile_token, client_ip(request))
@@ -485,6 +501,8 @@ class ExpertSignup(BaseModel):
     crops: list[str] = Field(min_length=1)
     specialities: list[str] = Field(min_length=1)
     languages: list[str] = Field(min_length=1)
+    device: str | None = Field(default=None, max_length=64)
+    """The browser, as FingerprintJS names it (app.devices)."""
     declaration: bool
     """They put their name to it: the details are true, and farmers' data is
     handled under their office's rules."""
@@ -604,6 +622,11 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
     if bad:
         raise HTTPException(422, _say("pick_lists", lang, items=", ".join(bad[:5])))
     phone = _phone(body.phone, lang)
+    # Officer accounts can open farmers' cases: one browser making many of
+    # them in a day is held back whatever network it is on.
+    dev = devices.device_hash(body.device)
+    if dev:
+        limit(f"signup:expert:dev:{dev}", 3, 86400)
     ch = _verified(db, body, "signup", "expert")
     if ch.channel != "email":  # an officer's account is their checked work email; codes never go by SMS
         raise HTTPException(400, _say("other_code", lang))
@@ -644,7 +667,9 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
                          # without anybody around to appoint one.
                          supervisor=(config.EXPERT_AUTO_VERIFY
                                      and body.designation in SUPERVISOR_DESIGNATIONS)))
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    ua = request.headers.get("user-agent")
+    auth.start_session(db, user, response, ua)
+    devices.remember(db, user, body.device, ua)  # the first browser: known from now on
     db.commit()
     return _me(db, user)
 
@@ -657,6 +682,7 @@ class LoginIn(BaseModel):
     challenge_id: str
     code: str = Field(min_length=4, max_length=8)
     role: Role
+    device: str | None = Field(default=None, max_length=64)
     lang: str = "en"
 
 
@@ -668,9 +694,82 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     user = _by(db, User.phone if ch.channel == "sms" else User.email, ch.destination)
     if user is None or user.role != ch.role:
         raise HTTPException(404, _say("no_account", body.lang))
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    ua = request.headers.get("user-agent")
+    auth.start_session(db, user, response, ua)
+    new_device = user.role == "expert" and devices.remember(db, user, body.device, ua)
+    db.commit()
+    if new_device and user.email:
+        _tell_new_device(user, ua)
+    return _me(db, user)
+
+
+def _tell_new_device(user: User, user_agent: str | None) -> None:
+    """Email an officer whose account was opened from a browser it has not
+    used before. Sign-in has already happened: this is a warning, not a gate,
+    and a mail server that is down must not undo it."""
+    try:
+        lang = user.lang if user.lang in LANGS else "en"
+        when = auth.now().strftime("%d %b %Y, %H:%M")
+        subject, text, html = mailer.new_device_message(when, devices.describe(user_agent), lang)
+        mailer.send(user.email, subject, text, html)
+    except Exception:  # noqa: BLE001
+        log.exception("new-device email to user %s failed", user.id)
+
+
+class DeviceIn(BaseModel):
+    device: str | None = Field(default=None, max_length=64)
+    lang: str = "en"
+
+
+@router.post("/device/check")
+def device_check(body: DeviceIn, request: Request, db: Session = Depends(get_db)):
+    """Whether this browser may sign an officer in with one tap, and whose
+    account it is (masked), so the login screen can offer it."""
+    limit(f"device:check:ip:{client_ip(request)}", 30, 900)
+    hit = devices.trusted(db, request.cookies.get(devices.TRUST_COOKIE), body.device)
+    if hit is None:
+        return {"available": False}
+    user, _ = hit
+    return {"available": True, "name": user.name.split()[0] if user.name else None, "email": devices.masked(user.email)}
+
+
+@router.post("/device/login")
+def device_login(body: DeviceIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """An officer's one-tap sign-in on a browser they trusted after a code.
+    Refused unless the cookie's secret and this browser's fingerprint both
+    match; the one-time code is always there instead."""
+    limit(f"device:login:ip:{client_ip(request)}", 10, 900)
+    hit = devices.trusted(db, request.cookies.get(devices.TRUST_COOKIE), body.device)
+    if hit is None:
+        raise HTTPException(401, _say("device_unknown", body.lang))
+    user, row = hit
+    ua = request.headers.get("user-agent")
+    auth.start_session(db, user, response, ua)
+    row.last_seen_at = auth.now()
     db.commit()
     return _me(db, user)
+
+
+@router.post("/device/trust")
+def device_trust(body: DeviceIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """After signing in with a code: let this browser sign in with one tap
+    for the next 30 days. Officers only; farmers' sign-in stays as it is."""
+    me = auth.signed_in(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in first")
+    if me.role != "expert":
+        raise HTTPException(403, "only an officer account can trust a device")
+    if not devices.trust(db, me, body.device, request.headers.get("user-agent"), response):
+        raise HTTPException(422, _say("device_unreadable", body.lang))
+    db.commit()
+    return {"trusted": True, "days": devices.TRUST_DAYS}
+
+
+@router.post("/device/forget")
+def device_forget(request: Request, response: Response, db: Session = Depends(get_db)):
+    devices.forget(db, request.cookies.get(devices.TRUST_COOKIE), response)
+    db.commit()
+    return {"forgotten": True}
 
 
 class DemoIn(BaseModel):
@@ -972,5 +1071,8 @@ def erase_me(body: EraseIn, request: Request, response: Response, db: Session = 
 @router.post("/logout")
 def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     auth.end_session(db, request.cookies.get(auth.COOKIE), response)
+    # Signing out on a shared office computer must not leave a one-tap way
+    # back in: it forgets this browser's trust too.
+    devices.forget(db, request.cookies.get(devices.TRUST_COOKIE), response)
     db.commit()
     return {"signed_out": True}

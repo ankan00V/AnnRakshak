@@ -32,6 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import UPLOAD_DIR
+from app import devices
 from app.models import (
     Advisory,
     Alert,
@@ -52,6 +53,7 @@ from app.models import (
     SprayLog,
     TrapReading,
     User,
+    KnownDevice,
     UserSession,
 )
 
@@ -103,6 +105,13 @@ def export_account(db: Session, user: User) -> dict:
         "emails_we_sent": [{"kind": e.kind, "subject": e.subject,
                             "at": e.sent_at.isoformat() if e.sent_at else None}
                            for e in rows(EmailLog, EmailLog.farm_id.in_(farm_ids))],
+        # An officer's browsers, as the app recognises them (app.devices): the
+        # browser and dates, never the stored fingerprint hash.
+        "devices": [{"browser": devices.describe(d.user_agent),
+                     "first_seen": d.first_seen_at.isoformat() if d.first_seen_at else None,
+                     "last_seen": d.last_seen_at.isoformat() if d.last_seen_at else None,
+                     "trusted_for_one_tap_sign_in": bool(d.trusted_until)}
+                    for d in db.scalars(select(KnownDevice).where(KnownDevice.user_id == user.id)).all()],
         # Both ways: what we texted them, and what they texted back.
         "sms": [{"direction": m.direction, "kind": m.kind, "text": m.body, "status": m.status,
                  "at": m.at.isoformat() if m.at else None}
@@ -145,6 +154,7 @@ def erase_account(db: Session, user: User) -> dict:
         (FollowUp, FollowUp.problem_id.in_(problem_ids) if problem_ids else None),
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
+        (KnownDevice, KnownDevice.user_id == user.id),
         # A one-time code is keyed by where it was sent, not by who it was for.
         (OtpChallenge, OtpChallenge.destination.in_([x for x in (user.email, user.phone) if x])),
     ):
