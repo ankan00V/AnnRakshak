@@ -589,20 +589,38 @@ class OutcomeIn(BaseModel):
     note: str | None = Field(default=None, max_length=200)
 
 
+ANSWERED = ("found", "nothing_found")
+"""An alert's outcomes that are somebody's answer. "snoozed" is a farmer's
+"later", which an answer may replace."""
+
+
 @router.post("/alerts/{alert_id}/outcome")
-def record_inspection(alert_id: int, body: OutcomeIn, request: Request, db: Session = Depends(get_db)):
+def record_inspection(alert_id: int, body: OutcomeIn, request: Request,
+                      db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """A farmer rings the office, or a scout walks the block: the answer belongs
-    on the alert whether or not the farmer opened the app."""
+    on the alert whether or not the farmer opened the app.
+
+    It goes the farmer's own way (services.record_alert_outcome), so "found" on
+    a pest only an inspection can confirm opens the case an expert reviews,
+    exactly as the farmer's own tap would; written straight onto the alert, the
+    phone call ended in a number and no advice. Only an officer who may open
+    the field records on it -- the same rule as the farm's own page, not just
+    the demo line -- and an answer already given, the farmer's or a colleague's,
+    is not written over: a second answer that disagrees is a conversation, not
+    an overwrite."""
     alert = db.get(Alert, alert_id)
     me = _me(request, db)
     farm = db.get(Farm, alert.farm_id) if alert else None
-    if alert is None or farm is None or (me is not None and farm.is_demo != me.is_demo):
+    if alert is None or farm is None or not auth.can_open_farm(me, farm, db):
         raise HTTPException(404, "alert not found")
-    alert.outcome, alert.outcome_at = body.outcome, datetime.now()
+    if auth.is_shared_demo(farm):  # the seeded fields are read by every visitor, written by none
+        raise HTTPException(403, {"code": "demo_read_only"})
+    if alert.outcome in ANSWERED:
+        raise HTTPException(409, f"this alert was already answered: {alert.outcome.replace('_', ' ')}")
     office.record(db, actor=me, action="record_inspection", subject="alert", subject_id=alert.id,
                   detail={"outcome": body.outcome, "note": body.note, "farm_id": farm.id})
-    db.commit()
-    return {"id": alert.id, "outcome": alert.outcome}
+    out = services.record_alert_outcome(db, kb, alert, body.outcome, farm.lang or "en", note=body.note)
+    return {"id": alert.id, **out}
 
 
 @router.get("/trends")

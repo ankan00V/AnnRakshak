@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db import SessionLocal
 from app.main import app
@@ -879,6 +879,61 @@ def test_every_government_district_passes_as_a_place():
             assert geo.checked_district(state, d["name"]) is not None, d["name"]
             if d.get("local"):
                 assert geo.is_place_name(d["local"]), d["local"]
+
+
+# --------------------------------------------------------------------------
+# F111: a phoned-in answer goes the farmer's own way, on a field the officer may open
+# --------------------------------------------------------------------------
+
+def _alert_on(farm_id: int, target="rice_brown_spot", outcome=None) -> int:
+    from app.models import Alert
+
+    with SessionLocal() as db:
+        a = Alert(farm_id=farm_id, target=target, trigger="officer", level="high", reason={"en": "x"},
+                  tasks={"en": ["look"]}, issued_on=date.today(), outcome=outcome)
+        db.add(a)
+        db.commit()
+        return a.id
+
+
+def test_an_officer_records_only_on_a_field_they_may_open(client, mail):
+    _expert(client, mail, verified=True, supervisor=False)
+    stranger = _alert_on(_real_farm("Stranger", district="Latur"))
+    r = client.post(f"/api/officials/alerts/{stranger}/outcome", json={"outcome": "nothing_found"})
+    assert r.status_code in (403, 404)
+    from app.models import Alert
+
+    with SessionLocal() as db:
+        assert db.get(Alert, stranger).outcome is None
+
+
+def test_an_officer_does_not_overwrite_the_farmers_answer(client, mail):
+    from app.models import Alert
+
+    uid = _expert(client, mail, verified=True, supervisor=False)
+    alert = _alert_on(_real_farm(case_for=uid), outcome="nothing_found")
+    r = client.post(f"/api/officials/alerts/{alert}/outcome", json={"outcome": "found"})
+    assert r.status_code == 409
+    with SessionLocal() as db:
+        assert db.get(Alert, alert).outcome == "nothing_found"
+
+
+def test_a_phoned_in_find_opens_the_case_the_farmers_tap_would(client, mail):
+    from app.kb import get_kb
+    from app.models import Alert
+
+    kb = get_kb()
+    inspect_only = next(t for t, v in kb.targets.items()
+                        if v["crop"] == "rice" and not (v["tier"] == "diagnosable"
+                                                       and kb.crops["rice"]["photo_diagnosis"]))
+    uid = _expert(client, mail, verified=True, supervisor=False)
+    farm = _real_farm(case_for=uid)
+    alert = _alert_on(farm, target=inspect_only)
+    r = client.post(f"/api/officials/alerts/{alert}/outcome", json={"outcome": "found", "note": "rang the office"})
+    assert r.status_code == 200 and r.json()["outcome"] == "found" and r.json()["case"]
+    with SessionLocal() as db:
+        assert db.get(Alert, alert).outcome == "found"
+        assert db.scalar(select(func.count(Case.id)).join(Problem).where(Problem.farm_id == farm)) == 2
 
 
 # --------------------------------------------------------------------------
