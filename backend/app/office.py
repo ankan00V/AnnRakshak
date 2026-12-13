@@ -349,16 +349,29 @@ def pending_officers(db: Session, *, demo: bool) -> list[dict]:
 
 
 def record(db: Session, *, actor: User | None, action: str, subject: str | None = None,
-           subject_id: int | None = None, detail: dict | None = None) -> None:
+           subject_id: int | None = None, detail: dict | None = None,
+           demo: bool | None = None) -> None:
     """Write one line into the office's own record of who did what.
 
     Flushed with the change it describes, so an action and its audit line are
-    the same transaction: there is no state where one exists without the other."""
+    the same transaction: there is no state where one exists without the other.
+
+    The line goes on the actor's side of the demo line. When nobody signed in
+    did it (a script, a re-read after a model ships) there is no actor to read
+    that from, so the caller must say which side the thing it touched is on:
+    `demo`. Defaulting a system line to the real side is how the demo story's
+    made-up inspections once landed in every real supervisor's log."""
+    if actor is not None:
+        if demo is not None and demo != actor.is_demo:
+            raise ValueError("an action is recorded on its actor's side of the demo line")
+        demo = actor.is_demo
+    elif demo is None:
+        raise ValueError("a line with no actor must say whether it is on the demo line")
     db.add(OfficerAction(
         actor_id=actor.id if actor else None,
         actor_name=actor.name if actor else "system",
         action=action, subject=subject, subject_id=subject_id, detail=detail,
-        at=datetime.now(UTC), is_demo=bool(actor and actor.is_demo),
+        at=datetime.now(UTC), is_demo=bool(demo),
     ))
     db.flush()
 
@@ -421,7 +434,10 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
         profile.supervisor = False   # the badge goes, and the rank with it
     elif supervisor is not None:
         profile.supervisor = supervisor
-    record(db, actor=by, action="verify_officer" if verified else "unverify_officer",
+    # With no verifier (a script letting someone in) the line goes on the
+    # officer's own side: a demo officer's badge is the demo line's business.
+    record(db, actor=by, demo=None if by else subject.is_demo,
+           action="verify_officer" if verified else "unverify_officer",
            subject="officer", subject_id=user_id,
            detail={"name": subject.name if subject else None, "supervisor": profile.supervisor})
     db.commit()

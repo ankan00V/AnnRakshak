@@ -202,3 +202,18 @@ def test_every_change_is_written_into_the_offices_own_record(db, photo, monkeypa
     assert line.detail["was"] == "CROP_MISMATCH"          # the reason it carried, not the new one
     assert line.detail["now"] == "UNFAMILIAR_PHOTO"
     assert (line.detail["from_model"], line.detail["to_model"]) == (OLD, LIVE)
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_the_record_line_is_on_the_same_side_of_the_demo_line_as_the_case(db, photo, monkeypatch, demo):
+    """There is no signed-in actor to read the side from, so it is the farm's:
+    a re-read of a demo case must not show up in a real district's log."""
+    case = _case(db, reason="CROP_MISMATCH")
+    db.get(Farm, db.get(Problem, case.problem_id).farm_id).is_demo = demo
+    db.commit()
+    _decide_as(monkeypatch, "escalate", "UNFAMILIAR_PHOTO")
+
+    redecide.redecide(db, get_kb(), apply=True)
+
+    db.expire_all()
+    assert db.scalars(select(OfficerAction).where(OfficerAction.action == "redecide")).one().is_demo is demo

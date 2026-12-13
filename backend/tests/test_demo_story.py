@@ -89,6 +89,17 @@ def test_every_inspection_the_story_makes_up_says_so(story):
         assert notes[a.id]["simulated"] is True and notes[a.id]["note"] == demo_story.SIMULATED
 
 
+def test_the_made_up_inspections_stay_on_the_demo_lines_record(story):
+    """A simulated inspection in a real supervisor's 'who did what' log would be
+    made-up data on the real side; the demo officer's log is where it belongs."""
+    from app import office
+    lines = story.scalars(select(OfficerAction).where(OfficerAction.action == "record_inspection")).all()
+    assert lines and {a.is_demo for a in lines} == {True}
+    assert not [a for a in office.actions(story, demo=False) if a["action"] == "record_inspection"]
+    assert {a["subject_id"] for a in office.actions(story, demo=True, limit=500)
+            if a["action"] == "record_inspection"} == {a.subject_id for a in lines}
+
+
 def test_the_story_refuses_to_replay_the_stub(monkeypatch):
     monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": True, "model_version": "stub-0"})
     with pytest.raises(SystemExit):

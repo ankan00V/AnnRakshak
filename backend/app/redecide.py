@@ -166,7 +166,8 @@ def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = No
             problem.status, problem.resolved_at = "resolved", now
         elif action == REASON_UPDATED:
             case.reason = decision.reason
-        office.record(db, actor=None, action="redecide", subject="case", subject_id=case.id,
+        office.record(db, actor=None, demo=farm.is_demo, action="redecide", subject="case",
+                      subject_id=case.id,
                       detail={"was": was, "now": decision.reason, "outcome": decision.outcome,
                               "from_model": old.model_version, "to_model": topk.model_version,
                               "action": action})

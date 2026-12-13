@@ -134,7 +134,8 @@ def play_photo(db, kb, farm: Farm, path: str, truth: str, rng: random.Random, st
 def record_inspections(db, rng: random.Random, stats: Counter) -> None:
     """Most farmers ring the office rather than open the app, and a scout walks
     the worst blocks either way. The demo line has had no scouts, so these are
-    draws, and each says so in the office's record of who did what."""
+    draws, and each says so in the office's record of who did what -- on the
+    demo line's side of it, so no real supervisor's log ever shows one."""
     alerts = db.scalars(select(Alert).join(Farm, Farm.id == Alert.farm_id)
                         .where(Farm.is_demo.is_(True), Alert.outcome.is_(None)).order_by(Alert.id)).all()
     for a in alerts:
@@ -142,8 +143,9 @@ def record_inspections(db, rng: random.Random, stats: Counter) -> None:
             continue
         a.outcome = "found" if rng.random() < FOUND.get(a.level, 0.4) else "nothing_found"
         a.outcome_at = datetime.now()
-        office.record(db, actor=None, action="record_inspection", subject="alert", subject_id=a.id,
-                      detail={"outcome": a.outcome, "note": SIMULATED, "farm_id": a.farm_id, "simulated": True})
+        office.record(db, actor=None, demo=True, action="record_inspection", subject="alert",
+                      subject_id=a.id, detail={"outcome": a.outcome, "note": SIMULATED,
+                                               "farm_id": a.farm_id, "simulated": True})
         stats[f"inspected_{a.outcome} (simulated)"] += 1
     db.commit()
 
