@@ -256,7 +256,9 @@ def _recount_label_prior(bind) -> None:
     Bhandara moved what every real farmer there was diagnosed with. The
     counts are only ever a tally of Confirmation rows, so they can be put back
     exactly: each row becomes the number of real verdicts that agree with its
-    label, and the number that corrected the model away from it.
+    label, and the number that corrected the model away from it. A request
+    for a new photo corrects nothing: it says the photo could not be read
+    (services.NEW_PHOTO_VERDICT).
 
     Updates and deletes only, never inserts, so two workers booting together
     reach the same table instead of colliding on its key. A verdict whose field
@@ -274,7 +276,7 @@ def _recount_label_prior(bind) -> None:
             f"UPDATE label_prior SET "
             f"confirmed = (SELECT COUNT(*) {real} AND c.final_label = label_prior.target), "
             f"corrected = (SELECT COUNT(*) {real} AND c.model_label = label_prior.target "
-            f"             AND c.final_label <> c.model_label)"))
+            f"             AND c.final_label <> c.model_label AND c.final_label <> 'new_photo')"))
         conn.execute(text("DELETE FROM label_prior WHERE confirmed = 0 AND corrected = 0"))
 
 

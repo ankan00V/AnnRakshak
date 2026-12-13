@@ -470,6 +470,13 @@ def test_an_officer_can_ask_the_farmer_for_a_new_photo(client, monkeypatch):
     with SessionLocal() as db:
         # Nobody could tell from that photo: the model is neither right nor wrong.
         assert db.scalars(select(LabelPrior)).all() == []
+        # Nor does the prior learn it when it is counted again at boot.
+        db.add(LabelPrior(district="Bhandara", crop="rice", target=out["model_label"], confirmed=0, corrected=5))
+        db.commit()
+    from app.db import init_db
+    init_db()
+    with SessionLocal() as db:
+        assert db.scalars(select(LabelPrior)).all() == []
     summary = client.get("/api/officials/summary").json()["totals"]
     assert (summary["confirmed"], summary["corrected"], summary["field_accuracy"]) == (0, 0, None)
     rows = [p for p in client.get("/api/farms/1/home?lang=hi").json()["problems"] if p["target"] is None]
