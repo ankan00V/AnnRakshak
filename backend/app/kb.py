@@ -7,6 +7,7 @@ and nothing downstream would notice.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
@@ -448,6 +449,8 @@ def validate(kb: KB) -> list[str]:
                 errors.append(f"rule {tid}: {lang} tasks do not match en")
         if not (rule.get("weather") or rule.get("phenology") or rule.get("trap")):
             errors.append(f"rule {tid}: no trigger (weather, phenology or trap)")
+        for n in rule_numbers_unstated(rule):
+            errors.append(f"rule {tid}: {n} is in neither its source nor its basis")
 
     for inst_id, inst in kb.institutes.items():
         if not inst.get("name") or not (inst.get("phone") or inst.get("email")):
@@ -499,6 +502,19 @@ def validate(kb: KB) -> list[str]:
                 if tid not in kb.targets or kb.targets[tid]["crop"] != reg.get("crop"):
                     errors.append(f"registrations: {ing} lists {tid}, not a {reg.get('crop')} target")
     return errors
+
+
+RULE_NUMBERS = ("rh_min", "rh_max_cap", "t_min", "t_max", "rain_min", "rain_max", "rain_total_min")
+
+
+def rule_numbers_unstated(rule: dict) -> list[str]:
+    """The weather numbers a risk rule fires on that neither its source
+    sentence nor its basis states. Sheath blight's rule fired at 90% humidity
+    and 27 °C under a source that says 95% and 28–32 °C; an officer reading the
+    explanation saw thresholds the cited literature does not give."""
+    w = rule.get("weather") or {}
+    said = set(re.findall(r"\d+(?:\.\d+)?", f"{rule.get('source', '')} {rule.get('basis', '')}"))
+    return [f"{k} {w[k]}" for k in RULE_NUMBERS if k in w and f"{w[k]:g}" not in said]
 
 
 AGROMET_SEVERITIES = ("warning", "advice", "info")

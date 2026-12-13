@@ -1250,3 +1250,21 @@ def test_natural_farming_fungal_recipes_stay_off_diseases_the_protocol_cannot_re
         assert not preps & {"sonthastra", "khatti_lassi"}, target
     blast = next(h for h in advisory.compose(kb, "rice_blast", "en")["homemade"] if h["prep"] == "sonthastra")
     assert "not been tested on this disease" in blast["timing"]
+
+
+def test_a_risk_rule_states_the_numbers_it_fires_on():
+    """Sheath blight's rule fired at 90% humidity and 27 °C under a source
+    sentence that says 95% and 28–32 °C, and blast's tested a daily mean of
+    22–28 °C under a source about night temperatures of 20–26 °C. Every
+    number a weather rule fires on is now in its source or its basis, and the
+    basis says why it differs."""
+    from app.kb import rule_numbers_unstated
+
+    sheath = kb.rules["rice_sheath_blight"]["weather"]
+    assert (sheath["rh_min"], sheath["t_min"], sheath["t_max"]) == (95, 28, 32)
+    assert "night" in kb.rules["rice_blast"]["basis"]
+    for target, rule in kb.rules.items():
+        assert rule_numbers_unstated(rule) == [], target
+    bad = copy.deepcopy(kb)
+    bad.rules["rice_sheath_blight"]["weather"]["rh_min"] = 90
+    assert any("rh_min 90 is in neither" in e for e in validate(bad))

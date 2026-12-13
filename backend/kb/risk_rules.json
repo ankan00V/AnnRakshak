@@ -1,5 +1,5 @@
 {
- "_note": "Starting favourability rules from the plant-pathology literature, to be calibrated against confirmed field cases and Kisan Call Centre query peaks. A weather rule fires when the daily window has `days` consecutive favourable days: RH max >= rh_min, rh_max_cap not exceeded (if set), daily mean temperature inside [t_min, t_max], rain >= rain_min (if set) and rain <= rain_max (if set). Phenology rules read days after sowing. If both are present both must hold. Trap rules compare moths per trap per night against the economic threshold level (ETL) for `nights` consecutive nights. Every rule carries at least two inspection tasks — an alert without a task is noise.",
+ "_note": "Starting favourability rules from the plant-pathology literature, to be calibrated against confirmed field cases and Kisan Call Centre query peaks. A weather rule fires when the daily window has `days` consecutive favourable days: RH max >= rh_min, rh_max_cap not exceeded (if set), daily mean temperature inside [t_min, t_max], rain >= rain_min (if set) and rain <= rain_max (if set). Phenology rules read days after sowing. If both are present both must hold. Trap rules compare moths per trap per night against the economic threshold level (ETL) for `nights` consecutive nights. Every rule carries at least two inspection tasks — an alert without a task is noise. Where a rule's numbers are not all in its source sentence, 'basis' states them and says why: a night temperature read as a daily mean, or a source that names no number, so the value is a starting point to calibrate. kb.validate() refuses a rule whose numbers neither its source nor its basis states.",
  "rules": {
   "rice_blast": {
    "stages": [
@@ -14,6 +14,7 @@
     "days": 3
    },
    "source": "Leaf wetness with night temperatures of 20–26 °C and RH above 90% drives blast (IRRI; ICAR-IIRR).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 22–28 °C, for 3 days running. The source's 20–26 °C are night temperatures; the rule tests the day's mean, which in a kharif week runs a few degrees above the night, so the band is set 2 °C higher.",
    "tasks": {
     "en": [
      "Walk a diagonal line today and check the upper leaves of 10 plants for eye-shaped grey spots.",
@@ -71,6 +72,7 @@
     "days": 3
    },
    "source": "Wind-driven rain with warm (25–34 °C) humid weather spreads Xanthomonas through leaf wounds (IRRI).",
+   "basis": "Rule: humidity at least 80%, a daily mean of 25–34 °C, at least 5 mm of rain a day, for 3 days running. The 25–34 °C band is the source's. Humidity of 80% and 5 mm of rain a day stand for its \"wind-driven rain\" and \"humid weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Early tomorrow morning, check leaf tips on 10 plants for yellow wavy stripes and milky droplets.",
@@ -93,8 +95,8 @@
     "flowering"
    ],
    "weather": {
-    "rh_min": 90,
-    "t_min": 27,
+    "rh_min": 95,
+    "t_min": 28,
     "t_max": 32,
     "days": 4
    },
@@ -127,6 +129,7 @@
     "days": 3
    },
    "source": "Rain and RH above 90% around booting and flowering favour false smut infection (IRRI).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 25–30 °C, at least 2 mm of rain a day, for 3 days running. Humidity of 90% is the source's. The 25–30 °C band and 2 mm of rain a day: the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "If panicles have not emerged yet, ask your officer about a preventive spray this week.",
@@ -179,6 +182,7 @@
     "days": 5
    },
    "source": "Leaf folder builds up in warm humid weather in well-fertilised fields (ICAR-IIRR).",
+   "basis": "Rule: humidity at least 80%, a daily mean of 25–30 °C, for 5 days running. The source says only \"warm humid weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Count folded or white-streaked leaves on 10 hills; act only above 2 fresh ones per hill.",
@@ -238,6 +242,7 @@
     "das_max": 110
    },
    "source": "Planthoppers multiply in warm humid weather in dense, nitrogen-rich crops from mid-tillering (IRRI).",
+   "basis": "Rule: humidity at least 80%, a daily mean of 25–30 °C, for 5 days running. The source says only \"warm humid weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Tap the base of 10 hills over the water and count brown hoppers; act above about 10 per hill.",
@@ -266,6 +271,7 @@
     "days": 4
    },
    "source": "Turcicum blight favours moderate temperatures (18–27 °C) with heavy dew (CIMMYT; ICAR-IIMR).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 18–27 °C, for 4 days running. The 18–27 °C band is the source's. Humidity of 90% stands for its \"heavy dew\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check the lowest 3 leaves of 10 plants for long grey-green cigar-shaped lesions.",
@@ -295,6 +301,7 @@
     "days": 4
    },
    "source": "Maydis blight prefers warmer humid weather than turcicum (ICAR-IIMR).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 22–30 °C, for 4 days running. The source says only \"warmer humid weather than turcicum\": the band starts where turcicum's ends; the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check middle leaves of 10 plants for small tan boxes between the veins.",
@@ -322,6 +329,7 @@
     "days": 3
    },
    "source": "Common rust favours cool (16–23 °C), humid conditions (CIMMYT).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 16–23 °C, for 3 days running. The 16–23 °C band is the source's. Humidity of 90% stands for its \"humid conditions\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Rub spotted leaves on 10 plants — reddish-brown powder on your finger means rust.",
@@ -350,6 +358,7 @@
     "days": 3
    },
    "source": "BLSB spreads in hot, humid, rainy weather in dense stands (ICAR-IIMR).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 25–32 °C, at least 5 mm of rain a day, for 3 days running. The source says only \"hot, humid, rainy weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check the lowest leaf sheaths of 10 plants for banded brown patches near the soil.",
@@ -382,6 +391,7 @@
     "das_max": 30
    },
    "source": "Downy mildew infects young maize in cool, wet, humid spells (ICAR-IIMR).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 20–26 °C, at least 2 mm of rain a day, for 3 days running. The source says only \"cool, wet, humid spells\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Early morning, check 20 young plants for yellow stripes with white down underneath.",
@@ -523,6 +533,7 @@
     "days": 5
    },
    "source": "Whitefly builds up in hot spells with little rain; ETL 8–10 adults per leaf (ICAR-CICR).",
+   "basis": "Rule: humidity at least 60%, a daily mean of 28–34 °C, at most 2 mm of rain a day, for 5 days running. The source's numbers are the whitefly count on the leaf, not the weather; it gives none for the hot spell with little rain, so these are starting values, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Turn over one upper leaf on 20 plants and count whiteflies; act above 8–10 per leaf.",
@@ -550,6 +561,7 @@
     "days": 4
    },
    "source": "Jassids multiply in warm humid weather in early crop stages; ETL 2 nymphs per leaf (ICAR-CICR).",
+   "basis": "Rule: humidity at least 70%, a daily mean of 25–33 °C, for 4 days running. The source's number is the jassid count on the leaf, not the weather; it gives none for the warm humid weather, so these are starting values, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Count jassid nymphs under 3 leaves on 20 plants; act above 2 per leaf.",
@@ -583,6 +595,7 @@
     "das_max": 55
    },
    "source": "Whitefly-borne YMV spreads in dry warm spells in young soybean (ICAR-IISR).",
+   "basis": "Rule: humidity at least 70%, a daily mean of 25–32 °C, at most 2 mm of rain a day, for 4 days running. The source says only \"dry warm spells\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check 5 spots of 1 square metre for plants with yellow-green mosaic leaves; pull and bury them.",
@@ -636,6 +649,7 @@
     "days": 4
    },
    "source": "Spodoptera litura outbreaks follow warm humid spells in soybean (ICAR-IISR).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 25–30 °C, for 4 days running. The source says only \"warm humid spells\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Look for papery net-like leaves and pluck those with groups of young larvae underneath.",
@@ -665,6 +679,7 @@
     "days": 4
    },
    "source": "Soybean rust spreads in cool (18–26 °C), wet weather with long leaf wetness (ICAR-IISR).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 18–26 °C, at least 2 mm of rain a day, for 4 days running. The 18–26 °C band is the source's. Humidity of 90% and 2 mm of rain a day stand for its \"wet weather with long leaf wetness\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Turn over lower leaves of 10 plants and look for raised tan pustules.",
@@ -744,6 +759,7 @@
     "days": 4
    },
    "source": "Curvularia leaf spot favours hot, humid weather (ICAR-IIMR).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 24–32 °C, for 4 days running. The source says only \"hot, humid weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check middle leaves of 10 plants for many small round spots with a yellow ring.",
@@ -772,6 +788,7 @@
     "days": 5
    },
    "source": "Corn leaf aphid colonies build up in dry spells around tasseling (ICAR-IIMR).",
+   "basis": "Rule: humidity at least 50%, a daily mean of 22–30 °C, at most 1 mm of rain a day, for 5 days running. The source says only \"dry spells\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check tassels and upper whorls of 20 plants and count those with large aphid colonies.",
@@ -801,6 +818,7 @@
     "days": 3
    },
    "source": "Bacterial blight spreads with rain splash in warm (25–35 °C), humid weather (ICAR-CICR; TNAU).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 25–35 °C, for 3 days running. The 25–35 °C band is the source's. Humidity of 85% stands for its \"humid weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Look at 10 plants for angular water-soaked spots between the leaf veins.",
@@ -831,6 +849,7 @@
     "days": 5
    },
    "source": "Whitefly, which spreads leaf curl, multiplies in hot (28–38 °C), drier weather (ICAR-CICR).",
+   "basis": "Rule: humidity at least 40%, and at most 75%, a daily mean of 28–38 °C, for 5 days running. The 28–38 °C band is the source's. Humidity between 40% and 75% stands for its \"drier weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Turn over 5 leaves on 10 plants and count whitefly adults.",
@@ -861,6 +880,7 @@
     "days": 3
    },
    "source": "Fusarium wilt rises in warm, wet soils; a heavy rain after a dry spell also brings parawilt (ICAR-CICR).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 22–32 °C, at least 5 mm of rain a day, for 3 days running. The source says only \"warm, wet soils\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Walk the low, wet parts of the field and count wilting plants.",
@@ -890,6 +910,7 @@
     "days": 4
    },
    "source": "Alternaria leaf spot favours humid spells at 22–30 °C on older leaves (ICAR-CICR).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 22–30 °C, for 4 days running. The 22–30 °C band is the source's. Humidity of 85% stands for its \"humid spells\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check the 3 lowest leaves of 10 plants for brown spots with rings.",
@@ -918,6 +939,7 @@
     "days": 5
    },
    "source": "Cotton aphid builds up in mild, humid and cloudy spells in the early crop (ICAR-CICR; NIPHM).",
+   "basis": "Rule: humidity at least 70%, a daily mean of 20–30 °C, for 5 days running. The source says only \"mild, humid and cloudy spells\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Turn over the top 3 leaves of 20 plants and count plants with aphid clusters.",
@@ -946,6 +968,7 @@
     "days": 4
    },
    "source": "Frogeye leaf spot favours warm (25–30 °C), humid weather with long leaf wetness (ICAR-IISR).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 25–30 °C, for 4 days running. The 25–30 °C band is the source's. Humidity of 90% stands for its \"long leaf wetness\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check the top leaves of 10 plants for round grey spots with a purple border.",
@@ -974,6 +997,7 @@
     "days": 3
    },
    "source": "Septoria brown spot starts on lower leaves in wet, mild weather (20–28 °C) and climbs with rain splash (ICAR-IISR).",
+   "basis": "Rule: humidity at least 90%, a daily mean of 20–28 °C, for 3 days running. The 20–28 °C band is the source's. Humidity of 90% stands for its \"wet\" weather: the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check the lowest leaves of 10 plants for small dark-brown spots with yellowing.",
@@ -1002,6 +1026,7 @@
     "days": 4
    },
    "source": "Gray leaf spot needs long leaf wetness and high humidity at 22–30 °C (CIMMYT; ICAR-IIMR).",
+   "basis": "Rule: humidity at least 92%, a daily mean of 22–30 °C, for 4 days running. The 22–30 °C band is the source's. Humidity of 92% stands for its \"high humidity\" with long leaf wetness: the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check the lowest 4 leaves of 10 plants for narrow grey rectangular spots.",
@@ -1031,6 +1056,7 @@
     "days": 3
    },
    "source": "Ear rots follow warm, wet weather from silking to harvest, especially on insect-damaged cobs (ICAR-IIMR; CIMMYT).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 24–32 °C, at least 2 mm of rain a day, for 3 days running. The source says only \"warm, wet weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Peel back the husk on 10 cobs and look for mould at the tip.",
@@ -1058,6 +1084,7 @@
     "days": 3
    },
    "source": "Hispa builds up in the rainy season after heavy rain followed by dry spells, in humid, heavily fertilised fields (IRRI Rice Knowledge Bank).",
+   "basis": "Rule: humidity at least 80%, a daily mean of 22–30 °C, for 3 days running. The source says only \"humid\" weather after rain: the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Walk the bunds and check 10 hills for white scraped streaks along the leaf veins.",
@@ -1085,6 +1112,7 @@
     "days": 3
    },
    "source": "Bacterial leaf streak spreads in high temperature with high humidity, from maximum tillering to panicle initiation (IRRI Rice Knowledge Bank).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 25–32 °C, for 3 days running. The source says only \"high temperature with high humidity\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Hold 10 leaves against the light and look for thin see-through streaks between the veins.",
@@ -1112,6 +1140,7 @@
     "days": 3
    },
    "source": "Bacterial panicle blight follows hot days with warm nights at flowering and grain filling, and is carried on seed (Cogent Food & Agriculture 2024).",
+   "basis": "Rule: humidity at least 80%, a daily mean of 26–35 °C, for 3 days running. The source says only \"hot days with warm nights\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check 10 panicles that stayed upright: squeeze the grains and look for empty ones with light-brown bases.",
@@ -1138,6 +1167,7 @@
     "rain_total_min": 40
    },
    "source": "Downy mildew (crazy top) starts where water stands after heavy rain, in nurseries and field low spots (CABI compendium). Water, not a temperature band, is what it waits for: the rule asks for the rain over the humid run rather than a band the kharif nursery is inside anyway.",
+   "basis": "Rule: humidity at least 85%, at least 40 mm of rain over the run, for 3 days running. The source names no humidity or amount of rain: the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check the low, water-logged patches for thickened, twisted, pale leaves.",
@@ -1166,6 +1196,7 @@
     "days": 3
    },
    "source": "Corynespora needs long leaf wetness and warm, humid weather; it starts on the shaded lower canopy and works up (Crop Protection Network).",
+   "basis": "Rule: humidity at least 80%, a daily mean of 22–32 °C, for 3 days running. The source says only \"warm, humid weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Turn over the lower leaves of 10 plants and look for brown spots with rings inside them.",
@@ -1194,6 +1225,7 @@
     "days": 3
    },
    "source": "Cercospora kikuchii builds up in warm, humid weather from flowering onward and shows on the sun-exposed top canopy (ICAR-IISR; Crop Protection Network).",
+   "basis": "Rule: humidity at least 75%, a daily mean of 25–33 °C, for 3 days running. The source says only \"warm, humid weather\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Look down on the top canopy of 10 plants for a bronze-purple sheen rather than spots.",
@@ -1221,6 +1253,7 @@
     "days": 3
    },
    "source": "Peronospora manshurica needs cool, very humid nights and free water on the leaf; it fades once the weather turns hot and dry (ICAR-IISR).",
+   "basis": "Rule: humidity at least 85%, a daily mean of 20–28 °C, for 3 days running. The source says only \"cool, very humid nights\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Turn 10 leaves over early in the morning and look for grey-violet fuzz under the pale patches.",
@@ -1249,6 +1282,7 @@
     "days": 2
    },
    "source": "Pseudomonas savastanoi pv. glycinea spreads when cool, windy rain drives bacteria into young leaves; hot dry weather stops it (Crop Protection Network).",
+   "basis": "Rule: humidity at least 80%, a daily mean of 18–28 °C, at least 10 mm of rain a day, for 2 days running. The source says only \"cool, windy rain\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Check the youngest top leaves of 10 plants for angular water-soaked spots with a yellow halo.",
@@ -1303,6 +1337,7 @@
     "days": 3
    },
    "source": "Cotton reddens when cool nights slow uptake in a crop short of magnesium or nitrogen, and in waterlogged patches; it is a stress response, not an infection (ICAR-CICR).",
+   "basis": "Rule: humidity at least 50%, a daily mean of 12–24 °C, for 3 days running. The source says only \"cool nights\": the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
    "tasks": {
     "en": [
      "Look at the oldest leaves in the lowest-lying corner for whole-leaf red with green veins.",
