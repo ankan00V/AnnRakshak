@@ -143,6 +143,7 @@ def export_account(db: Session, user: User) -> dict:
         "exported_at": datetime.now().isoformat(),
         "account": {"name": user.name, "phone": user.phone, "email": user.email,
                     "email_not_yet_confirmed": user.pending_email,
+                    "pending_phone": user.pending_phone,
                     "role": user.role, "language": user.lang,
                     "joined": user.created_at.isoformat() if getattr(user, "created_at", None) else None},
         "profile": {"district": profile.district, "taluka": profile.taluka, "village": profile.village,
@@ -216,7 +217,8 @@ def erase_account(db: Session, user: User) -> dict:
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
         # A one-time code is keyed by where it was sent, not by who it was for.
-        (OtpChallenge, OtpChallenge.destination.in_([x for x in (user.email, user.phone) if x])),
+        (OtpChallenge, OtpChallenge.destination.in_([x for x in (user.email, user.phone, user.pending_email,
+                                                                    user.pending_phone) if x])),
     ):
         if where is None:
             continue

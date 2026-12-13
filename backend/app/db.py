@@ -77,7 +77,8 @@ ADDED_COLUMNS = {
     "season": {"season_no": "INTEGER DEFAULT 1"},
     # sms_pref has no default on purpose: null is "never asked", and what that
     # means depends on whether the farmer gave an email (notify.sms_pref_for).
-    "app_user": {"email_pref": "VARCHAR(10)", "sms_pref": "VARCHAR(10)", "pending_email": "VARCHAR(200)"},
+    "app_user": {"email_pref": "VARCHAR(10)", "sms_pref": "VARCHAR(10)", "pending_email": "VARCHAR(200)",
+                 "pending_phone": "VARCHAR(16)"},
     "farmer_profile": {"state": "VARCHAR(60)"},
     "expert_profile": {"supervisor": "BOOLEAN DEFAULT FALSE",
                        "department": "VARCHAR(30)", "office_address": "VARCHAR(240)",
@@ -106,6 +107,9 @@ ADDED_INDEXES = {
     # a scan of every diagnosis ever made, per image.
     "ix_farm_user_id": ("farm", "user_id"),
     "ix_diagnosis_image_path": ("diagnosis", "image_path"),
+    # app_user.pending_phone: a farmer whose code went by email signs in by
+    # typing the number, and the number is only here until it is proved.
+    "ix_app_user_pending_phone": ("app_user", "pending_phone"),
 }
 
 WIDENED_COLUMNS = {
@@ -179,6 +183,30 @@ def init_db(bind=None) -> None:
     _backfill_expert_ranks(eng)
     _dedupe_open_followups(eng)
     _recount_label_prior(eng)
+    _forget_unproved_contacts(eng)
+
+
+def _forget_unproved_contacts(bind) -> None:
+    """Take off every field the addresses nobody proved.
+
+    A field's email could be typed freely (PUT /farms/{id}/contact) and a
+    field's phone given in POST /farms, and both were then used: warnings
+    and summaries were mailed, SMS alerts sent, and texted replies read
+    against the number. Now a field only ever carries its owner's proved
+    email and phone. This clears what the old behaviour left behind — a
+    field whose address is not its owner's — so nothing more goes to it.
+    A field with no owner has nobody who proved anything.
+
+    Safe to repeat: once every field matches its owner, it matches nothing.
+    """
+    from sqlalchemy import text  # noqa: PLC0415
+
+    owner = "SELECT {col} FROM app_user u WHERE u.id = farm.user_id"
+    with bind.begin() as conn:
+        for col in ("email", "phone"):
+            conn.execute(text(
+                f"UPDATE farm SET {col} = NULL WHERE {col} IS NOT NULL AND NOT is_demo AND ("
+                f"  user_id IS NULL OR {col} <> COALESCE(({owner.format(col='u.' + col)}), ''))"))
 
 
 # Designation ids that were in use before the sign-up form fixed the vocabulary.

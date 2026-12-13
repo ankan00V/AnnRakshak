@@ -2,13 +2,14 @@ import { useState, type ReactNode } from 'react'
 import { Check, Loader2, Mail, MapPin, MessageSquareText, Phone, Sprout, Tractor, UserRound } from 'lucide-react'
 import { api } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
+import { EmailConfirm, PhoneConfirm } from '../components/ContactConfirm'
 import FieldManager from '../components/FieldManager'
 import { useFarmer } from '../FarmerContext'
 import { useAsync } from '../../lib/hooks'
 import { bcp47, LANGS } from '../../lib/i18n'
 import { ErrorBox } from '../../ui/kit'
 import { useProfileSave } from '../../ui/ProfileForm'
-import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
+import { FIELD, LABEL, PANEL, PRIMARY } from '../tokens'
 import { PanelHead, PhotoCurve } from '../ui'
 
 /** The farmer's own record: what the app knows about them, in one place, and
@@ -140,12 +141,13 @@ export default function Profile() {
           <section className={`${PANEL} p-5`}>
             <PanelHead icon={Phone} title={t('profileReach')} />
             <dl className="mt-4 space-y-2">
-              <Line icon={Phone} label={t('authMobile')} value={me?.phone} />
+              <Line icon={Phone} label={t('authMobile')} value={me?.phone ?? me?.pending_phone} />
               <Line icon={Mail} label={t('authEmail')} value={me?.email} />
               <Line icon={MapPin} label={t('district')}
                 value={[p?.district, p?.state].filter(Boolean).join(', ') || null} />
             </dl>
             {!me?.email && !me?.is_demo && <EmailConfirm key={me?.pending_email ?? ''} pending={me?.pending_email ?? null} />}
+            {me?.sms_available && !me.phone && me.pending_phone && !me.is_demo && <PhoneConfirm pending={me.pending_phone} />}
             <p className="mt-4 text-[13px] leading-relaxed text-soil-dark/70">{t('profileContactNote')}</p>
           </section>
 
@@ -168,78 +170,6 @@ export default function Profile() {
           </section>
         </aside>
       </div>
-    </div>
-  )
-}
-
-/** An email the farmer gave at an SMS sign-up, or none: proved by a code sent
- *  to it before anything else is ever sent there. */
-function EmailConfirm({ pending }: { pending: string | null }) {
-  const { t, lang } = useFarmer()
-  const { update } = useAuth()
-  const [email, setEmail] = useState(pending ?? '')
-  const [sent, setSent] = useState<{ id: string; to: string; digits: number } | null>(null)
-  const [code, setCode] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<Error | null>(null)
-
-  const send = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      // The address already waiting is sent as null: the server uses the one it holds.
-      const r = await api.addEmail(pending && email.trim() === pending ? null : email.trim(), lang)
-      setSent({ id: r.challenge_id, to: r.sent_to, digits: r.digits })
-      setCode('')
-    } catch (e) {
-      setError(e as Error)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const verify = async () => {
-    if (!sent) return
-    setBusy(true)
-    setError(null)
-    try {
-      update(await api.verifyEmail(sent.id, code.trim(), lang))
-    } catch (e) {
-      setError(e as Error)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="mt-4 space-y-3 rounded-[20px] bg-[#fbf0dc] p-4">
-      <p className="text-[16px] font-semibold text-[#7a4f12]">{pending ? t('emailConfirmTitle') : t('emailAddTitle')}</p>
-      <p className="text-[14px] text-soil-dark/80">
-        {pending ? t('emailConfirmBody').replace('{email}', pending) : t('emailAddBody')}
-      </p>
-      {!sent ? (
-        <>
-          <input type="email" inputMode="email" autoComplete="email" value={email} aria-label={t('emailLabel')}
-            placeholder={t('emailPlaceholder')} onChange={(e) => setEmail(e.target.value)} className={`${FIELD} mt-0 bg-white`} />
-          <button onClick={send} disabled={busy || !email.trim()} className={PRIMARY}>
-            {busy && <Loader2 className="h-5 w-5 animate-spin" />}
-            {t('emailSendCode')}
-          </button>
-        </>
-      ) : (
-        <>
-          <p className="text-[14px] text-soil-dark/85">{t('authCodeSent').replace('{to}', sent.to)}</p>
-          <input inputMode="numeric" autoComplete="one-time-code" maxLength={sent.digits} value={code}
-            aria-label={t('authEnterCode')} placeholder={t('authEnterCode')}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-            className={`${FIELD} mt-0 bg-white text-center text-[22px] tracking-[0.4em] tabular-nums`} />
-          <button onClick={verify} disabled={busy || code.length < sent.digits} className={PRIMARY}>
-            {busy && <Loader2 className="h-5 w-5 animate-spin" />}
-            {t('emailConfirmBtn')}
-          </button>
-          <button onClick={send} disabled={busy} className={`${SECONDARY} w-full`}>{t('authResend')}</button>
-        </>
-      )}
-      {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
     </div>
   )
 }

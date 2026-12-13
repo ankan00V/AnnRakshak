@@ -201,7 +201,10 @@ def samples(request: Request, crop: str | None = None, per_class: int = 1,
 
 class FarmIn(BaseModel):
     farmer_name: str = Field(min_length=1, max_length=120)
-    phone: str | None = None
+    # No phone. A field's phone is where its SMS alerts go and how a texted
+    # reply ("3", STOP) finds the field, so it is only ever the number the
+    # account has proved (User.phone) — never one typed here, which could be
+    # anybody's.
     lang: Lang = "en"
     crop: str
     variety: str | None = None
@@ -248,8 +251,8 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
     if body.crop not in kb.crops:
         raise HTTPException(422, f"unsupported crop {body.crop}")
     farm = Farm(**body.model_dump(), user_id=user.id if user else None)
-    if user is not None:  # the account's contact details reach this field's alerts too
-        farm.phone = farm.phone or user.phone
+    if user is not None:  # the account's proved contact details reach this field's alerts too
+        farm.phone = user.phone
         farm.email = user.email
         # Everything an officer sees is split on this flag — the queue, the
         # hotspots, the summary, the indent. A field added from the shared

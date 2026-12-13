@@ -127,7 +127,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
           <p className="font-semibold leading-tight">{me.name}</p>
           {org && <p className="mt-0.5 text-[13px] text-soil-dark/70 leading-snug">{org}</p>}
           {place && <p className="mt-0.5 text-[13px] text-soil-dark/70">{place}</p>}
-          <p className="mt-2 text-[13px] text-soil-dark/70 break-all">{[me.phone, me.email].filter(Boolean).join(' · ')}</p>
+          <p className="mt-2 text-[13px] text-soil-dark/70 break-all">{[me.phone ?? me.pending_phone, me.email].filter(Boolean).join(' · ')}</p>
           <div className="mt-2 flex gap-1.5 flex-wrap">
             {me.is_demo && <span className="px-2 py-0.5 rounded-full bg-ochre/15 text-[#8a5a17] text-[12px] font-medium">{demoLabel}</span>}
             {me.profile?.verified && (

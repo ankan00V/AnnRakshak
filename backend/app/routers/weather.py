@@ -342,9 +342,23 @@ class ContactIn(BaseModel):
     email_pref: str = "warnings"
 
 
+def _proved_email(db: Session, farm: Farm) -> str | None:
+    """The one address this field's mail may go to: its owner's, once proved.
+
+    A field's email is where its warnings and summaries go, with the crop, the
+    village and the disease in them. Typed freely here it was the one address
+    in the app nobody had to prove, so a typo, or someone else's address, had
+    a farmer's field reported to a stranger and the app sending mail on
+    anyone's say-so. The address is proved once, on the account (POST
+    /api/auth/me/email), and a field can only use that one."""
+    owner = db.get(User, farm.user_id) if farm.user_id else None
+    return owner.email if owner is not None else None
+
+
 def _contact(db: Session, farm: Farm) -> dict:
     phones = db.scalar(select(func.count(PushSubscription.id)).where(PushSubscription.farm_id == farm.id)) or 0
     return {"email": farm.email, "email_pref": farm.email_pref or "warnings", "phones": phones,
+            "account_email": _proved_email(db, farm),
             "email_delivery": "live" if EMAIL_BACKEND == "smtp" else "outbox"}
 
 
@@ -359,6 +373,12 @@ def put_contact(farm_id: int, body: ContactIn, request: Request, db: Session = D
     email = (body.email or "").strip() or None
     if email and not valid_address(email):
         raise HTTPException(422, "that does not look like an email address")
+    if email:
+        proved = _proved_email(db, farm)
+        if proved is None or email.lower() != proved.lower():
+            raise HTTPException(409, {"code": "email_unproved",
+                                      "message": "confirm this address on your account first"})
+        email = proved
     if body.email_pref not in EMAIL_PREFS:
         raise HTTPException(422, f"email_pref must be one of {EMAIL_PREFS}")
     if email != farm.email:

@@ -105,16 +105,20 @@ def test_farmer_signup_saves_profile_and_first_farm(client, mail):
     r = farmer_signup(client, mail)
     assert r.status_code == 201, r.text
     me = r.json()
-    assert me["role"] == "farmer" and me["phone"] == "+919876543210" and me["email"] == "ramesh@example.com"
+    assert me["role"] == "farmer" and me["email"] == "ramesh@example.com"
+    # The code went by email, not SMS: it proved the address, and the number
+    # typed beside it waits for a text of its own.
+    assert me["phone"] is None and me["pending_phone"] == "+919876543210"
     assert me["profile"]["village"] == "Mohadi" and len(me["farm_ids"]) == 1
     assert mail[-1]["to"] == "ramesh@example.com"  # the code went by email, not SMS
     with SessionLocal() as db:
-        user = db.scalar(select(User).where(User.phone == "+919876543210"))
+        user = db.scalar(select(User).where(User.pending_phone == "+919876543210"))
         prof = db.get(FarmerProfile, user.id)
         farm = db.scalar(select(Farm).where(Farm.user_id == user.id))
         assert prof.taluka == "Tumsar" and prof.total_land_acres == 4.5 and prof.consent_at is not None
         assert (farm.crop, farm.irrigation, farm.soil_ph, farm.area_acres) == ("rice", "canal", 6.8, 2.5)
         assert (farm.lat, farm.lon, farm.taluka) == (21.38, 79.73, "Tumsar")
+        assert farm.phone is None   # no SMS alerts to a number nobody has proved
     assert client.get("/api/auth/me").json()["id"] == me["id"]  # the session cookie works
 
 
@@ -197,6 +201,10 @@ def test_duplicate_signups_are_refused(client, mail):
     that owns it.
     """
     assert farmer_signup(client, mail).status_code == 201
+    with SessionLocal() as db:  # as if a text to it had come back
+        user = db.scalar(select(User).where(User.pending_phone == "+919876543210"))
+        user.phone, user.pending_phone = user.pending_phone, None
+        db.commit()
     r = client.post("/api/auth/otp", json={"role": "expert", "purpose": "signup", "email": "new@example.com",
                                            "phone": "9876543210"})
     assert r.status_code == 409
@@ -212,6 +220,10 @@ def test_duplicate_signups_are_refused(client, mail):
 def test_the_form_can_ask_whether_an_identifier_is_free(client, mail):
     """What /check is for: the same answer, on the step that collects them."""
     assert farmer_signup(client, mail).status_code == 201
+    with SessionLocal() as db:  # proved, as by a text that came back
+        user = db.scalar(select(User).where(User.pending_phone == "+919876543210"))
+        user.phone, user.pending_phone = user.pending_phone, None
+        db.commit()
     free = client.post("/api/auth/check", json={"email": "new@example.com", "phone": "9000000009"})
     assert free.status_code == 200 and free.json()["free"] is True and free.json()["field"] is None
     taken = client.post("/api/auth/check", json={"email": "new@example.com", "phone": "9876543210"})
@@ -220,6 +232,42 @@ def test_the_form_can_ask_whether_an_identifier_is_free(client, mail):
     assert "mobile" in taken.json()["message"]
     # A malformed identifier is still a malformed identifier.
     assert client.post("/api/auth/check", json={"email": "nope", "phone": "9000000009"}).status_code == 422
+
+
+def test_a_number_nobody_proved_blocks_nobody(client, mail):
+    """A sign-up whose code went by email proved the email, not the number.
+    Before, that number was the account's at once: anyone could type a
+    stranger's mobile, lock its owner out of signing up, and have /check tell
+    the world the number used AnnRakshak."""
+    assert farmer_signup(client, mail, email="impostor@example.com").status_code == 201
+    free = client.post("/api/auth/check", json={"email": "owner@example.com", "phone": "9876543210"})
+    assert free.json()["free"] is True
+    assert farmer_signup(client, mail, email="owner@example.com").status_code == 201
+    # Two accounts typed it, so the number says nothing about who is asking:
+    # each signs in with the email they did prove.
+    r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "9876543210"})
+    assert r.status_code == 409 and "email" in r.json()["detail"]
+    assert login(client, mail, "owner@example.com").status_code == 200
+
+
+def test_a_farmer_signs_in_with_the_number_they_typed_and_the_code_goes_to_their_email(client, mail):
+    assert farmer_signup(client, mail).status_code == 201
+    client.post("/api/auth/logout")
+    r = login(client, mail, "9876543210")
+    assert r.status_code == 200 and r.json()["pending_phone"] == "+919876543210"
+    assert mail[-1]["to"] == "ramesh@example.com"
+
+
+def test_a_field_added_later_takes_no_typed_number(client, mail):
+    """A field's phone is where its SMS alerts go and how a texted STOP or "3"
+    finds it: a number typed into the form could be anybody's."""
+    assert farmer_signup(client, mail).status_code == 201
+    r = client.post("/api/farms", json={"farmer_name": "Ramesh", "phone": "9000000042", "crop": "maize",
+                                        "sowing_date": SOWN, "district": "Bhandara", "lat": 21.38, "lon": 79.73,
+                                        "area_acres": 1})
+    assert r.status_code == 201, r.text
+    with SessionLocal() as db:
+        assert db.get(Farm, r.json()["id"]).phone is None
 
 
 def test_signup_validates_the_answers(client, mail):
@@ -803,7 +851,7 @@ def test_a_farmer_can_take_their_data_and_have_it_erased(client, mail):
     from app.models import User as _User
     with SessionLocal() as db:
         data = erasure.export_account(db, db.get(_User, me["id"]))
-    assert data["account"]["phone"] == "+919876543210"
+    assert data["account"]["pending_phone"] == "+919876543210"
     assert data["farms"][0]["crop"] == "rice" and data["profile"]["village"] == "Mohadi"
     assert data["photographs"] and data["photographs"][0]["file"] == photo
 
@@ -835,7 +883,7 @@ def test_a_farmer_can_take_their_data_and_have_it_erased(client, mail):
     assert client.get("/api/auth/me").status_code == 401        # the session went with them
 
     with SessionLocal() as db:
-        assert db.scalar(select(User).where(User.phone == "+919876543210")) is None
+        assert db.scalar(select(User).where(User.pending_phone == "+919876543210")) is None
         farm = db.get(Farm, farm_id)
         assert farm is not None                                  # the district keeps its record
         assert farm.farmer_name == "(erased)" and farm.user_id is None
@@ -1467,3 +1515,29 @@ def test_only_the_device_that_asked_is_handed_the_code_again(client, mail, monke
     with TestClient(app, cookies={"ar_otp_hold": "guess"}) as forger:
         assert forger.post("/api/auth/otp", json=ask).status_code == 429
     assert client.post("/api/auth/otp", json=ask).json()["challenge_id"] == first.json()["challenge_id"]
+
+
+def test_addresses_nobody_proved_are_taken_off_the_fields_they_were_typed_on(client, mail):
+    """What the old free-text contact boxes left behind: a field mailing an
+    address, or texting a number, that its owner never proved."""
+    from app.db import _forget_unproved_contacts
+    with SessionLocal() as db:
+        owner = User(role="farmer", name="Asha", phone="+919800000001", email="asha@example.com")
+        db.add(owner)
+        db.flush()
+        kept = Farm(user_id=owner.id, farmer_name="Asha", phone=owner.phone, email=owner.email, crop="rice",
+                    sowing_date=date.today(), district="Bhandara", lat=21.1, lon=79.6)
+        typed = Farm(user_id=owner.id, farmer_name="Asha", phone="+919811111111", email="stranger@example.com",
+                     crop="maize", sowing_date=date.today(), district="Bhandara", lat=21.1, lon=79.6)
+        nobody = Farm(farmer_name="Walk-in", phone="+919822222222", email="w@example.com", crop="rice",
+                      sowing_date=date.today(), district="Bhandara", lat=21.1, lon=79.6)
+        db.add_all([kept, typed, nobody])
+        db.commit()
+        ids = kept.id, typed.id, nobody.id
+    _forget_unproved_contacts(engine)
+    _forget_unproved_contacts(engine)   # and again: it changes nothing the second time
+    with SessionLocal() as db:
+        kept, typed, nobody = (db.get(Farm, i) for i in ids)
+        assert (kept.phone, kept.email) == ("+919800000001", "asha@example.com")
+        assert (typed.phone, typed.email) == (None, None)
+        assert (nobody.phone, nobody.email) == (None, None)

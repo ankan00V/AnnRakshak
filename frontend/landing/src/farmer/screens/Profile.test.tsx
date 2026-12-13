@@ -16,6 +16,8 @@ let me: Me
 const saveProfile = vi.fn()
 const addEmail = vi.fn()
 const verifyEmail = vi.fn()
+const addPhone = vi.fn()
+const verifyPhone = vi.fn()
 
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
@@ -29,6 +31,8 @@ vi.mock('../../api/client', async (orig) => {
       saveProfile: (...a: unknown[]) => saveProfile(...a),
       addEmail: (...a: unknown[]) => addEmail(...a),
       verifyEmail: (...a: unknown[]) => verifyEmail(...a),
+      addPhone: (...a: unknown[]) => addPhone(...a),
+      verifyPhone: (...a: unknown[]) => verifyPhone(...a),
     },
   }
 })
@@ -51,6 +55,8 @@ beforeEach(() => {
   saveProfile.mockReset()
   addEmail.mockReset()
   verifyEmail.mockReset()
+  addPhone.mockReset()
+  verifyPhone.mockReset()
   clearCache()
 })
 
@@ -87,5 +93,22 @@ describe('the farmer profile', () => {
     // Confirmed: the card goes, and the address is shown as the account's.
     expect(await screen.findByText('asha@example.com')).toBeInTheDocument()
     expect(screen.queryByText(t('emailConfirmTitle'))).not.toBeInTheDocument()
+  })
+
+  it('confirms a number typed at an email sign-up with a text sent to it', async () => {
+    me = farmer({ phone: null, pending_phone: '+919876543210', email: 'asha@example.com' })
+    addPhone.mockResolvedValue({ challenge_id: 'p1', channel: 'sms', sent_to: '+91 ••••••3210', expires_in: 300, resend_in: 30, digits: 6 })
+    verifyPhone.mockResolvedValue(farmer({ phone: '+919876543210', pending_phone: null, email: 'asha@example.com' }))
+    open()
+    // Shown as the account's number, with no SMS switch until it is proved.
+    expect(await screen.findByText(t('phoneConfirmTitle'))).toBeInTheDocument()
+    expect(screen.queryByText(t('smsTitle'))).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t('emailSendCode') }))
+    expect(addPhone).toHaveBeenCalledWith('en')
+    await userEvent.type(await screen.findByLabelText(t('authEnterCode')), '654321')
+    await userEvent.click(screen.getByRole('button', { name: t('phoneConfirmBtn') }))
+    expect(verifyPhone).toHaveBeenCalledWith('p1', '654321', 'en')
+    expect(await screen.findByText(t('smsTitle'))).toBeInTheDocument()
+    expect(screen.queryByText(t('phoneConfirmTitle'))).not.toBeInTheDocument()
   })
 })

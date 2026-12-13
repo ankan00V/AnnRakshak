@@ -157,6 +157,11 @@ export const api = {
     req<OtpSent>('/api/auth/me/email', json({ email, lang })),
   verifyEmail: (challenge_id: string, code: string, lang: Lang) =>
     req<Me>('/api/auth/me/email/verify', json({ challenge_id, code, lang })),
+  /** Text a code to the number waiting on the account (one typed at a sign-up
+   *  whose code went by email); it is the account's once the code comes back. */
+  addPhone: (lang: Lang) => req<OtpSent>('/api/auth/me/phone', json({ lang })),
+  verifyPhone: (challenge_id: string, code: string, lang: Lang) =>
+    req<Me>('/api/auth/me/phone/verify', json({ challenge_id, code, lang })),
   places: () => req<{ states: StatePlaces[] }>('/api/geo/places'),
   whereAmI: (lat: number, lon: number) =>
     req<{ state: string | null; district: string | null; village: string | null }>(

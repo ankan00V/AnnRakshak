@@ -1011,6 +1011,8 @@ export type EmailPref = 'warnings' | 'all' | 'digest' | 'off'
 export interface Contact {
   email: string | null
   email_pref: EmailPref
+  /** The address the account proved: the only one this field's mail may go to. */
+  account_email: string | null
   phones: number
   email_delivery: 'live' | 'outbox'
 }
@@ -1050,6 +1052,9 @@ export interface Me {
   /** An address typed at an SMS sign-up and not yet confirmed: nothing is
    *  sent to it until a code sent there comes back. */
   pending_email?: string | null
+  /** A number typed at a sign-up whose code went by email, not yet proved by a
+   *  text: no SMS goes to it, and it blocks nobody else's sign-up. */
+  pending_phone?: string | null
   /** Farmers only: alerts by SMS, and whether this server can send any. */
   sms_pref?: 'warnings' | 'off'
   sms_available?: boolean
