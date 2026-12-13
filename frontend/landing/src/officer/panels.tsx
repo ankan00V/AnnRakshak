@@ -6,15 +6,13 @@ import { api } from '../api/client'
 import type { KccPanel as KccData, ModelCard, OutlookRow, PesticideBaseline, Summary } from '../api/types'
 import { useAsync } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
+import { many, rereadSaid } from './words'
 import { Link } from 'react-router-dom'
 import { Bone, BoneLines, Card, ErrorBox, Loading, Pill } from '../ui/kit'
 
 export const pct = (n: number | null | undefined, d = 0) => (n == null ? '—' : `${(n * 100).toFixed(d)}%`)
 
-/** "1 farm", "2 farms". The console counts farms, cases and officers all over,
- *  and a district screen that says "1 farms" reads as unfinished to the person
- *  whose district it is. */
-export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`
+export { many }
 
 /** "rice_brown_planthopper" under crop "rice" → "Brown planthopper". The id
  *  already names the crop, and repeating it is what pushed these names past
@@ -81,12 +79,7 @@ export function OfficerLoadPanel() {
     setSaid(null)
     try {
       const r = await api.rereadCases()
-      const sure = r.actions.now_confident ?? 0
-      const notCrop = r.actions.retake_suggested ?? 0
-      setSaid(r.reread === 0
-        ? 'Every open case was read by the model now deployed.'
-        : `${many(r.reread, 'case')} read again. ${sure} the model is now sure of — first in the queue, for one-press confirms`
-          + (notCrop ? `; ${notCrop} not a crop photo` : '') + '. Nothing was closed and no farmer was told anything.')
+      setSaid(rereadSaid(r))
       w.reload()
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'Could not re-read the cases just now.')
