@@ -400,9 +400,10 @@ def officer_workload(request: Request, db: Session = Depends(get_db)):
 def route_cases(request: Request, db: Session = Depends(get_db)):
     """Give every unplaced open case to whichever officer is freest."""
     me = auth.current_user(request, db)
-    out = services.route_unassigned(db, demo=bool(me and me.is_demo))
+    demo = bool(me and me.is_demo)
+    out = services.route_unassigned(db, demo=demo)
     if out["assigned"]:
-        office.record(db, actor=me, action="route_backlog", subject="cases",
+        office.record(db, actor=me, demo=demo, action="route_backlog", subject="cases",
                       detail={"assigned": out["assigned"]})
         db.commit()
     return out
@@ -594,7 +595,8 @@ def record_inspection(alert_id: int, body: OutcomeIn, request: Request, db: Sess
     if alert is None or farm is None or (me is not None and farm.is_demo != me.is_demo):
         raise HTTPException(404, "alert not found")
     alert.outcome, alert.outcome_at = body.outcome, datetime.now()
-    office.record(db, actor=me, action="record_inspection", subject="alert", subject_id=alert.id,
+    office.record(db, actor=me, demo=farm.is_demo, action="record_inspection", subject="alert",
+                  subject_id=alert.id,
                   detail={"outcome": body.outcome, "note": body.note, "farm_id": farm.id})
     db.commit()
     return {"id": alert.id, "outcome": alert.outcome}

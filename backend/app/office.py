@@ -348,6 +348,12 @@ def pending_officers(db: Session, *, demo: bool) -> list[dict]:
     } for u, p in rows]
 
 
+def case_is_demo(db: Session, case: Case) -> bool:
+    """Which side of the demo line a case is on: its farm's."""
+    return bool(db.scalar(select(Farm.is_demo).join(Problem, Problem.farm_id == Farm.id)
+                          .where(Problem.id == case.problem_id)))
+
+
 def record(db: Session, *, actor: User | None, action: str, subject: str | None = None,
            subject_id: int | None = None, detail: dict | None = None,
            demo: bool | None = None) -> None:
