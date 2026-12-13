@@ -7,6 +7,7 @@ import { Card, Pill } from '../../ui/kit'
 import { Field, Fixed, ProfileCard, SaveBar, input, useProfileSave } from '../../ui/ProfileForm'
 import { MAIN, SIDE, SPLIT } from '../../ui/layout'
 import { PageHead } from '../panels'
+import DevicesCard from '../DevicesCard'
 
 /** The officer's own record.
  *
@@ -146,6 +147,7 @@ export default function Profile() {
               <Fixed label="Sign-in email" value={me?.email} />
             </div>
           </Card>
+          <DevicesCard />
         </aside>
       </div>
     </>
