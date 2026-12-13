@@ -48,11 +48,14 @@ export default function Login() {
   const [tapBusy, setTapBusy] = useState(false)
   const [tapError, setTapError] = useState<string | null>(null)
   const [trust, setTrust] = useState(false)
+  const [deviceState, setDeviceState] = useState<'pending' | 'ready' | 'none'>('pending')
   useEffect(() => {
     if (role !== 'expert') return
     let live = true
     void deviceId().then((id) => {
-      if (!live || !id) return
+      if (!live) return
+      setDeviceState(id ? 'ready' : 'none')
+      if (!id) return
       setDevice(id)
       api.deviceCheck(id).then((r) => live && setOnTap(r)).catch(() => live && setOnTap(null))
     })
@@ -103,15 +106,35 @@ export default function Login() {
       <FormCard>
         <RoleSwitch role={role} onChange={setRole} />
 
-        {role === 'expert' && onTap?.available && !ready && (
-          <div className="mt-5 rounded-2xl bg-[#eef5ec] p-4 ring-1 ring-leaf-deep/20">
-            <button type="button" onClick={() => void tapIn()} disabled={tapBusy}
-              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] px-4 text-[15px] font-semibold text-cream disabled:opacity-60">
-              <MonitorSmartphone className="h-5 w-5" aria-hidden />
-              {tapBusy ? '…' : t('authDeviceSignIn')}
-            </button>
-            {onTap.email && <p className="mt-2 text-center text-[13px] text-soil-dark/75">{t('authDeviceAs').replace('{who}', onTap.email)}</p>}
-            <p className="mt-3 text-center text-[12px] font-medium uppercase tracking-wide text-soil-dark/50">{t('authDeviceOr')}</p>
+        {/* An officer's two ways in, both in sight from the first screen: this
+            device (one tap, once trusted) and a one-time code below. */}
+        {role === 'expert' && !ready && (
+          <div className="mt-5">
+            {onTap?.available ? (
+              <div className="rounded-2xl bg-[#eef5ec] p-4 ring-1 ring-leaf-deep/20">
+                <button type="button" onClick={() => void tapIn()} disabled={tapBusy}
+                  className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] px-4 text-[15px] font-semibold text-cream disabled:opacity-60">
+                  <MonitorSmartphone className="h-5 w-5" aria-hidden />
+                  {tapBusy ? '…' : t('authDeviceSignIn')}
+                </button>
+                {onTap.email && <p className="mt-2 text-center text-[13px] text-soil-dark/75">{t('authDeviceAs').replace('{who}', onTap.email)}</p>}
+              </div>
+            ) : (
+              <div className="flex items-start gap-3 rounded-2xl bg-[#f6f1e6] p-4 ring-1 ring-soil-dark/10">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-leaf-deep ring-1 ring-soil-dark/10">
+                  <MonitorSmartphone className="h-5 w-5" aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-semibold text-soil-dark">{t('authDeviceSignIn')}</span>
+                  <span className="mt-0.5 block text-[13px] leading-snug text-soil-dark/70">
+                    {deviceState === 'pending' ? '…' : deviceState === 'none' ? t('authDeviceNone') : t('authDeviceHow')}
+                  </span>
+                </span>
+              </div>
+            )}
+            <div className="mt-4 flex items-center gap-3 text-[12px] font-medium uppercase tracking-wide text-soil-dark/50" aria-hidden>
+              <span className="h-px flex-1 bg-soil-dark/10" />{t('authDeviceOr')}<span className="h-px flex-1 bg-soil-dark/10" />
+            </div>
           </div>
         )}
         {tapError && <p role="alert" className="mt-3 text-[13px] text-ember">{tapError}</p>}

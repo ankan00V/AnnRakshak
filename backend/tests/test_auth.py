@@ -1665,3 +1665,20 @@ def test_only_a_session_begun_with_a_code_may_trust_a_browser(client, mail):
             s.via = None   # a session from before the column existed
         db.commit()
     assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+
+
+def test_an_officer_sees_and_manages_their_browsers(client, mail):
+    """Their record page lists every browser, marks the one they are on, and
+    lets them stop any of them signing in with one tap."""
+    _trusted(client, mail)
+    officer_login_on(client, mail, DEVICE_B)
+    r = client.post("/api/auth/devices", json={"device": DEVICE_B}).json()
+    assert r["can_trust"] is True and r["recognised"] is True and len(r["devices"]) == 2
+    this = [d for d in r["devices"] if d["this"]]
+    trusted = [d for d in r["devices"] if d["trusted_until"]]
+    assert len(this) == 1 and len(trusted) == 1 and trusted[0]["id"] != this[0]["id"]
+    assert client.post(f"/api/auth/devices/{trusted[0]['id']}/untrust").status_code == 200
+    r = client.post("/api/auth/devices", json={"device": DEVICE_B}).json()
+    assert not [d for d in r["devices"] if d["trusted_until"]]
+    # Nobody else's browser can be touched.
+    assert client.post("/api/auth/devices/99999/untrust").status_code == 404

@@ -34,6 +34,7 @@ Both give a mobile number. Where the code goes follows who is signing in:
 
 from __future__ import annotations
 
+import hmac
 import logging
 
 import json
@@ -50,7 +51,7 @@ from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
 from app.limits import client_ip, limit
-from app.models import ExpertProfile, Farm, FarmerProfile, User
+from app.models import ExpertProfile, Farm, FarmerProfile, KnownDevice, User
 
 log = logging.getLogger("annrakshak")
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -774,6 +775,48 @@ def device_trust(body: DeviceIn, request: Request, response: Response, db: Sessi
         raise HTTPException(422, _say("device_unreadable", body.lang))
     db.commit()
     return {"trusted": True, "days": devices.TRUST_DAYS}
+
+
+@router.post("/devices")
+def my_devices(body: DeviceIn, request: Request, db: Session = Depends(get_db)):
+    """An officer's browsers, for their record page: which one they are on,
+    which may sign them in with one tap and until when, and whether this
+    session may trust this browser (only one begun with a code may)."""
+    me = auth.signed_in(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in first")
+    if me.role != "expert":
+        raise HTTPException(403, "officers only")
+    here = devices.device_hash(body.device)
+    rows = db.scalars(select(KnownDevice).where(KnownDevice.user_id == me.id)
+                      .order_by(KnownDevice.last_seen_at.desc())).all()
+    now = auth.now()
+    session = auth.session_of(request, db)
+    return {
+        "devices": [{"id": d.id, "browser": devices.describe(d.user_agent),
+                     "first_seen": d.first_seen_at.isoformat(), "last_seen": d.last_seen_at.isoformat(),
+                     "trusted_until": d.trusted_until.isoformat() if d.trusted_until and d.trusted_until > now else None,
+                     "this": bool(here) and hmac.compare_digest(d.device_hash, here)} for d in rows],
+        "recognised": here is not None,
+        "can_trust": here is not None and session is not None and session.via == "code",
+        "trust_days": devices.TRUST_DAYS,
+    }
+
+
+@router.post("/devices/{device_id}/untrust")
+def untrust_device(device_id: int, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Stop one browser signing this officer in with one tap. Their own rows
+    only; anyone else's id is the same 404 as one that does not exist."""
+    me = auth.signed_in(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in first")
+    row = db.get(KnownDevice, device_id)
+    if row is None or row.user_id != me.id:
+        raise HTTPException(404, "not found")
+    row.trust_token_hash = None
+    row.trusted_until = None
+    db.commit()
+    return {"untrusted": True}
 
 
 @router.post("/device/forget")

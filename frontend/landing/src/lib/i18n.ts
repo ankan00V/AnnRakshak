@@ -644,6 +644,8 @@ const en = {
   authDeviceAs: 'as {who}',
   authDeviceOr: 'or use a one-time code',
   authTrustDevice: 'Trust this device for 30 days',
+  authDeviceHow: 'Not set up on this browser yet. Sign in once with a code below and tick "Trust this device" — next time it is one tap.',
+  authDeviceNone: 'This browser cannot be recognised (a blocker or private window). Use a one-time code below.',
   authTrustHint: 'Next time, sign in here with one tap. Signing out forgets it. Do not tick this on a shared computer.',
   authResendIn: 'New code in {s} s',
   authResend: 'Send a new code',

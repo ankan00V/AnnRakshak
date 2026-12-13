@@ -175,6 +175,10 @@ export const api = {
   deviceCheck: (device: string) =>
     req<{ available: boolean; name?: string | null; email?: string | null }>('/api/auth/device/check', json({ device })),
   deviceLogin: (device: string, lang: Lang) => req<Me>('/api/auth/device/login', json({ device, lang })),
+  myDevices: (device?: string) => req<{
+    devices: { id: number; browser: string; first_seen: string; last_seen: string; trusted_until: string | null; this: boolean }[]
+    recognised: boolean; can_trust: boolean; trust_days: number }>('/api/auth/devices', json({ device })),
+  untrustDevice: (id: number) => req<{ untrusted: boolean }>(`/api/auth/devices/${id}/untrust`, { method: 'POST' }),
   deviceTrust: (device: string, lang: Lang) =>
     req<{ trusted: boolean; days: number }>('/api/auth/device/trust', json({ device, lang })),
   signupFarmer: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/farmer', json(body)),
