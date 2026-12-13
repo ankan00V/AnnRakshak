@@ -1,16 +1,31 @@
 import { useEffect } from 'react'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { DiagnoseResult, GateOutcome } from '../../api/types'
 import { FarmerProvider, useFarmer } from '../FarmerContext'
+import { LANG_KEY } from '../../lib/i18n'
 import Result from './Result'
 
 // "Never a confident wrong answer" and "labelled stub" are the two promises
 // this screen keeps. Advice belongs to one gate outcome only, and a stub must
 // never look like a diagnosis.
+const clarify = vi.fn()
+const exampleAnswer = vi.fn()
+const escalate = vi.fn()
+const example = vi.fn()
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
-  return { ...real, api: { ...real.api, farms: async () => [], problemResult: async () => ({}) } }
+  return {
+    ...real,
+    api: {
+      ...real.api, farms: async () => [], problemResult: async () => ({}),
+      clarify: (...a: unknown[]) => clarify(...a),
+      exampleAnswer: (...a: unknown[]) => exampleAnswer(...a),
+      escalate: (...a: unknown[]) => escalate(...a),
+      example: (...a: unknown[]) => example(...a),
+    },
+  }
 })
 
 const result = (outcome: GateOutcome, over: Partial<DiagnoseResult> = {}): DiagnoseResult => ({
@@ -35,10 +50,16 @@ function Seed({ r }: { r: DiagnoseResult }) {
   return null
 }
 
+/** The language picker, as the app bar offers it on every screen. */
+function SwitchTo({ lang }: { lang: 'hi' }) {
+  const { setLang } = useFarmer()
+  return <button onClick={() => setLang(lang)}>switch language</button>
+}
+
 function show(r: DiagnoseResult) {
   return render(
     <MemoryRouter>
-      <FarmerProvider><Seed r={r} /><Result /></FarmerProvider>
+      <FarmerProvider><Seed r={r} /><SwitchTo lang="hi" /><Result /></FarmerProvider>
     </MemoryRouter>,
   )
 }
@@ -65,5 +86,108 @@ describe('what the confidence gate is allowed to show', () => {
   it('marks a stub model, so a demo never reads as a diagnosis', async () => {
     show(result('advise', { is_stub: true, image_url: '/media/x.jpg' }))
     expect(await screen.findByText(/demo|stub/i)).toBeInTheDocument()
+  })
+})
+
+// A sample photo opened on a shared demo field: the model and the gate are
+// real, nothing was saved. The screen must say so first, and must not offer
+// a thing that acts on a saved check: no expert asked, no spray check, no
+// Doubt Doctor answer recorded against a problem that does not exist.
+describe('an example result', () => {
+  const EXAMPLE = { url: '/samples/rice_blast/x.jpg', source_name: 'ICAR', true_name: 'Rice blast' }
+  const ex = (outcome: GateOutcome, over: Partial<DiagnoseResult> = {}) =>
+    result(outcome, { problem_id: null, example: EXAMPLE, ...over })
+
+  beforeEach(() => {
+    clarify.mockReset()
+    exampleAnswer.mockReset()
+    escalate.mockReset()
+    example.mockReset()
+    localStorage.setItem('ar.farm', '4')
+    localStorage.removeItem(LANG_KEY)
+  })
+
+  it('says it is an example, from which set, and that nothing was kept', async () => {
+    show(ex('advise'))
+    expect(await screen.findByText(/example — nothing saved or sent/i)).toBeInTheDocument()
+    expect(screen.getByText('The ICAR photo set labels this photo “Rice blast”.')).toBeInTheDocument()
+  })
+
+  it('offers no expert and no spray check on advice, only another photo', async () => {
+    show(ex('advise'))
+    await screen.findByText(/spindle lesions/i)
+    expect(screen.queryByRole('button', { name: /ask an expert/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /pesticide bottle/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /check another photo/i })).toHaveAttribute('href', '/app/scan')
+  })
+
+  it('says an expert would be asked, not that one was', async () => {
+    show(ex('escalate'))
+    expect(await screen.findByText('This would go to an expert')).toBeInTheDocument()
+    expect(screen.queryByText(/sent to an agriculture expert/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/do not spray until the expert replies/i)).not.toBeInTheDocument()
+  })
+
+  it('answers the Doubt Doctor without recording the answer anywhere', async () => {
+    exampleAnswer.mockResolvedValue({
+      problem_id: null, outcome: 'escalate',
+      message: "That's all right — I won't guess. If this were a photo of your own field, an expert would look at it.",
+    })
+    show(ex('clarify', { clarify: { cue_id: 'c1', question: 'Are the spots spindle-shaped?', candidates: [] } }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes' }))
+    expect(exampleAnswer).toHaveBeenCalledWith(4, 'c1', 'yes', 'en')
+    expect(clarify).not.toHaveBeenCalled()
+    expect(await screen.findByText('This would go to an expert')).toBeInTheDocument()
+  })
+
+  // An example is saved nowhere, so a language switch checks it again. The
+  // check alone asks the question again: the farmer's answer, and the advice
+  // it earned, must survive the switch.
+  it('keeps the advice a Doubt Doctor answer earned when the language is switched', async () => {
+    const asked = { cue_id: 'c1', question: 'Are the spots spindle-shaped?', candidates: [] }
+    const advised = { problem_id: null, outcome: 'advise', resolved_target: 'rice_blast', advisory: result('advise').advisory }
+    exampleAnswer.mockResolvedValue(advised)
+    example.mockResolvedValue(ex('clarify', { clarify: { ...asked, question: 'क्या धब्बे तकली के आकार के हैं?' } }))
+    show(ex('clarify', { clarify: asked }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes' }))
+    expect(await screen.findByText(/spindle lesions/i)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'switch language' }))
+
+    expect(await screen.findByText(/क्या धब्बे तकली के आकार के हैं\?/)).toBeInTheDocument()
+    expect(example).toHaveBeenCalledWith(4, EXAMPLE.url, 'hi')
+    expect(exampleAnswer).toHaveBeenLastCalledWith(4, 'c1', 'yes', 'hi')
+    expect(screen.getByText(/spindle lesions/i)).toBeInTheDocument()
+    // The question is not put back as though it was never answered.
+    expect(screen.queryByRole('button', { name: /^(yes|हाँ)$/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps an example sent to an expert by "can\'t tell" there when the language is switched', async () => {
+    const asked = { cue_id: 'c1', question: 'Are the spots spindle-shaped?', candidates: [] }
+    exampleAnswer.mockResolvedValueOnce({ problem_id: null, outcome: 'escalate', message: 'If this were a photo of your own field, an expert would look at it.' })
+    exampleAnswer.mockResolvedValueOnce({ problem_id: null, outcome: 'escalate', message: 'अगर यह आपके अपने खेत की फोटो होती, तो विशेषज्ञ इसे देखते।' })
+    example.mockResolvedValue(ex('clarify', { clarify: asked }))
+    show(ex('clarify', { clarify: asked }))
+    await userEvent.click(await screen.findByRole('button', { name: /can.t tell/i }))
+    await screen.findByText(/an expert would look at it/)
+
+    await userEvent.click(screen.getByRole('button', { name: 'switch language' }))
+
+    expect(await screen.findByText('अगर यह आपके अपने खेत की फोटो होती, तो विशेषज्ञ इसे देखते।')).toBeInTheDocument()
+    expect(exampleAnswer).toHaveBeenLastCalledWith(4, 'c1', 'unknown', 'hi')
+  })
+
+  it('shows a fresh check unanswered when it no longer asks the question that was answered', async () => {
+    const asked = { cue_id: 'c1', question: 'Are the spots spindle-shaped?', candidates: [] }
+    exampleAnswer.mockResolvedValue({ problem_id: null, outcome: 'advise', resolved_target: 'rice_blast', advisory: result('advise').advisory })
+    example.mockResolvedValue(ex('escalate', { message: 'हिंदी संदेश' }))
+    show(ex('clarify', { clarify: asked }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes' }))
+    await screen.findByText(/spindle lesions/i)
+
+    await userEvent.click(screen.getByRole('button', { name: 'switch language' }))
+
+    expect(await screen.findByText('हिंदी संदेश')).toBeInTheDocument()
+    expect(exampleAnswer).toHaveBeenCalledTimes(1)
   })
 })

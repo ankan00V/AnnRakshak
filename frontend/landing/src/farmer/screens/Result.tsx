@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  AlertTriangle, ArrowLeft, ArrowRightLeft, Camera, CheckCircle2, Clock, FlaskConical, HelpCircle, Loader2, PhoneCall, Plus, RefreshCw, ShieldQuestion, UserRound,
+  AlertTriangle, ArrowLeft, ArrowRightLeft, Camera, CheckCircle2, Clock, Eye, FlaskConical, HelpCircle, Images, Loader2, PhoneCall, Plus, RefreshCw, ShieldQuestion, UserRound,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
-import type { CaseBrief, DiagnoseResult, Farm, TargetView } from '../../api/types'
+import type { CaseBrief, ClarifyResult, DiagnoseResult, DoubtAnswer, Farm, Lang, TargetView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { ConfidenceMeter, ErrorBox, GradCamOverlay, ListenButton } from '../../ui/kit'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
+import DemoNotice from '../components/DemoNotice'
 import { useFarmer } from '../FarmerContext'
 import { bcp47 } from '../../lib/i18n'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
@@ -33,26 +34,36 @@ export default function Result() {
 }
 
 function ResultView({ r }: { r: DiagnoseResult }) {
-  const { t, lang, setResult } = useFarmer()
+  const { t, lang, farmId, setResult } = useFarmer()
   const navigate = useNavigate()
   const outcome = r.gate.outcome
   const top = r.gate.alternatives[0]
   const [escalating, setEscalating] = useState(false)
   const [askFailed, setAskFailed] = useState<Error | null>(null)
+  // A sample photo checked on a shared demo field. The model and the gate are
+  // real; nothing was saved, so nothing here may act as if it had been: no
+  // expert asked, no follow-up, no spray check against the field.
+  const example = r.example
 
-  // Language switched on this screen: the same result, re-rendered in the new language.
+  // Language switched on this screen: the same result, re-rendered in the new
+  // language. An example is not stored anywhere, so it is checked again, and
+  // so is any Doubt Doctor answer given on it.
   const langSeen = useRef(lang)
   useEffect(() => {
     if (langSeen.current === lang) return
     langSeen.current = lang
     let on = true
-    api.problemResult(r.problem_id, lang).then((fresh) => on && setResult({ ...r, ...fresh })).catch(() => undefined)
+    const fresh = example
+      ? exampleIn(farmId!, example.url, r.answered, lang)
+      : r.problem_id != null ? api.problemResult(r.problem_id, lang) : null
+    fresh?.then((f) => on && setResult({ ...r, ...f })).catch(() => undefined)
     return () => {
       on = false
     }
-  }, [lang, r, setResult])
+  }, [lang, r, example, farmId, setResult])
 
   const askExpert = async () => {
+    if (r.problem_id == null) return
     setEscalating(true)
     setAskFailed(null)
     try {
@@ -75,10 +86,12 @@ function ResultView({ r }: { r: DiagnoseResult }) {
     ? r.heatmap?.closer_region : undefined
   return (
     <div className="space-y-5">
-      <button onClick={() => navigate('/app')} className="inline-flex min-h-[44px] items-center gap-1.5 text-[15px] font-medium text-leaf-deep">
+      <button onClick={() => navigate(example ? '/app/scan' : '/app')} className="inline-flex min-h-[44px] items-center gap-1.5 text-[15px] font-medium text-leaf-deep">
         <ArrowLeft className="h-5 w-5" aria-hidden />
         {t('back')}
       </button>
+
+      {example && <ExampleBanner source={example.source_name} name={example.true_name} />}
 
       {/* The photo and what it is on the left; what to do about it, which is
           the long part, beside it. */}
@@ -125,7 +138,7 @@ function ResultView({ r }: { r: DiagnoseResult }) {
             )}
           </section>
 
-          {advise && r.advisory && (
+          {example ? <ExampleActions /> : advise && r.advisory && (
             <section className={`${PANEL} space-y-3 p-5`}>
               {r.followup && (
                 <p className="flex items-center gap-2 rounded-[18px] bg-[#f5f7f1] p-3.5 text-[14px] text-soil-dark/85">
@@ -151,11 +164,14 @@ function ResultView({ r }: { r: DiagnoseResult }) {
 
           {outcome === 'clarify' && r.clarify && <DoubtDoctor r={r} />}
 
-          {outcome === 'escalate' && r.gate.reason === 'CROP_MISMATCH' && top && (top.confidence ?? 0) >= 0.6 && <CropMismatch r={r} top={top} />}
+          {/* Both of these act on the field: re-check the photo on another
+              crop's field, photograph a part of it again. An example has
+              neither a photo of this field nor a field to change. */}
+          {!example && outcome === 'escalate' && r.gate.reason === 'CROP_MISMATCH' && top && (top.confidence ?? 0) >= 0.6 && <CropMismatch r={r} top={top} />}
 
-          {closer && <CloserLook imageUrl={r.image_url} region={closer} />}
+          {!example && closer && <CloserLook imageUrl={r.image_url} region={closer} />}
 
-          {outcome === 'escalate' && <Escalated message={r.message} kase={r.case} alternatives={r.gate.alternatives} />}
+          {outcome === 'escalate' && <Escalated message={r.message} kase={r.case} alternatives={r.gate.alternatives} example={!!example} />}
 
           {outcome === 'retake' && (
             <section className={`${PANEL} p-6 text-center lg:p-8`}>
@@ -177,6 +193,39 @@ function ResultView({ r }: { r: DiagnoseResult }) {
   )
 }
 
+/** Says, above everything else, that this is an example: which photo set it
+ *  came from, what that set says it shows, and that nothing was kept. A
+ *  visitor (or a judge) must never take it for a field's own record. */
+function ExampleBanner({ source, name }: { source: string; name: string }) {
+  const { t } = useFarmer()
+  return (
+    <div role="note" className="flex items-start gap-3 rounded-[20px] bg-[#fbf0dc] p-4 ring-1 ring-ochre/30">
+      <Eye className="mt-0.5 h-6 w-6 shrink-0 text-[#8a5a17]" aria-hidden />
+      <div>
+        <p className="text-[16px] font-semibold text-[#7a4f12]">{t('exampleBanner')}</p>
+        <p className="mt-0.5 text-[15px] text-soil-dark/80">
+          {t('exampleLabelled').replace('{name}', name).replace('{source}', source)}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+/** What a visitor can do next from an example: look at another, or register a
+ *  field of their own, where the same check is saved and acted on. */
+function ExampleActions() {
+  const { t } = useFarmer()
+  return (
+    <div className="space-y-4">
+      <Link to="/app/scan" className={PRIMARY}>
+        <Images className="h-5 w-5" aria-hidden />
+        {t('exampleAnother')}
+      </Link>
+      <DemoNotice body={t('demoSamplesBody')} />
+    </div>
+  )
+}
+
 function Diagnosis({ name, signature, confidence, r }: { name: string; signature: string; confidence: number; r: DiagnoseResult }) {
   const { t } = useFarmer()
   return (
@@ -185,13 +234,13 @@ function Diagnosis({ name, signature, confidence, r }: { name: string; signature
         <h1 className="font-instrument-serif text-[34px] leading-tight text-balance lg:text-[38px]">{name}</h1>
         <p className="mt-1 text-[15px] leading-snug text-soil-dark/80">{signature}</p>
       </div>
-      {r.resolved_by ? (
+      {r.answered ? (
         <div className="rounded-[18px] bg-[#fbf0dc] p-3.5">
           <p className="flex items-center gap-1.5 text-[14px] font-semibold text-[#7a4f12]">
             <HelpCircle className="h-4 w-4" aria-hidden />
             {t('advisedByDoubt')}
           </p>
-          <p className="mt-1 text-[14px] text-soil-dark/85">"{r.resolved_by.question}" → <b>{r.resolved_by.answer}</b></p>
+          <p className="mt-1 text-[14px] text-soil-dark/85">"{r.answered.question}" → <b>{t(r.answered.answer === 'yes' ? 'yes' : 'no')}</b></p>
         </div>
       ) : (
         <ConfidenceMeter value={confidence} label={t('confidence')} askLabel={t('meterAsk')} adviseLabel={t('meterAdvise')} />
@@ -228,7 +277,7 @@ function Alternatives({ alts }: { alts: TargetView[] }) {
 /** The model is torn between two labels: show both, ask one physical question
  *  authored in the knowledge base. "Can't tell" escalates — never a coin flip. */
 function DoubtDoctor({ r }: { r: DiagnoseResult }) {
-  const { t, lang, setResult } = useFarmer()
+  const { t, lang, farmId, setResult } = useFarmer()
   const [busy, setBusy] = useState<string | null>(null)
   const [failed, setFailed] = useState<Error | null>(null)
   const c = r.clarify!
@@ -237,20 +286,12 @@ function DoubtDoctor({ r }: { r: DiagnoseResult }) {
     setBusy(a)
     setFailed(null)
     try {
-      const out = await api.clarify(r.problem_id, c.cue_id, a, lang)
-      if (out.outcome === 'advise' && out.advisory) {
-        const resolved = r.gate.alternatives.find((x) => x.id === out.resolved_target) ?? r.gate.alternatives[0]
-        setResult({
-          ...r,
-          gate: { ...r.gate, outcome: 'advise', alternatives: [resolved, ...r.gate.alternatives.filter((x) => x.id !== resolved.id)] },
-          advisory: out.advisory,
-          followup: out.followup,
-          clarify: undefined,
-          resolved_by: { question: c.question, answer: a === 'yes' ? t('yes') : t('no') },
-        })
-      } else {
-        setResult({ ...r, gate: { ...r.gate, outcome: 'escalate' }, case: out.case, message: out.message ?? '', clarify: undefined })
-      }
+      // An example has no problem to record the answer on: the same rule is
+      // applied and the outcome shown, and nothing is written.
+      const out = r.example || r.problem_id == null
+        ? await api.exampleAnswer(farmId!, c.cue_id, a, lang)
+        : await api.clarify(r.problem_id, c.cue_id, a, lang)
+      setResult(afterAnswer(r, out, { cue_id: c.cue_id, question: c.question, answer: a }))
     } catch (e) {
       // The farmer looked at their crop and answered. Losing that without a
       // word leaves the question on screen as though they never did.
@@ -309,7 +350,44 @@ function DoubtDoctor({ r }: { r: DiagnoseResult }) {
   )
 }
 
-function Escalated({ message, kase, alternatives }: { message: string; kase?: CaseBrief; alternatives: TargetView[] }) {
+/** The result once the farmer has answered the Doubt Doctor: the advice the
+ *  answer settled on, or the expert it sends the photo to. The answer is kept
+ *  on the result either way, so the screen can say what decided it and, for an
+ *  example, give it again in another language. */
+function afterAnswer(r: DiagnoseResult, out: ClarifyResult, answered: DoubtAnswer): DiagnoseResult {
+  if (out.outcome === 'advise' && out.advisory) {
+    const resolved = r.gate.alternatives.find((x) => x.id === out.resolved_target) ?? r.gate.alternatives[0]
+    return {
+      ...r,
+      gate: { ...r.gate, outcome: 'advise', alternatives: [resolved, ...r.gate.alternatives.filter((x) => x.id !== resolved.id)] },
+      advisory: out.advisory,
+      followup: out.followup,
+      clarify: undefined,
+      answered,
+    }
+  }
+  return { ...r, gate: { ...r.gate, outcome: 'escalate' }, case: out.case, message: out.message ?? '', clarify: undefined, answered }
+}
+
+/** An example in another language. It is saved nowhere, so it is checked
+ *  again; and if the farmer had answered the Doubt Doctor on it, the same
+ *  answer is given again, or the switch would put the question back and take
+ *  away the advice their answer earned. */
+async function exampleIn(farmId: number, url: string, answered: DoubtAnswer | undefined, lang: Lang): Promise<DiagnoseResult> {
+  const fresh = await api.example(farmId, url, lang)
+  if (!answered) return fresh
+  const cue = fresh.gate.outcome === 'clarify' ? fresh.clarify : undefined
+  // The same photo through the same model asks the same question. If it did
+  // not (a model shipped in between), the old answer is to a question no
+  // longer asked: show the fresh result, unanswered.
+  if (!cue || cue.cue_id !== answered.cue_id) return { ...fresh, answered: undefined }
+  const out = await api.exampleAnswer(farmId, answered.cue_id, answered.answer, lang)
+  return afterAnswer(fresh, out, { ...answered, question: cue.question })
+}
+
+function Escalated({ message, kase, alternatives, example = false }: {
+  message: string; kase?: CaseBrief; alternatives: TargetView[]; example?: boolean
+}) {
   const { t } = useFarmer()
   return (
     <section className="space-y-6">
@@ -317,9 +395,11 @@ function Escalated({ message, kase, alternatives }: { message: string; kase?: Ca
         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
           <UserRound className="h-7 w-7" aria-hidden />
         </span>
-        <h1 className="mt-3 font-instrument-serif text-[30px] leading-tight">{t('sentToExpert')}</h1>
+        {/* An example was sent nowhere: say what would happen on a real field,
+            not that it happened. */}
+        <h1 className="mt-3 font-instrument-serif text-[30px] leading-tight">{example ? t('exampleEscalateTitle') : t('sentToExpert')}</h1>
         <p className="mt-2 text-[15px] leading-relaxed text-soil-dark/85">{message}</p>
-        <p className="mt-3 rounded-[18px] bg-[#fdf0ed] p-3.5 text-[15px] font-medium text-[#9a2f17]">{t('sentToExpertSub')}</p>
+        {!example && <p className="mt-3 rounded-[18px] bg-[#fdf0ed] p-3.5 text-[15px] font-medium text-[#9a2f17]">{t('sentToExpertSub')}</p>}
         {kase && kase.status === 'open' && (
           <div className="mt-4 grid grid-cols-2 gap-3">
             <div className="rounded-[20px] bg-[#f5f7f1] p-4">
@@ -332,10 +412,12 @@ function Escalated({ message, kase, alternatives }: { message: string; kase?: Ca
             </div>
           </div>
         )}
-        <a href="tel:18001801551" className={`${SECONDARY} mt-4 w-full`}>
-          <PhoneCall className="h-5 w-5" aria-hidden />
-          {t('callKcc')}
-        </a>
+        {!example && (
+          <a href="tel:18001801551" className={`${SECONDARY} mt-4 w-full`}>
+            <PhoneCall className="h-5 w-5" aria-hidden />
+            {t('callKcc')}
+          </a>
+        )}
         {kase && <p className="mt-3 text-center text-[13px] text-soil-dark/75">{t('caseNumber').replace('{n}', String(kase.id))}</p>}
       </div>
       {alternatives.length > 0 && (

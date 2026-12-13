@@ -178,6 +178,9 @@ def test_an_officer_reviews_nothing_until_the_office_says_so(client):
         assert all(c.user_id != uid for c in services.officers_for(db, "Bhandara", demo=True))
         office.set_verified(db, uid, True)
         assert office.pending_officers(db, demo=True) == []
+        # Let in by a script, not a supervisor: still the demo line's record.
+        assert [a["action"] for a in office.actions(db, demo=True)] == ["verify_officer"]
+        assert office.actions(db, demo=False) == []
         assert any(c.user_id == uid for c in services.officers_for(db, "Bhandara", demo=True))
 
 
@@ -366,3 +369,26 @@ def test_a_problem_with_nothing_to_stock_says_nothing_rather_than_guessing(clien
         row = next(r for r in office.indent(db, kb, demo=True)
                    if r["target"] == "cotton_herbicide_damage")
         assert not row["suggested"] and row["biological"] is None
+
+
+def test_a_line_nobody_signed_in_for_must_say_which_side_of_the_demo_line_it_is_on(client):
+    """A script's line used to fall to the real side by default, which put the
+    demo story's made-up inspections into every real supervisor's log."""
+    with SessionLocal() as db:
+        with pytest.raises(ValueError):
+            office.record(db, actor=None, action="record_inspection", subject="alert", subject_id=1)
+        office.record(db, actor=None, demo=True, action="record_inspection", subject="alert", subject_id=1)
+        db.commit()
+        assert [a["subject_id"] for a in office.actions(db, demo=True)] == [1]
+        assert office.actions(db, demo=False) == []
+
+
+def test_an_officers_line_is_on_their_own_side_of_the_demo_line(client):
+    officer = _officer(demo=True)
+    with SessionLocal() as db:
+        with pytest.raises(ValueError):
+            office.record(db, actor=officer, demo=False, action="snooze", subject="case", subject_id=1)
+        office.record(db, actor=officer, action="snooze", subject="case", subject_id=1)
+        db.commit()
+        assert office.actions(db, demo=False) == []
+        assert [a["actor"] for a in office.actions(db, demo=True)] == ["Dr. Kale"]

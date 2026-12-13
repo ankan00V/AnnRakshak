@@ -135,29 +135,49 @@ _SAMPLE_ROOTS = {
     "/samples-more/": "more_640",
 }
 
+#: The dataset each sample came from, by the folder it sits in, named the way
+#: data/DATASETS.md names it. The sample strip used to call every photo an
+#: "ICAR test photo"; cotton and soybean have no ICAR photos at all, and most
+#: rice and maize samples are from other sets too.
+SAMPLE_SOURCES = {
+    "icar_640": "ICAR",
+    "crop_diseases": "Crop Diseases",
+    "ccmt": "CCMT",
+    "crops_mix": "Crops mix",
+    "mh_soya": "MH-SoyaHealthVision",
+    "cotton_orig": "Cotton leaves",
+    "idadp": "IDADP",
+    "soy_leaves": "Soybean leaves",
+}
 
-def _sample_file(url: str):
-    """The file on disk behind a sample URL."""
+
+def _processed_root():
     from app.config import BACKEND_DIR  # noqa: PLC0415
 
+    return BACKEND_DIR.parent / "data" / "processed"
+
+
+def _sample_file(url: str):
+    """The file on disk behind a sample URL, or None for anything that is not
+    one: a URL from the request must not walk out of the sample folders."""
     for mount, folder in _SAMPLE_ROOTS.items():
         if url.startswith(mount):
-            return BACKEND_DIR.parent / "data" / "processed" / folder / url[len(mount):]
-    return BACKEND_DIR / "nonexistent"
+            root = (_processed_root() / folder).resolve()
+            path = (root / url[len(mount):]).resolve()
+            return path if path.is_relative_to(root) else None
+    return None
 
 
-@router.get("/samples")
-def samples(request: Request, crop: str | None = None, per_class: int = 1,
-            db: Session = Depends(get_db)):
-    """Held-out TEST images (never seen in training) for showing the app without
-    a sick plant at hand. Empty when the dataset or split is not on this machine.
+def _sample_name(kb: KB, cls: str, c2t: dict[str, str], lang: str) -> str:
+    """A training class's name in the farmer's language, from the knowledge
+    base. A class the model splits finer than the KB (leaf and neck blast)
+    takes its target's name."""
+    return services.name_of(kb, c2t.get(cls, cls), lang)
 
-    Demo accounts only. A farmer who signed up for their own field is looking at
-    their own crop, and a strip of somebody else's photos in the middle of that
-    is not something they should have to tell apart from their own."""
-    user = auth.current_user(request, db)
-    if not (user and user.is_demo):
-        return []
+
+def sample_items(crop: str | None, per_class: int = 1) -> list[dict]:
+    """Held-out TEST photos this machine can serve, the ones whose path through
+    the gate is worth showing first (a question, an expert) at the front."""
     split = vision.ARTIFACTS / "split.json"
     if not split.exists():
         return []
@@ -174,22 +194,31 @@ def samples(request: Request, crop: str | None = None, per_class: int = 1,
     out = []
     n_escalate = 0
     for path in test:
-        cls = path.split("/")[-2]
+        parts = path.split("/")
+        cls, folder = parts[-2], parts[-3]
         if crop and not cls.startswith(crop + "_"):
             continue
-        key = "/".join(path.split("/")[-2:])
-        # Each processed set has its own mount (app.main); ICAR photos sit one
-        # directory shallower, the others under their source folder.
+        key = "/".join(parts[-2:])
+        # Each processed set has its own mount (app.main): ICAR photos sit one
+        # directory shallower, the extra and more sets under their source
+        # folder. Every other set in the split has no mount and is not offered.
         mount = next((m for d, m in (("/extra_640/", "/samples-extra/"), ("/more_640/", "/samples-more/"))
                       if d in path), None)
-        url = mount + "/".join(path.split("/")[-3:]) if mount else "/samples/" + key
+        if mount:
+            url = mount + "/".join(parts[-3:])
+        elif folder == "icar_640":
+            url = "/samples/" + key
+        else:
+            continue
         # The split is the model's record of what it was scored on; it is not a
         # promise that every one of those files is on this machine. Offering a
         # photograph we cannot serve puts broken frames on the one screen a
         # visitor is shown to learn what the app does.
-        if not _sample_file(url).exists():
+        file = _sample_file(url)
+        if file is None or not file.exists():
             continue
-        item = {"url": url, "true_class": cls, "source": path.split("/")[-3] if mount else "icar",
+        item = {"url": url, "true_class": cls, "source": folder,
+                "source_name": SAMPLE_SOURCES.get(folder, folder),
                 "expected": outcomes.get(key, {}).get("outcome")}
         if item["expected"] == "clarify" or (item["expected"] == "escalate" and n_escalate < 2):
             n_escalate += item["expected"] == "escalate"
@@ -199,6 +228,79 @@ def samples(request: Request, crop: str | None = None, per_class: int = 1,
             out.append(item)
     featured.sort(key=lambda s: s["expected"] != "clarify")
     return featured + out
+
+
+def _class_to_target() -> dict[str, str]:
+    meta = vision.ARTIFACTS / "meta.json"
+    if not meta.exists():
+        return {}
+    import json as _json  # noqa: PLC0415
+
+    return _json.loads(meta.read_text()).get("class_to_target", {})
+
+
+@router.get("/samples")
+def samples(request: Request, crop: str | None = None, per_class: int = 1, lang: Lang = "en",
+            db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """Held-out TEST images (never seen in training) for showing the app without
+    a sick plant at hand. Empty when the dataset or split is not on this machine.
+
+    Each carries the knowledge base's name for what is in it, in `lang`: the
+    caption under a photo was the model's class id ("rice_brown_spot") with the
+    underscores taken out, English on a Marathi screen and snake_case to a
+    screen reader.
+
+    Demo accounts only. A farmer who signed up for their own field is looking at
+    their own crop, and a strip of somebody else's photos in the middle of that
+    is not something they should have to tell apart from their own."""
+    user = auth.current_user(request, db)
+    if not (user and user.is_demo):
+        return []
+    c2t = _class_to_target()
+    return [s | {"name": _sample_name(kb, s["true_class"], c2t, lang)} for s in sample_items(crop, per_class)]
+
+
+@router.get("/farms/{farm_id}/example")
+def example(farm_id: int, url: str, request: Request, lang: Lang = "en",
+            db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """A sample photo checked on a demo field, saved nowhere
+    (services.example_result).
+
+    A shared demo field is read-only, so its Scan screen had sample photos that
+    could only be looked at: the one thing the app is for could not be shown.
+    Only a photo the sample strip offers for this crop is checked, so this is
+    not a way to run the model on anything else."""
+    user = auth.current_user(request, db)
+    farm = _farm(db, farm_id)
+    if not (user and user.is_demo and farm.is_demo):
+        raise HTTPException(404, "no example here")
+    item = next((s for s in sample_items(farm.crop, per_class=10_000) if s["url"] == url), None)
+    if item is None:
+        raise HTTPException(404, "not a sample photo")
+    limit(f"example:{user.id}", 30, 60)
+    try:
+        out = services.example_result(db, kb, farm, _sample_file(url).read_bytes(), url, lang)
+    except vision.UnreadableImage as exc:
+        raise HTTPException(422, "unreadable image") from exc
+    c2t = _class_to_target()
+    return out | {"example": {"url": url, "source_name": item["source_name"],
+                              "true_name": _sample_name(kb, item["true_class"], c2t, lang)}}
+
+
+@router.get("/farms/{farm_id}/example/answer")
+def example_answer(farm_id: int, cue_id: str, answer: Literal["yes", "no", "unknown"], request: Request,
+                   lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """The Doubt Doctor on an example: the answer it would lead to, recorded
+    nowhere (services.example_answer)."""
+    user = auth.current_user(request, db)
+    farm = _farm(db, farm_id)
+    if not (user and user.is_demo and farm.is_demo):
+        raise HTTPException(404, "no example here")
+    try:
+        return services.example_answer(kb, farm, cue_id, answer, lang)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
 
 class FarmIn(BaseModel):
     farmer_name: str = Field(min_length=1, max_length=120)

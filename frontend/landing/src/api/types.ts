@@ -436,8 +436,28 @@ export interface Gate {
   alternatives: TargetView[]
 }
 
+/** A held-out test photo checked on a shared demo field and saved nowhere
+ *  (GET /api/farms/{id}/example). The demo fields are read-only, so this is how
+ *  a visitor sees an answer at all. */
+export interface ExampleInfo {
+  url: string
+  /** The dataset the photo came from, by its own name (ICAR, MH-SoyaHealthVision…). */
+  source_name: string
+  /** What the photo's dataset label says it shows, in the farmer's language. */
+  true_name: string
+}
+
+/** A Doubt Doctor answer, kept as the code it was sent as and named in the
+ *  farmer's language only when shown, so it follows a language switch. */
+export interface DoubtAnswer {
+  cue_id: string
+  question: string
+  answer: 'yes' | 'no' | 'unknown'
+}
+
 export interface DiagnoseResult {
-  problem_id: number
+  /** null for an example: nothing was saved, so there is nothing to act on. */
+  problem_id: number | null
   diagnosis_id?: number
   image_url: string | null
   is_stub: boolean
@@ -451,12 +471,15 @@ export interface DiagnoseResult {
   clarify?: { cue_id: string; question: string; candidates: TargetView[] }
   case?: CaseBrief
   followup?: { id: number; due_on: string }
-  /** Set client-side when the Doubt Doctor settled the diagnosis. */
-  resolved_by?: { question: string; answer: string }
+  /** Set client-side when the farmer answered the Doubt Doctor. On advice it
+   *  says what settled the diagnosis; on an example, which is saved nowhere,
+   *  it is the only record of the answer, so a language switch can ask again. */
+  answered?: DoubtAnswer
+  example?: ExampleInfo
 }
 
 export interface ClarifyResult {
-  problem_id: number
+  problem_id: number | null
   outcome: 'advise' | 'escalate'
   message?: string
   resolved_target?: string
@@ -1189,4 +1212,16 @@ export interface PlaceHit {
   state: string | null
   lat: number
   lon: number
+}
+
+/** A held-out test photo offered on a demo field's Scan screen. */
+export interface SamplePhoto {
+  url: string
+  true_class: string
+  /** What it shows, from the knowledge base, in the language asked for. */
+  name: string
+  source: string
+  source_name: string
+  /** The path the live gate takes on it (ml/sample_outcomes.py), when known. */
+  expected: 'advise' | 'clarify' | 'escalate' | 'retake' | null
 }

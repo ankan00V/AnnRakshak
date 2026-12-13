@@ -111,7 +111,10 @@ def make_supervisor(db: Session, email: str, districts: list[str] | None = None,
     if not apply:
         return plan | {"applied": False}
     profile.districts, profile.verified, profile.supervisor = districts, True, True
-    office.record(db, actor=None, action="appoint_supervisor", subject="officer", subject_id=user.id,
+    # Run from a shell, so nobody signed in acted; _officer refuses a demo
+    # account, so the line is the real office's.
+    office.record(db, actor=None, demo=False, action="appoint_supervisor", subject="officer",
+                  subject_id=user.id,
                   detail={"name": user.name, "districts": districts, "via": "python -m app.admin",
                           "operator": operator or _operator(), "was": plan["was"]})
     db.commit()

@@ -1643,3 +1643,31 @@ def test_startup_waits_for_a_database_that_is_not_reachable_yet(monkeypatch):
     monkeypatch.setattr(main.asyncio, "sleep", lambda s: real_sleep(0))
     asyncio.run(main._init_db_when_reachable())
     assert len(calls) == 3
+
+
+def test_a_line_written_with_sign_in_off_goes_on_the_side_of_what_it_touched(client):
+    """With sign-in off there is no officer to read the side of the demo line
+    from. The office's record of who did what then takes the side of the case
+    or the alert acted on: a demo field's snooze or inspection is the demo
+    line's business, and no real supervisor's log shows it.
+
+    The field is a demo visitor's own, not a shared showcase field: those are
+    read by every visitor and written by none, an inspection included."""
+    case_id = diagnose(client, 1, "unsure")["case"]["id"]   # before the field goes read-only
+    with SessionLocal() as db:
+        visitor = User(role="farmer", name="Demo visitor", is_demo=True)
+        db.add(visitor)
+        db.flush()
+        farm = db.get(Farm, 1)
+        farm.is_demo, farm.user_id = True, visitor.id
+        db.add(Alert(farm_id=farm.id, target="rice_blast", trigger="weather", level="high",
+                     reason={"en": "x"}, tasks={"en": ["y"]}, issued_on=date.today()))
+        db.commit()
+        alert_id = db.scalar(select(Alert.id).where(Alert.farm_id == farm.id))
+
+    assert client.post(f"/api/cases/{case_id}/snooze", json={"hours": 2}).status_code == 200
+    assert client.post(f"/api/officials/alerts/{alert_id}/outcome", json={"outcome": "found"}).status_code == 200
+
+    with SessionLocal() as db:
+        lines = {a.action: a.is_demo for a in db.scalars(select(OfficerAction)).all()}
+    assert lines == {"snooze": True, "record_inspection": True}

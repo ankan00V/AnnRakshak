@@ -32,8 +32,10 @@ from app.engine.gate import Prediction, TopK
 ARTIFACTS = BACKEND_DIR.parent / "ml" / "artifacts"
 
 STUB_SCENARIOS = {
-    # Labels are ICAR training classes, so the stub never names something the
-    # real model could not.
+    # Labels are classes the trained model has, so the stub never names
+    # something the real model could not. Every crop needs its own three: a
+    # cotton field handed rice guesses fails the gate's crop check on every
+    # photo, and the stub could then only ever show "sent to an expert".
     "rice": {
         "clear": [("rice_bacterial_leaf_blight", 0.87), ("rice_brown_spot", 0.07), ("rice_sheath_blight", 0.03)],
         "torn": [("rice_brown_spot", 0.51), ("rice_bacterial_leaf_blight", 0.40), ("rice_sheath_blight", 0.05)],
@@ -43,6 +45,18 @@ STUB_SCENARIOS = {
         "clear": [("maize_fall_armyworm", 0.88), ("maize_aphid", 0.06), ("maize_healthy", 0.03)],
         "torn": [("maize_turcicum_leaf_blight", 0.50), ("maize_maydis_leaf_blight", 0.42), ("maize_curvularia_leaf_spot", 0.05)],
         "unsure": [("maize_curvularia_leaf_spot", 0.31), ("maize_turcicum_leaf_blight", 0.28), ("maize_downy_mildew", 0.20)],
+    },
+    # "torn" is a pair the knowledge base has a field question for
+    # (kb/cues.json), so it reaches the Doubt Doctor rather than an expert.
+    "cotton": {
+        "clear": [("cotton_bacterial_blight", 0.87), ("cotton_alternaria_leaf_spot", 0.07), ("cotton_healthy", 0.03)],
+        "torn": [("cotton_herbicide_damage", 0.50), ("cotton_leaf_curl", 0.41), ("cotton_wilt", 0.05)],
+        "unsure": [("cotton_wilt", 0.33), ("cotton_alternaria_leaf_spot", 0.27), ("cotton_jassid", 0.20)],
+    },
+    "soybean": {
+        "clear": [("soybean_rust", 0.88), ("soybean_frogeye_leaf_spot", 0.06), ("soybean_healthy", 0.03)],
+        "torn": [("soybean_target_spot", 0.51), ("soybean_frogeye_leaf_spot", 0.40), ("soybean_septoria_brown_spot", 0.05)],
+        "unsure": [("soybean_cercospora_leaf_blight", 0.34), ("soybean_downy_mildew", 0.27), ("soybean_bacterial_blight", 0.21)],
     },
 }
 SCENARIO_ORDER = ("clear", "torn", "unsure")
@@ -243,7 +257,11 @@ def classify(image_bytes: bytes, farm_crop: str, scenario: str | None = None) ->
             return TopK(topk.predictions, topk.model_version, False,
                         out_of_scope=True, oos_reason="UNFAMILIAR_PHOTO", heatmap=heatmap)
     else:
-        crop = farm_crop if farm_crop in STUB_SCENARIOS else "rice"
+        if farm_crop not in STUB_SCENARIOS:
+            # A crop with no scenarios of its own would be handed another crop's
+            # guesses and fail the crop check on every photo; say so instead.
+            raise KeyError(f"the stub model has no scenarios for {farm_crop}")
+        crop = farm_crop
         if scenario not in SCENARIO_ORDER:
             digest = hashlib.sha256(image_bytes).digest()
             scenario = SCENARIO_ORDER[digest[0] % len(SCENARIO_ORDER)]

@@ -600,3 +600,18 @@ def test_the_farmers_data_copy_says_why_in_the_words_they_were_shown(db, photo, 
     db.expire_all()
     data = erasure.export_account(db, db.get(User, farmer.id))
     assert [r["why"] for r in data["expert_reviews"]] == ["BELOW_GATE"]
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_the_record_line_is_on_the_same_side_of_the_demo_line_as_the_case(db, photo, monkeypatch, demo):
+    """There is no signed-in actor to read the side from, so it is the farm's:
+    a re-read of a demo case must not show up in a real district's log."""
+    case = _case(db, reason="CROP_MISMATCH")
+    db.get(Farm, db.get(Problem, case.problem_id).farm_id).is_demo = demo
+    db.commit()
+    _decide_as(monkeypatch, "escalate", "UNFAMILIAR_PHOTO")
+
+    redecide.redecide(db, get_kb(), apply=True)
+
+    db.expire_all()
+    assert db.scalars(select(OfficerAction).where(OfficerAction.action == "redecide")).one().is_demo is demo

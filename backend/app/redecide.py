@@ -227,9 +227,8 @@ def _mark_skipped(db: Session, case: Case, farm: Farm, why: str, *, live: str, o
     was = case.reason
     if was in (NOW_CONFIDENT_REASON, DISAGREE_REASON):
         case.reason = opened
-    office.record(db, actor=by, action="redecide", subject="case", subject_id=case.id,
-                  detail={"was": was, "now": case.reason, "skipped": why, "to_model": live, "action": SKIPPED},
-                  is_demo=farm.is_demo)
+    office.record(db, actor=by, demo=farm.is_demo, action="redecide", subject="case", subject_id=case.id,
+                  detail={"was": was, "now": case.reason, "skipped": why, "to_model": live, "action": SKIPPED})
 
 
 def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = None,
@@ -293,11 +292,10 @@ def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = No
             "opened_reason": opened,
         }
         case.reason = reason
-        office.record(db, actor=by, action="redecide", subject="case", subject_id=case.id,
+        office.record(db, actor=by, demo=farm.is_demo, action="redecide", subject="case", subject_id=case.id,
                       detail={"was": was, "now": now, "outcome": case.model_note["outcome"], "photos": len(photos),
                               "from_model": old.model_version, "to_model": topk.model_version,
-                              "action": action},
-                      is_demo=farm.is_demo)
+                              "action": action})
 
     if apply:
         db.commit()

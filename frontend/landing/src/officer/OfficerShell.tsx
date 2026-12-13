@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import AccountMenu from '../auth/AccountMenu'
 import { useAsync } from '../lib/hooks'
-import { many } from './panels'
+import { DemoDataTag, many } from './panels'
 import Darpan from './Darpan'
 import { Toasts } from '../ui/Toast'
 import BrandMark from '../ui/BrandMark'
@@ -42,6 +42,10 @@ export default function OfficerShell() {
   const states = me?.profile?.states ?? []
 
   const boss = me?.profile?.supervisor === true
+  // The demo officer's console reads the demo line, whose verdicts and
+  // inspections are made up (panels.DemoDataTag). Said in the frame, on every
+  // page, not only beside the one number somebody thought to label.
+  const demoData = summary.data?.includes_demo_data === true || me?.is_demo === true
   const tabs = TABS.filter((t) => !t.supervisorOnly || boss)
 
   const counts: Record<string, number | null> = {
@@ -78,6 +82,7 @@ export default function OfficerShell() {
                 District office{states.length ? ` · ${states.join(' · ')}` : ''}
               </span>
             </span>
+            {demoData && <DemoDataTag tone="dark" />}
           </div>
           <div className="flex items-center gap-2.5">
             {boss && <button onClick={runSweep} disabled={sweeping} title="Score every farm against today's weather"
@@ -122,8 +127,9 @@ export default function OfficerShell() {
           </NavLink>
         ))}
         <p className="mb-5 mt-auto px-3.5 text-[12px] leading-relaxed text-white/55">
-          Every number here is this district's own, read live. Nothing reaches a farmer
-          without an officer's name on it.
+          {demoData
+            ? "Demonstration data: the photos are real test photos, but the fields, verdicts and inspections are made up to show the console. No district's record is here."
+            : "Every number here is this district's own, read live. Nothing reaches a farmer without an officer's name on it."}
         </p>
       </nav>
 

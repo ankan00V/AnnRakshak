@@ -42,6 +42,7 @@ import type {
   PlaceHit,
   ProblemView,
   Role,
+  SamplePhoto,
   SatelliteView,
   SprayHour,
   StatePlaces,
@@ -210,7 +211,13 @@ export const api = {
   targets: (lang: Lang, crop?: string) =>
     req<TargetView[]>(`/api/kb/targets?lang=${lang}${crop ? `&crop=${crop}` : ''}`),
 
-  samples: (crop: string) => req<{ url: string; true_class: string; expected: 'advise' | 'clarify' | 'escalate' | 'retake' | null }[]>(`/api/samples?crop=${crop}`),
+  samples: (crop: string, lang: Lang) => req<SamplePhoto[]>(`/api/samples?crop=${crop}&lang=${lang}`),
+  // A sample checked on a shared demo field, and its Doubt Doctor answer:
+  // the real model and gate, saved nowhere (the demo fields are read-only).
+  example: (farmId: number, url: string, lang: Lang) =>
+    req<DiagnoseResult>(`/api/farms/${farmId}/example?url=${encodeURIComponent(url)}&lang=${lang}`),
+  exampleAnswer: (farmId: number, cueId: string, answer: 'yes' | 'no' | 'unknown', lang: Lang) =>
+    req<ClarifyResult>(`/api/farms/${farmId}/example/answer?cue_id=${encodeURIComponent(cueId)}&answer=${answer}&lang=${lang}`),
   farms: (lang: Lang) => req<Farm[]>(`/api/farms?lang=${lang}`),
   createFarm: (body: Record<string, unknown>) => req<Farm>('/api/farms', json(body)),
   harvest: (farmId: number, body: { harvested_on?: string; note?: string }) =>

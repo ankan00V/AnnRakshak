@@ -141,7 +141,9 @@ def bulk_assign(body: BulkIn, request: Request, db: Session = Depends(get_db)):
         services.reassign_case(db, case, body.to_user_id)
         moved += 1
     if moved:
-        office.record(db, actor=me, action="bulk_assign", subject="cases",
+        # The side the cases were visible from; with sign-in off (no `me`)
+        # that is the real side, as it is for every list on that path.
+        office.record(db, actor=me, demo=bool(me and me.is_demo), action="bulk_assign", subject="cases",
                       detail={"moved": moved, "to_user_id": body.to_user_id})
     db.commit()
     return {"moved": moved, "skipped": skipped}
@@ -160,7 +162,8 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
     if case.status != "open":
         raise HTTPException(409, "case is already resolved")
     case.snoozed_until = clock.now() + timedelta(hours=body.hours)
-    office.record(db, actor=auth.current_user(request, db), action="snooze", subject="case",
+    office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
+                  action="snooze", subject="case",
                   subject_id=case.id, detail={"hours": body.hours, "note": body.note})
     db.commit()
     return services.case_brief(db, case) | {"snoozed_until": case.snoozed_until.isoformat()}
@@ -211,7 +214,8 @@ def reassign(case_id: int, body: ReassignIn, request: Request, db: Session = Dep
         picked = services.reassign_case(db, case, body.to_user_id)
     except ValueError:
         raise HTTPException(400, "not an officer") from None
-    office.record(db, actor=auth.current_user(request, db), action="reassign", subject="case",
+    office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
+                  action="reassign", subject="case",
                   subject_id=case.id, detail={"to_user_id": picked})
     db.commit()
     return services.case_brief(db, case) | {"assigned_to": picked}

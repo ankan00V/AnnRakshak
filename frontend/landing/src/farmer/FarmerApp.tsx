@@ -146,7 +146,9 @@ function Shell() {
   useEffect(() => {
     const changed = (e: Event) => {
       const sent = (e as CustomEvent<OutboxChange>).detail?.sent
-      if (!sent) return
+      // A queued photo is always this farmer's own, so it always has a problem
+      // to open; only an example (never queued) comes back without one.
+      if (!sent || sent.result.problem_id == null) return
       setToast({
         type: 'notice', id: sent.result.problem_id, severity: 'info',
         title: tRef.current('scanSentTitle'), body: tRef.current('scanSentBody'),

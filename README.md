@@ -175,6 +175,28 @@ video upload, which needs no camera and no certificate.
 Optional: `.venv/bin/python backend/demo_story.py` to fill the dashboards by
 running the real flows.
 
+**Giving a demonstration.** "Try the demo" is read-only: four shared fields that
+every visitor is handed, where a sample photo opens as an unsaved example and
+Krishi and Darpan send the visitor to register. A live demonstration is given
+from presenter accounts instead — ordinary, verified accounts (one farmer per
+crop, and a supervisor officer for their districts) that sign in with an
+emailed code like anyone's:
+
+```bash
+.venv/bin/python backend/demo_story.py --presenter   # reseed, story on the demo line, presenter accounts
+.venv/bin/python backend/seed.py --check             # every demo and presenter field growing, with neighbours?
+.venv/bin/python backend/seed.py --code presenter-rice@annrakshak.test   # the code just asked for
+```
+
+Sowing dates count back from the day of the seed (`--season-day N` puts every
+crop N days in), and every field has two or three same-crop neighbours within
+2 km, so a confirmed case warns somebody. `--presenter-email you@example.com`
+sends the codes to one real inbox, plus-addressed per account, instead of the
+outbox. Production refuses to seed presenter accounts. Give each presenter
+account its own device, or its own browser on the laptop: a browser holds one
+sign-in for every ordinary window it has open, so signing a second account in
+to another window turns the first one into it too.
+
 Tests: `cd backend && ../.venv/bin/python -m pytest -q` — always on the
 deterministic stub, never the paid voice API.
 
