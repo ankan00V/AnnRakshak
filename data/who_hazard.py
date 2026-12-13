@@ -46,7 +46,7 @@ WHO_2019 = {
     "glyphosate": "III", "hexaconazole": "III", "imidacloprid": "II", "indoxacarb": "II",
     "isoprothiolane": "II", "kresoxim-methyl": "III", "lambda-cyhalothrin": "II", "mancozeb": "U",
     "metalaxyl": "II", "profenofos": "II", "propiconazole": "II", "pymetrozine": "III",
-    "pyriproxyfen": "U", "sedaxane": "U", "spinetoram": "U", "thiacloprid": "II", "thiamethoxam": "II",
+    "pyriproxyfen": "U", "sedaxane": "U", "spinetoram": "U", "sulfoxaflor": "II", "tebuconazole": "II", "thiacloprid": "II", "thiamethoxam": "II",
     "thiodicarb": "II", "tricyclazole": "II", "validamycin": "U", "zineb": "U",
 }
 # Not in the 2019 list: classed by nobody here, and said so.
@@ -98,6 +98,8 @@ ACTIVES = {
     "mefentrifluconazole_pyraclostrobin_sc": ["mefentrifluconazole", "pyraclostrobin"],
     "ipconazole_metalaxyl_me": ["ipconazole", "metalaxyl"],
     "hexaconazole_zineb_wp": ["hexaconazole", "zineb"],
+    "sulfoxaflor_21_8sc": ["sulfoxaflor"],
+    "tebuconazole_25_9ec": ["tebuconazole"],
 }
 
 # The two chemical families an advice card warns against by name: whitefly

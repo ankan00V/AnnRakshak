@@ -1302,3 +1302,27 @@ def test_rice_maize_and_soybean_traps_can_raise_an_alert():
     bad = copy.deepcopy(kb)
     bad.rules["rice_yellow_stem_borer"]["trap"]["etl_per_trap_week"] = 30
     assert any("trap level 30 is in no source" in e for e in validate(bad))
+
+
+def test_maharashtras_other_major_pests_and_diseases_are_covered():
+    """Rice gall midge, cotton thrips, mealybug and grey mildew, and soybean
+    stem fly, anthracnose and charcoal rot had no advisory, risk rule or field
+    check. They are inspection-tier problems now: found by walking the field,
+    not by a photo, each on its crop's national IPM package and a register row
+    that names it."""
+    added = {"rice_gall_midge": "PACHOR", "cotton_thrips": "THRITB", "cotton_mealybug": "PHENSO",
+             "cotton_grey_mildew": "RAMUGO", "soybean_stem_fly": "MEAGSO",
+             "soybean_anthracnose": "COLLDU", "soybean_charcoal_rot": "MCPHPH"}
+    for target, code in added.items():
+        t = kb.targets[target]
+        assert t["tier"] == "inspection" and t["eppo"]["code"] == code, target
+        assert all(t["names"].get(x) and t["signature"].get(x) for x in ("en", "hi", "mr")), target
+        assert kb.rules[target]["source"].startswith("NCIPM & DPPQS"), target
+        urls = [c["url"] for c in kb.advisories[target]["citations"]]
+        assert any(u.startswith("https://niphm.gov.in/IPMPackages/") for u in urls), target
+        a = advisory.compose(kb, target, "mr", 1.0)
+        assert [r for r in a["ladder"] if r["tier"] == "chemical"] and not a["chemical_none"], target
+        assert all(r.get("source") for r in a["ladder"] if r["tier"] != "chemical"), target
+    # The spray check knows the products the new cards name.
+    assert labelcheck.check(kb, "sulfoxaflor", "cotton", "cotton_mealybug", "en")["code"] == "NO_OBJECTION_FOUND"
+    assert labelcheck.check(kb, "tebuconazole", "soybean", "soybean_anthracnose", "en")["code"] == "NO_OBJECTION_FOUND"

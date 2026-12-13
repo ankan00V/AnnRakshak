@@ -192,7 +192,9 @@
    },
    {
     "crop": "cotton",
-    "targets": [],
+    "targets": [
+     "cotton_grey_mildew"
+    ],
     "register_says": "Cotton: Leaf spot, Grey mildew",
     "source": "CIB&RC Major Uses of Pesticides — Fungicides, as on 30.09.2026",
     "line": 680
@@ -282,7 +284,9 @@
    },
    {
     "crop": "cotton",
-    "targets": [],
+    "targets": [
+     "cotton_grey_mildew"
+    ],
     "register_says": "Cotton: Grey mildew",
     "source": "CIB&RC Major Uses of Pesticides — Fungicides, as on 30.09.2026",
     "line": 3259
@@ -313,7 +317,9 @@
    },
    {
     "crop": "soybean",
-    "targets": [],
+    "targets": [
+     "soybean_charcoal_rot"
+    ],
     "use": "seed",
     "register_says": "Soybean (seed treatment): Root rot, Collar rot & Charcoal rot",
     "source": "CIB&RC Major Uses of Pesticides — Fungicides, as on 30.09.2026",
@@ -373,7 +379,8 @@
     "crop": "soybean",
     "targets": [
      "soybean_girdle_beetle",
-     "soybean_tobacco_caterpillar"
+     "soybean_tobacco_caterpillar",
+     "soybean_stem_fly"
     ],
     "register_says": "Soybean: Green semilooper, Stem fly, Girdle beetle and Tobacco caterpillar",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -427,7 +434,8 @@
    {
     "crop": "cotton",
     "targets": [
-     "cotton_pink_bollworm"
+     "cotton_pink_bollworm",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Thrips, Tobacco caterpillar, Spotted bollworm, Pink bollworm",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -480,7 +488,8 @@
      "cotton_whitefly",
      "cotton_aphid",
      "cotton_jassid",
-     "cotton_leaf_curl"
+     "cotton_leaf_curl",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Whitefly, Aphids, Jassids, Thrips",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -526,7 +535,8 @@
      "cotton_aphid",
      "cotton_whitefly",
      "cotton_jassid",
-     "cotton_leaf_curl"
+     "cotton_leaf_curl",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Aphid, Whitefly, Jassid, Thrips",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -551,7 +561,8 @@
      "rice_white_stem_borer",
      "rice_leaf_folder",
      "rice_brown_planthopper",
-     "rice_tungro"
+     "rice_tungro",
+     "rice_gall_midge"
     ],
     "register_says": "Rice (Paddy): Stem borer, Gall midge, Leaf folder, White backed plant hopper, Brown planthopper, Green leaf hopper, Thrips",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -563,7 +574,8 @@
      "cotton_jassid",
      "cotton_aphid",
      "cotton_whitefly",
-     "cotton_leaf_curl"
+     "cotton_leaf_curl",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Jassid, Aphid, Thrips, Whitefly",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -587,7 +599,8 @@
      "cotton_aphid",
      "cotton_jassid",
      "cotton_whitefly",
-     "cotton_leaf_curl"
+     "cotton_leaf_curl",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Aphids, Jassids, Thrips & Whiteflies",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -643,7 +656,8 @@
      "cotton_whitefly",
      "cotton_aphid",
      "cotton_jassid",
-     "cotton_leaf_curl"
+     "cotton_leaf_curl",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Whiteflies, Aphids, Thrips, Jassids",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -658,7 +672,8 @@
      "cotton_jassid",
      "cotton_aphid",
      "cotton_whitefly",
-     "cotton_leaf_curl"
+     "cotton_leaf_curl",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Bollworm; Jassids, Aphids, Thrips, Whiteflies",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -723,7 +738,8 @@
      "cotton_aphid",
      "cotton_jassid",
      "cotton_whitefly",
-     "cotton_leaf_curl"
+     "cotton_leaf_curl",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Aphid, Thrips, Jassid; Whitefly",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -756,7 +772,8 @@
      "rice_hispa",
      "rice_leaf_folder",
      "rice_yellow_stem_borer",
-     "rice_white_stem_borer"
+     "rice_white_stem_borer",
+     "rice_gall_midge"
     ],
     "register_says": "Paddy (Rice): Hispa, Leaf folder, Gall midge, Stem borer, Whorl maggot",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -817,7 +834,8 @@
     "targets": [
      "cotton_jassid",
      "cotton_aphid",
-     "cotton_american_bollworm"
+     "cotton_american_bollworm",
+     "cotton_thrips"
     ],
     "register_says": "Cotton: Jassids, Aphids, Thrips, Bollworms",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -837,7 +855,8 @@
     "crop": "soybean",
     "targets": [
      "soybean_tobacco_caterpillar",
-     "soybean_girdle_beetle"
+     "soybean_girdle_beetle",
+     "soybean_stem_fly"
     ],
     "register_says": "Soybean: Stem fly, Semilooper, Girdle beetle",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
@@ -1097,7 +1116,8 @@
      "cotton_aphid",
      "cotton_whitefly",
      "cotton_jassid",
-     "cotton_leaf_curl"
+     "cotton_leaf_curl",
+     "cotton_thrips"
     ],
     "use": "seed",
     "register_says": "Cotton (seed treatment): Aphid, Whiteflies, Jassids; Aphids, Jassids, White fly and Thrips",
@@ -1108,7 +1128,8 @@
     "crop": "soybean",
     "targets": [
      "soybean_girdle_beetle",
-     "soybean_yellow_mosaic"
+     "soybean_yellow_mosaic",
+     "soybean_stem_fly"
     ],
     "use": "seed",
     "register_says": "Soybean (seed treatment): Shoot fly; Jassids; Stem fly, Girdle beetle, Whitefly",
@@ -1124,6 +1145,50 @@
     "register_says": "Maize (seed treatment): Stem fly; Aphids; Shoot fly",
     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
     "line": 2551
+   }
+  ],
+  "sulfoxaflor_21_8sc": [
+   {
+    "crop": "rice",
+    "targets": [
+     "rice_brown_planthopper"
+    ],
+    "register_says": "Rice: Brown plant hopper, White backed planthopper",
+    "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+    "line": 2439
+   },
+   {
+    "crop": "cotton",
+    "targets": [
+     "cotton_jassid",
+     "cotton_aphid",
+     "cotton_whitefly",
+     "cotton_mealybug"
+    ],
+    "register_says": "Cotton: Jassids, Aphid, Whitefly, Cotton mealy bug (Phenacoccus spp.)",
+    "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+    "line": 2439
+   }
+  ],
+  "tebuconazole_25_9ec": [
+   {
+    "crop": "rice",
+    "targets": [
+     "rice_blast",
+     "rice_sheath_blight"
+    ],
+    "register_says": "Rice (Paddy): Blast, Sheath blight",
+    "source": "CIB&RC Major Uses of Pesticides — Fungicides, as on 30.09.2026",
+    "line": 1609
+   },
+   {
+    "crop": "soybean",
+    "targets": [
+     "soybean_anthracnose"
+    ],
+    "register_says": "Soybean: Anthracnose (pod blight)",
+    "source": "CIB&RC Major Uses of Pesticides — Fungicides, as on 30.09.2026",
+    "line": 1609
    }
   ]
  }

@@ -324,7 +324,8 @@ NF_FUNGUS = {"en": "A traditional recipe the natural farming protocol gives for 
              "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलमध्ये बुरशीजन्य रोगांसाठी सर्वसाधारणपणे दिलेली पारंपरिक कृती; या रोगावर तिची चाचणी झालेली नाही. वापरल्यास, हवामान या रोगाला पोषक असेपर्यंत दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."}
 
 # What the protocol names each preparation for, and the targets that are that.
-SUCKING_PESTS = ["cotton_aphid", "cotton_jassid", "cotton_whitefly", "rice_brown_planthopper", "maize_aphid"]
+SUCKING_PESTS = ["cotton_aphid", "cotton_jassid", "cotton_whitefly", "rice_brown_planthopper", "maize_aphid",
+                 "cotton_thrips", "cotton_mealybug"]
 STEM_BORERS = ["rice_yellow_stem_borer", "rice_white_stem_borer", "maize_stem_borer"]
 CATERPILLARS = ["maize_fall_armyworm", "soybean_tobacco_caterpillar", "rice_skipper"]
 # The protocol names no disease, so these go only to the leaf spots and
@@ -335,7 +336,7 @@ CATERPILLARS = ["maize_fall_armyworm", "soybean_tobacco_caterpillar", "rice_skip
 FUNGAL_LEAF = ["rice_blast", "rice_brown_spot",
                "maize_turcicum_leaf_blight", "maize_maydis_leaf_blight",
                "maize_curvularia_leaf_spot", "maize_gray_leaf_spot",
-               "cotton_alternaria_leaf_spot", "soybean_frogeye_leaf_spot",
+               "cotton_alternaria_leaf_spot", "cotton_grey_mildew", "soybean_frogeye_leaf_spot",
                "soybean_cercospora_leaf_blight", "soybean_septoria_brown_spot", "soybean_target_spot"]
 NATURAL = {
     # 8a Agniastra: leaf roller, stem borer, fruit borer, pod borer.  8d Dashparni ark: borers, caterpillars.
@@ -380,6 +381,7 @@ HOMEMADE = {
     ],
     "cotton_aphid": [nske(SUCKING, APEDA)],
     "cotton_jassid": [nske(SUCKING, APEDA)],
+    "cotton_thrips": [nske(SUCKING, APEDA)],
     "cotton_leaf_curl": [nske(VECTOR, APEDA)],
     "soybean_tobacco_caterpillar": [nske({
         "en": "Spray while the caterpillars are small, when you first see leaves eaten from the underside.",

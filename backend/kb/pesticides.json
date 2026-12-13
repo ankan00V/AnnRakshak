@@ -58,5 +58,7 @@
   "pb_rope_l": {"name": "PB Rope L (gossyplure pheromone dispensers)", "class": "insecticide", "organic": true, "kind": "pheromone", "aliases": ["pb rope", "pb rope l", "pb-rope", "gossyplure", "पीबी रोप", "गॉसिप्ल्योर"]},
   "hexaconazole_zineb_wp": {"name": "Hexaconazole 4% + Zineb 68% WP", "class": "fungicide", "aliases": ["hexaconazole zineb", "hexaconazole + zineb", "zineb hexaconazole", "zineb + hexaconazole"], "who_class": "III"},
   "thiamethoxam_30fs": {"name": "Thiamethoxam 30% FS (seed treatment)", "class": "insecticide", "aliases": ["thiamethoxam 30 fs", "thiamethoxam 30% fs", "thiamethoxam fs"], "who_class": "II", "families": ["neonicotinoid"]},
-  "trichoderma_harzianum_2wp": {"name": "Trichoderma harzianum 2% WP", "class": "fungicide", "organic": true, "kind": "bio-agent", "aliases": ["trichoderma harzianum", "ट्राइकोडर्मा हार्जियानम", "ट्रायकोडर्मा हर्जियानम"]}
+  "trichoderma_harzianum_2wp": {"name": "Trichoderma harzianum 2% WP", "class": "fungicide", "organic": true, "kind": "bio-agent", "aliases": ["trichoderma harzianum", "ट्राइकोडर्मा हार्जियानम", "ट्रायकोडर्मा हर्जियानम"]},
+  "sulfoxaflor_21_8sc": {"name": "Sulfoxaflor 21.8% SC", "class": "insecticide", "aliases": ["sulfoxaflor", "सल्फोक्साफ्लोर", "सल्फॉक्साफ्लोर"], "who_class": "II"},
+  "tebuconazole_25_9ec": {"name": "Tebuconazole 25.9% EC", "class": "fungicide", "aliases": ["tebuconazole", "टेबुकोनाज़ोल", "टेब्युकोनाझोल"], "who_class": "II"}
 }

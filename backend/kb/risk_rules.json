@@ -1398,6 +1398,183 @@
      "तुमचा पंप मागच्या तणनाशकानंतर तीनदा धुतला गेला होता का ते तपासा."
     ]
    }
+  },
+  "rice_gall_midge": {
+   "stages": [
+    "tillering"
+   ],
+   "phenology": {
+    "das_min": 22,
+    "das_max": 55
+   },
+   "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice: gall midge is scouted from early to late tillering; ETL 1 gall per square metre or 10% silver shoots.",
+   "tasks": {
+    "en": [
+     "Walk the field and look for tillers that became a pale, hollow onion-leaf tube instead of a panicle.",
+     "Count silver shoots in 1 square metre at 5 spots; act at 1 gall per square metre or 10% of tillers."
+    ],
+    "hi": [
+     "खेत में घूमकर ऐसे कल्ले देखें जिनमें बाली की जगह फीकी, खोखली, प्याज़ की पत्ती जैसी नली बनी हो।",
+     "5 जगह 1 वर्ग मीटर में सिल्वर शूट गिनें; प्रति वर्ग मीटर 1 गॉल या 10% कल्ले होने पर उपाय करें।"
+    ],
+    "mr": [
+     "शेतात फिरून लोंबीऐवजी फिकट, पोकळ, कांद्याच्या पातीसारखी नळी आलेले फुटवे पाहा.",
+     "5 ठिकाणी 1 चौरस मीटरमधील सिल्व्हर शूट मोजा; प्रति चौरस मीटर 1 गाठ किंवा 10% फुटवे असल्यास उपाय करा."
+    ]
+   }
+  },
+  "cotton_thrips": {
+   "stages": [
+    "emergence",
+    "vegetative",
+    "squaring"
+   ],
+   "phenology": {
+    "das_min": 10,
+    "das_max": 70
+   },
+   "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton: thrips move onto cotton as soon as the seedlings emerge and stay on the leaves to mid-season; ETL more than 10 thrips per leaf.",
+   "tasks": {
+    "en": [
+     "Tap the top leaves of 10 plants over a white paper and count the thrips.",
+     "Turn the leaves over and look for silvery patches with rusty-brown spots underneath."
+    ],
+    "hi": [
+     "10 पौधों की ऊपरी पत्तियाँ सफ़ेद कागज़ पर झटककर थ्रिप्स गिनें।",
+     "पत्तियाँ पलटकर नीचे भूरे-जंग जैसे धब्बों वाले चाँदी जैसे हिस्से देखें।"
+    ],
+    "mr": [
+     "10 झाडांची वरची पाने पांढऱ्या कागदावर झटकून फुलकिडे मोजा.",
+     "पाने उलटून खाली तांबूस-तपकिरी ठिपक्यांचे चंदेरी चट्टे पाहा."
+    ]
+   }
+  },
+  "cotton_mealybug": {
+   "stages": [
+    "vegetative",
+    "squaring",
+    "flowering",
+    "boll_development"
+   ],
+   "phenology": {
+    "das_min": 30,
+    "das_max": 150
+   },
+   "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton: mealybug colonises stems, branches and bolls through the season, spreading in from weeds on the field borders; ETL more than 40 plants an acre with at least one stem fully colonised.",
+   "tasks": {
+    "en": [
+     "Walk the field borders first and look for white cottony colonies on weeds and on the cotton stems next to them.",
+     "Count plants with at least one stem fully covered; act at more than 40 an acre."
+    ],
+    "hi": [
+     "पहले मेड़ों पर घूमकर खरपतवारों और उनके पास कपास के तनों पर सफ़ेद रुई जैसे झुंड देखें।",
+     "जिन पौधों का कम से कम एक तना पूरा ढका हो उन्हें गिनें; प्रति एकड़ 40 से ज़्यादा होने पर उपाय करें।"
+    ],
+    "mr": [
+     "आधी बांधावर फिरून तणांवर व त्यांच्या शेजारच्या कापसाच्या खोडांवर पांढऱ्या कापसासारख्या वसाहती पाहा.",
+     "किमान एक खोड पूर्ण झाकलेली झाडे मोजा; एकरी 40 पेक्षा जास्त असल्यास उपाय करा."
+    ]
+   }
+  },
+  "cotton_grey_mildew": {
+   "stages": [
+    "flowering",
+    "boll_development"
+   ],
+   "phenology": {
+    "das_min": 90,
+    "das_max": 150
+   },
+   "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton: grey mildew appears first on the older leaves of the lower canopy as the plant matures, usually after the first boll set.",
+   "tasks": {
+    "en": [
+     "Turn over the older lower leaves of 20 plants and look for white-grey powdery growth.",
+     "Note pale angular spots between the veins on the upper side of the same leaves."
+    ],
+    "hi": [
+     "20 पौधों की पुरानी निचली पत्तियाँ पलटकर सफ़ेद-भूरी चूर्ण जैसी परत देखें।",
+     "उन्हीं पत्तियों की ऊपरी सतह पर शिराओं के बीच फीके कोणीय धब्बे देखें।"
+    ],
+    "mr": [
+     "20 झाडांची जुनी खालची पाने उलटून पांढरट-राखाडी भुकटीसारखी वाढ पाहा.",
+     "त्याच पानांच्या वरच्या बाजूला शिरांमधील फिकट कोनीय ठिपके पाहा."
+    ]
+   }
+  },
+  "soybean_stem_fly": {
+   "stages": [
+    "emergence",
+    "vegetative"
+   ],
+   "phenology": {
+    "das_min": 7,
+    "das_max": 40
+   },
+   "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean: stem fly maggots kill seedlings; seed treatment, and a spray 10–15 days after germination where it killed seedlings the year before.",
+   "tasks": {
+    "en": [
+     "Look for wilting or drying seedlings along the rows.",
+     "Split the stems of 10 plants and look for a reddish tunnel with a maggot inside."
+    ],
+    "hi": [
+     "कतारों में मुरझाते या सूखते पौधे देखें।",
+     "10 पौधों के तने चीरकर अंदर इल्ली वाली लाल सुरंग देखें।"
+    ],
+    "mr": [
+     "ओळींमध्ये कोमेजणारी किंवा वाळणारी रोपे पाहा.",
+     "10 झाडांची खोडे चिरून आत अळी असलेला तांबूस बोगदा पाहा."
+    ]
+   }
+  },
+  "soybean_anthracnose": {
+   "stages": [
+    "pod_formation",
+    "pod_filling"
+   ],
+   "phenology": {
+    "das_min": 61,
+    "das_max": 100
+   },
+   "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean: anthracnose (Colletotrichum truncatum) occurs all season and blights the pods; it is carried on the seed.",
+   "tasks": {
+    "en": [
+     "Look at the stems and pods of 10 plants for brown-black patches with tiny black dots.",
+     "Open a few spotted pods and look for shrivelled seed."
+    ],
+    "hi": [
+     "10 पौधों के तनों और फलियों पर छोटे काले बिंदुओं वाले भूरे-काले धब्बे देखें।",
+     "कुछ धब्बेदार फलियाँ खोलकर सिकुड़े दाने देखें।"
+    ],
+    "mr": [
+     "10 झाडांच्या खोडांवर व शेंगांवर बारीक काळ्या ठिपक्यांचे तपकिरी-काळे चट्टे पाहा.",
+     "काही चट्टे असलेल्या शेंगा उघडून सुरकुतलेले दाणे पाहा."
+    ]
+   }
+  },
+  "soybean_charcoal_rot": {
+   "stages": [
+    "flowering",
+    "pod_formation"
+   ],
+   "phenology": {
+    "das_min": 41,
+    "das_max": 80
+   },
+   "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean: charcoal rot (Macrophomina phaseolina) occurs from mid to late flowering.",
+   "tasks": {
+    "en": [
+     "Look for plants yellowing and wilting in patches.",
+     "Pull up a wilted plant and peel the lower stem: grey tissue with black specks is charcoal rot."
+    ],
+    "hi": [
+     "टुकड़ों में पीले होकर मुरझाते पौधे देखें।",
+     "एक मुरझाया पौधा उखाड़कर निचले तने की छाल हटाएँ: काले कणों वाला स्लेटी भाग चारकोल सड़न है।"
+    ],
+    "mr": [
+     "पट्ट्यांनी पिवळी पडून कोमेजणारी झाडे पाहा.",
+     "एक कोमेजलेले झाड उपटून खालच्या खोडाची साल काढा: काळ्या कणांचा राखाडी भाग म्हणजे खोडकूज."
+    ]
+   }
   }
  }
 }

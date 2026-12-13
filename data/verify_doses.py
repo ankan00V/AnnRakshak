@@ -72,6 +72,10 @@ NEW_PESTICIDES = {
                                           "zineb + hexaconazole"]},
     "thiamethoxam_30fs": {"name": "Thiamethoxam 30% FS (seed treatment)", "class": "insecticide",
                           "aliases": ["thiamethoxam 30 fs", "thiamethoxam 30% fs", "thiamethoxam fs"]},
+    "sulfoxaflor_21_8sc": {"name": "Sulfoxaflor 21.8% SC", "class": "insecticide",
+                           "aliases": ["sulfoxaflor", "सल्फोक्साफ्लोर", "सल्फॉक्साफ्लोर"]},
+    "tebuconazole_25_9ec": {"name": "Tebuconazole 25.9% EC", "class": "fungicide",
+                            "aliases": ["tebuconazole", "टेबुकोनाज़ोल", "टेब्युकोनाझोल"]},
 }
 
 
@@ -346,6 +350,78 @@ ADD = {
     "rice_white_stem_borer": [("thiamethoxam_25wg",
         reg("I", "Rice (Paddy)", "Stem borer, gall midge, leaf folder, planthoppers, green leaf hopper, thrips", "100 g", "500–750", 14),
         {"dose_per_litre": 0.2, "dose_unit": "g", "water_l_per_acre": 200, "timing": SECOND_SPRAY})],
+    # The seven inspection-tier problems added on 3 Dec 2026 (F26): each on
+    # the register row that names it.
+    "rice_gall_midge": [
+        ("thiamethoxam_25wg",
+         reg("I", "Rice (Paddy)", "Stem borer, gall midge, leaf folder, planthoppers, green leaf hopper, thrips", "100 g", "500–750", 14),
+         {"dose_per_litre": 0.2, "dose_unit": "g", "water_l_per_acre": 200, "timing": {
+             "en": "Only when silver shoots reach 1 gall per square metre or 10% of tillers. If a second spray is needed, use the other product here, not the same one again.",
+             "hi": "केवल तब, जब सिल्वर शूट प्रति वर्ग मीटर 1 गॉल या 10% कल्लों तक पहुँचें। अगर दूसरा छिड़काव ज़रूरी हो, तो यहाँ दिया दूसरा उत्पाद लें, वही दोबारा नहीं।",
+             "mr": "फक्त सिल्व्हर शूट प्रति चौरस मीटर 1 गाठ किंवा 10% फुटव्यांपर्यंत पोहोचल्यावर. दुसरी फवारणी लागल्यास इथले दुसरे उत्पादन वापरा, तेच पुन्हा नाही.",
+         }}),
+        ("chlorpyrifos_20ec",
+         reg("I", "Paddy (Rice)", "Gall midge, stem borer, whorl maggot", "1250 ml", "500–1000", None),
+         {"dose_per_litre": 2.5, "dose_unit": "ml", "water_l_per_acre": 200, "timing": SECOND_SPRAY}),
+    ],
+    "cotton_thrips": [
+        ("flonicamid_50wg",
+         reg("I", "Cotton", "Aphids, jassids, thrips & whiteflies", "150 g", "500", 25),
+         {"dose_per_litre": 0.3, "dose_unit": "g", "water_l_per_acre": 200, "timing": SECOND_SPRAY}),
+        ("spinetoram_11_7sc",
+         reg("I", "Cotton", "Thrips", "420 ml", "500–1000", 30),
+         {"dose_per_litre": 0.85, "dose_unit": "ml", "water_l_per_acre": 200, "timing": SECOND_SPRAY}),
+    ],
+    # Sulfoxaflor 21.8% SC: Cotton, "Cotton mealy bug (Phenococcus spp.)",
+    # 375 ml/ha in 500 L; the cotton rows give no waiting period.
+    "cotton_mealybug": [("sulfoxaflor_21_8sc",
+        reg("I", "Cotton", "Jassids, aphid, whitefly, cotton mealy bug (Phenacoccus)", "375 ml", "500", None),
+        {"dose_per_litre": 0.75, "dose_unit": "ml", "water_l_per_acre": 200, "timing": {
+            "en": "Only when more than 40 plants an acre have a stem fully covered; spray the colonies on the stems and branches, and the border weeds next to them.",
+            "hi": "केवल तब, जब प्रति एकड़ 40 से ज़्यादा पौधों का एक तना पूरा ढका हो; तनों और शाखाओं पर झुंडों पर, और उनके पास मेड़ के खरपतवारों पर छिड़कें।",
+            "mr": "फक्त एकरी 40 पेक्षा जास्त झाडांचे एक खोड पूर्ण झाकलेले असल्यास; खोड व फांद्यांवरील वसाहतींवर, आणि शेजारच्या बांधावरील तणांवर फवारा.",
+        }})],
+    "cotton_grey_mildew": [("mefentrifluconazole_pyraclostrobin_sc",
+        reg("F", "Cotton", "Grey mildew", "400–500 ml", "500", 38),
+        {"dose_per_litre": 1.0, "dose_unit": "ml", "water_l_per_acre": 200, "timing": {
+            "en": "At the first spots on the lower leaves; cover the undersides of the leaves.",
+            "hi": "निचली पत्तियों पर पहले धब्बे दिखते ही; पत्तियों की निचली सतह अच्छी तरह भिगोएँ।",
+            "mr": "खालच्या पानांवर पहिले ठिपके दिसताच; पानांची खालची बाजू नीट भिजवा.",
+        }})],
+    # Chlorantraniliprole 18.5% SC: Soybean, "Girdle beetle, tobacco
+    # caterpillar, green semilooper, stem fly", 150 ml/ha, 22 days.
+    # Thiamethoxam 30% FS: Soybean, "Stem fly, girdle beetle, whitefly", 6 ml
+    # per kg of seed.
+    "soybean_stem_fly": [
+        ("chlorantraniliprole_18_5sc",
+         reg("I", "Soybean", "Girdle beetle, tobacco caterpillar, green semilooper, stem fly", "150 ml", "500–750", 22),
+         {"dose_per_litre": 0.3, "dose_unit": "ml", "water_l_per_acre": 200, "timing": {
+             "en": "10 to 15 days after the seed comes up, where stem fly killed seedlings last year.",
+             "hi": "बीज उगने के 10 से 15 दिन बाद, जहाँ पिछले साल तना मक्खी ने पौधे मारे थे।",
+             "mr": "बी उगवल्यानंतर 10 ते 15 दिवसांनी, जिथे मागील वर्षी खोडमाशीने रोपे मेली होती.",
+         }}),
+        ("thiamethoxam_30fs",
+         reg("I", "Soybean", "Stem fly, girdle beetle, whitefly (seed treatment)", "6 ml per kg seed (seed treatment)",
+             "6–8 ml per kg seed", None),
+         {"use": "seed", "per_kg_seed": {"amount": 6, "unit": "ml"}, "timing": SEED_TIMING}),
+    ],
+    # Tebuconazole 25.9% EC: Soybean, "Anthracnose (pod blight)", 625 ml/ha in
+    # 500 L, 14 days.
+    "soybean_anthracnose": [("tebuconazole_25_9ec",
+        reg("F", "Soybean", "Anthracnose (pod blight)", "625 ml", "500", 14),
+        {"dose_per_litre": 1.25, "dose_unit": "ml", "water_l_per_acre": 200, "timing": {
+            "en": "At the first spots on the stems or pods, from pod formation.",
+            "hi": "फली बनने से, तनों या फलियों पर पहले धब्बे दिखते ही।",
+            "mr": "शेंगा लागल्यापासून, खोडांवर किंवा शेंगांवर पहिले ठिपके दिसताच.",
+        }})],
+    "soybean_charcoal_rot": [("ipconazole_metalaxyl_me",
+        reg("F", "Soybean", "Root rot, collar rot & charcoal rot (seed treatment)",
+            "seed treatment; the list does not state the seed quantity, see the label", "NA", None),
+        {"use": "seed", "dose_basis": {
+            "en": "Seed treatment: use the dose printed on the product label.",
+            "hi": "बीज उपचार: उत्पाद के लेबल पर छपी मात्रा का इस्तेमाल करें।",
+            "mr": "बीजप्रक्रिया: उत्पादनाच्या लेबलवर छापलेले प्रमाण वापरा.",
+        }, "timing": SEED_TIMING})],
     "cotton_aphid": [("diafenthiuron_50wp",
         reg("I", "Cotton", "Whiteflies, aphids, thrips, jassids", "600 g", "500–1000", 21),
         {"dose_per_litre": 1.2, "dose_unit": "g", "water_l_per_acre": 200, "timing": SECOND_SPRAY})],
@@ -359,6 +435,9 @@ ONE_CHEMICAL_WHY = {
     "maize_stem_borer": "The register's other products for maize stem borer are chlorantraniliprole again, as granules "
                         "(the same insecticide), and thiamethoxam + lambda-cyhalothrin, whose pyrethroid also kills the "
                         "Trichogramma this card releases against the borer.",
+    "soybean_stem_fly": "The register's other spray for soybean stem fly among our products is thiamethoxam + "
+                        "lambda-cyhalothrin, half of it a pyrethroid, after which soybean whitefly (the yellow mosaic "
+                        "vector) resurges; the thiamethoxam seed treatment is the card's second line.",
 }
 
 

@@ -1000,5 +1000,152 @@
    "mr": "कोवळी पाने वाटीसारखी, पट्ट्यासारखी किंवा सुरकुतलेली येतात, शिरा फिकट आणि वाढ खुंटते; खालची जुनी पाने मात्र सामान्य दिसतात. नुकतीच फवारणी झालेल्या शेताकडील कडेला सर्वाधिक, आत जाताना कमी होत जाते."
   },
   "note": "Photo model from v6 (2026-09-23): 281 photos from SAR-CLD-2024 (Mendeley b3jy2p6k8w). New to the app — the first season's calls are provisional."
+ },
+ {
+  "id": "rice_gall_midge",
+  "crop": "rice",
+  "kind": "pest",
+  "tier": "inspection",
+  "agent": "Orseolia oryzae (gall midge, a fly)",
+  "eppo": {
+   "code": "PACHOR",
+   "name": "Orseolia oryzae"
+  },
+  "names": {
+   "en": "Rice gall midge",
+   "hi": "धान की गॉल मिज (गंगई)",
+   "mr": "भातावरील गादमाशी"
+  },
+  "signature": {
+   "en": "A tiller turns into a long, hollow, pale silvery tube like an onion leaf (a silver shoot) instead of bearing a panicle.",
+   "hi": "कल्ले में बाली की जगह प्याज़ की पत्ती जैसी लंबी, खोखली, चाँदी जैसी सफ़ेद नली बन जाती है (सिल्वर शूट)।",
+   "mr": "फुटव्याला लोंबीऐवजी कांद्याच्या पातीसारखी लांब, पोकळ, चंदेरी नळी येते (सिल्व्हर शूट)."
+  }
+ },
+ {
+  "id": "cotton_thrips",
+  "crop": "cotton",
+  "kind": "pest",
+  "tier": "inspection",
+  "agent": "Thrips tabaci (thrips)",
+  "eppo": {
+   "code": "THRITB",
+   "name": "Thrips tabaci"
+  },
+  "names": {
+   "en": "Cotton thrips",
+   "hi": "कपास का थ्रिप्स",
+   "mr": "कापसावरील फुलकिडे"
+  },
+  "signature": {
+   "en": "Tiny slender straw-coloured insects under the leaves; the underside turns silvery with rusty-brown patches, and young leaves wrinkle and curl upwards.",
+   "hi": "पत्तियों के नीचे बहुत छोटे, पतले, भूसे के रंग के कीट; निचली सतह चाँदी जैसी होकर उस पर भूरे-जंग जैसे धब्बे, और नई पत्तियाँ सिकुड़कर ऊपर मुड़ती हैं।",
+   "mr": "पानांखाली अगदी लहान, बारीक, गवती रंगाचे किडे; खालची बाजू चंदेरी होऊन तांबूस-तपकिरी चट्टे, आणि कोवळी पाने आकसून वर वळतात."
+  }
+ },
+ {
+  "id": "cotton_mealybug",
+  "crop": "cotton",
+  "kind": "pest",
+  "tier": "inspection",
+  "agent": "Phenacoccus solenopsis (mealybug)",
+  "eppo": {
+   "code": "PHENSO",
+   "name": "Phenacoccus solenopsis"
+  },
+  "names": {
+   "en": "Cotton mealybug",
+   "hi": "कपास का मिलीबग",
+   "mr": "कापसावरील पिठ्या ढेकूण"
+  },
+  "signature": {
+   "en": "White, waxy, cottony insects in clusters on stems, branches and bolls; leaves curl, the plant is stunted, and black sooty mould grows on the sticky honeydew.",
+   "hi": "तनों, शाखाओं और टिंडों पर झुंड में सफ़ेद, मोम जैसे, रुई जैसे कीट; पत्तियाँ मुड़ती हैं, पौधा बौना रहता है, और चिपचिपे मधुरस पर काली फफूँद उगती है।",
+   "mr": "खोड, फांद्या व बोंडांवर पुंजक्यांनी पांढरे, मेणचट, कापसासारखे किडे; पाने वळतात, झाड खुरटे राहते, आणि चिकट मधुरसावर काळी बुरशी वाढते."
+  }
+ },
+ {
+  "id": "cotton_grey_mildew",
+  "crop": "cotton",
+  "kind": "disease",
+  "tier": "inspection",
+  "agent": "Ramulariopsis gossypii, formerly Ramularia areola (fungus)",
+  "eppo": {
+   "code": "RAMUGO",
+   "name": "Ramulariopsis gossypii"
+  },
+  "names": {
+   "en": "Grey mildew",
+   "hi": "कपास का दहिया रोग (ग्रे मिल्ड्यू)",
+   "mr": "कापसावरील दहिया रोग"
+  },
+  "signature": {
+   "en": "Pale, angular spots boxed in by the veins of the older lower leaves, with a white-grey powdery growth underneath; the leaves yellow and drop early.",
+   "hi": "पुरानी निचली पत्तियों पर शिराओं से घिरे फीके, कोणीय धब्बे, नीचे सफ़ेद-भूरी चूर्ण जैसी परत; पत्तियाँ पीली होकर जल्दी गिरती हैं।",
+   "mr": "जुन्या खालच्या पानांवर शिरांनी वेढलेले फिकट, कोनीय ठिपके, खाली पांढरट-राखाडी भुकटीसारखी वाढ; पाने पिवळी पडून लवकर गळतात."
+  }
+ },
+ {
+  "id": "soybean_stem_fly",
+  "crop": "soybean",
+  "kind": "pest",
+  "tier": "inspection",
+  "agent": "Melanagromyza sojae (stem fly)",
+  "eppo": {
+   "code": "MEAGSO",
+   "name": "Melanagromyza sojae"
+  },
+  "names": {
+   "en": "Soybean stem fly",
+   "hi": "सोयाबीन की तना मक्खी",
+   "mr": "सोयाबीनवरील खोडमाशी"
+  },
+  "signature": {
+   "en": "Young plants wilt and dry; split the stem and a zig-zag reddish-brown tunnel runs inside it, with a tiny white maggot or brown pupa.",
+   "hi": "छोटे पौधे मुरझाकर सूखते हैं; तना चीरने पर अंदर टेढ़ी-मेढ़ी लाल-भूरी सुरंग, उसमें छोटी सफ़ेद इल्ली या भूरा प्यूपा।",
+   "mr": "लहान रोपे कोमेजून वाळतात; खोड चिरल्यास आत नागमोडी तांबूस-तपकिरी बोगदा, त्यात लहान पांढरी अळी किंवा तपकिरी कोष."
+  }
+ },
+ {
+  "id": "soybean_anthracnose",
+  "crop": "soybean",
+  "kind": "disease",
+  "tier": "inspection",
+  "agent": "Colletotrichum truncatum (fungus)",
+  "eppo": {
+   "code": "COLLDU",
+   "name": "Colletotrichum truncatum"
+  },
+  "names": {
+   "en": "Anthracnose and pod blight",
+   "hi": "एन्थ्रेक्नोज़ (फली झुलसा)",
+   "mr": "अँथ्रॅक्नोज (शेंगा करपा)"
+  },
+  "signature": {
+   "en": "Irregular brown to black patches on stems, leaf veins and pods; the pods turn brown, carry tiny black dots and hold shrivelled seed.",
+   "hi": "तनों, पत्ती की शिराओं और फलियों पर अनियमित भूरे से काले धब्बे; फलियाँ भूरी होकर उन पर छोटे काले बिंदु, और दाने सिकुड़े।",
+   "mr": "खोड, पानांच्या शिरा व शेंगांवर अनियमित तपकिरी ते काळे चट्टे; शेंगा तपकिरी होऊन त्यांवर बारीक काळे ठिपके, आणि दाणे सुरकुतलेले."
+  }
+ },
+ {
+  "id": "soybean_charcoal_rot",
+  "crop": "soybean",
+  "kind": "disease",
+  "tier": "inspection",
+  "agent": "Macrophomina phaseolina (fungus)",
+  "eppo": {
+   "code": "MCPHPH",
+   "name": "Macrophomina phaseolina"
+  },
+  "names": {
+   "en": "Charcoal rot",
+   "hi": "चारकोल सड़न (जड़ व तना सड़न)",
+   "mr": "खोडकूज (चारकोल रॉट)"
+  },
+  "signature": {
+   "en": "Plants yellow and wilt in patches, often in a dry spell; peel the lower stem and root and the inside is grey, peppered with tiny black specks like charcoal dust.",
+   "hi": "पौधे टुकड़ों में पीले होकर मुरझाते हैं, अक्सर सूखे दौर में; निचले तने और जड़ की छाल हटाने पर अंदर का भाग भूरा-स्लेटी, कोयले की धूल जैसे छोटे काले कणों से भरा।",
+   "mr": "झाडे पट्ट्यांनी पिवळी पडून कोमेजतात, बहुधा कोरड्या काळात; खालच्या खोडाची व मुळाची साल काढल्यास आतला भाग राखाडी, कोळशाच्या भुकटीसारख्या बारीक काळ्या कणांनी भरलेला."
+  }
  }
 ]

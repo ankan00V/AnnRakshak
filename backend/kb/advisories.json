@@ -5197,5 +5197,730 @@
     "url": "https://niphm.gov.in"
    }
   ]
+ },
+ "rice_gall_midge": {
+  "what_to_check": {
+   "en": "Count silver shoots (onion-leaf tubes) in 1 square metre at 5 spots across the field. Threshold: 1 gall per square metre, or 10% silver shoots.",
+   "hi": "खेत में 5 जगह 1 वर्ग मीटर में सिल्वर शूट (प्याज़ की पत्ती जैसी नलियाँ) गिनें। सीमा: प्रति वर्ग मीटर 1 गॉल, या 10% सिल्वर शूट।",
+   "mr": "शेतात 5 ठिकाणी 1 चौरस मीटरमधील सिल्व्हर शूट (कांद्याच्या पातीसारख्या नळ्या) मोजा. मर्यादा: प्रति चौरस मीटर 1 गाठ, किंवा 10% सिल्व्हर शूट."
+  },
+  "what_to_avoid": [
+   {
+    "en": "Do not plant weeks apart from your neighbours: plant within the same 3 weeks, or the midge moves from field to field.",
+    "hi": "पड़ोसियों से हफ़्तों के अंतर पर रोपाई न करें: एक ही 3 हफ़्तों में रोपें, वरना मिज एक खेत से दूसरे में जाती है।",
+    "mr": "शेजाऱ्यांपेक्षा आठवड्यांच्या अंतराने लावणी करू नका: त्याच 3 आठवड्यांत लावा, नाहीतर गादमाशी एका शेतातून दुसऱ्यात जाते."
+   },
+   {
+    "en": "Do not give nitrogen and potash in one heavy dose: split them.",
+    "hi": "नाइट्रोजन और पोटाश एक साथ भारी मात्रा में न दें: किस्तों में दें।",
+    "mr": "नत्र व पालाश एकदम जास्त मात्रेत देऊ नका: हप्त्यांत द्या."
+   }
+  ],
+  "expert_trigger": {
+   "en": "Call an expert if silver shoots pass 10% of tillers at more than one spot, or keep appearing after a spray.",
+   "hi": "अगर एक से ज़्यादा जगह सिल्वर शूट 10% कल्लों से ज़्यादा हों, या छिड़काव के बाद भी निकलते रहें तो विशेषज्ञ को बुलाएँ।",
+   "mr": "एकापेक्षा जास्त ठिकाणी सिल्व्हर शूट 10% फुटव्यांपेक्षा जास्त असल्यास, किंवा फवारणीनंतरही येत राहिल्यास तज्ज्ञांना बोलवा."
+  },
+  "citations": [
+   {
+    "title": "Integrated Pest Management Package for Rice",
+    "publisher": "NCIPM & DPPQS (NIPHM)",
+    "url": "https://niphm.gov.in/IPMPackages/Rice.pdf"
+   },
+   {
+    "title": "Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+    "publisher": "Central Insecticides Board & Registration Committee",
+    "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
+   }
+  ],
+  "ladder": [
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Plough in the stubble and ratoon of the last crop, and clear grassy weeds and wild rice from the bunds: the midge breeds on them.",
+     "hi": "पिछली फसल के ठूँठ और फुटाव जोतकर मिला दें, और मेड़ों से घास वाले खरपतवार और जंगली धान साफ़ करें: मिज उन्हीं पर पलती है।",
+     "mr": "मागील पिकाचे खुंट व फुटवे नांगरून गाडा, आणि बांधावरील गवताळ तण व रानटी भात काढा: गादमाशी त्यावरच वाढते."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Gall-midge-resistant varieties named in the national IPM package include Ratnagiri 3, Phalguna, Vikram, Shakti, Suraksha, Abhaya and Kavya. Plant early, within the same 3 weeks as your neighbours, and drain the field for 5 to 7 days if the midge appears.",
+     "hi": "राष्ट्रीय IPM पैकेज में गॉल मिज-प्रतिरोधी किस्मों में रत्नागिरी 3, फाल्गुना, विक्रम, शक्ति, सुरक्षा, अभया और काव्या हैं। जल्दी, पड़ोसियों के साथ एक ही 3 हफ़्तों में रोपें, और मिज दिखे तो खेत का पानी 5 से 7 दिन निकाल दें।",
+     "mr": "राष्ट्रीय IPM पॅकेजमधील गादमाशी-प्रतिकारक वाणांमध्ये रत्नागिरी 3, फाल्गुना, विक्रम, शक्ती, सुरक्षा, अभया आणि काव्या आहेत. लवकर, शेजाऱ्यांसोबत त्याच 3 आठवड्यांत लावा, आणि गादमाशी दिसल्यास शेतातील पाणी 5 ते 7 दिवस काढून टाका."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice (cultural practices and resistant varieties)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "biological",
+    "action": {
+     "en": "Protect the spiders and the small parasitic wasps the IPM package lists, Platygaster among them: no broad-spectrum sprays early in the season.",
+     "hi": "मकड़ियों और IPM पैकेज में बताए छोटे परजीवी ततैयों (इनमें प्लैटिगैस्टर भी) को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
+     "mr": "कोळी आणि IPM पॅकेजमध्ये दिलेल्या लहान परोपजीवी गांधीलमाश्या (त्यात प्लॅटिगॅस्टरही) वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice (conservation of natural enemies)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "thiamethoxam_25wg",
+    "dose_per_litre": 0.2,
+    "dose_unit": "g",
+    "water_l_per_acre": 200,
+    "timing": {
+     "en": "Only when silver shoots reach 1 gall per square metre or 10% of tillers. If a second spray is needed, use the other product here, not the same one again.",
+     "hi": "केवल तब, जब सिल्वर शूट प्रति वर्ग मीटर 1 गॉल या 10% कल्लों तक पहुँचें। अगर दूसरा छिड़काव ज़रूरी हो, तो यहाँ दिया दूसरा उत्पाद लें, वही दोबारा नहीं।",
+     "mr": "फक्त सिल्व्हर शूट प्रति चौरस मीटर 1 गाठ किंवा 10% फुटव्यांपर्यंत पोहोचल्यावर. दुसरी फवारणी लागल्यास इथले दुसरे उत्पादन वापरा, तेच पुन्हा नाही."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+     "crop": "Rice (Paddy)",
+     "pest": "Stem borer, gall midge, leaf folder, planthoppers, green leaf hopper, thrips",
+     "formulation_per_ha": "100 g",
+     "water_l_per_ha": "500–750",
+     "waiting_days": 14
+    }
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "chlorpyrifos_20ec",
+    "dose_per_litre": 2.5,
+    "dose_unit": "ml",
+    "water_l_per_acre": 200,
+    "timing": {
+     "en": "Only after the threshold is crossed. If a second spray is needed, use the other product here, not the same one again.",
+     "hi": "केवल सीमा पार होने के बाद। अगर दूसरा छिड़काव ज़रूरी हो, तो यहाँ दिया दूसरा उत्पाद लें, वही दोबारा नहीं।",
+     "mr": "फक्त मर्यादा ओलांडल्यानंतर. दुसरी फवारणी लागल्यास इथले दुसरे उत्पादन वापरा, तेच पुन्हा नाही."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+     "crop": "Paddy (Rice)",
+     "pest": "Gall midge, stem borer, whorl maggot",
+     "formulation_per_ha": "1250 ml",
+     "water_l_per_ha": "500–1000",
+     "waiting_days": null
+    }
+   }
+  ]
+ },
+ "cotton_thrips": {
+  "what_to_check": {
+   "en": "On 10 plants an acre, tap the top 5 leaves over a white paper and count the thrips. Threshold: more than 10 per leaf, or silvery patches under the leaves above mid-canopy.",
+   "hi": "प्रति एकड़ 10 पौधों पर ऊपर की 5 पत्तियाँ सफ़ेद कागज़ पर झटककर थ्रिप्स गिनें। सीमा: प्रति पत्ती 10 से ज़्यादा, या बीच की ऊँचाई से ऊपर पत्तियों के नीचे चाँदी जैसे धब्बे।",
+   "mr": "एकरी 10 झाडांवर वरची 5 पाने पांढऱ्या कागदावर झटकून फुलकिडे मोजा. मर्यादा: प्रति पान 10 पेक्षा जास्त, किंवा मधल्या उंचीवरील पानांखाली चंदेरी चट्टे."
+  },
+  "what_to_avoid": [
+   {
+    "en": "Do not leave weeds in and around the field before sowing: thrips live on them in the off-season and move onto the seedlings.",
+    "hi": "बुवाई से पहले खेत में और आसपास खरपतवार न छोड़ें: थ्रिप्स बेमौसम उन्हीं पर रहते हैं और पौधों पर आ जाते हैं।",
+    "mr": "पेरणीपूर्वी शेतात व आसपास तण ठेवू नका: बिगरहंगामात फुलकिडे त्यावर राहतात आणि रोपांवर येतात."
+   }
+  ],
+  "expert_trigger": {
+   "en": "Call an expert if seedlings stay stunted and curled after a spray, or bolls show scars late in the season.",
+   "hi": "अगर छिड़काव के बाद भी पौधे बौने और मुड़े रहें, या मौसम के अंत में टिंडों पर दाग दिखें तो विशेषज्ञ को बुलाएँ।",
+   "mr": "फवारणीनंतरही रोपे खुरटी व वळलेली राहिल्यास, किंवा हंगामाच्या शेवटी बोंडांवर व्रण दिसल्यास तज्ज्ञांना बोलवा."
+  },
+  "citations": [
+   {
+    "title": "Integrated Pest Management Package for Cotton",
+    "publisher": "NCIPM & DPPQS (NIPHM)",
+    "url": "https://niphm.gov.in/IPMPackages/Cotton.pdf"
+   },
+   {
+    "title": "Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+    "publisher": "Central Insecticides Board & Registration Committee",
+    "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
+   }
+  ],
+  "ladder": [
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Keep the field and its borders free of weeds from before sowing, and keep it weeded for the first 8 to 9 weeks: thrips live on weeds in the off-season and move onto the seedlings.",
+     "hi": "बुवाई से पहले से खेत और मेड़ों को खरपतवार-मुक्त रखें, और पहले 8 से 9 हफ़्ते निराई करते रहें: थ्रिप्स बेमौसम खरपतवारों पर रहते हैं और पौधों पर आ जाते हैं।",
+     "mr": "पेरणीपूर्वीपासून शेत व बांध तणमुक्त ठेवा, आणि पहिले 8 ते 9 आठवडे खुरपणी करत राहा: फुलकिडे बिगरहंगामात तणांवर राहतात आणि रोपांवर येतात."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton (cultural practices)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "biological",
+    "action": {
+     "en": "Protect the predatory mites, predatory thrips and minute pirate bugs that eat thrips; a few rows of French bean on the border draw the predatory thrips in.",
+     "hi": "थ्रिप्स खाने वाले शिकारी माइट, शिकारी थ्रिप्स और छोटे पाइरेट बग को बचाएँ; मेड़ पर फ्रेंच बीन की कुछ कतारें शिकारी थ्रिप्स को खींचती हैं।",
+     "mr": "फुलकिडे खाणारे भक्षक कोळी (माइट), भक्षक फुलकिडे आणि लहान पायरेट ढेकूण वाचवा; बांधावर घेवड्याच्या (फ्रेंच बीन) काही ओळी भक्षक फुलकिड्यांना आकर्षित करतात."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton (natural enemies)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "flonicamid_50wg",
+    "dose_per_litre": 0.3,
+    "dose_unit": "g",
+    "water_l_per_acre": 200,
+    "timing": {
+     "en": "Only after the threshold is crossed. If a second spray is needed, use the other product here, not the same one again.",
+     "hi": "केवल सीमा पार होने के बाद। अगर दूसरा छिड़काव ज़रूरी हो, तो यहाँ दिया दूसरा उत्पाद लें, वही दोबारा नहीं।",
+     "mr": "फक्त मर्यादा ओलांडल्यानंतर. दुसरी फवारणी लागल्यास इथले दुसरे उत्पादन वापरा, तेच पुन्हा नाही."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+     "crop": "Cotton",
+     "pest": "Aphids, jassids, thrips & whiteflies",
+     "formulation_per_ha": "150 g",
+     "water_l_per_ha": "500",
+     "waiting_days": 25
+    }
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "spinetoram_11_7sc",
+    "dose_per_litre": 0.85,
+    "dose_unit": "ml",
+    "water_l_per_acre": 200,
+    "timing": {
+     "en": "Only after the threshold is crossed. If a second spray is needed, use the other product here, not the same one again.",
+     "hi": "केवल सीमा पार होने के बाद। अगर दूसरा छिड़काव ज़रूरी हो, तो यहाँ दिया दूसरा उत्पाद लें, वही दोबारा नहीं।",
+     "mr": "फक्त मर्यादा ओलांडल्यानंतर. दुसरी फवारणी लागल्यास इथले दुसरे उत्पादन वापरा, तेच पुन्हा नाही."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+     "crop": "Cotton",
+     "pest": "Thrips",
+     "formulation_per_ha": "420 ml",
+     "water_l_per_ha": "500–1000",
+     "waiting_days": 30
+    }
+   }
+  ],
+  "homemade": [
+   {
+    "prep": "nske_5",
+    "per_litre": {
+     "amount": 50,
+     "unit": "g"
+    },
+    "timing": {
+     "en": "Spray when you first see the insects under the leaves, covering the undersides.",
+     "hi": "पत्तों के नीचे कीट दिखते ही छिड़कें, पत्तों की निचली सतह पर अच्छी तरह।",
+     "mr": "पानांच्या खाली किडे दिसताच फवारा, पानांच्या खालच्या बाजूला नीट."
+    },
+    "source": "APEDA Farmer Connect: IPM with recommended pesticides (Government of India)"
+   },
+   {
+    "prep": "neemastra",
+    "timing": {
+     "en": "Spray it as a preventive every 15 days to a month, as the natural farming protocol advises, before the pest builds up.",
+     "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, कीट बढ़ने से पहले हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
+     "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलनुसार, कीड वाढण्यापूर्वी दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."
+    },
+    "source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)"
+   },
+   {
+    "prep": "brahmastra",
+    "timing": {
+     "en": "Spray it as a preventive every 15 days to a month, as the natural farming protocol advises, before the pest builds up.",
+     "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, कीट बढ़ने से पहले हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
+     "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलनुसार, कीड वाढण्यापूर्वी दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."
+    },
+    "source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)"
+   }
+  ]
+ },
+ "cotton_mealybug": {
+  "what_to_check": {
+   "en": "Walk the field and its borders and look at stems and branches for white cottony colonies. Threshold: more than 40 plants an acre with at least one stem fully covered.",
+   "hi": "खेत और मेड़ों पर घूमकर तनों और शाखाओं पर सफ़ेद रुई जैसे झुंड देखें। सीमा: प्रति एकड़ 40 से ज़्यादा पौधे, जिनका कम से कम एक तना पूरा ढका हो।",
+   "mr": "शेत व बांधावर फिरून खोड व फांद्यांवर पांढऱ्या कापसासारख्या वसाहती पाहा. मर्यादा: एकरी 40 पेक्षा जास्त झाडे, ज्यांचे किमान एक खोड पूर्ण झाकलेले आहे."
+  },
+  "what_to_avoid": [
+   {
+    "en": "Do not grow cotton after cotton on the same field.",
+    "hi": "एक ही खेत में कपास के बाद फिर कपास न लगाएँ।",
+    "mr": "त्याच शेतात कापसानंतर पुन्हा कापूस घेऊ नका."
+   },
+   {
+    "en": "Do not walk, or move tools and animals, from an infested patch into clean plants: the young mealybugs travel on them.",
+    "hi": "प्रभावित हिस्से से साफ़ पौधों में न चलें, न औज़ार या पशु ले जाएँ: छोटे मिलीबग उन्हीं पर सवार होकर फैलते हैं।",
+    "mr": "बाधित पट्ट्यातून स्वच्छ झाडांत जाऊ नका, अवजारे किंवा जनावरे नेऊ नका: लहान पिठ्या ढेकूण त्यांच्यावरून पसरतात."
+   }
+  ],
+  "expert_trigger": {
+   "en": "Call an expert if colonies spread from the field edge to more than a few plants in a week.",
+   "hi": "अगर एक हफ़्ते में झुंड मेड़ से फैलकर कई पौधों पर पहुँच जाएँ तो विशेषज्ञ को बुलाएँ।",
+   "mr": "आठवड्याभरात वसाहती बांधावरून अनेक झाडांवर पसरल्यास तज्ज्ञांना बोलवा."
+  },
+  "citations": [
+   {
+    "title": "Integrated Pest Management Package for Cotton",
+    "publisher": "NCIPM & DPPQS (NIPHM)",
+    "url": "https://niphm.gov.in/IPMPackages/Cotton.pdf"
+   },
+   {
+    "title": "Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+    "publisher": "Central Insecticides Board & Registration Committee",
+    "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
+   }
+  ],
+  "ladder": [
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Before and through the season, uproot and bury the weeds and host plants on the field borders and roadsides where the mealybug lives: Congress grass (Parthenium), Indian mallow (Abutilon), Datura, Sida and coat buttons (Tridax).",
+     "hi": "मौसम से पहले और पूरे मौसम में, मेड़ों और सड़क किनारे के वे खरपतवार और पौधे उखाड़कर गाड़ दें जिन पर मिलीबग रहता है: गाजर घास (पार्थेनियम), कंघी (अबूटिलॉन), धतूरा, बला (सिडा) और कोट बटन (ट्राइडैक्स)।",
+     "mr": "हंगामापूर्वी व संपूर्ण हंगामात, बांध व रस्त्याकडेची ती तणे व झाडे उपटून गाडा ज्यांवर पिठ्या ढेकूण राहतो: गाजर गवत (पार्थेनियम), पेटारी (अबुटिलॉन), धोतरा, चिकणा (सिडा) आणि कोट बटन (ट्रायडॅक्स)."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton (Annexure VIII, management of Phenacoccus solenopsis)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "biological",
+    "action": {
+     "en": "Protect the Aenasius wasp that parasitises mealybugs, and the ladybird beetles (the mealybug destroyer) and hover flies that eat them.",
+     "hi": "मिलीबग पर परजीवी एनेसियस ततैया, और उन्हें खाने वाले लेडीबर्ड भृंग (मिलीबग डिस्ट्रॉयर) व होवर मक्खियों को बचाएँ।",
+     "mr": "पिठ्या ढेकणावर परोपजीवी एनासियस गांधीलमाशी, आणि त्यांना खाणारे लेडीबर्ड भुंगे (मिलीबग डिस्ट्रॉयर) व होवर माश्या वाचवा."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton (natural enemies)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "sulfoxaflor_21_8sc",
+    "dose_per_litre": 0.75,
+    "dose_unit": "ml",
+    "water_l_per_acre": 200,
+    "timing": {
+     "en": "Only when more than 40 plants an acre have a stem fully covered; spray the colonies on the stems and branches, and the border weeds next to them.",
+     "hi": "केवल तब, जब प्रति एकड़ 40 से ज़्यादा पौधों का एक तना पूरा ढका हो; तनों और शाखाओं पर झुंडों पर, और उनके पास मेड़ के खरपतवारों पर छिड़कें।",
+     "mr": "फक्त एकरी 40 पेक्षा जास्त झाडांचे एक खोड पूर्ण झाकलेले असल्यास; खोड व फांद्यांवरील वसाहतींवर, आणि शेजारच्या बांधावरील तणांवर फवारा."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+     "crop": "Cotton",
+     "pest": "Jassids, aphid, whitefly, cotton mealy bug (Phenacoccus)",
+     "formulation_per_ha": "375 ml",
+     "water_l_per_ha": "500",
+     "waiting_days": null
+    }
+   }
+  ],
+  "homemade": [
+   {
+    "prep": "neemastra",
+    "timing": {
+     "en": "Spray it as a preventive every 15 days to a month, as the natural farming protocol advises, before the pest builds up.",
+     "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, कीट बढ़ने से पहले हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
+     "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलनुसार, कीड वाढण्यापूर्वी दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."
+    },
+    "source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)"
+   },
+   {
+    "prep": "brahmastra",
+    "timing": {
+     "en": "Spray it as a preventive every 15 days to a month, as the natural farming protocol advises, before the pest builds up.",
+     "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, कीट बढ़ने से पहले हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
+     "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलनुसार, कीड वाढण्यापूर्वी दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."
+    },
+    "source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)"
+   }
+  ]
+ },
+ "cotton_grey_mildew": {
+  "what_to_check": {
+   "en": "After the first bolls set, turn over the older lower leaves of 20 plants and look for white-grey powdery growth under pale angular spots.",
+   "hi": "पहले टिंडे लगने के बाद 20 पौधों की पुरानी निचली पत्तियाँ पलटकर फीके कोणीय धब्बों के नीचे सफ़ेद-भूरी चूर्ण जैसी परत देखें।",
+   "mr": "पहिली बोंडे लागल्यानंतर 20 झाडांची जुनी खालची पाने उलटून फिकट कोनीय ठिपक्यांखाली पांढरट-राखाडी भुकटीसारखी वाढ पाहा."
+  },
+  "what_to_avoid": [
+   {
+    "en": "Do not leave the infected crop residue in the field after the last picking: it carries the disease to the next season.",
+    "hi": "आखिरी चुनाई के बाद संक्रमित फसल के अवशेष खेत में न छोड़ें: वे रोग को अगले मौसम तक ले जाते हैं।",
+    "mr": "शेवटच्या वेचणीनंतर बाधित पिकाचे अवशेष शेतात ठेवू नका: ते रोग पुढच्या हंगामात नेतात."
+   }
+  ],
+  "expert_trigger": {
+   "en": "Call an expert if the leaves are falling before the bolls open.",
+   "hi": "अगर टिंडे खुलने से पहले पत्तियाँ गिरने लगें तो विशेषज्ञ को बुलाएँ।",
+   "mr": "बोंडे फुटण्यापूर्वीच पाने गळू लागल्यास तज्ज्ञांना बोलवा."
+  },
+  "citations": [
+   {
+    "title": "Integrated Pest Management Package for Cotton",
+    "publisher": "NCIPM & DPPQS (NIPHM)",
+    "url": "https://niphm.gov.in/IPMPackages/Cotton.pdf"
+   },
+   {
+    "title": "Major Uses of Pesticides — Fungicides, as on 30.09.2026",
+    "publisher": "Central Insecticides Board & Registration Committee",
+    "url": "https://ppqs.gov.in/sites/default/files/Fungicide%20MUP%20%20as%20on%2030.09.2026.pdf"
+   }
+  ],
+  "ladder": [
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "After the last picking, remove the crop residue and plough deep to bury what is left; rotate with a cereal next season.",
+     "hi": "आखिरी चुनाई के बाद फसल के अवशेष हटाएँ और बचे हिस्से दबाने के लिए गहरी जुताई करें; अगले मौसम में अनाज फसल लें।",
+     "mr": "शेवटच्या वेचणीनंतर पिकाचे अवशेष काढा आणि उरलेले गाडण्यासाठी खोल नांगरट करा; पुढील हंगामात तृणधान्य घ्या."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton (grey mildew management)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Where it comes every year, grow a tolerant variety named in the national IPM package: Suvin, Sujata, Laxmi, Sangam or Varalaxmi.",
+     "hi": "जहाँ यह हर साल आता है, वहाँ राष्ट्रीय IPM पैकेज में बताई सहनशील किस्म लगाएँ: सुविन, सुजाता, लक्ष्मी, संगम या वरलक्ष्मी।",
+     "mr": "जिथे हा दरवर्षी येतो तिथे राष्ट्रीय IPM पॅकेजमधील सहनशील वाण घ्या: सुविन, सुजाता, लक्ष्मी, संगम किंवा वरलक्ष्मी."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton (grey mildew management)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "mefentrifluconazole_pyraclostrobin_sc",
+    "dose_per_litre": 1.0,
+    "dose_unit": "ml",
+    "water_l_per_acre": 200,
+    "timing": {
+     "en": "At the first spots on the lower leaves; cover the undersides of the leaves.",
+     "hi": "निचली पत्तियों पर पहले धब्बे दिखते ही; पत्तियों की निचली सतह अच्छी तरह भिगोएँ।",
+     "mr": "खालच्या पानांवर पहिले ठिपके दिसताच; पानांची खालची बाजू नीट भिजवा."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Fungicides, as on 30.09.2026",
+     "crop": "Cotton",
+     "pest": "Grey mildew",
+     "formulation_per_ha": "400–500 ml",
+     "water_l_per_ha": "500",
+     "waiting_days": 38
+    }
+   }
+  ],
+  "homemade": [
+   {
+    "prep": "sonthastra",
+    "timing": {
+     "en": "A traditional recipe the natural farming protocol gives for fungal diseases in general; it has not been tested on this disease. If you use it, spray it as a preventive every 15 days to a month while the weather favours the disease.",
+     "hi": "प्राकृतिक खेती के प्रोटोकॉल में फफूँद रोगों के लिए सामान्य रूप से दिया गया पारंपरिक नुस्खा; इस रोग पर इसकी जाँच नहीं हुई है। अगर इस्तेमाल करें, तो जब तक मौसम इस रोग के अनुकूल हो, हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
+     "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलमध्ये बुरशीजन्य रोगांसाठी सर्वसाधारणपणे दिलेली पारंपरिक कृती; या रोगावर तिची चाचणी झालेली नाही. वापरल्यास, हवामान या रोगाला पोषक असेपर्यंत दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."
+    },
+    "source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)"
+   },
+   {
+    "prep": "khatti_lassi",
+    "timing": {
+     "en": "A traditional recipe the natural farming protocol gives for fungal diseases in general; it has not been tested on this disease. If you use it, spray it as a preventive every 15 days to a month while the weather favours the disease.",
+     "hi": "प्राकृतिक खेती के प्रोटोकॉल में फफूँद रोगों के लिए सामान्य रूप से दिया गया पारंपरिक नुस्खा; इस रोग पर इसकी जाँच नहीं हुई है। अगर इस्तेमाल करें, तो जब तक मौसम इस रोग के अनुकूल हो, हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
+     "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलमध्ये बुरशीजन्य रोगांसाठी सर्वसाधारणपणे दिलेली पारंपरिक कृती; या रोगावर तिची चाचणी झालेली नाही. वापरल्यास, हवामान या रोगाला पोषक असेपर्यंत दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."
+    },
+    "source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)"
+   }
+  ]
+ },
+ "soybean_stem_fly": {
+  "what_to_check": {
+   "en": "Split the stems of 10 plants at 5 spots and look for a reddish tunnel with a small maggot inside.",
+   "hi": "5 जगह 10-10 पौधों के तने चीरकर अंदर छोटी इल्ली वाली लाल सुरंग देखें।",
+   "mr": "5 ठिकाणी 10-10 झाडांची खोडे चिरून आत लहान अळी असलेला तांबूस बोगदा पाहा."
+  },
+  "what_to_avoid": [
+   {
+    "en": "Do not sow untreated seed where stem fly killed seedlings last year: treat the seed before sowing.",
+    "hi": "जहाँ पिछले साल तना मक्खी ने पौधे मारे, वहाँ बिना उपचारित बीज न बोएँ: बुवाई से पहले बीज उपचार करें।",
+    "mr": "मागील वर्षी खोडमाशीने रोपे मेली तिथे प्रक्रिया न केलेले बियाणे पेरू नका: पेरणीपूर्वी बीजप्रक्रिया करा."
+   }
+  ],
+  "expert_trigger": {
+   "en": "Call an expert if more than a few seedlings in every row wilt in the first month.",
+   "hi": "अगर पहले महीने में हर कतार में कई पौधे मुरझाएँ तो विशेषज्ञ को बुलाएँ।",
+   "mr": "पहिल्या महिन्यात प्रत्येक ओळीत अनेक रोपे कोमेजल्यास तज्ज्ञांना बोलवा."
+  },
+  "citations": [
+   {
+    "title": "Integrated Pest Management Package for Soybean",
+    "publisher": "NCIPM & DPPQS (NIPHM)",
+    "url": "https://niphm.gov.in/IPMPackages/Soyabean.pdf"
+   },
+   {
+    "title": "Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+    "publisher": "Central Insecticides Board & Registration Committee",
+    "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
+   }
+  ],
+  "ladder": [
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Stem-fly-tolerant varieties named in the national IPM package: JS 335, NRC 12, NRC 37, MACS 124, MAUS 2 and MAUS 47.",
+     "hi": "राष्ट्रीय IPM पैकेज में बताई तना मक्खी-सहनशील किस्में: JS 335, NRC 12, NRC 37, MACS 124, MAUS 2 और MAUS 47।",
+     "mr": "राष्ट्रीय IPM पॅकेजमधील खोडमाशी-सहनशील वाण: JS 335, NRC 12, NRC 37, MACS 124, MAUS 2 आणि MAUS 47."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (resistant and tolerant varieties)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Sow on time at the recommended seed rate (65 to 75 kg a hectare), and after harvest clear the stubble and plough deep in summer.",
+     "hi": "समय पर, सिफ़ारिश की गई बीज दर (65 से 75 किलो प्रति हेक्टेयर) से बोएँ, और कटाई के बाद ठूँठ हटाकर गर्मी में गहरी जुताई करें।",
+     "mr": "वेळेवर, शिफारस केलेल्या बियाणे दराने (हेक्टरी 65 ते 75 किलो) पेरा, आणि काढणीनंतर खुंट काढून उन्हाळ्यात खोल नांगरट करा."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (cultural practices)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "chlorantraniliprole_18_5sc",
+    "dose_per_litre": 0.3,
+    "dose_unit": "ml",
+    "water_l_per_acre": 200,
+    "timing": {
+     "en": "10 to 15 days after the seed comes up, where stem fly killed seedlings last year.",
+     "hi": "बीज उगने के 10 से 15 दिन बाद, जहाँ पिछले साल तना मक्खी ने पौधे मारे थे।",
+     "mr": "बी उगवल्यानंतर 10 ते 15 दिवसांनी, जिथे मागील वर्षी खोडमाशीने रोपे मेली होती."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+     "crop": "Soybean",
+     "pest": "Girdle beetle, tobacco caterpillar, green semilooper, stem fly",
+     "formulation_per_ha": "150 ml",
+     "water_l_per_ha": "500–750",
+     "waiting_days": 22
+    }
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "thiamethoxam_30fs",
+    "use": "seed",
+    "per_kg_seed": {
+     "amount": 6,
+     "unit": "ml"
+    },
+    "timing": {
+     "en": "Treat next season's seed just before sowing, and dry it in the shade.",
+     "hi": "अगले मौसम के बीज का बुवाई से ठीक पहले उपचार करें, और छाया में सुखाएँ।",
+     "mr": "पुढील हंगामातील बियाण्यावर पेरणीपूर्वी लगेच प्रक्रिया करा, आणि सावलीत वाळवा."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+     "crop": "Soybean",
+     "pest": "Stem fly, girdle beetle, whitefly (seed treatment)",
+     "formulation_per_ha": "6 ml per kg seed (seed treatment)",
+     "water_l_per_ha": "6–8 ml per kg seed",
+     "waiting_days": null
+    }
+   }
+  ],
+  "one_chemical_why": "The register's other spray for soybean stem fly among our products is thiamethoxam + lambda-cyhalothrin, half of it a pyrethroid, after which soybean whitefly (the yellow mosaic vector) resurges; the thiamethoxam seed treatment is the card's second line."
+ },
+ "soybean_anthracnose": {
+  "what_to_check": {
+   "en": "From pod formation, look at the stems and pods of 10 plants at 5 spots for brown-black patches with tiny black dots.",
+   "hi": "फली बनने से, 5 जगह 10-10 पौधों के तनों और फलियों पर छोटे काले बिंदुओं वाले भूरे-काले धब्बे देखें।",
+   "mr": "शेंगा लागल्यापासून, 5 ठिकाणी 10-10 झाडांच्या खोडांवर व शेंगांवर बारीक काळ्या ठिपक्यांचे तपकिरी-काळे चट्टे पाहा."
+  },
+  "what_to_avoid": [
+   {
+    "en": "Do not sow seed saved from an infected crop without treating it: the fungus is carried on the seed.",
+    "hi": "संक्रमित फसल से बचाया बीज बिना उपचार के न बोएँ: फफूँद बीज के साथ आती है।",
+    "mr": "बाधित पिकातून राखलेले बियाणे प्रक्रियेशिवाय पेरू नका: बुरशी बियाण्यासोबत येते."
+   }
+  ],
+  "expert_trigger": {
+   "en": "Call an expert if most pods on the plants you check are spotted before they fill.",
+   "hi": "अगर जाँचे गए पौधों की ज़्यादातर फलियों पर दाने भरने से पहले ही धब्बे हों तो विशेषज्ञ को बुलाएँ।",
+   "mr": "तपासलेल्या झाडांच्या बहुतेक शेंगांवर दाणे भरण्यापूर्वीच चट्टे असल्यास तज्ज्ञांना बोलवा."
+  },
+  "citations": [
+   {
+    "title": "Integrated Pest Management Package for Soybean",
+    "publisher": "NCIPM & DPPQS (NIPHM)",
+    "url": "https://niphm.gov.in/IPMPackages/Soyabean.pdf"
+   },
+   {
+    "title": "Major Uses of Pesticides — Fungicides, as on 30.09.2026",
+    "publisher": "Central Insecticides Board & Registration Committee",
+    "url": "https://ppqs.gov.in/sites/default/files/Fungicide%20MUP%20%20as%20on%2030.09.2026.pdf"
+   }
+  ],
+  "ladder": [
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Varieties named in the national IPM package for anthracnose and pod blight: JS 80-21, NRC 12, PK 472, Pusa 37 and Bragg.",
+     "hi": "राष्ट्रीय IPM पैकेज में एन्थ्रेक्नोज़ और फली झुलसा के लिए बताई किस्में: JS 80-21, NRC 12, PK 472, पूसा 37 और ब्रैग।",
+     "mr": "राष्ट्रीय IPM पॅकेजमधील अँथ्रॅक्नोज व शेंगा करपासाठीचे वाण: JS 80-21, NRC 12, PK 472, पुसा 37 आणि ब्रॅग."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (resistant and tolerant varieties)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "After harvest, clear the infected stubble and plough deep in summer; pull out and destroy badly infected plants during the season.",
+     "hi": "कटाई के बाद संक्रमित ठूँठ हटाएँ और गर्मी में गहरी जुताई करें; मौसम में बुरी तरह संक्रमित पौधे उखाड़कर नष्ट करें।",
+     "mr": "काढणीनंतर बाधित खुंट काढा आणि उन्हाळ्यात खोल नांगरट करा; हंगामात जास्त बाधित झाडे उपटून नष्ट करा."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (cultural practices)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "biological",
+    "action": {
+     "en": "Next season, treat the seed with Trichoderma viride at 5 g per kg of seed before sowing. If you buy it, check that the label names soybean.",
+     "hi": "अगले मौसम में बुवाई से पहले प्रति किलो बीज 5 ग्राम ट्राइकोडर्मा विरिडी से बीज उपचार करें। खरीदें तो देखें कि लेबल पर सोयाबीन लिखा हो।",
+     "mr": "पुढील हंगामात पेरणीपूर्वी प्रति किलो बियाण्यास 5 ग्रॅम ट्रायकोडर्मा व्हिरिडी लावून बीजप्रक्रिया करा. विकत घेतल्यास लेबलवर सोयाबीन लिहिले आहे का ते पाहा."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (seed treatment for seed-borne disease)",
+    "added_by": "organic_practices",
+    "use": "seed",
+    "ingredients": [
+     "trichoderma_viride_1wp"
+    ],
+    "backing": "recommended"
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "tebuconazole_25_9ec",
+    "dose_per_litre": 1.25,
+    "dose_unit": "ml",
+    "water_l_per_acre": 200,
+    "timing": {
+     "en": "At the first spots on the stems or pods, from pod formation.",
+     "hi": "फली बनने से, तनों या फलियों पर पहले धब्बे दिखते ही।",
+     "mr": "शेंगा लागल्यापासून, खोडांवर किंवा शेंगांवर पहिले ठिपके दिसताच."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Fungicides, as on 30.09.2026",
+     "crop": "Soybean",
+     "pest": "Anthracnose (pod blight)",
+     "formulation_per_ha": "625 ml",
+     "water_l_per_ha": "500",
+     "waiting_days": 14
+    }
+   }
+  ]
+ },
+ "soybean_charcoal_rot": {
+  "what_to_check": {
+   "en": "Where plants wilt in patches, pull up 5 and peel the lower stem and root: grey tissue with black specks means charcoal rot.",
+   "hi": "जहाँ पौधे टुकड़ों में मुरझाएँ, वहाँ 5 पौधे उखाड़कर निचले तने और जड़ की छाल हटाएँ: काले कणों वाला स्लेटी भाग चारकोल सड़न है।",
+   "mr": "जिथे झाडे पट्ट्यांनी कोमेजतात तिथे 5 झाडे उपटून खालच्या खोडाची व मुळाची साल काढा: काळ्या कणांचा राखाडी भाग म्हणजे खोडकूज."
+  },
+  "what_to_avoid": [
+   {
+    "en": "Do not leave infected stubble on the field after harvest: the fungus lives on in it in the soil.",
+    "hi": "कटाई के बाद संक्रमित ठूँठ खेत में न छोड़ें: फफूँद उन्हीं में मिट्टी में जीवित रहती है।",
+    "mr": "काढणीनंतर बाधित खुंट शेतात ठेवू नका: बुरशी त्यातच जमिनीत जिवंत राहते."
+   }
+  ],
+  "expert_trigger": {
+   "en": "Call an expert if wilted patches keep growing through flowering.",
+   "hi": "अगर फूल आने के दौरान मुरझाए हिस्से बढ़ते रहें तो विशेषज्ञ को बुलाएँ।",
+   "mr": "फुलोऱ्याच्या काळात कोमेजलेले पट्टे वाढत राहिल्यास तज्ज्ञांना बोलवा."
+  },
+  "citations": [
+   {
+    "title": "Integrated Pest Management Package for Soybean",
+    "publisher": "NCIPM & DPPQS (NIPHM)",
+    "url": "https://niphm.gov.in/IPMPackages/Soyabean.pdf"
+   },
+   {
+    "title": "Major Uses of Pesticides — Insecticides, as on 30.09.2026",
+    "publisher": "Central Insecticides Board & Registration Committee",
+    "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
+   }
+  ],
+  "ladder": [
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "Charcoal-rot-resistant varieties named in the national IPM package: MACS 13, JS 97-52, JS 71-05, NRC 2 and NRC 37.",
+     "hi": "राष्ट्रीय IPM पैकेज में बताई चारकोल सड़न-प्रतिरोधी किस्में: MACS 13, JS 97-52, JS 71-05, NRC 2 और NRC 37।",
+     "mr": "राष्ट्रीय IPM पॅकेजमधील खोडकूज-प्रतिकारक वाण: MACS 13, JS 97-52, JS 71-05, NRC 2 आणि NRC 37."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (resistant and tolerant varieties)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "cultural",
+    "action": {
+     "en": "After harvest, clear the infected stubble and plough deep in summer.",
+     "hi": "कटाई के बाद संक्रमित ठूँठ हटाएँ और गर्मी में गहरी जुताई करें।",
+     "mr": "काढणीनंतर बाधित खुंट काढा आणि उन्हाळ्यात खोल नांगरट करा."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (cultural practices)",
+    "added_by": "organic_practices",
+    "backing": "recommended"
+   },
+   {
+    "tier": "biological",
+    "action": {
+     "en": "Next season, treat the seed with Trichoderma viride at 5 g per kg of seed before sowing. If you buy it, check that the label names soybean.",
+     "hi": "अगले मौसम में बुवाई से पहले प्रति किलो बीज 5 ग्राम ट्राइकोडर्मा विरिडी से बीज उपचार करें। खरीदें तो देखें कि लेबल पर सोयाबीन लिखा हो।",
+     "mr": "पुढील हंगामात पेरणीपूर्वी प्रति किलो बियाण्यास 5 ग्रॅम ट्रायकोडर्मा व्हिरिडी लावून बीजप्रक्रिया करा. विकत घेतल्यास लेबलवर सोयाबीन लिहिले आहे का ते पाहा."
+    },
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (seed treatment for seed-borne disease)",
+    "added_by": "organic_practices",
+    "use": "seed",
+    "ingredients": [
+     "trichoderma_viride_1wp"
+    ],
+    "backing": "recommended"
+   },
+   {
+    "tier": "chemical",
+    "ingredient": "ipconazole_metalaxyl_me",
+    "use": "seed",
+    "dose_basis": {
+     "en": "Seed treatment: use the dose printed on the product label.",
+     "hi": "बीज उपचार: उत्पाद के लेबल पर छपी मात्रा का इस्तेमाल करें।",
+     "mr": "बीजप्रक्रिया: उत्पादनाच्या लेबलवर छापलेले प्रमाण वापरा."
+    },
+    "timing": {
+     "en": "Treat next season's seed just before sowing, and dry it in the shade.",
+     "hi": "अगले मौसम के बीज का बुवाई से ठीक पहले उपचार करें, और छाया में सुखाएँ।",
+     "mr": "पुढील हंगामातील बियाण्यावर पेरणीपूर्वी लगेच प्रक्रिया करा, आणि सावलीत वाळवा."
+    },
+    "verified": true,
+    "registration": {
+     "source": "CIB&RC Major Uses of Pesticides — Fungicides, as on 30.09.2026",
+     "crop": "Soybean",
+     "pest": "Root rot, collar rot & charcoal rot (seed treatment)",
+     "formulation_per_ha": "seed treatment; the list does not state the seed quantity, see the label",
+     "water_l_per_ha": "NA",
+     "waiting_days": null
+    }
+   }
+  ]
  }
 }

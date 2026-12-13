@@ -188,7 +188,7 @@ def test_every_cure_gives_the_amount_for_the_farmers_field():
                 without.append((tid, x.get("use"), x.get("dose")))
     assert all(tid.startswith("cotton_") and use == "seed" or use in ("root_dip",) or "label" in (dose or "")
                for tid, use, dose in without), without
-    assert len(without) <= 5
+    assert len(without) <= 6  # soybean charcoal rot's ipconazole + metalaxyl seed dose is the label's too
 
 
 def test_field_amounts_scale_with_the_field_and_keep_the_standard_dose():
