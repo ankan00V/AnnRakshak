@@ -14,7 +14,7 @@ from app.db import SessionLocal
 from app.services import haversine_km
 from app.kb import get_kb
 from app.main import app
-from app.models import ExpertProfile, Farm, User
+from app.models import ExpertProfile, Farm, User, UserSession
 from app.routers import auth as auth_router
 from tests.test_api import _leaf_jpeg
 
@@ -167,3 +167,36 @@ def test_a_demo_farmer_is_shown_the_shared_fields_not_their_neighbours(seeded, m
     assert sorted(ids) == sorted(shared) and len(ids) == 4
     neighbour = seeded.scalar(select(Farm).where(Farm.is_demo.is_(True), Farm.user_id.is_not(None)))
     assert not auth.can_open_farm(visitor, neighbour, seeded)
+
+
+def test_the_presenter_officer_signs_in_and_is_answered_on_a_real_districts_record(seeded, monkeypatch):
+    """The demo officer is greeted and sent to register, by design. The
+    presenter officer is who shows Darpan and the console: an ordinary verified
+    supervisor whose dashboard is not the demo line's, so nothing on it is
+    labelled demonstration data, and Darpan answers rather than greets."""
+    monkeypatch.setattr(config, "AUTH_ENFORCE", True)
+    monkeypatch.setattr(config, "SMS_BACKEND", "off")
+    monkeypatch.setattr(config, "OTP_RESEND_SECONDS", 0)
+    monkeypatch.setattr(auth_router, "limit", lambda *a, **k: None)
+    address = "presenter-officer@annrakshak.test"
+    with TestClient(app) as c:
+        r = c.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": address, "lang": "en"})
+        assert r.status_code == 200, r.text
+        r = c.post("/api/auth/login", json={"challenge_id": r.json()["challenge_id"],
+                                            "code": seed.last_code(address), "role": "expert"})
+        assert r.status_code == 200, r.text
+        assert r.json()["is_demo"] is False
+        # A working day's session, not the demo's sixty minutes: a judge who
+        # arrives late is not met by the sign-in screen.
+        with SessionLocal() as db:
+            sess = db.scalars(select(UserSession).join(User, User.id == UserSession.user_id)
+                              .where(User.email == address)).one()
+            assert sess.expires_at - sess.created_at >= timedelta(hours=config.SESSION_HOURS)
+        summary = c.get("/api/officials/summary")
+        assert summary.status_code == 200, summary.text
+        assert summary.json()["includes_demo_data"] is False
+        # Its districts' growing fields: the four presenter fields and their neighbours.
+        assert summary.json()["totals"]["farms"] == 4 * (1 + len(seed.NEIGHBOUR_OFFSETS))
+        hello = c.get("/api/darpan/hello")
+        assert hello.status_code == 200, hello.text
+        assert "demo account" not in hello.json()["greeting"]
