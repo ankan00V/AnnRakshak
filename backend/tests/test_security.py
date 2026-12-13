@@ -1009,6 +1009,12 @@ def test_asking_whether_a_number_is_free_needs_the_person_box(client, mail, monk
 
     assert farmer_signup(client, mail).status_code == 201
     client.post("/api/auth/logout")
+    # Only a proved number holds an account (auth._taken); the code here went
+    # by email, so the number is proved by hand, as a texted code would.
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.pending_phone.is_not(None)))
+        user.phone, user.pending_phone = user.pending_phone, None
+        db.commit()
     monkeypatch.setattr(turnstile, "configured", lambda: True)
     monkeypatch.setattr(turnstile.httpx, "post",
                         lambda *a, **k: type("R", (), {"json": staticmethod(lambda: {"success": False})})())
