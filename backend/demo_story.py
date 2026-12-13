@@ -154,8 +154,12 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if vision.model_status()["is_stub"]:
         sys.exit("No trained model in ml/artifacts — run ml/train.py first (the story would only replay the stub).")
-    if "--keep" not in argv:
-        seed.main(["--reset", *argv])
+    if "--keep" not in argv and (code := seed.main(["--reset", *argv])):
+        # seed.py has just printed which fields are NOT READY. A story played
+        # on a field out of season raises alerts no real field would get, and
+        # a zero exit under those lines is easy to miss before going on stage.
+        print("\nstory not played: fix the fields above first (seed.py --season-day)")
+        return code
     kb = get_kb()
     c2t = class_to_target()
     by_crop = test_photos()

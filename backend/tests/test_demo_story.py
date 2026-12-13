@@ -100,6 +100,16 @@ def test_the_made_up_inspections_stay_on_the_demo_lines_record(story):
             if a["action"] == "record_inspection"} == {a.subject_id for a in lines}
 
 
+def test_a_field_that_is_not_ready_stops_the_story_and_says_so(monkeypatch, tmp_path):
+    """seed.py's readiness check failing used to be printed and then ignored:
+    the story played anyway and exited 0."""
+    monkeypatch.setattr(mailer, "OUTBOX", tmp_path / "outbox")
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": "test"})
+    monkeypatch.setattr(demo_story.seed, "check", lambda db, kb, today: 1)
+    monkeypatch.setattr(demo_story, "sweep", lambda db, kb: pytest.fail("the story was played"))
+    assert demo_story.main(["--presenter"]) == 1
+
+
 def test_the_story_refuses_to_replay_the_stub(monkeypatch):
     monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": True, "model_version": "stub-0"})
     with pytest.raises(SystemExit):
