@@ -217,6 +217,19 @@ Consent at sign-up is half a bargain. The account menu holds the other half:
   the copies taken for model training too. Deleting a single field removes its
   photographs the same way.
 
+**Who else sees anything, and what.** Some answers need an outside service,
+and the sign-up screen names each before the consent box is ticked (the same
+list is under "What we keep" in the account menu). Each gets only what its
+answer needs. Finding a village from the phone's location is the one that
+touches the farmer's doorstep, so the point leaves the phone rounded to three
+decimals (about 110 m), and only when the farmer presses "Use my location",
+under a line saying who is asked. BigDataCloud's free geocoder is a client-side
+service, so the farmer's browser calls it; when it gives nothing the server asks
+OpenStreetMap's Nominatim, at no more than one request a second for the whole
+deployment (shared through Redis), with a User-Agent that says how to reach us
+(`ANNRAKSHAK_GEOCODER_CONTACT`), and the screen credits OpenStreetMap whenever
+its data named the place (`app/geo.py`, `frontend/landing/src/lib/geocode.ts`).
+
 What survives erasure is the disease, with nobody in it: a confirmed case of
 bacterial blight in Bhandara in September is a fact about a district, not about
 a person. The case keeps its crop, date and district; the farm loses its name,

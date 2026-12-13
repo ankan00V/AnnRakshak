@@ -31,27 +31,23 @@ def test_the_limits_are_the_ones_the_module_publishes():
     assert len(LONG) > max(geo.PLACE_LIMITS.values())
 
 
-def test_a_long_village_from_a_reverse_lookup_is_dropped(monkeypatch):
-    monkeypatch.setattr(geo, "_big_data_cloud",
-                        lambda c, lat, lon: {"state": "Maharashtra", "district": "Bhandara", "village": LONG})
-    out = geo.reverse(21.17, 79.65)
+def test_a_long_village_from_a_reverse_lookup_is_dropped():
+    out = geo.reverse(21.17, 79.65, {"state": "Maharashtra", "district": "Bhandara", "village": LONG})
     assert out["district"] == "Bhandara"      # the parts that fit still arrive
     assert out["state"] == "Maharashtra"
     assert out["village"] is None             # and the one that does not is simply unknown
 
 
 def test_a_long_district_from_a_reverse_lookup_is_dropped(monkeypatch):
-    monkeypatch.setattr(geo, "_big_data_cloud",
-                        lambda c, lat, lon: {"state": LONG, "district": LONG, "village": "Sakoli"})
+    monkeypatch.setattr(geo, "_nominatim", lambda c, lat, lon: {"state": LONG, "district": LONG, "village": "Sakoli"})
     out = geo.reverse(21.17, 79.65)
     assert (out["state"], out["district"]) == (None, None)
     assert out["village"] == "Sakoli"
 
 
-def test_a_name_that_fits_is_untouched(monkeypatch):
-    monkeypatch.setattr(geo, "_big_data_cloud",
-                        lambda c, lat, lon: {"state": "Maharashtra", "district": "Bhandara", "village": "Sakoli"})
-    assert geo.reverse(21.17, 79.65) == {"state": "Maharashtra", "district": "Bhandara", "village": "Sakoli"}
+def test_a_name_that_fits_is_untouched():
+    assert geo.reverse(21.17, 79.65, {"state": "Maharashtra", "district": "Bhandara", "village": "Sakoli"}) == {
+        "state": "Maharashtra", "district": "Bhandara", "village": "Sakoli", "source": "bigdatacloud"}
 
 
 def test_a_search_hit_the_form_could_not_accept_is_not_offered(monkeypatch):

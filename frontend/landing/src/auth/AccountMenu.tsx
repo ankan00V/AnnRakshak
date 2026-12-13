@@ -34,6 +34,9 @@ export type PrivacyLabels = {
    *  for this to be told plainly rather than buried, and it belongs beside the
    *  two buttons that act on it. */
   what: string; phone: string; cookie: string; noAds: string; server: string
+  /** Which outside services get what, by name: a promise about our server
+   *  says nothing about the geocoder or the weather service. */
+  others: string
 }
 
 /** "Verified" in the page's language. AccountMenu is shared with the expert
@@ -167,6 +170,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
                   <li>{privacy.cookie}</li>
                   <li>{privacy.noAds}</li>
                   <li>{privacy.server}</li>
+                  <li>{privacy.others}</li>
                 </ul>
               </details>
               <a href={api.myDataUrl} download

@@ -2,6 +2,7 @@
 
   GET /api/geo/places               every state and district (Government's LGD list)
   GET /api/geo/reverse?lat=&lon=    the state, district and village at a point
+                                    (&state=&district=&village= what the browser found)
   GET /api/geo/search?q=            villages and towns in India matching a name
 
 Open to signed-out visitors: this is what sign-up asks before an account exists.
@@ -23,9 +24,16 @@ def all_places():
 
 
 @router.get("/reverse")
-def reverse(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
+def reverse(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+            state: str | None = Query(None, max_length=120), district: str | None = Query(None, max_length=120),
+            village: str | None = Query(None, max_length=120)):
+    """The place at a point. The names, when given, are what the farmer's own
+    browser was told by BigDataCloud (app/geo.py says why it asks and we do
+    not); this matches them to the Government's list, and asks OpenStreetMap
+    itself only when the browser got nothing."""
     limit(f"geo:{client_ip(request)}", 60, 300)
-    return geo.reverse(lat, lon) or {"state": None, "district": None, "village": None}
+    found = {"state": state, "district": district, "village": village}
+    return geo.reverse(lat, lon, found) or {"state": None, "district": None, "village": None, "source": None}
 
 
 @router.get("/search")

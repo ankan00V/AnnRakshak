@@ -1170,6 +1170,15 @@ export interface StatePlaces {
   districts: { name: string; local: string | null }[]
 }
 
+/** The place at a point. `source` says whose answer it is: OpenStreetMap's
+ *  data must be credited wherever it is shown. */
+export interface PlaceAt {
+  state: string | null
+  district: string | null
+  village: string | null
+  source: 'bigdatacloud' | 'osm' | null
+}
+
 export interface PlaceHit {
   name: string
   taluka: string | null

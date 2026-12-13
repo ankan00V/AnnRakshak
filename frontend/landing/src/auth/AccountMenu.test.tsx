@@ -36,7 +36,7 @@ function labels(code: string): PrivacyLabels {
     forever: t('deleteForever'), cancel: t('deleteCancel'), done: t('deleteDone'),
     offline: t('offline'), failed: t('notSaved'),
     what: t('privacyWhat'), phone: t('privacyPhone'), cookie: t('privacyCookie'),
-    noAds: t('privacyNoAds'), server: t('privacyServer'),
+    noAds: t('privacyNoAds'), server: t('privacyServer'), others: t('privacyOthers'),
   }
 }
 

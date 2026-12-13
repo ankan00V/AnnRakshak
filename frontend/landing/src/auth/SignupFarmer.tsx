@@ -328,6 +328,8 @@ export default function SignupFarmer() {
               {t('authChange')}
             </button>
           </Card>
+          {/* What is agreed to includes who else is involved, read before the tick. */}
+          <p className="px-1 text-[12px] leading-snug text-soil-dark/65">{t('privacyOthers')}</p>
           <label className="flex gap-3 items-start rounded-2xl bg-white border border-soil-dark/10 p-3 cursor-pointer">
             <input type="checkbox" checked={f.consent} onChange={(e) => set('consent', e.target.checked)}
               className="mt-1 w-5 h-5 accent-leaf-deep shrink-0" />

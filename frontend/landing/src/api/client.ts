@@ -38,6 +38,7 @@ import type {
   OtpSent,
   OutlookRow,
   PendingOfficer,
+  PlaceAt,
   PlaceHit,
   ProblemView,
   Role,
@@ -52,6 +53,7 @@ import type {
   Worklist,
   Workload,
 } from './types'
+import { coarse, type FoundPlace } from '../lib/geocode'
 
 /** Fired when a signed-in call comes back 401 (session expired or revoked). */
 export const UNAUTHORIZED = 'ar:unauthorized'
@@ -163,9 +165,14 @@ export const api = {
   verifyPhone: (challenge_id: string, code: string, lang: Lang) =>
     req<Me>('/api/auth/me/phone/verify', json({ challenge_id, code, lang })),
   places: () => req<{ states: StatePlaces[] }>('/api/geo/places'),
-  whereAmI: (lat: number, lon: number) =>
-    req<{ state: string | null; district: string | null; village: string | null }>(
-      `/api/geo/reverse?lat=${lat}&lon=${lon}`),
+  /** The place at a point, rounded to a village before it leaves the phone.
+   *  `found` is what BigDataCloud told this browser (lib/geocode.ts), for the
+   *  server to match to the Government's names. */
+  whereAmI: (lat: number, lon: number, found?: FoundPlace | null) => {
+    const q = new URLSearchParams({ lat: String(coarse(lat)), lon: String(coarse(lon)) })
+    for (const k of ['state', 'district', 'village'] as const) if (found?.[k]) q.set(k, found[k] as string)
+    return req<PlaceAt>(`/api/geo/reverse?${q}`)
+  },
   findPlace: (q: string) => req<{ results: PlaceHit[] }>(`/api/geo/search?q=${encodeURIComponent(q)}`),
 
   authOptions: (lang: Lang) => req<AuthOptions>(`/api/auth/options?lang=${lang}`),

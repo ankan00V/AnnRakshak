@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Loader2, LocateFixed, MapPin, Search } from 'lucide-react'
 import { api } from '../api/client'
-import type { PlaceHit, StatePlaces } from '../api/types'
+import type { PlaceAt, PlaceHit, StatePlaces } from '../api/types'
 import { useFarmer } from '../farmer/FarmerContext'
+import { lookUpPlace } from '../lib/geocode'
 import { useAsync } from '../lib/hooks'
 import { Field, Input, Select } from './parts'
 
@@ -23,6 +24,12 @@ export interface Where {
  *  farmer refuses or the phone cannot get a fix, they search for their village,
  *  or pick the state and district from the Government's list — and if their
  *  district is not in it, they type it.
+ *
+ *  Finding the village's name means asking someone else: BigDataCloud from
+ *  this browser, or OpenStreetMap through our server (lib/geocode.ts). The line
+ *  under the button says so before it is pressed, so pressing it is the
+ *  farmer agreeing to it; nothing is asked until then, and what goes is the
+ *  village area, not the spot.
  */
 export default function WherePicker({ value, onChange, showErrors, needPoint }: {
   value: Where; onChange: (w: Where) => void; showErrors?: boolean
@@ -40,6 +47,7 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
   const [hits, setHits] = useState<PlaceHit[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [freeDistrict, setFreeDistrict] = useState(false)
+  const [namedBy, setNamedBy] = useState<PlaceAt['source']>(null)
 
   const states: StatePlaces[] = places.data?.states ?? []
   const districts = states.find((s) => s.name === value.state)?.districts ?? []
@@ -54,7 +62,8 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
       async (p) => {
         const { latitude: lat, longitude: lon } = p.coords
         try {
-          const at = await api.whereAmI(lat, lon)
+          const at = await api.whereAmI(lat, lon, await lookUpPlace(lat, lon))
+          setNamedBy(at.source)
           set({ lat, lon, fromGps: true, state: at.state ?? value.state, district: at.district ?? value.district,
                 village: at.village ?? value.village })
         } catch {
@@ -114,6 +123,14 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
           {locError ?? (noPoint ? t('authNeedPoint')
             : value.fromGps ? t('authLocationFilled') : t('authFieldHint'))}
         </p>
+        {!value.fromGps && <p className="mt-1 text-[12px] leading-snug text-soil-dark/60">{t('authLocationNotice')}</p>}
+        {/* OpenStreetMap's data is free on one condition: credit where it is shown. */}
+        {value.fromGps && namedBy === 'osm' && (
+          <p className="mt-1 text-[11px] text-soil-dark/55">
+            © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer"
+              className="underline underline-offset-2">OpenStreetMap</a> contributors
+          </p>
+        )}
       </div>
 
       <p className="text-center text-[13px] text-soil-dark/65">{t('authOrType')}</p>
