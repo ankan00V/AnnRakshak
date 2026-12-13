@@ -80,11 +80,16 @@ export default function SignupExpert() {
    *  the mobile number are free, because the only check used to live inside the
    *  request for a code: an address typed here came back rejected on the last
    *  step, naming a field three steps behind. A failed check does not block the
-   *  form -- the sign-up itself is still the authority on a duplicate. */
+   *  form -- the sign-up itself is still the authority on a duplicate.
+   *
+   *  Where the "are you a person" box is on, the server answers this only
+   *  behind it, and the box's token is good for one request, which the code
+   *  needs. So the early check is skipped, and a duplicate comes back from
+   *  the request for the code, reopening this step (sendCode below). */
   const next = async () => {
     setTouched(true)
     if (!stepOk[step]) return
-    if (step === 0) {
+    if (step === 0 && !options.data?.turnstile_sitekey) {
       setChecking(true)
       try {
         const r = await api.checkIdentifiers({ email: f.email.trim(), phone: f.phone, lang })

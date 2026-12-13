@@ -56,8 +56,12 @@ services:
       # One proxy in front, and it is ours: Caddy replaces whatever
       # X-Forwarded-For a caller sent with the address it saw, so the last
       # entry is the farmer's and the per-IP limits (on sign-in codes too)
-      # count real callers. Only true because the API is no longer published
-      # on the host below; publish 8010 again and turn this off.
+      # count real callers; whatever a caller writes to the left is ignored.
+      # Only true because the API is no longer published on the host below;
+      # publish 8010 again with no proxy in front and set this to 0. Left at 1
+      # behind more proxies than that, every request seems to come from the
+      # nearest one, and one stranger asking for codes uses up the whole
+      # state's allowance.
       #
       # From .env when set, because this block outranks env_file: written as
       # a bare "1" it silently overrode the 2 an operator behind a load

@@ -180,10 +180,13 @@ def test_login_by_phone_or_email_sends_the_code_to_email(client, mail):
 
 def test_login_errors_are_clear(client, mail):
     assert expert_signup(client, mail).status_code == 201
+    # An officer's address typed on the farmer tab gets the same answer as a
+    # number nobody holds: the role is not told to whoever asks (F173).
     r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "dr.kale@kvk.org.in"})
-    assert r.status_code == 409 and "expert" in r.json()["detail"]
+    wrong_tab = r.json()["detail"]
+    assert r.status_code == 404 and "expert" not in wrong_tab.lower() and "Officer" in wrong_tab
     r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "9999999999"})
-    assert r.status_code == 404
+    assert r.status_code == 404 and r.json()["detail"] == wrong_tab
     r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "12345"})
     assert r.status_code == 422
 
@@ -596,9 +599,13 @@ def test_voice_needs_a_signed_in_user(client):
 
 
 def test_live_walk_refuses_someone_elses_farm(client, mail):
+    from starlette.websockets import WebSocketDisconnect
+
     farmer_signup(client, mail)
-    with client.websocket_connect("/api/live/1") as ws:
-        assert ws.receive_json() == {"type": "error", "code": "NOT_ALLOWED"}
+    # Refused at the handshake: the socket is never accepted (F172).
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/api/live/1"):
+        pass
+    assert refused.value.code == 1008
 
 
 def test_verdict_carries_the_signed_in_expert(client, mail):
@@ -1171,7 +1178,8 @@ def test_spent_codes_and_finished_sessions_are_forgotten(client, mail):
     with SessionLocal() as db:
         before = (db.query(OtpChallenge).count(), db.query(UserSession).count())
         assert auth_mod.forget_spent_codes_and_dead_sessions(db) == {"codes_forgotten": 0,
-                                                                    "sessions_forgotten": 0}
+                                                                    "sessions_forgotten": 0,
+                                                                    "devices_forgotten": 0}
         assert (db.query(OtpChallenge).count(), db.query(UserSession).count()) == before
 
 
@@ -1247,7 +1255,7 @@ def test_a_demo_visitor_may_work_a_field_of_their_own(client):
     assert client.delete(f"/api/farms/{mine}").status_code == 204
 
 
-def test_correcting_your_village_corrects_the_fields_that_inherited_it(client):
+def test_correcting_your_village_corrects_the_fields_that_inherited_it(client, mail):
     """The report: edit the place on the profile, press save, and every screen
     still shows the old one. The profile row changed and the fields did not —
     and a field carries its own village, which is what the app displays.
@@ -1255,11 +1263,12 @@ def test_correcting_your_village_corrects_the_fields_that_inherited_it(client):
     A field that was sitting on the profile's answer follows the correction. A
     field the farmer deliberately put somewhere else is left alone, because a
     farmer with land in two villages means both."""
-    client.post("/api/auth/demo", json={"role": "farmer"})
+    # A real account: the shared demo's record is not anyone's to correct.
+    farmer_signup(client, mail)
     me = client.get("/api/auth/me").json()
     def add(village):
         return client.post("/api/farms", json={
-            "farmer_name": "Demo farmer", "crop": "rice", "sowing_date": date.today().isoformat(),
+            "farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": date.today().isoformat(),
             "district": me["profile"]["district"], "village": village,
             "lat": 21.17, "lon": 79.65, "area_acres": 1.0,
         }).json()["id"]
@@ -1276,18 +1285,19 @@ def test_correcting_your_village_corrects_the_fields_that_inherited_it(client):
     assert after[elsewhere_id] == "Far Village", "a field in another village was overwritten"
 
 
-def test_a_village_correction_does_not_cross_a_district(client):
+def test_a_village_correction_does_not_cross_a_district(client, mail):
     """A farmer holding land in two districts corrects the spelling of their
     own village. A plot two districts away has nothing to do with it, even
     though its village was never filled in — a village only means anything
     inside its district."""
-    client.post("/api/auth/demo", json={"role": "farmer"})
+    # A real account: the shared demo's record is not anyone's to correct.
+    farmer_signup(client, mail)
     me = client.get("/api/auth/me").json()
     home_district = me["profile"]["district"]
 
     def add(district, village=None):
         return client.post("/api/farms", json={
-            "farmer_name": "Demo farmer", "crop": "rice", "sowing_date": date.today().isoformat(),
+            "farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": date.today().isoformat(),
             "district": district, "village": village,
             "lat": 21.17, "lon": 79.65, "area_acres": 1.0,
         }).json()["id"]

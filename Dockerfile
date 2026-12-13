@@ -93,6 +93,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
 # the watcher's lease in Redis keeps its alerts to one of them.
 # No --proxy-headers: uvicorn would rewrite the client address from a header
 # the caller can write, which is the per-IP limit gone. Whether to believe
-# X-Forwarded-For is one decision and it is ANNRAKSHAK_TRUST_PROXY's, made by
-# whoever actually put a proxy in front.
+# X-Forwarded-For is one decision and it is ANNRAKSHAK_TRUST_PROXY's (how many
+# proxies stand in front), made by whoever actually put a proxy there.
 CMD ["uvicorn", "app.main:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8010"]

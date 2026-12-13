@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth, cache, metrics, notify, services
+from app import auth, cache, metrics, notify, office, services
 from app.config import DIGEST_HOUR, WATCH_MINUTES
 from app.db import SessionLocal
 from app.engine import agromet, agroweather, satellite
@@ -162,6 +162,15 @@ def cycle(db: Session | None = None, kb: KB | None = None, now: datetime | None 
                 db.rollback()
                 stats["errors"] += 1
                 log.exception("watch: case sweep (demo=%s) failed", demo)
+
+        # What visitors sent from the shared demo officer, once it has been
+        # seen: the next visitor walks into the demo fields as they were made.
+        try:
+            stats["demo_advisories_forgotten"] += office.forget_demo_advisories(db)
+        except Exception:  # noqa: BLE001  housekeeping must not stop the weather
+            db.rollback()
+            stats["errors"] += 1
+            log.exception("watch: demo advisory sweep failed")
 
         # Spent one-time codes and finished sessions. Neither table was ever
         # pruned, and the codes hold the address each one was sent to.

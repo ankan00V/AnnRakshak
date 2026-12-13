@@ -62,12 +62,18 @@ def _hops(name: str) -> int:
     return 1 if raw in ("on", "true", "yes") else 0
 
 
-PROXY_HOPS = _hops("ANNRAKSHAK_TRUST_PROXY")
-"""How much of X-Forwarded-For may be believed. Each proxy appends the address
-it was called from, so the entry written by the last trusted proxy, counting
-from the right, is the caller; anything to its left the caller could have
-typed. Off (0) without a proxy, because then the whole header is the caller's."""
-TRUST_PROXY = PROXY_HOPS > 0
+TRUST_PROXY = _hops("ANNRAKSHAK_TRUST_PROXY")
+"""How many proxies in front of this process set X-Forwarded-For: 0 for none,
+1 for the usual TLS proxy on the same host ("on" means 1).
+
+Each proxy appends the address it saw to the right of that header, and a
+client can write anything it likes to the left. So the caller is read from
+the right, this many hops in — never from the left, which is whoever the
+caller said they were. Left at 0 behind a proxy, every request seems to come
+from the proxy, and one stranger asking for twenty codes locks the whole
+state out of sign-in."""
+TRUST_PROXY_SET = os.environ.get("ANNRAKSHAK_TRUST_PROXY") is not None
+"""Whether the operator said anything at all; production must (start_checks)."""
 
 LOG_FORMAT = (os.environ.get("ANNRAKSHAK_LOG_FORMAT") or ("json" if PROD else "text")).strip().lower()
 """json on a server, one object per line with a request id (app/logs.py);
@@ -261,9 +267,27 @@ MAX_RISK_ALERTS_PER_FARM_PER_DAY = 3
 """Weather/phenology alerts per farm per day. Spread and trap alerts bypass
 this: a confirmed neighbour or a trap over threshold is stronger evidence."""
 
+MAX_FARMS_PER_ACCOUNT = 20
+"""Fields one farmer's account may hold. Sign-up takes up to six; a family
+working twenty plots is a large holding. Every field is a weather lookup on
+each sweep, and the email, push and diagnosis allowances are counted per
+field, so an account with no ceiling could multiply all of them at will."""
+FARMS_ADDED_PER_DAY = 10
+"""Fields one account may add in a day, under the ceiling above: a farmer
+setting up a season adds a few; a script adds them all at once."""
+
 MAX_ADVISORIES_PER_OFFICER_PER_HOUR = 12
 """An advisory reaches every farm of a crop in a district. A dozen an hour is a
 busy outbreak; more than that is a mistake or a script."""
+DEMO_ADVISORY_MINUTES = 30
+"""How long an advisory sent from the shared demo officer stays on the demo
+fields. Every visitor shares those fields, so what one visitor sends is on the
+next one's screen; it is there long enough to be walked through, then goes."""
+DEMO_SIGNINS_PER_ADDRESS = 30
+"""One-tap demo sign-ins from one address in a quarter hour. A demo's
+allowances are kept per session, so that one judge's loop does not starve the
+next; this is what stops a script making itself a fresh session, and a fresh
+allowance, on every request. A room of judges on one network is well inside it."""
 
 SATELLITE_MAX_AGE_DAYS = 10
 """A greenness drop older than this no longer corroborates today's weather rule:
@@ -343,6 +367,35 @@ OTP_DIGITS = 6
 OTP_TTL_MINUTES = 5
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_SECONDS = 30
+OTP_WRONG_PER_DEVICE = 10
+"""Wrong codes one device may type for one number or email in a day before it
+is made to wait. A device is the browser that asked for the code (its holder
+cookie) or the address it asked from, so clearing cookies does not start a
+new count.
+
+Five tries a code and five codes a quarter hour was 2,400 guesses a day at one
+officer's account, every day. Past this many the device waits OTP_BACKOFF_MINUTES
+after every wrong code, twice as long for every OTP_BACKOFF_STEP more, up to
+OTP_BACKOFF_MAX_HOURS, and the wait holds when a code is checked as well as
+when one is asked for -- codes collected beforehand are no way around it: about
+thirty guesses a day from one place instead of thousands.
+
+It is the guesser who waits, not the number. A pause on the number itself
+was a way to lock a farmer out of their own account for a day: anyone who
+knew the number could type fifteen wrong codes at it."""
+OTP_WRONG_PER_DAY = 30
+"""Wrong codes one number or email may take in a day, from everywhere, before
+it is treated as under attack from many places at once (a single device is
+held to OTP_WRONG_PER_DEVICE well before this). Then a new code for it is sent
+only after the same growing wait, a code is checked only from the browser it
+was issued to, and the owner is told by email. The wait is bounded, the code
+already on the owner's screen still works, and a browser the owner has signed
+in on before (auth.known_device) is not slowed at all: slowed, never locked out."""
+OTP_BACKOFF_MINUTES = 15
+OTP_BACKOFF_STEP = 5
+OTP_BACKOFF_MAX_HOURS = 6
+OTP_LOCK_HOURS = 24
+"""The window wrong codes are counted over."""
 SESSION_HOURS = 24
 
 #: How long a demo session lives on the server. A demo is somebody looking
@@ -356,14 +409,20 @@ SINGLE_SESSION = True
 browser at a time. Demo accounts are exempt: judges share them."""
 COOKIE_SECURE = _flag("ANNRAKSHAK_COOKIE_SECURE", PROD)  # on behind HTTPS
 
-SPENT_CODE_DAYS = int(os.environ.get("ANNRAKSHAK_SPENT_CODE_DAYS") or 1)
+SPENT_CODE_DAYS = max(1, int(os.environ.get("ANNRAKSHAK_SPENT_CODE_DAYS") or 1))
 """How long a used or expired one-time code is kept before the row goes.
 
 A challenge row holds the address the code was sent to — of anyone who ever
 asked for one, including people who never finished signing up. The code is good
 for five minutes, so nothing needs the row a day later, and a table that only
-ever grows is both a bill and a list of everybody's phone number."""
+ever grows is both a bill and a list of everybody's phone number. Never less
+than a day: the day's wrong codes (OTP_WRONG_PER_DEVICE) are counted from these
+rows."""
 
+KNOWN_DEVICE_DAYS = int(os.environ.get("ANNRAKSHAK_KNOWN_DEVICE_DAYS") or 180)
+"""How long a browser stays known to an account after it last signed in there
+(models.KnownDevice): a season and more, since a farmer may sign in once a
+sowing."""
 DEAD_SESSION_DAYS = int(os.environ.get("ANNRAKSHAK_DEAD_SESSION_DAYS") or 30)
 """How long a finished session is kept after it expired or was revoked — long
 enough to answer "was this account signed in last week", not forever."""
@@ -527,6 +586,18 @@ def start_checks() -> list[str]:
                         "will not reach anyone")
     if EMAIL_BACKEND == "outbox":
         problems.append("EMAIL_BACKEND is 'outbox': sign-in codes are written to a file, not sent")
+    if not AUTH_ENFORCE:
+        # Kept only so the oldest flow tests can run without signing in. In
+        # front of farmers it opens every farm, case and photograph to anyone.
+        problems.append("ANNRAKSHAK_AUTH is off: every farm, case and photograph is open to anyone "
+                        "without signing in")
+    if not TRUST_PROXY_SET:
+        # Production runs behind a TLS proxy (the camera needs HTTPS). Not
+        # saying how many proxies there are leaves every per-IP limit counting
+        # the proxy, so one caller's sign-in codes use up everyone's.
+        problems.append("ANNRAKSHAK_TRUST_PROXY is not set: say how many proxies stand in front "
+                        "(1 for the usual TLS proxy, 0 for none), or every per-IP limit counts "
+                        "the whole state as one caller")
     if TURNSTILE_SECRET in TURNSTILE_TEST_SECRETS:
         # The quiet one. Leaving the box off is a decision somebody made;
         # leaving Cloudflare's test secret in place looks exactly like having

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Check, Loader2, Mail, MapPin, MessageSquareText, Phone, Sprout, Tractor, UserRound } from 'lucide-react'
 import { api } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
+import DemoNotice from '../components/DemoNotice'
 import FieldManager from '../components/FieldManager'
 import { useFarmer } from '../FarmerContext'
 import { useAsync } from '../../lib/hooks'
@@ -27,6 +28,11 @@ export default function Profile() {
   const crops = useAsync(() => api.crops(lang), [lang])
   const { save, busy, done, error } = useProfileSave()
   const p = me?.profile
+  // The demo account is one record every visitor shares, so it is shown and not
+  // offered for editing: a name one visitor typed greeted the next. The server
+  // refuses the write too (routers/auth.py, _refuse_demo); this is so the
+  // screen does not offer what it knows will be refused.
+  const shared = !!me?.is_demo
   // The shell's "Profile" h1 shows only once a field is open.
   const NameHeading = farmId != null ? 'h2' : 'h1'
 
@@ -94,40 +100,52 @@ export default function Profile() {
         <div className="min-w-0 space-y-6">
           <section className={`${PANEL} space-y-4 p-5 lg:p-6`}>
             <PanelHead icon={UserRound} title={t('profileYou')} />
-            <label className={LABEL}>
-              {t('authName')}
-              <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className={LABEL}>
-                {t('authVillage')}
-                <input className={FIELD} value={village} placeholder={t('profileNotSet')}
-                  onChange={(e) => setVillage(e.target.value)} />
-              </label>
-              <label className={LABEL}>
-                {t('authTaluka')}
-                <input className={FIELD} value={taluka} placeholder={t('profileNotSet')}
-                  onChange={(e) => setTaluka(e.target.value)} />
-              </label>
-            </div>
-            <label className={LABEL}>
-              {t('authTotalLand')}
-              <input className={FIELD} type="number" inputMode="decimal" min="0" step="0.1"
-                placeholder={t('profileNotSet')} value={land} onChange={(e) => setLand(e.target.value)} />
-              <span className="mt-1 block text-[13px] font-normal text-soil-dark/70">{t('profileLandHint')}</span>
-            </label>
-            {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
-            <div className="flex flex-wrap items-center gap-3">
-              <button disabled={busy || !dirty} className={`${PRIMARY.replace('w-full', 'w-auto')} px-7`}
-                onClick={() => save({
-                  name: name.trim(), village: village.trim(), taluka: taluka.trim(),
-                  total_land_acres: land === '' ? null : parseFloat(land),
-                })}>
-                {busy && <Loader2 className="h-5 w-5 animate-spin" />}
-                {t('profileSave')}
-              </button>
-              {done && <span role="status" className="flex items-center gap-1.5 text-[15px] text-leaf-deep"><Check className="h-5 w-5" /> {t('saved')}</span>}
-            </div>
+            {shared ? (
+              <>
+                <dl className="space-y-2">
+                  <Line icon={UserRound} label={t('authName')} value={me?.name} />
+                  <Line icon={MapPin} label={t('authVillage')} value={p?.village} />
+                </dl>
+                <DemoNotice title={t('profileDemoTitle')} body={t('profileDemoBody')} cta={t('profileDemoCta')} />
+              </>
+            ) : (
+              <>
+                <label className={LABEL}>
+                  {t('authName')}
+                  <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} />
+                </label>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className={LABEL}>
+                    {t('authVillage')}
+                    <input className={FIELD} value={village} placeholder={t('profileNotSet')}
+                      onChange={(e) => setVillage(e.target.value)} />
+                  </label>
+                  <label className={LABEL}>
+                    {t('authTaluka')}
+                    <input className={FIELD} value={taluka} placeholder={t('profileNotSet')}
+                      onChange={(e) => setTaluka(e.target.value)} />
+                  </label>
+                </div>
+                <label className={LABEL}>
+                  {t('authTotalLand')}
+                  <input className={FIELD} type="number" inputMode="decimal" min="0" step="0.1"
+                    placeholder={t('profileNotSet')} value={land} onChange={(e) => setLand(e.target.value)} />
+                  <span className="mt-1 block text-[13px] font-normal text-soil-dark/70">{t('profileLandHint')}</span>
+                </label>
+                {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+                <div className="flex flex-wrap items-center gap-3">
+                  <button disabled={busy || !dirty} className={`${PRIMARY.replace('w-full', 'w-auto')} px-7`}
+                    onClick={() => save({
+                      name: name.trim(), village: village.trim(), taluka: taluka.trim(),
+                      total_land_acres: land === '' ? null : parseFloat(land),
+                    })}>
+                    {busy && <Loader2 className="h-5 w-5 animate-spin" />}
+                    {t('profileSave')}
+                  </button>
+                  {done && <span role="status" className="flex items-center gap-1.5 text-[15px] text-leaf-deep"><Check className="h-5 w-5" /> {t('saved')}</span>}
+                </div>
+              </>
+            )}
           </section>
 
           <section className={`${PANEL} space-y-4 p-5 lg:p-6`}>
@@ -155,7 +173,7 @@ export default function Profile() {
             <section className={`${PANEL} p-5`}>
               <PanelHead icon={MessageSquareText} title={t('smsTitle')} sub={t('smsSub').replace('{phone}', me.phone)} />
               <Choice options={[['warnings', t('smsOn')], ['off', t('smsOff')]]}
-                value={me.sms_pref ?? 'warnings'} busy={busy} onPick={(v) => save({ sms_pref: v })} />
+                value={me.sms_pref ?? 'warnings'} busy={busy || shared} onPick={(v) => save({ sms_pref: v })} />
             </section>
           )}
 
@@ -164,7 +182,7 @@ export default function Profile() {
           <section className={`${PANEL} p-5`}>
             <PanelHead icon={Mail} title={t('profileEmails')} sub={t('profileEmailsSub')} />
             <Choice options={[['off', t('emailOff')], ['warnings', t('emailWarnings')], ['all', t('emailAll')]]}
-              value={me?.email_pref ?? 'warnings'} busy={busy} onPick={(v) => save({ email_pref: v })} />
+              value={me?.email_pref ?? 'warnings'} busy={busy || shared} onPick={(v) => save({ email_pref: v })} />
           </section>
         </aside>
       </div>

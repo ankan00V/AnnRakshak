@@ -358,6 +358,15 @@ puts that night's photographs back and leaves newer ones alone. CI takes a
 backup of a real database, loses it, and restores it this way on every change
 to the kit, so these commands are known to work rather than hoped to.
 
+**Behind a proxy.** `ANNRAKSHAK_TRUST_PROXY` is the number of proxies in front
+that append to `X-Forwarded-For` (`1` for the usual TLS proxy, `0` for none;
+production refuses to start until it is set, and `docker-compose.yml` sets it
+to 1 for its own Caddy). The caller is read that many hops in from the right of
+the header, because the left is whatever the caller typed. Left at 0 behind a
+proxy, every request seems to come from the proxy and one caller's sign-in
+codes use up everyone's. A proxy of your own must append to the header (nginx
+`$proxy_add_x_forwarded_for`) or replace it, never pass it along untouched.
+
 **Behind another proxy.** This compose file's own Caddy is the only proxy it
 trusts. With a cloud load balancer in front of it, two settings in `.env`
 change together:

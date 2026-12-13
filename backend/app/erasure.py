@@ -40,6 +40,7 @@ from app.models import (
     Farm,
     FarmerProfile,
     FollowUp,
+    KnownDevice,
     LiveScan,
     Notice,
     Observation,
@@ -113,7 +114,11 @@ def export_account(db: Session, user: User) -> dict:
 def erase_account(db: Session, user: User) -> dict:
     """Erase the person. Keep the district's disease record, with nobody in it.
 
-    Returns what was removed, so the farmer is told rather than reassured."""
+    Returns what was removed, so the farmer is told rather than reassured.
+    A farmer's account only: an officer's is the district's record of cases
+    and advisories that point at it (see routers/auth.py erase_me)."""
+    if user.role != "farmer":
+        raise ValueError("erase_account erases a farmer's account")
     farms = _farms(db, user)
     farm_ids = [f.id for f in farms]
     problem_ids = list(db.scalars(select(Problem.id).where(Problem.farm_id.in_(farm_ids))).all()) \
@@ -145,6 +150,7 @@ def erase_account(db: Session, user: User) -> dict:
         (FollowUp, FollowUp.problem_id.in_(problem_ids) if problem_ids else None),
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
+        (KnownDevice, KnownDevice.user_id == user.id),
         # A one-time code is keyed by where it was sent, not by who it was for.
         (OtpChallenge, OtpChallenge.destination.in_([x for x in (user.email, user.phone) if x])),
     ):

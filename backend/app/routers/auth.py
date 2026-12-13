@@ -47,7 +47,7 @@ from app import auth, config, erasure, geo, mailer, notify, report, services, sm
 from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
-from app.limits import client_ip, limit
+from app.limits import caller, client_ip, limit
 from app.models import ExpertProfile, Farm, FarmerProfile, User
 from app import clock
 
@@ -89,15 +89,21 @@ MESSAGES = {
     "phone_taken": {"en": "This mobile number is already registered. Please log in.",
                     "hi": "यह मोबाइल नंबर पहले से पंजीकृत है। कृपया लॉग इन करें।",
                     "mr": "हा मोबाइल नंबर आधीच नोंदणीकृत आहे. कृपया लॉग इन करा."},
-    "no_account": {"en": "No account with this mobile number or email yet. Please sign up.",
-                   "hi": "इस मोबाइल नंबर या ईमेल से कोई खाता नहीं है। कृपया साइन अप करें।",
-                   "mr": "या मोबाइल नंबर किंवा ईमेलने कोणतेही खाते नाही. कृपया साइन अप करा."},
-    "is_farmer": {"en": "This account is registered as a farmer. Choose Farmer above.",
-                  "hi": "यह खाता किसान के रूप में पंजीकृत है। ऊपर किसान चुनें।",
-                  "mr": "हे खाते शेतकरी म्हणून नोंदणीकृत आहे. वर शेतकरी निवडा."},
-    "is_expert": {"en": "This account is registered as an expert. Choose Expert / Officer above.",
-                  "hi": "यह खाता विशेषज्ञ के रूप में पंजीकृत है। ऊपर विशेषज्ञ / अधिकारी चुनें।",
-                  "mr": "हे खाते तज्ज्ञ म्हणून नोंदणीकृत आहे. वर तज्ज्ञ / अधिकारी निवडा."},
+    "no_account": {"en": "No account of this kind with this mobile number or email. Check it, choose "
+                         "the other option above (Farmer or Officer), or sign up.",
+                   "hi": "इस मोबाइल नंबर या ईमेल से इस तरह का कोई खाता नहीं है। नंबर जाँचें, ऊपर दूसरा "
+                         "विकल्प (किसान या अधिकारी) चुनें, या साइन अप करें।",
+                   "mr": "या मोबाइल नंबर किंवा ईमेलने या प्रकारचे खाते नाही. नंबर तपासा, वर दुसरा "
+                         "पर्याय (शेतकरी किंवा अधिकारी) निवडा, किंवा साइन अप करा."},
+    "officer_erase": {"en": "An officer's account holds the district's record of the cases you answered and the "
+                            "advisories you sent, so it is closed by your district office, not here. Ask your "
+                            "supervisor to close it.",
+                      "hi": "अधिकारी के खाते में आपके जवाब दिए मामलों और भेजी गई सलाहों का जिले का रिकॉर्ड होता है, "
+                            "इसलिए इसे यहाँ से नहीं, आपका जिला कार्यालय बंद करता है। इसे बंद करने के लिए अपने "
+                            "पर्यवेक्षक से कहें।",
+                      "mr": "अधिकाऱ्याच्या खात्यात तुम्ही उत्तर दिलेल्या प्रकरणांचा आणि पाठवलेल्या सल्ल्यांचा "
+                            "जिल्ह्याच्या नोंदी असतात, म्हणून ते इथून नाही तर तुमचे जिल्हा कार्यालय बंद करते. ते बंद "
+                            "करण्यासाठी तुमच्या पर्यवेक्षकांना सांगा."},
     "no_email": {"en": "This account has no email to send the code to. Call the Kisan Call Centre, 1800-180-1551.",
                  "hi": "इस खाते में कोड भेजने के लिए ईमेल नहीं है। किसान कॉल सेंटर 1800-180-1551 पर फ़ोन करें।",
                  "mr": "या खात्यात कोड पाठवण्यासाठी ईमेल नाही. किसान कॉल सेंटर 1800-180-1551 वर फोन करा."},
@@ -155,6 +161,9 @@ MESSAGES = {
     },
     "pick_lists": {"en": "Please choose from the lists: {items}", "hi": "कृपया सूची में से चुनें: {items}",
                    "mr": "कृपया यादीतून निवडा: {items}"},
+    "bad_district": {"en": "Please choose your district from the list, or type its name in letters.",
+                     "hi": "कृपया सूची से अपना ज़िला चुनें, या उसका नाम अक्षरों में लिखें।",
+                     "mr": "कृपया यादीतून तुमचा जिल्हा निवडा, किंवा त्याचे नाव अक्षरांत लिहा."},
     "no_place": {"en": "We could not find that place. Allow location while you are in the field, or check the "
                        "district and village spelling.",
                  "hi": "यह जगह नहीं मिली। खेत में रहते हुए स्थान की अनुमति दें, या ज़िला और गाँव की वर्तनी जाँचें।",
@@ -288,6 +297,7 @@ class OtpIn(BaseModel):
 class CheckIn(BaseModel):
     email: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=20)
+    turnstile_token: str | None = Field(default=None, max_length=2048)
     lang: str = "en"
 
 
@@ -298,11 +308,21 @@ def check_identifiers(body: CheckIn, request: Request, db: Session = Depends(get
 
     Before this, the only check ran inside /otp, on the last step: a number
     typed on step one came back rejected on step four, naming a field that was
-    no longer on screen. It tells no one anything that asking for a code does
-    not already tell them.
+    no longer on screen.
+
+    The answer says whether a number holds an account, so it is behind the
+    same "are you a person" box as /otp: without it, a phone book run through
+    here at the per-address rate was a list of who uses AnnRakshak. Where the
+    box is switched on, the form skips this early check (a box's token is good
+    for one request, and /otp needs it) and the duplicate is reported when the
+    code is asked for, against the step that holds the field.
     """
+    # Per address, and generous: farmers on one mobile network share one.
     limit(f"check:ip:{client_ip(request)}", 40, 900)
     lang = body.lang if body.lang in LANGS else "en"
+    passed, _why = turnstile.verify(body.turnstile_token, client_ip(request))
+    if not passed:
+        raise HTTPException(403, _say("not_a_person", lang))
     field = _taken(db, _optional_email(body.email, lang), _phone(body.phone, lang))
     return {"free": field is None, "field": field,
             "message": _say(f"{field}_taken", lang) if field else None}
@@ -322,8 +342,11 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
     if held is not None:
         return held
     limit(f"otp:dest:{dest}", 5, 900)
-    ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, lang=lang)
-    auth.hold_otp(ch, response, holder)
+    holder = auth.new_holder(holder)
+    ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, holder=holder,
+                              ip=client_ip(request), lang=lang,
+                              known=request.cookies.get(auth.KNOWN_DEVICE_COOKIE))
+    auth.hold_otp(response, holder)
     if channel == "sms":
         status, err = sms.send(dest, sms.otp_text(code, config.OTP_TTL_MINUTES, lang), kind="otp",
                                variables={"otp": code, "mins": config.OTP_TTL_MINUTES})
@@ -343,7 +366,10 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
 
 @router.post("/otp")
 def request_otp(body: OtpIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    limit(f"otp:ip:{client_ip(request)}", 20, 900)
+    # The guard that matters is per destination (_send_code), with the widget
+    # and the daily wrong-code count behind it. This one only stops a single
+    # address spraying codes, and is set for a mobile network's shared address.
+    limit(f"otp:ip:{client_ip(request)}", 60, 900)
     lang = body.lang if body.lang in LANGS else "en"
     # Both sign-up and login start here, so one check covers both screens.
     passed, why = turnstile.verify(body.turnstile_token, client_ip(request))
@@ -366,10 +392,12 @@ def request_otp(body: OtpIn, request: Request, response: Response, db: Session =
     else:
         identifier = body.identifier or ""
         user = _lookup(db, identifier, lang)
-        if user is None:
+        # One answer for "nobody" and "somebody of the other kind". Naming the
+        # role told anyone with a phone book which numbers belong to district
+        # officers; the person who simply tapped the wrong tab is told to try
+        # the other one, which is all they needed.
+        if user is None or user.role != body.role:
             raise HTTPException(404, _say("no_account", lang))
-        if user.role != body.role:
-            raise HTTPException(409, _say(f"is_{user.role}", lang))
         if "@" not in identifier and user.role == "farmer" and user.phone and sms.enabled("otp"):
             routes.append(("sms", user.phone))
         if user.email:
@@ -389,9 +417,23 @@ def request_otp(body: OtpIn, request: Request, response: Response, db: Session =
             "digits": config.OTP_DIGITS}
 
 
-def _verified(db: Session, body, purpose: str, role: str):
+def _check(db: Session, request: Request, body, purpose: str, lang: str):
+    """The code typed, checked as coming from this browser and this address."""
+    return auth.check_otp(db, body.challenge_id, body.code, purpose=purpose, lang=lang,
+                          holder=request.cookies.get(auth.OTP_HOLDER_COOKIE), ip=client_ip(request),
+                          known=request.cookies.get(auth.KNOWN_DEVICE_COOKIE))
+
+
+def _signed_in_here(db: Session, user: User, request: Request, response: Response) -> None:
+    """A session for a sign-in a code has just proved, on a browser the
+    account now knows (auth.remember_device)."""
+    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    auth.remember_device(db, user, request.cookies.get(auth.KNOWN_DEVICE_COOKIE), response)
+
+
+def _verified(db: Session, request: Request, body, purpose: str, role: str):
     lang = body.lang if body.lang in LANGS else "en"
-    ch = auth.check_otp(db, body.challenge_id, body.code, purpose=purpose, lang=lang)
+    ch = _check(db, request, body, purpose, lang)
     if ch.role != role:
         raise HTTPException(400, _say("other_code", lang))
     return ch
@@ -551,7 +593,10 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
     bad = [f.crop for f in body.farms if f.crop not in kb.crops]
     if bad:
         raise HTTPException(422, _say("pick_lists", body.lang, items=", ".join(bad)))
-    state, district = geo.match_district(body.state, body.district)
+    place = geo.checked_district(body.state, body.district)
+    if place is None:
+        raise HTTPException(422, _say("bad_district", body.lang))
+    state, district = place
     lat, lon = body.lat, body.lon
     if lat is None or lon is None:  # location refused: look the place up instead
         at = geo.locate(state, district, body.village)
@@ -560,7 +605,7 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
         lat, lon = at["lat"], at["lon"]
     phone = _phone(body.phone, body.lang)
     given_email = _optional_email(body.email, body.lang)
-    ch = _verified(db, body, "signup", "farmer")
+    ch = _verified(db, request, body, "signup", "farmer")
     if ch.channel == "sms":
         # The code proved this number. A different one in the form would be an
         # account on a phone nobody has shown they hold.
@@ -586,7 +631,7 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
                     area_acres=f.area_acres, irrigation=f.irrigation, soil_ph=f.soil_ph,
                     location_source="gps" if body.location_from_gps else "district",
                     soil_ph_on=clock.today() if f.soil_ph is not None else None))
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    _signed_in_here(db, user, request, response)
     db.commit()
     return _me(db, user)
 
@@ -605,7 +650,7 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
     if bad:
         raise HTTPException(422, _say("pick_lists", lang, items=", ".join(bad[:5])))
     phone = _phone(body.phone, lang)
-    ch = _verified(db, body, "signup", "expert")
+    ch = _verified(db, request, body, "signup", "expert")
     if ch.channel != "email":  # an officer's account is their checked work email; codes never go by SMS
         raise HTTPException(400, _say("other_code", lang))
     _unused(db, ch.destination, phone, lang)
@@ -645,7 +690,7 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
                          # without anybody around to appoint one.
                          supervisor=(config.EXPERT_AUTO_VERIFY
                                      and body.designation in SUPERVISOR_DESIGNATIONS)))
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    _signed_in_here(db, user, request, response)
     db.commit()
     return _me(db, user)
 
@@ -663,13 +708,13 @@ class LoginIn(BaseModel):
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    ch = _verified(db, body, "login", body.role)
+    ch = _verified(db, request, body, "login", body.role)
     # The account is found by what the code was sent to: the number for an SMS,
     # the address for an email.
     user = _by(db, User.phone if ch.channel == "sms" else User.email, ch.destination)
     if user is None or user.role != ch.role:
         raise HTTPException(404, _say("no_account", body.lang))
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+    _signed_in_here(db, user, request, response)
     db.commit()
     return _me(db, user)
 
@@ -696,6 +741,31 @@ all of this now and the officer's own record screen shows it, so a demo that
 answers none of it is a page of blanks in front of a judge."""
 
 
+def _restore_demo(db: Session, kb: KB, user: User) -> None:
+    """Put the shared demo account back the way it was made.
+
+    A demo session can no longer write to it (_refuse_demo), but one made
+    before that rule may still carry a visitor's name, village or half-added
+    email, and every later visitor would be greeted with it. The officer's
+    record also predates sign-up asking where an officer sits and who vouches
+    for them, which left half a page of blanks on its own record screen."""
+    user.name = "Demo farmer" if user.role == "farmer" else "Demo expert"
+    user.pending_email = None
+    if user.role == "farmer":
+        p = db.get(FarmerProfile, user.id)
+        if p is not None:
+            p.district, p.village, p.taluka, p.total_land_acres = "Bhandara", "Demo", None, None
+        return
+    p = db.get(ExpertProfile, user.id)
+    if p is None:
+        return
+    p.organisation, p.experience_years = "Demo KVK", 10
+    p.districts, p.crops = _districts(), list(kb.crops)
+    p.specialities, p.languages = list(SPECIALITIES), ["en", "hi", "mr"]
+    for field, value in DEMO_OFFICE.items():
+        setattr(p, field, value)
+
+
 @router.post("/demo")
 def demo(body: DemoIn, request: Request, response: Response, db: Session = Depends(get_db),
          kb: KB = Depends(get_kb)):
@@ -703,6 +773,9 @@ def demo(body: DemoIn, request: Request, response: Response, db: Session = Depen
     scientist — for judges and field demos. Off when ANNRAKSHAK_DEMO_LOGIN=off."""
     if not config.DEMO_LOGIN:
         raise HTTPException(404, "demo sign-in is off")
+    # Each demo session has its own allowances (limits.caller), so the session
+    # itself is what has to be scarce: per address, generous for a room.
+    limit(f"demo:ip:{client_ip(request)}", config.DEMO_SIGNINS_PER_ADDRESS, 900)
     email = f"demo-{body.role}@annrakshak.local"
     user = _by(db, User.email, email)
     if user is None:
@@ -718,15 +791,8 @@ def demo(body: DemoIn, request: Request, response: Response, db: Session = Depen
                                  districts=_districts(), crops=list(kb.crops), specialities=list(SPECIALITIES),
                                  languages=["en", "hi", "mr"], verified=True, supervisor=True,
                                  **DEMO_OFFICE))
-    elif user.role == "expert":
-        # The demo account was made before sign-up asked where an officer sits
-        # and who vouches for them, so its own record screen showed half a
-        # page of blanks to whoever opened it. Fill what is still empty,
-        # without touching anything a demo session has changed.
-        p = db.get(ExpertProfile, user.id)
-        for field, value in DEMO_OFFICE.items():
-            if p is not None and getattr(p, field, None) is None:
-                setattr(p, field, value)
+    else:
+        _restore_demo(db, kb, user)
     auth.start_session(db, user, response, request.headers.get("user-agent"))
     db.commit()
     return _me(db, user)
@@ -778,6 +844,23 @@ class ProfileIn(BaseModel):
     # evidence of anything.
 
 
+DEMO_MAY_CHANGE = {"lang"}
+"""All a demo session may change about the account it shares: the language
+the app speaks to it in, which a visitor needs in order to read anything."""
+
+
+def _refuse_demo(user: User) -> None:
+    """The demo accounts are one record shared by every visitor who presses the
+    button. A name, a village or an email one visitor typed was shown to the
+    next — a judge opened the app to "Hello" and whatever the last person
+    wrote — and confirming an email moved the account away from its sign-in
+    address, so the next press made a fresh demo and the old one, codes and
+    all, went to whoever typed that address. The demo is there to be read; a
+    visitor who wants their own details on it registers."""
+    if user.is_demo:
+        raise HTTPException(403, {"code": "demo_read_only"})
+
+
 @router.patch("/me/profile")
 def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_db),
                    kb: KB = Depends(get_kb)):
@@ -785,11 +868,13 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
 
     Only the fields actually sent are touched, so a screen may save one line
     without having to send the whole profile back."""
-    limit(f"profile:{client_ip(request)}", max_hits=30, window_s=60)
     user = auth.current_user(request, db)
+    limit(f"profile:{caller(request)}", max_hits=30, window_s=60)
     if user is None:
         raise HTTPException(401, "not signed in")
     sent = body.model_dump(exclude_unset=True)
+    if set(sent) - DEMO_MAY_CHANGE:
+        _refuse_demo(user)
 
     if "name" in sent and sent["name"]:
         user.name = sent["name"].strip()
@@ -814,8 +899,10 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
         # follow through to them instead of changing one row nobody looks at.
         before = {f: getattr(p, f, None) for f in services.PLACE_FIELDS}
         if sent.get("district") or sent.get("state"):
-            state, district = geo.match_district(sent.get("state") or p.state,
-                                                 sent.get("district") or p.district)
+            place = geo.checked_district(sent.get("state") or p.state, sent.get("district") or p.district)
+            if place is None:
+                raise HTTPException(422, _say("bad_district", user.lang))
+            state, district = place
             p.state, p.district = state, district or p.district
         for f in ("taluka", "village"):
             if f in sent:
@@ -886,6 +973,7 @@ def add_email(body: EmailIn, request: Request, response: Response, db: Session =
     user = auth.current_user(request, db)
     if user is None:
         raise HTTPException(401, "not signed in")
+    _refuse_demo(user)
     lang = body.lang if body.lang in LANGS else "en"
     limit(f"email-add:user:{user.id}", 5, 3600)
     email = _email(body.email or user.pending_email, lang)
@@ -910,8 +998,9 @@ def verify_email(body: EmailCodeIn, request: Request, db: Session = Depends(get_
     user = auth.current_user(request, db)
     if user is None:
         raise HTTPException(401, "not signed in")
+    _refuse_demo(user)
     lang = body.lang if body.lang in LANGS else "en"
-    ch = auth.check_otp(db, body.challenge_id, body.code, purpose="email", lang=lang)
+    ch = _check(db, request, body, "email", lang)
     # A code for some other address, or one asked for before the address was
     # changed again, proves nothing about the one now waiting.
     if ch.destination != user.pending_email:
@@ -965,6 +1054,14 @@ def erase_me(body: EraseIn, request: Request, response: Response, db: Session = 
         raise HTTPException(422, "type DELETE to confirm")
     if me.is_demo:
         raise HTTPException(403, "the demo account is shared; it is not anyone's to erase")
+    if me.role != "farmer":
+        # Erasure is written for a farmer: their fields, photographs and
+        # messages. An officer's cases, verdicts and advisories point at their
+        # account and are the district's record, so deleting it failed on
+        # those references with a 500 and erased nothing. Their screen never
+        # offered the button; this says so to anyone who calls the door.
+        lang = me.lang if me.lang in LANGS else "en"
+        raise HTTPException(409, {"code": "officer_record", "message": _say("officer_erase", lang)})
     removed = erasure.erase_account(db, me)
     response.delete_cookie(auth.COOKIE, path="/")
     return {"erased": True, **removed}

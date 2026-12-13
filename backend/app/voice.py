@@ -19,6 +19,8 @@ at runtime; they are read out exactly as authored in labelcheck.VERDICTS.
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
 import hashlib
 import itertools
 import threading
@@ -43,8 +45,41 @@ from app.config import (
 TTS_CACHE = DATA_DIR / "tts"
 MAX_TTS_CHARS = 2400  # REST limit is 2,500
 PAID_TTS_PER_MINUTE = 120  # cached audio is free and not counted
+PAID_TRANSLATE_PER_MINUTE = 120
+"""Platform-wide cap on paid (Sarvam) translation, whoever asks for it: the
+backstop on what the key pool can be made to spend in a minute."""
+PAID_TRANSLATE_GUESTS_PER_MINUTE = 20
+"""The part of that cap that visitors may use — anyone not signed in, and the
+shared one-tap demo accounts, all together. They were one bucket with the
+farmers, so a script on the landing page's Krishi, or a demo tab left in a
+loop, used the minute up and a signed-in farmer's question went untranslated.
+Now visitors stop at this many and the rest of the minute is the farmers'."""
+TRANSLATE_PER_MINUTE = 30
+"""One account's translations a minute: an officer reading a farmer's note,
+not a script running the key pool dry."""
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
+
+_GUEST = contextvars.ContextVar("voice_guest", default=False)
+
+
+@contextlib.contextmanager
+def as_guest(guest: bool = True):
+    """Count the paid translations made inside this block as a visitor's
+    (PAID_TRANSLATE_GUESTS_PER_MINUTE). Used around a request's own work: the
+    route runs in one worker thread, so the flag reaches the translation the
+    request ends up making, however deep, and no other request's."""
+    token = _GUEST.set(guest)
+    try:
+        yield
+    finally:
+        _GUEST.reset(token)
+
+
+def is_guest(user) -> bool:
+    """Whether a caller's paid calls come out of the visitors' share: nobody
+    signed in, or a shared demo account."""
+    return user is None or bool(getattr(user, "is_demo", False))
 
 
 class VoiceUnavailable(RuntimeError):
@@ -180,6 +215,11 @@ def stt(audio: bytes, filename: str, lang: str | None) -> dict:
 
 
 def _sarvam_translate(text: str, source: str, target: str) -> str:
+    from app.limits import limit  # noqa: PLC0415
+
+    if _GUEST.get():  # visitors first, so a visitor refused here leaves the farmers' minute untouched
+        limit("sarvam:translate:paid:guests", PAID_TRANSLATE_GUESTS_PER_MINUTE, 60)
+    limit("sarvam:translate:paid", PAID_TRANSLATE_PER_MINUTE, 60)  # the paid pool is everybody's
     resp = pool.call(lambda c: c.text.translate(
         input=text[:1900], source_language_code=SARVAM_LANG[source],
         target_language_code=SARVAM_LANG[target], model=SARVAM_TRANSLATE_MODEL, mode="formal",
@@ -215,9 +255,9 @@ def voice_status():
 
 @router.post("/tts", dependencies=[Depends(require_user)])
 def tts_endpoint(body: TTSIn, request: Request):
-    from app.limits import client_ip, limit  # noqa: PLC0415
+    from app.limits import caller, limit  # noqa: PLC0415
 
-    limit(f"tts:{client_ip(request)}", 90, 60)
+    limit(f"tts:{caller(request)}", 90, 60)
     try:
         return Response(tts(body.text, body.lang), media_type="audio/wav")
     except VoiceUnavailable as exc:
@@ -228,9 +268,9 @@ def tts_endpoint(body: TTSIn, request: Request):
 
 @router.post("/stt", dependencies=[Depends(require_user)])
 async def stt_endpoint(request: Request, audio: UploadFile = File(...), lang: str | None = Form(None)):
-    from app.limits import client_ip, limit  # noqa: PLC0415
+    from app.limits import caller, limit  # noqa: PLC0415
 
-    limit(f"stt:{client_ip(request)}", 30, 60)
+    limit(f"stt:{caller(request)}", 30, 60)
     data = await audio.read()
     if not data:
         raise HTTPException(422, "empty audio")
@@ -251,9 +291,15 @@ class TranslateIn(BaseModel):
 
 
 @router.post("/translate", dependencies=[Depends(require_user)])
-def translate_endpoint(body: TranslateIn):
+def translate_endpoint(body: TranslateIn, request: Request):
+    """A paid call like speech, so counted like speech: the one-tap demo
+    account could otherwise loop it and leave farmers with no translation."""
+    from app.limits import caller, limit  # noqa: PLC0415
+
+    limit(f"translate:{caller(request)}", TRANSLATE_PER_MINUTE, 60)
     try:
-        return {"text": translate(body.text, body.source, body.target)}
+        with as_guest(is_guest(getattr(request.state, "ar_user", None))):
+            return {"text": translate(body.text, body.source, body.target)}
     except VoiceUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:

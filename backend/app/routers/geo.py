@@ -22,8 +22,14 @@ def all_places():
     return {"states": [{"name": s, "districts": v["districts"]} for s, v in geo.places().items()]}
 
 
+SOUTH, NORTH, WEST, EAST = geo.INDIA
+
+
 @router.get("/reverse")
-def reverse(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
+def reverse(request: Request, lat: float = Query(ge=SOUTH, le=NORTH), lon: float = Query(ge=WEST, le=EAST)):
+    """Refused outright for a point outside India: anywhere on the globe made
+    this a free geocoder for whoever found it, paid for in this server's
+    standing with the services it asks."""
     limit(f"geo:{client_ip(request)}", 60, 300)
     return geo.reverse(lat, lon) or {"state": None, "district": None, "village": None}
 

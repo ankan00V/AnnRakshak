@@ -65,14 +65,26 @@ def test_an_advisory_reaches_that_crop_in_those_districts_only(client):
     with SessionLocal() as db:
         out = office.issue(db, get_kb(), target="rice_brown_spot", crop="rice",
                            districts=["Bhandara"], kind="advisory", level="high",
-                           note="Scouts found it in Sakoli.", officer=officer, demo=True)
+                           note=None, officer=officer, demo=True)
         assert out["sent"] == 3
         alerts = db.scalars(select(Alert)).all()
         farms = {db.get(Farm, a.farm_id) for a in alerts}
         assert {f.district for f in farms} == {"Bhandara"}
         assert {f.crop for f in farms} == {"rice"}
         assert all(a.trigger == "officer" and a.tasks["en"] for a in alerts)
-        assert "Scouts found it in Sakoli." in alerts[0].reason["en"]
+
+
+def test_a_registered_officers_note_reaches_the_farmer(client):
+    officer = _officer(demo=False, name="Dr. Real")
+    with SessionLocal() as db:
+        db.add(Farm(farmer_name="Real", crop="rice", sowing_date=SOWN, district="Bhandara",
+                    lat=21.17, lon=79.65, area_acres=2, is_demo=False))
+        db.commit()
+        out = office.issue(db, get_kb(), target="rice_brown_spot", crop="rice", districts=["Bhandara"],
+                           kind="advisory", level="high", note="Scouts found it in Sakoli.",
+                           officer=officer, demo=False)
+        assert out["sent"] == 1
+        assert "Scouts found it in Sakoli." in db.scalar(select(Alert)).reason["en"]
 
 
 def test_issuing_twice_in_a_day_does_not_send_twice(client):
@@ -113,7 +125,7 @@ def test_the_office_keeps_a_record_of_what_it_sent(client):
     officer = _officer()
     with SessionLocal() as db:
         office.issue(db, get_kb(), target="rice_brown_spot", crop="rice", districts=["Bhandara"],
-                     kind="advisory", level="high", note="note", officer=officer, demo=True)
+                     kind="advisory", level="high", note=None, officer=officer, demo=True)
         row = db.scalar(select(OfficerAdvisory))
         assert row.issued_by == officer.id and row.farms == 3 and row.districts == ["Bhandara"]
         assert office.history(db, demo=True)[0]["issued_by"] == officer.name

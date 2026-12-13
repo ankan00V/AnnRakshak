@@ -575,6 +575,8 @@ def safe(monkeypatch):
     monkeypatch.setattr(config, "SMS_BACKEND", "off")
     monkeypatch.setattr(config, "REDIS_URL", "redis://cache:6379/0")
     monkeypatch.setattr(config, "VAPID_PRIVATE_KEY", "-----BEGIN PRIVATE KEY-----\\n...")
+    monkeypatch.setattr(config, "TRUST_PROXY_SET", True)
+    monkeypatch.setattr(config, "AUTH_ENFORCE", True)
     return monkeypatch
 
 

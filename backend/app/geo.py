@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import unicodedata
+from contextlib import contextmanager
 from functools import lru_cache
 
 import httpx
@@ -26,8 +28,24 @@ import httpx
 from app import cache
 from app.config import KB_DIR
 
-TIMEOUT_S = 8.0
+TIMEOUT_S = 3.0
+"""Per upstream call. These run on the server's worker threads, the same ones
+that answer sign-in and diagnosis, and a lookup is a convenience the farmer
+can type past: a slow geocoder is given up on rather than waited for."""
 CACHE_DAYS = 30
+MISS_CACHE_S = 15 * 60
+"""How long "nobody knows this point" is remembered. A miss used to be asked
+again on every request, so a stream of made-up coordinates went upstream every
+time; long enough to stop that, short enough that an outage heals itself."""
+INDIA = (6.0, 37.6, 68.0, 97.5)
+"""(south, north, west, east) in degrees: a box around India and its islands.
+Nothing outside it can be a field here, so nothing outside it is looked up."""
+UPSTREAM_AT_ONCE = 4
+"""Lookups this process has in flight at once, across every caller."""
+UPSTREAM_PER_MINUTE = 60
+"""Lookups a minute across every instance (cache.hit, shared through Redis):
+the free services these go to ask for about one a second, and an address
+banned by them is a sign-up form with no place names for anybody."""
 UA = "AnnRakshak/1.0 (crop advisory; +https://github.com/annrakshak)"
 REVERSE_URL = "https://api.bigdatacloud.net/data/reverse-geocode-client"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse"
@@ -91,30 +109,109 @@ def match_district(state: str | None, district: str | None) -> tuple[str | None,
     return state_hit, hit or (district or None)
 
 
+PLACE_PUNCTUATION = frozenset(" .-'()&\u200c\u200d")
+"""What a place name may hold besides letters and digits: "North 24 Parganas",
+"Sri Potti Sriramulu Nellore (Nellore)", and the zero-width joiners Kannada,
+Malayalam and Devanagari spellings use ("ಬೀದರ್\u200c")."""
+
+
+def is_place_name(name: str | None) -> bool:
+    """Whether a district typed by hand reads as the name of a place.
+
+    A typed district is allowed on purpose -- one created since the
+    Government's list was published is still a real place -- but it is free
+    text that ends up in an officer's weekly CSV and on every screen that names
+    the field, so it has to look like a name: it starts with a letter, in any
+    script, and holds only letters, their vowel signs, digits and the few marks
+    names use. That rules out a spreadsheet formula, a web address or a
+    sentence; every district on the Government's list passes, in English and
+    in its own script."""
+    name = (name or "").strip()
+    if not 2 <= len(name) <= PLACE_LIMITS["district"]:
+        return False
+    if not unicodedata.category(name[0]).startswith("L"):
+        return False
+    return all(unicodedata.category(ch)[0] in "LMN" or ch in PLACE_PUNCTUATION for ch in name)
+
+
+def checked_district(state: str | None, district: str | None) -> tuple[str | None, str | None] | None:
+    """match_district, or None when the district is neither on the Government's
+    list (backend/kb/india_districts.json) nor a plausible name for a place."""
+    state, district = match_district(state, district)
+    official = {_norm(d["name"]): (s, d["name"]) for s, v in places().items() for d in v["districts"]}
+    hit = official.get(_norm(district))
+    if hit is not None:
+        # The Government's spelling, and its state when none was given: a
+        # field added without a state still files under the right district.
+        return (state or hit[0]), (district if _norm(state) == _norm(hit[0]) else hit[1])
+    return (state, district) if is_place_name(district) else None
+
+
+def in_india(lat: float, lon: float) -> bool:
+    south, north, west, east = INDIA
+    return south <= lat <= north and west <= lon <= east
+
+
+_slots = threading.BoundedSemaphore(UPSTREAM_AT_ONCE)
+
+
+@contextmanager
+def _upstream():
+    """Room for one lookup: True inside the block when there is, False when
+    the process already has UPSTREAM_AT_ONCE in flight or the minute's
+    UPSTREAM_PER_MINUTE are spent.
+
+    The routes that ask are open to anyone, and each lookup used to hold a
+    worker thread for up to sixteen seconds; enough of them at once and
+    sign-in, diagnosis and every other request waited behind a geocoder. A
+    lookup that finds no room is not made -- the farmer types the place -- and
+    is not remembered as a miss, so it is asked properly next time."""
+    if not _slots.acquire(timeout=0.5):
+        yield False
+        return
+    try:
+        yield cache.hit("geo:upstream", 60) <= UPSTREAM_PER_MINUTE
+    finally:
+        _slots.release()
+
+
 def _cached(key: str, fetch) -> dict | list | None:
+    """fetch() once per key. Its answer is kept for CACHE_DAYS; an empty one
+    ({} or [], nothing found) for MISS_CACHE_S; None, meaning it never asked,
+    not at all."""
     hit = cache.get_json(key)
     if hit is not None:
         return hit
     out = fetch()
-    if out:
-        cache.set_json(key, out, ttl_s=CACHE_DAYS * 86400)
+    if out is not None:
+        cache.set_json(key, out, ttl_s=CACHE_DAYS * 86400 if out else MISS_CACHE_S)
     return out
 
 
 def reverse(lat: float, lon: float) -> dict | None:
-    """{'state', 'district', 'village'} at a point, or None if no service answers."""
-    key = f"geo:rev:{round(lat, 3)},{round(lon, 3)}"
+    """{'state', 'district', 'village'} at a point, or None if no service answers.
+
+    A point outside India is answered at once and asked of nobody, and the
+    point is rounded to about a hundred metres before it is asked: closer than
+    that names the same village, and a finer one would be a fresh question --
+    a fresh upstream call -- for every jiggle of a phone's GPS."""
+    if not in_india(lat, lon):
+        return None
+    lat, lon = round(lat, 3), round(lon, 3)
 
     def fetch() -> dict | None:
-        with httpx.Client(timeout=TIMEOUT_S, headers={"User-Agent": UA}) as c:
-            out = _big_data_cloud(c, lat, lon) or _nominatim(c, lat, lon)
+        with _upstream() as room:
+            if not room:
+                return None
+            with httpx.Client(timeout=TIMEOUT_S, headers={"User-Agent": UA}) as c:
+                out = _big_data_cloud(c, lat, lon) or _nominatim(c, lat, lon)
         if not out:
-            return None
+            return {}
         state, district = match_district(out.get("state"), out.get("district"))
         return {"state": _fits("state", state), "district": _fits("district", district),
                 "village": _fits("village", out.get("village"))}
 
-    return _cached(key, fetch)  # type: ignore[return-value]
+    return _cached(f"geo:rev:{lat},{lon}", fetch) or None  # type: ignore[return-value]
 
 
 def _big_data_cloud(c: httpx.Client, lat: float, lon: float) -> dict | None:
@@ -150,13 +247,16 @@ def search(q: str, limit: int = 8) -> list[dict]:
     if len(q) < 3:
         return []
 
-    def fetch() -> list[dict]:
-        try:
-            with httpx.Client(timeout=TIMEOUT_S, headers={"User-Agent": UA}) as c:
-                r = c.get(SEARCH_URL, params={"name": q, "count": 20, "language": "en", "format": "json"})
-            results = (r.json() if r.status_code == 200 else {}).get("results") or []
-        except (httpx.HTTPError, ValueError):
-            return []
+    def fetch() -> list[dict] | None:
+        with _upstream() as room:
+            if not room:
+                return None
+            try:
+                with httpx.Client(timeout=TIMEOUT_S, headers={"User-Agent": UA}) as c:
+                    r = c.get(SEARCH_URL, params={"name": q, "count": 20, "language": "en", "format": "json"})
+                results = (r.json() if r.status_code == 200 else {}).get("results") or []
+            except (httpx.HTTPError, ValueError):
+                return []
         out = []
         for x in results:
             if x.get("country_code") != "IN":

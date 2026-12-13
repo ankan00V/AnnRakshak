@@ -16,10 +16,11 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -136,29 +137,38 @@ def satellite_view(farm_id: int, db: Session = Depends(get_db), kb: KB = Depends
 # --------------------------------------------------------------------------
 
 @router.get("/farms/{farm_id}/notices")
-def notices(farm_id: int, lang: str = "en", limit: int = 30, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+def notices(farm_id: int, lang: str = "en", limit: int = Query(30, ge=1, le=100),
+            db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    # Bounded where it is read: a negative LIMIT is "all rows" to SQLite and
+    # an error to Postgres, and neither is what a phone asked for.
     farm = _farm(db, farm_id)
     now = clock.now()
     rows = db.scalars(select(Notice).where(Notice.farm_id == farm.id)
-                      .order_by(Notice.created_at.desc(), Notice.id.desc()).limit(min(limit, 100))).all()
+                      .order_by(Notice.created_at.desc(), Notice.id.desc()).limit(limit)).all()
     unread = db.scalar(select(func.count(Notice.id)).where(Notice.farm_id == farm.id, Notice.read_at.is_(None),
                                                            Notice.valid_until > now)) or 0
     return {"unread": unread, "items": [notify.notice_view(kb, farm, n, lang, now) for n in rows]}
 
 
 class ReadIn(BaseModel):
-    ids: list[int] | None = None
+    ids: list[int] | None = Field(default=None, max_length=100)
 
 
 @router.post("/farms/{farm_id}/notices/read")
-def mark_read(farm_id: int, body: ReadIn, db: Session = Depends(get_db)):
-    farm = _farm(db, farm_id)
+def mark_read(farm_id: int, body: ReadIn, request: Request, db: Session = Depends(get_db)):
+    """The farmer has seen these. Only the farmer can say so: an officer who
+    opens the field to read its notices, or a demo visitor looking round the
+    shared fields, has not — and marking them read would take the warning's
+    badge off the farmer's phone before the farmer saw it."""
+    farm = _writable_farm(db, farm_id, request)
     q = select(Notice).where(Notice.farm_id == farm.id, Notice.read_at.is_(None))
     if body.ids:
         q = q.where(Notice.id.in_(body.ids))
     rows = db.scalars(q).all()
+    # India time, the clock every notice's valid_until is written in.
+    now = clock.now()
     for n in rows:
-        n.read_at = clock.now()
+        n.read_at = now
     db.commit()
     return {"marked": len(rows)}
 
@@ -399,16 +409,62 @@ def email_summary(farm_id: int, request: Request, db: Session = Depends(get_db),
     return {"status": status}
 
 
-UNSUB_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+UNSUB_PAGE = """<!doctype html><html lang="{lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>AnnRakshak</title><body style="font-family:system-ui,sans-serif;background:#f7f3ec;color:#2b1d12;padding:32px">
 <div style="max-width:420px;margin:auto;background:#fff;border-radius:16px;padding:24px;border:1px solid #e6dfd3">
-<p style="font-size:18px;font-weight:600;color:#1f3d2b">AnnRakshak</p><p>{msg}</p></div></body>"""
+<p style="font-size:18px;font-weight:600;color:#1f3d2b">AnnRakshak</p><p style="font-size:17px">{msg}</p>{form}</div></body></html>"""
+UNSUB_FORM = """<form method="post" action="/api/email/unsubscribe?token={token}"><button type="submit"
+style="width:100%;min-height:52px;border:0;border-radius:14px;background:#b3261e;color:#fff;font-size:18px;font-weight:600">
+{button}</button></form>"""
+
+UNSUB_TEXT = {
+    "ask": {"en": "Stop all AnnRakshak emails about your fields? Warnings in the app keep coming.",
+            "hi": "अपने खेतों के बारे में AnnRakshak के सभी ईमेल बंद करें? ऐप में चेतावनियाँ आती रहेंगी।",
+            "mr": "तुमच्या शेतांबद्दलचे AnnRakshak चे सर्व ईमेल बंद करायचे? ॲपमधील इशारे येत राहतील."},
+    "button": {"en": "Stop emails", "hi": "ईमेल बंद करें", "mr": "ईमेल बंद करा"},
+    "done": {"en": "You will not get AnnRakshak emails any more. You can turn them on again in the app, under Alerts.",
+             "hi": "अब आपको AnnRakshak के ईमेल नहीं मिलेंगे। ऐप में चेतावनी वाले हिस्से में इन्हें फिर से चालू कर सकते हैं।",
+             "mr": "आता तुम्हाला AnnRakshak चे ईमेल येणार नाहीत. ॲपमध्ये इशारे या भागात ते पुन्हा सुरू करू शकता."},
+    "expired": {"en": "This link has expired or was already used. You can change emails in the app, under Alerts.",
+                "hi": "यह लिंक पुराना हो गया है या पहले ही इस्तेमाल हो चुका है। ईमेल की सेटिंग ऐप में चेतावनी वाले हिस्से में बदलें।",
+                "mr": "ही लिंक जुनी झाली आहे किंवा आधीच वापरली गेली आहे. ईमेलची सेटिंग ॲपमध्ये इशारे या भागात बदला."},
+}
+"""The unsubscribe page, in the farm's own language (the eight machine-translated
+ones through tr(), like every email it is reached from)."""
 
 
-def _unsubscribe(token: str, db: Session) -> str:
-    farm = db.scalar(select(Farm).where(Farm.email_token == token)) if token and len(token) >= 16 else None
+def _by_token(token: str, db: Session) -> Farm | None:
+    return db.scalar(select(Farm).where(Farm.email_token == token)) if token and len(token) >= 16 else None
+
+
+def _unsub_page(lang: str, key: str, form: str = "") -> str:
+    lang = lang or "en"
+    return UNSUB_PAGE.format(lang=html.escape(lang), msg=html.escape(tr(UNSUB_TEXT[key], lang)), form=form)
+
+
+@router.get("/email/unsubscribe", response_class=HTMLResponse)
+def unsubscribe_link(token: str = "", db: Session = Depends(get_db)):
+    """The link in an email asks first, and changes nothing.
+
+    It used to unsubscribe on the GET itself, and mail scanners -- Outlook's Safe
+    Links and the like -- open every link in a message before the person does:
+    a farmer's outbreak warnings were switched off by their own mailbox. Mail
+    programs that offer "unsubscribe" themselves use the POST below (RFC 8058),
+    which is why it still acts in one step."""
+    farm = _by_token(token, db)
     if farm is None:
-        return "This link has expired or was already used. You can change emails in the app under Alerts."
+        return _unsub_page("en", "expired")
+    lang = farm.lang or "en"
+    form = UNSUB_FORM.format(token=quote(farm.email_token, safe=""),
+                             button=html.escape(tr(UNSUB_TEXT["button"], lang)))
+    return _unsub_page(lang, "ask", form)
+
+
+@router.post("/email/unsubscribe", response_class=HTMLResponse)
+def unsubscribe_one_click(token: str = "", db: Session = Depends(get_db)):
+    farm = _by_token(token, db)
+    if farm is None:
+        return _unsub_page("en", "expired")
     # One link, every field. The person clicking it is saying they do not want
     # mail, not that they do not want mail about one plot.
     farm.email_pref = "off"
@@ -417,18 +473,7 @@ def _unsubscribe(token: str, db: Session) -> str:
         if user is not None:
             user.email_pref = "off"
     db.commit()
-    return ("You will not get AnnRakshak emails any more. / आपको अब AnnRakshak ईमेल नहीं मिलेंगे। / "
-            "तुम्हाला आता AnnRakshak ईमेल येणार नाहीत.")
-
-
-@router.get("/email/unsubscribe", response_class=HTMLResponse)
-def unsubscribe_link(token: str = "", db: Session = Depends(get_db)):
-    return UNSUB_PAGE.format(msg=_unsubscribe(token, db))
-
-
-@router.post("/email/unsubscribe", response_class=HTMLResponse)
-def unsubscribe_one_click(token: str = "", db: Session = Depends(get_db)):
-    return UNSUB_PAGE.format(msg=_unsubscribe(token, db))
+    return _unsub_page(farm.lang or "en", "done")
 
 
 # --------------------------------------------------------------------------

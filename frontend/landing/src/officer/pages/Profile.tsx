@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ShieldCheck } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Eye, ShieldCheck } from 'lucide-react'
 import { api } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { useAsync } from '../../lib/hooks'
@@ -23,6 +24,9 @@ export default function Profile() {
   const places = useAsync(() => api.places(), [], 'places')
   const { save, busy, done, error } = useProfileSave()
   const p = me?.profile
+  // The demo officer is one record every visitor shares, so it is shown and not
+  // offered for editing; the server refuses the write either way.
+  const shared = !!me?.is_demo
 
   const [org, setOrg] = useState(p?.organisation ?? '')
   const [years, setYears] = useState(String(p?.experience_years ?? ''))
@@ -62,7 +66,22 @@ export default function Profile() {
         purpose="What this office knows about you. The lines the district office checked are shown but not yours to change." />
 
       <div className={`gap-5 ${SPLIT}`}>
-        <div className={`${MAIN} space-y-5`}>
+        <fieldset disabled={shared} className={`${MAIN} m-0 min-w-0 space-y-5 border-0 p-0`}>
+          {shared && (
+            <Card className="p-5 bg-ochre/[0.07] border-ochre/30">
+              <p className="flex items-center gap-2 text-sm font-semibold">
+                <Eye className="w-4 h-4 text-ochre" /> This is the shared demo record
+              </p>
+              <p className="mt-2 text-sm text-soil-dark/75">
+                Everyone trying the console signs in to this same officer, so its details stay as they are.
+                Register as an officer to keep a record of your own.
+              </p>
+              <Link to="/signup/expert"
+                className="mt-4 inline-flex items-center min-h-[46px] px-5 rounded-full bg-leaf-deep text-cream text-sm font-semibold">
+                Register as an officer
+              </Link>
+            </Card>
+          )}
           <ProfileCard title="Your post">
             <Field label="Organisation / office">
               <input className={input} value={org} onChange={(e) => setOrg(e.target.value)} />
@@ -115,14 +134,16 @@ export default function Profile() {
             </div>
           </ProfileCard>
 
-          <SaveBar busy={busy} done={done} error={error} label="Save my record"
-            onSave={() => save({
-              organisation: org.trim(), office_address: address.trim(), block: block.trim(),
-              pincode: pincode.trim(), office_phone: phone.trim(),
-              experience_years: years === '' ? undefined : Number(years),
-              districts, crops, specialities,
-            })} />
-        </div>
+          {!shared && (
+            <SaveBar busy={busy} done={done} error={error} label="Save my record"
+              onSave={() => save({
+                organisation: org.trim(), office_address: address.trim(), block: block.trim(),
+                pincode: pincode.trim(), office_phone: phone.trim(),
+                experience_years: years === '' ? undefined : Number(years),
+                districts, crops, specialities,
+              })} />
+          )}
+        </fieldset>
 
         <aside className={`${SIDE} space-y-5`}>
           <Card className="p-5 lg:p-6 space-y-2">

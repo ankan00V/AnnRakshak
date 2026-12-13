@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from app import auth, config, geo, office, services
-from app.limits import limit
+from app.limits import caller, limit
 from app.db import get_db
 from app.engine import vision
 from app.kb import KB, get_kb, tr
@@ -140,6 +140,22 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
     }
 
 
+PIN_GRID_DEG = 0.01
+"""How finely a pin is placed for a field its viewer may not open: about a
+kilometre. Enough to see the shape of an outbreak and where to send a scout;
+not the one field in a small village, which with the crop beside it is close
+to naming the farmer the map deliberately leaves unnamed."""
+
+
+def _pin(farm: Farm, identify: bool) -> tuple[float, float]:
+    """A field's position on the map: exact for a field the viewer may open,
+    snapped to PIN_GRID_DEG for any other."""
+    if identify:
+        return farm.lat, farm.lon
+    return (round(round(farm.lat / PIN_GRID_DEG) * PIN_GRID_DEG, 2),
+            round(round(farm.lon / PIN_GRID_DEG) * PIN_GRID_DEG, 2))
+
+
 @router.get("/hotspots")
 def hotspots(request: Request, days: int = 45, lang: str = "en",
              db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
@@ -148,7 +164,14 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
     # real farmer, and a district officer is never shown a demo pin as a case.
     me = _me(request, db)
     demo = bool(me and me.is_demo)
-    boss = services.is_supervisor(db, me)
+    # The fields this viewer may open, read once for the whole map (the same
+    # rule as auth.can_open_farm; None only with sign-in off).
+    openable = auth.farm_ids_for(db, me)
+    openable_set = set(openable or [])
+
+    def may_open(farm_id: int) -> bool:
+        return openable is None or farm_id in openable_set
+
     since = clock.now() - timedelta(days=days)
     confs = {c.problem_id: c for c in db.scalars(select(Confirmation)).all()}
     advised = {a.problem_id for a in db.scalars(select(Advisory)).all()}
@@ -176,9 +199,10 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
         # A pin nobody can open is a picture, so it carries the field it stands
         # for — but only for someone who may open that field. For an officer the
         # map is the shape of an outbreak, not a list of their neighbours.
-        identify = boss or auth.can_open_farm(me, f, db)
+        identify = may_open(f.id)
+        lat, lon = _pin(f, identify)
         points.append({
-            "problem_id": p.id, "lat": f.lat, "lon": f.lon, "district": f.district, "crop": f.crop,
+            "problem_id": p.id, "lat": lat, "lon": lon, "district": f.district, "crop": f.crop,
             "target": target, "name": tr(kb.targets[target]["names"], lang) if target in kb.targets else None,
             "status": status, "on": p.opened_at.date().isoformat() if p.opened_at else None,
             "farm_id": f.id if identify else None,
@@ -188,9 +212,10 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
     # so they follow the same line as the pins above.
     farms = {f.id: f for f in db.scalars(select(Farm).where(Farm.is_demo.is_(demo))).all()}
     alerts = [
-        {"lat": farms[a.farm_id].lat, "lon": farms[a.farm_id].lon, "district": farms[a.farm_id].district,
-         "target": a.target, "name": tr(kb.targets[a.target]["names"], lang), "level": a.level,
-         "trigger": a.trigger}
+        dict(zip(("lat", "lon"), _pin(farms[a.farm_id], may_open(a.farm_id))))
+        | {"district": farms[a.farm_id].district,
+           "target": a.target, "name": tr(kb.targets[a.target]["names"], lang), "level": a.level,
+           "trigger": a.trigger}
         for a in db.scalars(select(Alert).join(Farm, Farm.id == Alert.farm_id)
                             .where(Alert.outcome.is_(None), Farm.is_demo.is_(demo),
                                    # This season, and a crop still in the ground: an
@@ -501,6 +526,8 @@ def advisory_preview(body: AdvisoryIn, request: Request,
     me = _me(request, db)
     if body.target not in kb.targets:
         raise HTTPException(422, "unknown target")
+    if me is not None and me.is_demo and body.note:
+        raise HTTPException(422, office.DEMO_NOTE_REFUSED)
     return office.preview(db, kb, target=body.target, crop=body.crop,
                           districts=_within_reach(request, db, body.districts),
                           kind=body.kind, note=body.note,
@@ -516,8 +543,11 @@ def issue_advisory(body: AdvisoryIn, request: Request,
     if me is None:
         raise HTTPException(401, "sign in")
     # An advisory is a message to thousands of people; a slip of the hand, or a
-    # script, should not be able to send twenty of them in a minute.
-    limit(f"advisory:{me.id}", config.MAX_ADVISORIES_PER_OFFICER_PER_HOUR, 3600)
+    # script, should not be able to send twenty of them in a minute. Counted
+    # per officer, and for the shared demo officer per visitor (limits.caller):
+    # one demo account is every judge, and one visitor's dozen used to shut
+    # the advisory screen for all of them for an hour.
+    limit(f"advisory:{caller(request)}", config.MAX_ADVISORIES_PER_OFFICER_PER_HOUR, 3600)
     try:
         # The preview is gated the same way, so the count an officer is shown
         # before sending is the count that is actually sent.
@@ -585,20 +615,38 @@ class OutcomeIn(BaseModel):
     note: str | None = Field(default=None, max_length=200)
 
 
+ANSWERED = ("found", "nothing_found")
+"""An alert's outcomes that are somebody's answer. "snoozed" is a farmer's
+"later", which an answer may replace."""
+
+
 @router.post("/alerts/{alert_id}/outcome")
-def record_inspection(alert_id: int, body: OutcomeIn, request: Request, db: Session = Depends(get_db)):
+def record_inspection(alert_id: int, body: OutcomeIn, request: Request,
+                      db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """A farmer rings the office, or a scout walks the block: the answer belongs
-    on the alert whether or not the farmer opened the app."""
+    on the alert whether or not the farmer opened the app.
+
+    It goes the farmer's own way (services.record_alert_outcome), so "found" on
+    a pest only an inspection can confirm opens the case an expert reviews,
+    exactly as the farmer's own tap would; written straight onto the alert, the
+    phone call ended in a number and no advice. Only an officer who may open
+    the field records on it -- the same rule as the farm's own page, not just
+    the demo line -- and an answer already given, the farmer's or a colleague's,
+    is not written over: a second answer that disagrees is a conversation, not
+    an overwrite."""
     alert = db.get(Alert, alert_id)
     me = _me(request, db)
     farm = db.get(Farm, alert.farm_id) if alert else None
-    if alert is None or farm is None or (me is not None and farm.is_demo != me.is_demo):
+    if alert is None or farm is None or not auth.can_open_farm(me, farm, db):
         raise HTTPException(404, "alert not found")
-    alert.outcome, alert.outcome_at = body.outcome, clock.now()
+    if auth.is_shared_demo(farm):  # the seeded fields are read by every visitor, written by none
+        raise HTTPException(403, {"code": "demo_read_only"})
+    if alert.outcome in ANSWERED:
+        raise HTTPException(409, f"this alert was already answered: {alert.outcome.replace('_', ' ')}")
     office.record(db, actor=me, action="record_inspection", subject="alert", subject_id=alert.id,
                   detail={"outcome": body.outcome, "note": body.note, "farm_id": farm.id})
-    db.commit()
-    return {"id": alert.id, "outcome": alert.outcome}
+    out = services.record_alert_outcome(db, kb, alert, body.outcome, farm.lang or "en", note=body.note)
+    return {"id": alert.id, **out}
 
 
 @router.get("/trends")

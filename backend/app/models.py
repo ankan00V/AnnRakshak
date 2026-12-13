@@ -195,6 +195,9 @@ class OtpChallenge(Base):
     # Hash of the token in the httponly cookie of the device that asked for this
     # code: only that device is handed the challenge again (auth.pending_otp).
     holder_hash: Mapped[str | None] = mapped_column(String(64))
+    # Hash of the address that asked: wrong codes are counted per device, and a
+    # device that clears its cookies is still asking from the same place.
+    asked_from: Mapped[str | None] = mapped_column(String(64))
 
 
 class UserSession(Base):
@@ -208,6 +211,25 @@ class UserSession(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
     user_agent: Mapped[str | None] = mapped_column(String(200))
+
+
+class KnownDevice(Base):
+    """A browser that has signed in to this account before.
+
+    Wrong sign-in codes from many places slow down new codes for a number
+    (auth.issue_otp), and anyone who knows the number can type them. The
+    browser its owner already signed in on is exempt from that slowdown, so a
+    few rotating addresses cannot keep a farmer out of their own account for
+    hours. Only the hash of the browser's cookie is kept; it lets nobody in --
+    the code is still needed -- it only says "this one is the owner's"."""
+
+    __tablename__ = "known_device"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class Farm(Base):

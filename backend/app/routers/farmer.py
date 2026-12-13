@@ -8,10 +8,10 @@ from datetime import date
 from typing import Literal
 
 from fastapi.concurrency import run_in_threadpool
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import auth, cache, config, geo, llm, services, voice
@@ -225,7 +225,8 @@ class FarmIn(BaseModel):
 
 @router.get("/farms")
 def list_farms(request: Request, lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    """The signed-in farmer's farms (a demo farmer: the demo farms; an expert: all)."""
+    """The farms the caller may open: a farmer's own (a demo farmer: the demo
+    farms too), an officer's the ones auth.can_open_farm lets them open."""
     ids = auth.farm_ids_for(db, auth.signed_in(request, db))
     q = select(Farm).order_by(Farm.id)
     if ids is not None:
@@ -241,6 +242,48 @@ def list_farms(request: Request, lang: Lang = "en", db: Session = Depends(get_db
     return [services.farm_view(kb, f, lang) | {"alert": flags.get(f.id)} for f in farms]
 
 
+REFUSALS = {
+    "too_many_fields": {
+        "en": "This account already has {n} fields, the most it can hold. Remove a field you no longer "
+              "farm, then add this one.",
+        "hi": "इस खाते में पहले से {n} खेत हैं, इससे ज़्यादा नहीं जुड़ सकते। जिस खेत में अब खेती नहीं करते, "
+              "उसे हटाएँ, फिर यह खेत जोड़ें।",
+        "mr": "या खात्यात आधीच {n} शेते आहेत, यापेक्षा जास्त जोडता येत नाहीत. ज्या शेतात आता शेती करत "
+              "नाही ते काढा, मग हे शेत जोडा."},
+    "fields_today": {
+        "en": "{n} fields have been added today, the most for one day. Please add this one tomorrow.",
+        "hi": "आज {n} खेत जोड़े जा चुके हैं, एक दिन में इतने ही जुड़ सकते हैं। यह खेत कल जोड़ें।",
+        "mr": "आज {n} शेते जोडली गेली आहेत, एका दिवसात एवढीच जोडता येतात. हे शेत उद्या जोडा."},
+    "bad_district": {
+        "en": "Please choose your district from the list, or type its name in letters.",
+        "hi": "कृपया सूची से अपना ज़िला चुनें, या उसका नाम अक्षरों में लिखें।",
+        "mr": "कृपया यादीतून तुमचा जिल्हा निवडा, किंवा त्याचे नाव अक्षरांत लिहा."},
+}
+"""What a farmer adding a field is told when it is refused. The add-field
+screen shows a sentence the server wrote as it is (Onboard.tsx, refusal), so
+it is written here in the farmer's own language, not in English."""
+
+
+def _refuse(status: int, key: str, lang: str, headers: dict | None = None, **kw) -> HTTPException:
+    return HTTPException(status, tr(REFUSALS[key], lang).format(**kw), headers=headers)
+
+
+def _room_for_another_field(db: Session, user, lang: str) -> None:
+    """Refuse a field past the account's ceiling, or past a day's additions.
+
+    Each field is a weather lookup on every sweep of the watcher, and the test
+    email, summary, push and photo allowances are counted per field, so an
+    account that could add fields without end could multiply every one of
+    those by as many as it liked."""
+    held = db.scalar(select(func.count(Farm.id)).where(Farm.user_id == user.id)) or 0
+    if held >= config.MAX_FARMS_PER_ACCOUNT:
+        raise _refuse(409, "too_many_fields", lang, n=config.MAX_FARMS_PER_ACCOUNT)
+    try:
+        limit(f"farm-add:user:{user.id}", config.FARMS_ADDED_PER_DAY, 86400)
+    except HTTPException as exc:
+        raise _refuse(429, "fields_today", lang, exc.headers, n=config.FARMS_ADDED_PER_DAY) from exc
+
+
 @router.post("/farms", status_code=201)
 def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """Another field for the signed-in farmer (the first comes with sign-up)."""
@@ -249,7 +292,15 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
         raise HTTPException(403, "only farmers add farms")
     if body.crop not in kb.crops:
         raise HTTPException(422, f"unsupported crop {body.crop}")
-    farm = Farm(**body.model_dump(), user_id=user.id if user else None)
+    # The district is free text that reaches the office's CSVs and every screen
+    # naming this field: the Government's spelling when it is one, else a name.
+    # Checked before the day's allowance, so a mistyped district costs none of it.
+    place = geo.checked_district(None, body.district)
+    if place is None:
+        raise _refuse(422, "bad_district", body.lang)
+    if user is not None:
+        _room_for_another_field(db, user, body.lang)
+    farm = Farm(**(body.model_dump() | {"district": place[1]}), user_id=user.id if user else None)
     if user is not None:  # the account's contact details reach this field's alerts too
         farm.phone = farm.phone or user.phone
         farm.email = user.email
@@ -589,9 +640,29 @@ def standing(farm_id: int, request: Request, db: Session = Depends(get_db),
     return services.farm_view(kb, farm, lang)
 
 
+# Each run may go to Open-Meteo for the field, which is rate-limited for the
+# whole service; the app asks once after a farmer saves a reading.
+RISK_RUNS_PER_HOUR = 12
+
+
 @router.post("/farms/{farm_id}/risk/run")
-def run_risk(farm_id: int, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    return services.run_risk(db, kb, _farm(db, farm_id))
+def run_risk(farm_id: int, request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """Score the field now and issue whatever warnings it earns.
+
+    It writes: alerts on the farmer's screen, and a field gone quiet for the
+    season. So it is the farmer's to ask, or a verified officer's whose field
+    it is to open (the router's gate has already asked can_open_farm) — not
+    the shared demo fields' visitors, who would change what the next judge
+    walks into, nor anyone with only a farm id to read."""
+    farm = _farm(db, farm_id)
+    me = auth.signed_in(request, db) if config.AUTH_ENFORCE else None
+    if me is not None and me.role == "expert":
+        if auth.is_shared_demo(farm):
+            raise HTTPException(403, {"code": "demo_read_only"})
+    else:
+        _may_write(db, farm, request)
+    limit(f"risk:farm:{farm.id}", RISK_RUNS_PER_HOUR, 3600)
+    return services.run_risk(db, kb, farm)
 
 
 class TrapIn(BaseModel):
@@ -638,8 +709,14 @@ class SensorIn(BaseModel):
     soil_moisture_pct: float | None = Field(default=None, ge=0, le=100)
 
 
+# A device that was offline sends what it kept; two months of days is more
+# than any field kit holds, and each reading is a lookup of its own.
+MAX_SENSOR_READINGS = 62
+
+
 @router.post("/farms/{farm_id}/sensor", status_code=201)
-def add_sensor(farm_id: int, readings: list[SensorIn], request: Request,
+def add_sensor(farm_id: int, request: Request,
+               readings: list[SensorIn] = Body(max_length=MAX_SENSOR_READINGS),
                db: Session = Depends(get_db)):
     farm = _writable_farm(db, farm_id, request)
     for r in readings:
@@ -728,7 +805,7 @@ def label_check(body: LabelCheckIn, request: Request, db: Session = Depends(get_
     # "Demo farmer" could not see the one feature whose whole point is that it
     # can only ever say no.
     farm = _farm(db, body.farm_id)
-    auth.check_farm(auth.signed_in(request, db), farm)
+    auth.check_farm(auth.signed_in(request, db), farm, db)
     target = _label_target(db, kb, farm, body.problem_id, body.target)
     out = labelcheck.check(kb, body.product, farm.crop, target, body.lang) | {"target": target}
     # The verified verdict never waits on a model. When we hold no record of
@@ -753,7 +830,7 @@ def label_note(body: LabelCheckIn, request: Request, db: Session = Depends(get_d
     labelcheck.safe_suggestion drops any reply that names a chemical or carries
     a dose, and the verified refusal from /labelcheck is never replaced."""
     farm = _farm(db, body.farm_id)
-    auth.check_farm(auth.signed_in(request, db), farm)
+    auth.check_farm(auth.signed_in(request, db), farm, db)
     target = _label_target(db, kb, farm, body.problem_id, body.target)
     if labelcheck.check(kb, body.product, farm.crop, target, body.lang)["tone"] != "unknown":
         return {"suggestion": None}  # a product we know about gets the verified answer only

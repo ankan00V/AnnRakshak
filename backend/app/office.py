@@ -26,7 +26,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import Counter
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -236,6 +236,10 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
 
     if audience not in AUDIENCES:
         raise ValueError("unknown audience")
+    if demo and note:
+        raise ValueError(DEMO_NOTE_REFUSED)
+    if demo:
+        forget_demo_advisories(db)
     today = today or clock.today()
     view = preview(db, kb, target=target, crop=crop, districts=districts, kind=kind,
                    note=note, officer=officer.name, demo=demo, audience=audience)
@@ -274,6 +278,32 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
     db.commit()
     return {"id": row.id, "sent": sent, "skipped": len(farms) - sent,
             "districts": districts, "target": target, "kind": kind}
+
+
+DEMO_NOTE_REFUSED = ("The shared demo sends the advice in the knowledge base's own words. Register as an "
+                     "officer to add a note of your own.")
+
+
+def forget_demo_advisories(db: Session, now: datetime | None = None) -> int:
+    """Take down what the shared demo officer sent more than
+    config.DEMO_ADVISORY_MINUTES ago, alerts and all; the number removed.
+
+    Every visitor who presses "demo officer" is the same officer, sending to
+    the same seeded fields, which every visitor who presses "demo farmer" then
+    reads. What one sent stayed on those fields for good, for every judge after
+    them. The demo is there to show an advisory going out, not to keep one."""
+    from app import config  # noqa: PLC0415
+
+    now = now or datetime.now(UTC)
+    cutoff = (now if now.tzinfo else now.replace(tzinfo=UTC)) - timedelta(minutes=config.DEMO_ADVISORY_MINUTES)
+    old = [a.id for a in db.scalars(select(OfficerAdvisory).where(OfficerAdvisory.is_demo.is_(True))).all()
+           if (a.issued_at if a.issued_at.tzinfo else a.issued_at.replace(tzinfo=UTC)) < cutoff]
+    if not old:
+        return 0
+    db.query(Alert).filter(Alert.advisory_id.in_(old)).delete(synchronize_session=False)
+    db.query(OfficerAdvisory).filter(OfficerAdvisory.id.in_(old)).delete(synchronize_session=False)
+    db.commit()
+    return len(old)
 
 
 def history(db: Session, *, demo: bool, limit: int = 40) -> list[dict]:
@@ -532,10 +562,41 @@ def _institute_name(tech: dict) -> str | None:
     return inst
 
 
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+"""What a spreadsheet reads as the start of a formula when a cell begins with it."""
+
+
+def _cell(value):
+    """One value as a CSV cell a spreadsheet shows and does not run.
+
+    Excel and LibreOffice evaluate a cell that starts with "=" (and "+", "-",
+    "@", a tab or a carriage return) as a formula, quoted or not. These files
+    carry text a farmer typed -- a field's district is free text -- and are
+    opened by a district supervisor and filed upward, so one sign-up could put
+    a live HYPERLINK, or a formula that reads the rest of the sheet out to a
+    web address, in front of the office. A leading apostrophe is the
+    spreadsheet's own "this is text" mark: the cell shows the same characters
+    and nothing runs. Numbers are left alone, so a count is still a count."""
+    if isinstance(value, str) and value.startswith(FORMULA_START):
+        return "'" + value
+    return value
+
+
+class _Sheet:
+    """csv.writer, with every cell passed through _cell. Both of the office's
+    files are written through this, so a new column cannot forget it."""
+
+    def __init__(self, buf: io.StringIO):
+        self._w = csv.writer(buf)
+
+    def writerow(self, row) -> None:
+        self._w.writerow([_cell(v) for v in row])
+
+
 def indent_csv(rows: list[dict]) -> str:
     """The same table as a file the office can attach to an indent."""
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = _Sheet(buf)
     w.writerow(["Problem", "Crop", "Farms", "Acres", "Districts", "High alerts",
                 "Input", "Institute", "Suggested quantity", "Order by"])
     for r in rows:
@@ -638,7 +699,7 @@ def performance(db: Session, *, demo: bool) -> list[dict]:
 def weekly_report(db: Session, kb: KB, *, demo: bool) -> str:
     """The week, as a file the office can attach to what it files upward."""
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = _Sheet(buf)
     since = clock.today() - timedelta(days=7)
     farms = _farms_by_district(db, demo)
     w.writerow(["AnnRakshak — week to", clock.today().isoformat()])
