@@ -75,6 +75,26 @@ export function OfficerLoadPanel() {
   // caught and nothing shown, so it read as a dead control.
   const mayRoute = me?.profile?.supervisor === true
 
+  const reread = async () => {
+    setBusy(true)
+    setFailed(null)
+    setSaid(null)
+    try {
+      const r = await api.rereadCases()
+      const sure = r.actions.now_confident ?? 0
+      const notCrop = r.actions.retake_suggested ?? 0
+      setSaid(r.reread === 0
+        ? 'Every open case was read by the model now deployed.'
+        : `${many(r.reread, 'case')} read again. ${sure} the model is now sure of — first in the queue, for one-press confirms`
+          + (notCrop ? `; ${notCrop} not a crop photo` : '') + '. Nothing was closed and no farmer was told anything.')
+      w.reload()
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'Could not re-read the cases just now.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const route = async () => {
     setBusy(true)
     setFailed(null)
@@ -168,6 +188,15 @@ export function OfficerLoadPanel() {
           — the Agriculture Officer or the KVK scientist — places these.
         </p>
       ))}
+      {/* After a model ships, the open cases still carry the old model's
+          decisions, and nothing else says so. */}
+      {mayRoute && (w.data.older_reads ?? 0) > 0 && (
+        <button onClick={reread} disabled={busy}
+          className="mt-2 w-full min-h-[44px] rounded-full bg-white ring-1 ring-soil-dark/15 text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60">
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+          Re-read {many(w.data.older_reads ?? 0, 'case')} an older model decided
+        </button>
+      )}
       {said && <p className="mt-2 text-[13px] text-leaf-deep">{said}</p>}
       {failed && <p className="mt-2 text-[13px] text-ember">{failed}</p>}
     </Card>
@@ -587,6 +616,7 @@ const REASON_LABEL: Record<string, string> = {
   NOT_A_CROP_PHOTO: 'Not a photo of a crop',
   LAB_CLASS_CONFIRM: 'Lab-trained class, asked to confirm',
   LOOKALIKE_CONFIRM: 'Often mistaken for a look-alike, asked to confirm',
+  MODEL_NOW_CONFIDENT: 'The new model is sure; waiting for a confirm',
 }
 const reasonLabel = (r: string) =>
   REASON_LABEL[r] ?? r.charAt(0) + r.slice(1).toLowerCase().replace(/_/g, ' ')

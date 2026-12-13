@@ -7,7 +7,7 @@ make -- after v9 shipped, all but one open case had been decided by a model two
 generations old, three of them a photograph of a person.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -32,10 +32,10 @@ def db():
         yield s
 
 
-def _case(db, reason="CROP_MISMATCH", crop="rice", image="reread.jpg", model=OLD):
+def _case(db, reason="CROP_MISMATCH", crop="rice", image="reread.jpg", model=OLD, demo=False):
     """A farm, a photo, a reading from an older model, and the case it opened."""
     farm = Farm(farmer_name="Sunita", crop=crop, sowing_date=SOWN, district="Bhandara",
-                lat=21.17, lon=79.65, area_acres=2, is_demo=True)
+                lat=21.17, lon=79.65, area_acres=2, is_demo=demo)
     db.add(farm)
     db.flush()
     problem = Problem(farm_id=farm.id, status="open")
@@ -73,19 +73,51 @@ def _decide_as(monkeypatch, outcome, reason, *, target="rice_brown_spot", confid
         outcome, reason, confidence, 0.7, [gate.Prediction(target, confidence)]))
 
 
-def test_a_photo_that_is_not_a_crop_withdraws_the_case(db, photo, monkeypatch):
-    """Three of the real stale cases were a photograph of a person. Nobody
-    should spend an expert's morning on one."""
+def test_a_photo_that_is_not_a_crop_is_put_to_an_officer_not_closed(db, photo, monkeypatch):
+    """Three of the real stale cases were a photograph of a person. The case
+    says so -- but closing it here made the farmer's request vanish from their
+    own screens with nobody having looked and nothing said to them."""
     case = _case(db)
     _decide_as(monkeypatch, "retake", "NOT_A_CROP_PHOTO")
 
     rows = redecide.redecide(db, get_kb(), apply=True)
 
-    assert [r.action for r in rows] == [redecide.WITHDRAWN]
+    assert [r.action for r in rows] == [redecide.RETAKE_SUGGESTED]
     db.expire_all()
-    assert db.get(Case, case.id).status == "resolved"
-    assert db.get(Case, case.id).resolved_at is not None
-    assert db.get(Problem, case.problem_id).status == "resolved"
+    c = db.get(Case, case.id)
+    assert (c.status, c.resolved_at) == ("open", None)
+    assert c.reason == "NOT_A_CROP_PHOTO" and c.model_note["outcome"] == "retake"
+    assert db.get(Problem, case.problem_id).status == "open"
+    # What the farmer was told is untouched: their screens read the newest
+    # Diagnosis, and a "retake" there hid the problem from them.
+    assert [d.gate_outcome for d in db.scalars(select(Diagnosis)).all()] == ["escalate"]
+
+
+@pytest.mark.parametrize("reason", ["FARMER_REQUEST", "FOLLOWUP_WORSE", "INSPECTION_FOUND",
+                                    "ANSWER_DID_NOT_DISCRIMINATE", "LIVE_FEW_VIEWS", "LIVE_MULTI_VIEW"])
+def test_a_case_a_person_opened_is_never_re_read(db, photo, monkeypatch, reason):
+    """A farmer who pressed "ask an expert", or said the crop got worse after
+    spraying, asked a person. A new model has nothing to say about that, and
+    it must not close the request or overwrite why it was made."""
+    case = _case(db, reason=reason)
+    _decide_as(monkeypatch, "retake", "NOT_A_CROP_PHOTO")
+
+    assert redecide.redecide(db, get_kb(), apply=True) == []
+    db.expire_all()
+    c = db.get(Case, case.id)
+    assert (c.status, c.reason, c.model_note) == ("open", reason, None)
+
+
+def test_every_reason_the_model_can_give_is_one_that_is_re_read():
+    """The allow-list is the safe direction, but it must still know every
+    reason the gate and the classifier produce, or a model's own decision is
+    never revisited."""
+    import inspect
+    import re as _re
+    from app.engine import gate as _gate, vision as _vision
+    given = set(_re.findall(r'out\("escalate", "([A-Z_]+)"', inspect.getsource(_gate)))
+    given |= set(_re.findall(r'oos_reason="([A-Z_]+)"', inspect.getsource(_vision)))
+    assert given and given <= redecide.MODEL_REASONS
 
 
 def test_a_case_that_is_still_an_experts_call_keeps_its_place_with_a_current_reason(db, photo, monkeypatch):
@@ -103,7 +135,9 @@ def test_a_case_that_is_still_an_experts_call_keeps_its_place_with_a_current_rea
 def test_a_model_that_is_now_confident_does_not_advise_the_farmer_by_itself(db, photo, monkeypatch):
     """The sharp edge of this pass. No farmer is standing here to receive
     advice, and an advisory schedules a follow-up and notifies them, so the
-    case stays open for an officer to confirm."""
+    case stays open for an officer to confirm -- marked so the console puts
+    it first with the model's answer already chosen, rather than left reading
+    why it was opened in September."""
     from app.models import Advisory, FollowUp
 
     case = _case(db, reason="BELOW_GATE")
@@ -111,10 +145,11 @@ def test_a_model_that_is_now_confident_does_not_advise_the_farmer_by_itself(db, 
 
     rows = redecide.redecide(db, get_kb(), apply=True)
 
-    assert [r.action for r in rows] == [redecide.NOTED]
+    assert [r.action for r in rows] == [redecide.NOW_CONFIDENT]
     db.expire_all()
-    assert db.get(Case, case.id).status == "open"
-    assert db.get(Case, case.id).reason == "BELOW_GATE"    # untouched; a human decides
+    c = db.get(Case, case.id)
+    assert c.status == "open" and c.reason == redecide.NOW_CONFIDENT_REASON
+    assert c.model_note["target"] == "rice_brown_spot" and c.model_note["confidence"] == 0.9
     assert db.get(Problem, case.problem_id).target is None
     assert db.scalars(select(Advisory)).all() == []
     assert db.scalars(select(FollowUp)).all() == []
@@ -127,11 +162,18 @@ def test_the_new_reading_is_what_an_officer_sees_and_the_old_one_survives(db, ph
     redecide.redecide(db, get_kb(), apply=True)
 
     db.expire_all()
-    diags = db.scalars(select(Diagnosis).where(Diagnosis.problem_id == case.problem_id)
-                       .order_by(Diagnosis.id)).all()
-    assert [d.model_version for d in diags] == [OLD, LIVE]      # both on the record
-    newest = services._latest(db, Diagnosis, [case.problem_id])[case.problem_id]
-    assert newest.model_version == LIVE                          # and the officer reads this one
+    diags = db.scalars(select(Diagnosis).where(Diagnosis.problem_id == case.problem_id)).all()
+    assert [d.model_version for d in diags] == [OLD]             # what the farmer was told, alone
+    bundle = services.case_bundle(db, get_kb(), db.get(Case, case.id))
+    assert bundle["model"]["live_reading"]["model_version"] == LIVE   # and the officer reads this
+    assert bundle["photos"] == [services._image_url("reread.jpg")]    # one photo, not one per pass
+
+
+def test_a_second_pass_with_the_same_model_finds_nothing(db, photo, monkeypatch):
+    _case(db, reason="BELOW_GATE")
+    _decide_as(monkeypatch, "escalate", "BELOW_FLOOR")
+    assert len(redecide.redecide(db, get_kb(), apply=True)) == 1
+    assert redecide.redecide(db, get_kb(), apply=True) == []
 
 
 def test_a_dry_run_changes_nothing(db, photo, monkeypatch):
@@ -140,10 +182,9 @@ def test_a_dry_run_changes_nothing(db, photo, monkeypatch):
 
     rows = redecide.redecide(db, get_kb(), apply=False)
 
-    assert [r.action for r in rows] == [redecide.WITHDRAWN]      # it still says what it would do
+    assert [r.action for r in rows] == [redecide.RETAKE_SUGGESTED]   # it still says what it would do
     db.expire_all()
-    assert db.get(Case, case.id).status == "open"
-    assert len(db.scalars(select(Diagnosis)).all()) == 1
+    assert db.get(Case, case.id).reason == "CROP_MISMATCH" and db.get(Case, case.id).model_note is None
 
 
 def test_a_case_already_read_by_the_live_model_is_left_alone(db, photo, monkeypatch):
@@ -163,6 +204,19 @@ def test_a_missing_photo_is_skipped_rather_than_guessed(db, monkeypatch):
     assert [r.action for r in rows] == [redecide.SKIPPED]
     db.expire_all()
     assert db.get(Case, case.id).status == "open"
+
+
+def test_a_re_read_of_a_demo_case_stays_on_the_demo_side_of_the_record(db, photo, monkeypatch):
+    """With nobody acting, the audit line took the real side: a walkthrough's
+    re-reads showed up in a real office's record of who did what."""
+    from app import office
+    case = _case(db, demo=True)
+    _decide_as(monkeypatch, "escalate", "UNFAMILIAR_PHOTO")
+
+    redecide.redecide(db, get_kb(), apply=True, demo=True)
+
+    assert [a["subject_id"] for a in office.actions(db, demo=True)] == [case.id]
+    assert office.actions(db, demo=False) == []
 
 
 def test_a_crop_the_model_cannot_read_is_not_given_a_reading(db, photo, monkeypatch):
@@ -202,3 +256,31 @@ def test_every_change_is_written_into_the_offices_own_record(db, photo, monkeypa
     assert line.detail["was"] == "CROP_MISMATCH"          # the reason it carried, not the new one
     assert line.detail["now"] == "UNFAMILIAR_PHOTO"
     assert (line.detail["from_model"], line.detail["to_model"]) == (OLD, LIVE)
+
+
+def test_an_office_can_see_and_clear_the_cases_an_older_model_decided(photo, monkeypatch):
+    """Nothing told an office the re-read was due, and only someone with a
+    shell could run it. The supervisor's workload says how many, and one
+    press does it, closing nothing and telling no farmer anything."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    _decide_as(monkeypatch, "advise", "ABOVE_GATE")
+    Base.metadata.drop_all(bind=engine)
+    with TestClient(app) as client:
+        with SessionLocal() as s:
+            human = _case(s, reason="FARMER_REQUEST")       # waiting longer
+            case = _case(s, reason="BELOW_GATE")
+            s.get(Case, human.id).created_at = datetime(2026, 9, 1)
+            s.commit()
+            ids = case.id, human.id
+        assert client.get("/api/officials/workload").json()["older_reads"] == 1
+        r = client.post("/api/officials/cases/reread")
+        assert r.status_code == 200 and r.json() == {"reread": 1, "actions": {redecide.NOW_CONFIDENT: 1}}
+        assert client.get("/api/officials/workload").json()["older_reads"] == 0
+        # The case the model would now answer is first in the queue.
+        queue = client.get("/api/cases").json()
+        first = queue[0] if isinstance(queue, list) else queue["items"][0]
+        assert (first.get("case") or first)["id"] == ids[0]
+    with SessionLocal() as s:
+        assert s.get(Case, ids[1]).reason == "FARMER_REQUEST"

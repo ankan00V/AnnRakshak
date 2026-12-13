@@ -442,6 +442,16 @@ class Case(Base):
     passed_over: Mapped[list | None] = mapped_column(JSON)
     """The officers who held it and let the clock run out. They are not offered
     it again while anyone else is eligible."""
+    model_note: Mapped[dict | None] = mapped_column(JSON)
+    """How the model now deployed reads this case's photo, when that differs in
+    time from the reading that opened it (app.redecide): outcome, reason,
+    target, confidence and the two model versions.
+
+    Kept on the case and not as another Diagnosis row on purpose. A Diagnosis
+    is what the farmer was told: the farmer's own screens read the newest one,
+    and the office's counts count them. A re-read nobody has looked at yet is a
+    suggestion to the officer, and only the officer's verdict reaches the
+    farmer."""
 
 
 class OfficerAction(Base):

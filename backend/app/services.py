@@ -1210,11 +1210,25 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
 # --------------------------------------------------------------------------
 
 
+def _live_reading(kb: KB, case: Case, lang: str) -> dict | None:
+    """How the model now deployed reads this photo (app.redecide), named, for
+    the officer to act on — or None when nothing has re-read it."""
+    note = case.model_note
+    if not note:
+        return None
+    target = note.get("target")
+    return note | {"name": kb.target_view(target, lang)["name"] if target in kb.targets else None}
+
+
 def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
     problem = db.get(Problem, case.problem_id)
     farm = problem.farm
     diags = problem.diagnoses
     last = diags[-1] if diags else None
+    # Each photograph once. Earlier re-reads of the queue (app.redecide) added a
+    # reading per pass on the same file, and the officer saw one leaf three times.
+    seen: set[str] = set()
+    shown = [d for d in diags if d.image_path and not (d.image_path in seen or seen.add(d.image_path))]
     obs = problem.observations
     traps = db.scalars(
         select(TrapReading).where(TrapReading.farm_id == farm.id, TrapReading.season_no == farm.season_no)
@@ -1233,8 +1247,8 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
         "case": case_brief(db, case) | {"created_at": case.created_at.isoformat() if case.created_at else None},
         "farm": farm_view(kb, farm, lang),
         "problem": {"id": problem.id, "severity": problem.severity, "status": problem.status},
-        "photos": [_image_url(d.image_path) for d in diags if d.image_path],
-        "heatmaps": [d.heatmap for d in diags if d.image_path],  # aligned with photos; null = none
+        "photos": [_image_url(d.image_path) for d in shown],
+        "heatmaps": [d.heatmap for d in shown],  # aligned with photos; null = none
         "model": {
             "version": last.model_version if last else None,
             "is_stub": last.is_stub if last else None,
@@ -1242,6 +1256,7 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
             "hypotheses": [
                 _pred_view(kb, gate.Prediction(p["target"], p["confidence"]), lang) for p in (last.topk if last else [])
             ],
+            "live_reading": _live_reading(kb, case, lang),
         },
         "doubt_doctor": [
             {"question": o.question, "answer": o.answer, "cue_id": o.cue_id} for o in obs if o.kind == "doubt_doctor"

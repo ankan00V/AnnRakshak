@@ -15,7 +15,7 @@ from app.db import Base, SessionLocal, engine
 from app.engine import phenology
 from app.engine.weather import Day, Window
 from app.main import app
-from app.models import Alert, Case, Farm, OfficerAction, Problem, Season, User
+from app.models import Alert, Case, Diagnosis, Farm, OfficerAction, Problem, Season, User
 
 
 def _leaf_jpeg() -> bytes:
@@ -625,6 +625,24 @@ def test_the_summary_counts_one_side_of_the_demo_line(client):
     s = client.get("/api/officials/summary").json()     # signed out: the real side
     assert s["includes_demo_data"] is False
     assert s["totals"]["farms"] == 4 and s["totals"]["open_cases"] == 1
+
+
+def test_the_summary_counts_what_each_farmer_was_told_once(client):
+    """A photo attached to an escalation has no model reading, and an earlier
+    re-read of the queue added another reading on the same problem. Neither is
+    a second diagnosis, and a re-read that found the model confident is not a
+    farmer advised directly."""
+    r = diagnose(client, 1, "unsure")
+    before = client.get("/api/officials/summary").json()
+    with SessionLocal() as db:
+        db.add(Diagnosis(problem_id=r["problem_id"], image_path=None, topk=[], gate_outcome="escalate",
+                         gate_reason="FOLLOWUP_WORSE", confidence=0.0, model_version="none", is_stub=False))
+        db.add(Diagnosis(problem_id=r["problem_id"], image_path=None, topk=[], gate_outcome="advise",
+                         gate_reason="ABOVE_GATE", confidence=0.95, model_version="later-model", is_stub=False))
+        db.commit()
+    after = client.get("/api/officials/summary").json()
+    assert after["totals"]["diagnoses"] == before["totals"]["diagnoses"]
+    assert after["gate_outcomes"] == before["gate_outcomes"]
 
 
 def test_the_map_and_the_sweep_stay_on_one_side_of_the_demo_line(client):

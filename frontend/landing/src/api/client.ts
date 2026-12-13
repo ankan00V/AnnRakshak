@@ -309,6 +309,8 @@ export const api = {
   gaps: () => req<GapRow[]>('/api/officials/gaps'),
   indent: () => req<IndentRow[]>('/api/officials/indent'),
   routeCases: () => req<{ considered: number; assigned: number }>('/api/officials/cases/route', { method: 'POST' }),
+  /** Re-read the open model cases with the deployed model. Closes nothing. */
+  rereadCases: () => req<{ reread: number; actions: Record<string, number> }>('/api/officials/cases/reread', { method: 'POST' }),
   resolveCase: (id: number, body: Record<string, unknown>) =>
     req<{ verdict: string; final_label: string; model_label: string | null; spread_alerts: number }>(
       `/api/cases/${id}/resolve`,

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app import auth, office, services
+from app import auth, office, redecide, services
 from app.db import get_db
 from app.kb import KB, get_kb
 from app.models import Case, Farm, Problem
@@ -70,7 +70,10 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
     if q_text:
         like = f"%{q_text.strip()}%"
         q = q.where(or_(Farm.farmer_name.ilike(like), Farm.village.ilike(like), Farm.district.ilike(like)))
-    q = q.order_by(Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
+    # A case the deployed model would now answer is a one-press confirm: first,
+    # so the farmer waiting on it is not behind the cases that need real work.
+    q = q.order_by((Case.reason == redecide.NOW_CONFIDENT_REASON).desc(),
+                   Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
     cases = db.scalars(q).all()
     # One trip for the briefs, one for the problems and their farms and photos:
     # the queue is read over a remote database, so per-case queries show.

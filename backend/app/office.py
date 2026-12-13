@@ -349,16 +349,22 @@ def pending_officers(db: Session, *, demo: bool) -> list[dict]:
 
 
 def record(db: Session, *, actor: User | None, action: str, subject: str | None = None,
-           subject_id: int | None = None, detail: dict | None = None) -> None:
+           subject_id: int | None = None, detail: dict | None = None,
+           is_demo: bool | None = None) -> None:
     """Write one line into the office's own record of who did what.
 
     Flushed with the change it describes, so an action and its audit line are
-    the same transaction: there is no state where one exists without the other."""
+    the same transaction: there is no state where one exists without the other.
+
+    Which side of the demo line the line belongs on follows the person who
+    acted. With nobody acting — the system re-reading a queue — the caller
+    says, from the field the work was about; otherwise a re-read of a demo
+    case landed in a real office's record."""
     db.add(OfficerAction(
         actor_id=actor.id if actor else None,
         actor_name=actor.name if actor else "system",
         action=action, subject=subject, subject_id=subject_id, detail=detail,
-        at=datetime.now(UTC), is_demo=bool(actor and actor.is_demo),
+        at=datetime.now(UTC), is_demo=bool(actor and actor.is_demo) if is_demo is None else is_demo,
     ))
     db.flush()
 

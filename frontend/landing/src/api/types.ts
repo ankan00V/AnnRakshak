@@ -400,6 +400,9 @@ export interface Workload {
   officers: OfficerLoad[]
   unassigned: number
   open_total: number
+  /** Open cases the model opened that the deployed model has not read yet;
+   *  null on the labelled stub, which re-reads nothing. */
+  older_reads?: number | null
 }
 
 /** This field's greenness from clear Sentinel-2 / Landsat 8 scenes. */
@@ -576,13 +579,31 @@ export interface CaseListItem extends CaseBrief {
   is_stub: boolean | null
 }
 
+export interface LiveReading {
+  outcome: 'advise' | 'clarify' | 'escalate' | 'retake'
+  reason: string
+  target: string | null
+  /** The target's name in the officer's language, when it is a known target. */
+  name: string | null
+  confidence: number
+  model_version: string
+  from_model: string
+  at: string
+}
+
 export interface CaseBundle {
   case: CaseBrief & { created_at: string | null }
   farm: Farm
   problem: { id: number; severity: string; status: string }
   photos: string[]
   heatmaps: (Heatmap | null)[]
-  model: { version: string | null; is_stub: boolean | null; gate_reason: string; hypotheses: TargetView[] }
+  model: {
+    version: string | null; is_stub: boolean | null; gate_reason: string; hypotheses: TargetView[]
+    /** How the model now deployed reads the photo, when the queue was re-read
+     *  after a model shipped. A suggestion for the officer; the farmer has not
+     *  been told anything about it. */
+    live_reading?: LiveReading | null
+  }
   doubt_doctor: { question: string; answer: string; cue_id: string }[]
   /** What the farmer wrote when they escalated this, in their own words. */
   farmer_report: { question: string; answer: string }[]

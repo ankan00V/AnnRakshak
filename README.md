@@ -257,10 +257,18 @@ it on in one. Redis carries the live updates between them, so an alert raised in
 one container reaches a tab held open by another.
 
 **When a new model ships.** Open cases carry the verdict of whatever model was
-live when the photo arrived. `python -m app.redecide` re-reads them through the
-deployed one — a photo that is not a crop withdraws its case, one still needing
-an expert keeps its place with a current reason, and a model that is now
-confident changes nothing by itself. Dry run unless asked otherwise.
+live when the photo arrived. Re-read them through the deployed one, once per
+model, right after the new `ml/artifacts/` is in place and the API restarted:
+a supervisor's workload panel says how many are waiting and re-reads them in
+one press, or from the container
+`docker compose exec api python -m app.redecide` (a dry run) and then
+`... --apply` (`--demo yes` for the demo office). Only cases a model opened
+are re-read; one a person opened (the farmer asking for an expert, a crop
+that got worse, an alert check that found the pest, a live walk) is left
+exactly as it is. Nothing is closed and no farmer is told anything: a photo
+that is not a crop says so to the officer, one still needing an expert keeps
+its place with a current reason, and one the model is now sure of goes to the
+top of the queue with that answer already chosen, for a one-press confirm.
 
 **Behind a proxy.** Set `ANNRAKSHAK_TRUST_PROXY=on` only when something in front
 really does set `X-Forwarded-For`; otherwise that header is whatever the caller
