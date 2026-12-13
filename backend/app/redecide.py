@@ -48,7 +48,14 @@ for nothing either way, unless none of them is a crop photo.
 The reading itself goes on the case (Case.model_note), not into another
 Diagnosis row. A Diagnosis is what the farmer was told -- their screens show
 the newest, and the office's counts count them -- and a re-read is only a
-suggestion until a person acts on it.
+suggestion until a person acts on it. Case.reason becomes the officer's
+from the first pass, so the reason the case was opened -- the words the farmer
+was shown -- is kept on the note, and their screens go on reading that
+(services.opened_reason).
+
+A case it cannot read (every photo gone, or a crop with no photo model) keeps
+its decision, but the note says the deployed model looked, so it is not counted
+as waiting for a re-read until another model ships.
 
 Nothing here invents a verdict: no case is closed, no advisory is composed, no
 label prior is taught, no farmer is messaged. Those all belong to a human
@@ -77,7 +84,7 @@ from app.config import UPLOAD_DIR
 from app.db import SessionLocal
 from app.engine import gate, prior, vision
 from app.kb import KB, get_kb
-from app.models import Case, Diagnosis, Farm, Problem
+from app.models import Case, Diagnosis, Farm, Problem, User
 
 RETAKE_SUGGESTED = "retake_suggested"
 REASON_UPDATED = "reason_updated"
@@ -200,9 +207,37 @@ def stale(db: Session, model_version: str, *, demo: bool | None = None) -> list[
     return out
 
 
+def _mark_skipped(db: Session, case: Case, farm: Farm, why: str, *, live: str, opened: str,
+                  by: User | None) -> None:
+    """Say on the case that the deployed model looked and could not read it.
+
+    Without this the case stayed "decided by an older model" for ever: every
+    press of the supervisor's re-read went over it again, reported it read,
+    and the count of cases waiting for a re-read never came down -- which,
+    after an erasure or a photo that never synced, is most offices.
+
+    The note carries no outcome, because there is no reading to put in front
+    of an officer (services._live_reading shows none). An earlier pass's
+    reading is dropped with it: the console presents a reading as the deployed
+    model's, and this one is not. For the same reason a case an earlier pass
+    marked "now confident" or "photos disagree" goes back to why it was opened
+    -- those words describe a reading that is no longer on it."""
+    case.model_note = {"model_version": live, "skipped": why, "at": datetime.now(UTC).isoformat(),
+                       "opened_reason": opened}
+    was = case.reason
+    if was in (NOW_CONFIDENT_REASON, DISAGREE_REASON):
+        case.reason = opened
+    office.record(db, actor=by, action="redecide", subject="case", subject_id=case.id,
+                  detail={"was": was, "now": case.reason, "skipped": why, "to_model": live, "action": SKIPPED},
+                  is_demo=farm.is_demo)
+
+
 def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = None,
-             limit: int | None = None) -> list[Reread]:
-    """Re-read every stale open case. Writes only when `apply` is true."""
+             limit: int | None = None, by: User | None = None) -> list[Reread]:
+    """Re-read every stale open case. Writes only when `apply` is true.
+
+    `by` is the supervisor who pressed for it, named on each line of the
+    office's record; None from a shell, where the record says "system"."""
     status = vision.model_status()
     if status["is_stub"]:
         raise RuntimeError("no real model is loaded; a stub must not re-decide a real queue")
@@ -215,23 +250,23 @@ def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = No
         farm = db.get(Farm, problem.farm_id)
         old = _newest_diagnosis(db, problem.id)
         was = case.reason  # read before anything below can change it
+        opened = services.opened_reason(db, case)
         photos = _photos(db, problem.id)
 
-        if not photos:
-            # The photo is the evidence. Without it the old decision is all
-            # there is, and it stays untouched.
-            results.append(Reread(case.id, problem.id, was, "photo missing", SKIPPED,
-                                  old.model_version if old else "?"))
-            continue
-
-        if not kb.crops[farm.crop]["photo_diagnosis"]:
+        # The photo is the evidence. Without it the old decision is all there
+        # is, and it stays as it was.
+        why_not = "photo missing" if not photos else None
+        if why_not is None and not kb.crops[farm.crop]["photo_diagnosis"]:
             # `services.diagnose` refuses before the classifier for these, and
             # so must this: a crop the model was never taught would otherwise
             # be given a reading here that the live app would never produce.
             # (The reverse does get re-read -- a crop that has since become
             # diagnosable is exactly the drift this pass exists for.)
-            results.append(Reread(case.id, problem.id, was, "crop not photo-diagnosable", SKIPPED,
-                                  old.model_version))
+            why_not = "crop not photo-diagnosable"
+        if why_not is not None:
+            results.append(Reread(case.id, problem.id, was, why_not, SKIPPED, old.model_version if old else "?"))
+            if apply:
+                _mark_skipped(db, case, farm, why_not, live=live, opened=opened, by=by)
             continue
 
         action, reason, topk, decision = _verdict([_read(db, kb, farm, d) for d in photos])
@@ -253,9 +288,12 @@ def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = No
             "confidence": round(float(decision.confidence), 4),
             "model_version": topk.model_version, "from_model": old.model_version,
             "photos": len(photos), "at": datetime.now(UTC).isoformat(),
+            # What the farmer was told when it went to a person. case.reason
+            # becomes the officer's from here on, and their screens keep this.
+            "opened_reason": opened,
         }
         case.reason = reason
-        office.record(db, actor=None, action="redecide", subject="case", subject_id=case.id,
+        office.record(db, actor=by, action="redecide", subject="case", subject_id=case.id,
                       detail={"was": was, "now": now, "outcome": case.model_note["outcome"], "photos": len(photos),
                               "from_model": old.model_version, "to_model": topk.model_version,
                               "action": action},

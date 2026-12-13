@@ -441,21 +441,35 @@ def route_cases(request: Request, db: Session = Depends(get_db)):
     return out
 
 
+#: Cases one press re-reads. Each is every photo of it through the model, in
+#: the request: an unbounded pass after a deploy held one request for as long
+#: as the whole backlog took. The rest wait for the next press.
+REREAD_BATCH = 40
+
+
 @router.post("/cases/reread", dependencies=[Depends(auth.require_supervisor)])
 def reread_cases(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    """Re-read this office's open model cases with the model now deployed.
+    """Re-read the real open cases the model opened, with the model now deployed.
 
     The same pass as `python -m app.redecide --apply`, for the person who
     answers for the queue rather than whoever holds a shell. It closes
     nothing and tells no farmer anything: it puts the current reading in
-    front of an officer (app/redecide.py says exactly what it does)."""
+    front of an officer (app/redecide.py says exactly what it does). It is
+    the whole deployment's queue, not one district's, because the model is
+    the deployment's: the count on the workload panel is the same set.
+
+    "reread" counts only cases the model actually read. A case it could not
+    read (its photo is gone, or the crop has no photo model) is "skipped",
+    and is not offered again until another model ships."""
     me = auth.current_user(request, db)
     if me is not None and me.is_demo:
         raise HTTPException(403, {"code": "demo_read_only"})
     if vision.model_status()["is_stub"]:
         raise HTTPException(409, "no trained model is loaded, so there is nothing to re-read with")
-    rows = redecide.redecide(db, kb, apply=True, demo=False)
-    return {"reread": len(rows), "actions": dict(Counter(r.action for r in rows))}
+    rows = redecide.redecide(db, kb, apply=True, demo=False, limit=REREAD_BATCH, by=me)
+    read = [r for r in rows if r.action != redecide.SKIPPED]
+    return {"reread": len(read), "skipped": len(rows) - len(read),
+            "actions": dict(Counter(r.action for r in read)), "left": _older_reads(db, False) or 0}
 
 
 @router.post("/risk/run-all", dependencies=[Depends(auth.require_supervisor)])

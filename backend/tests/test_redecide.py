@@ -276,7 +276,8 @@ def test_an_office_can_see_and_clear_the_cases_an_older_model_decided(photo, mon
             ids = case.id, human.id
         assert client.get("/api/officials/workload").json()["older_reads"] == 1
         r = client.post("/api/officials/cases/reread")
-        assert r.status_code == 200 and r.json() == {"reread": 1, "actions": {redecide.NOW_CONFIDENT: 1}}
+        assert r.status_code == 200 and r.json() == {"reread": 1, "skipped": 0, "left": 0,
+                                                    "actions": {redecide.NOW_CONFIDENT: 1}}
         assert client.get("/api/officials/workload").json()["older_reads"] == 0
         # The case the model would now answer is first in the queue.
         queue = client.get("/api/cases").json()
@@ -428,3 +429,174 @@ def test_a_photo_gone_from_disk_leaves_the_others_to_be_read(db, leaves, monkeyp
     assert [r.action for r in rows] == [redecide.NOW_CONFIDENT]
     db.expire_all()
     assert db.get(Case, case.id).model_note["photos"] == 1
+
+
+# --------------------------------------------------------------------------
+# A case the deployed model cannot read
+# --------------------------------------------------------------------------
+
+
+def test_a_case_whose_photo_is_gone_is_not_offered_for_a_re_read_again(db, monkeypatch):
+    """It was skipped without a word on the case, so it stayed "decided by an
+    older model" for ever: the office's count never came down and every press
+    re-ran the pass and claimed it had read it."""
+    case = _case(db, image="gone.jpg", reason="BELOW_GATE")
+    _decide_as(monkeypatch, "advise", "ABOVE_GATE")
+
+    assert [r.action for r in redecide.redecide(db, get_kb(), apply=True)] == [redecide.SKIPPED]
+
+    db.expire_all()
+    c = db.get(Case, case.id)
+    assert redecide.stale(db, LIVE) == []
+    assert (c.status, c.reason) == ("open", "BELOW_GATE")        # the old decision is all there is
+    assert c.model_note["skipped"] == "photo missing"
+    # There is no reading, so the console shows none.
+    assert services.case_bundle(db, get_kb(), c)["model"]["live_reading"] is None
+    assert redecide.redecide(db, get_kb(), apply=True) == []
+
+
+def test_a_dry_run_does_not_mark_a_case_it_could_not_read(db, monkeypatch):
+    case = _case(db, image="gone.jpg")
+    _decide_as(monkeypatch, "advise", "ABOVE_GATE")
+    redecide.redecide(db, get_kb(), apply=False)
+    db.expire_all()
+    assert db.get(Case, case.id).model_note is None
+
+
+def test_a_case_an_earlier_pass_called_now_confident_goes_back_to_why_it_was_opened(db, photo, monkeypatch):
+    """"The new model is sure, confirm" with no reading on the case would put
+    it first in the queue with nothing to confirm."""
+    case = _case(db, reason="BELOW_GATE")
+    _decide_as(monkeypatch, "advise", "ABOVE_GATE")
+    redecide.redecide(db, get_kb(), apply=True)
+    photo.unlink()
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": "live-model-3"})
+
+    assert [r.action for r in redecide.redecide(db, get_kb(), apply=True)] == [redecide.SKIPPED]
+
+    db.expire_all()
+    c = db.get(Case, case.id)
+    assert c.reason == "BELOW_GATE" and c.model_note.get("outcome") is None
+
+
+def test_the_office_can_clear_a_case_whose_photo_is_gone_in_one_press(photo, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    _decide_as(monkeypatch, "advise", "ABOVE_GATE")
+    Base.metadata.drop_all(bind=engine)
+    with TestClient(app) as client:
+        with SessionLocal() as s:
+            _case(s, image="gone.jpg", reason="BELOW_GATE")
+            _case(s, reason="BELOW_GATE")
+        assert client.get("/api/officials/workload").json()["older_reads"] == 2
+        first = client.post("/api/officials/cases/reread").json()
+        assert first == {"reread": 1, "skipped": 1, "actions": {redecide.NOW_CONFIDENT: 1}, "left": 0}
+        assert client.get("/api/officials/workload").json()["older_reads"] == 0
+        assert client.post("/api/officials/cases/reread").json()["reread"] == 0
+
+
+def test_one_press_reads_a_batch_and_says_how_many_are_left(photo, monkeypatch):
+    """Every photo of every stale case went through the model inside one
+    request, however long the backlog after a deploy."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.routers import officials
+
+    _decide_as(monkeypatch, "escalate", "BELOW_FLOOR")
+    monkeypatch.setattr(officials, "REREAD_BATCH", 2)
+    Base.metadata.drop_all(bind=engine)
+    with TestClient(app) as client:
+        with SessionLocal() as s:
+            for _ in range(3):
+                _case(s, reason="BELOW_GATE")
+        r = client.post("/api/officials/cases/reread").json()
+        assert (r["reread"], r["left"]) == (2, 1)
+        r = client.post("/api/officials/cases/reread").json()
+        assert (r["reread"], r["left"]) == (1, 0)
+
+
+def test_the_supervisor_who_pressed_is_named_in_the_record(db, photo, monkeypatch):
+    """The line said "system" for a re-read a person chose to run."""
+    from app import office
+    from app.models import User
+
+    boss = User(role="expert", name="Asha Kale", email="asha@kvk.test")
+    db.add(boss)
+    db.commit()
+    case = _case(db)
+    _decide_as(monkeypatch, "escalate", "UNFAMILIAR_PHOTO")
+
+    redecide.redecide(db, get_kb(), apply=True, by=boss)
+
+    [line] = office.actions(db, demo=False)
+    assert (line["actor"], line["subject_id"]) == ("Asha Kale", case.id)
+
+
+# --------------------------------------------------------------------------
+# What the farmer reads stays what they were told
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("outcome,reason", [("advise", "ABOVE_GATE"), ("escalate", "BELOW_FLOOR")])
+def test_a_re_read_does_not_change_what_the_farmer_is_told(db, photo, monkeypatch, outcome, reason):
+    """The officer's reason became the farmer's: MODEL_NOW_CONFIDENT has no
+    words for a farmer, so their "sent to an expert" panel went blank in every
+    language, and a reason the re-read updated reached them unasked."""
+    case = _case(db, reason="BELOW_GATE")
+    problem = db.get(Problem, case.problem_id)
+    before = {lang: services.result_view(db, get_kb(), problem, lang) for lang in ("en", "hi", "mr")}
+    _decide_as(monkeypatch, outcome, reason)
+
+    redecide.redecide(db, get_kb(), apply=True)
+
+    db.expire_all()
+    assert db.get(Case, case.id).reason != "BELOW_GATE"        # the officer's reason did move
+    for lang, was in before.items():
+        now = services.result_view(db, get_kb(), db.get(Problem, case.problem_id), lang)
+        assert now["message"] and now["message"] == was["message"]
+        assert now["gate"]["reason"] == "BELOW_GATE"
+
+
+def test_the_reason_a_case_was_opened_survives_a_second_model(db, photo, monkeypatch):
+    case = _case(db, reason="CROP_MISMATCH")
+    _decide_as(monkeypatch, "advise", "ABOVE_GATE")
+    redecide.redecide(db, get_kb(), apply=True)
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": "live-model-3"})
+    redecide.redecide(db, get_kb(), apply=True)
+
+    db.expire_all()
+    c = db.get(Case, case.id)
+    assert c.model_note["opened_reason"] == "CROP_MISMATCH"
+    assert services.opened_reason(db, c) == "CROP_MISMATCH"
+
+
+def test_a_case_re_read_before_the_opening_reason_was_kept_falls_back_to_its_photo_check(db):
+    """Notes written by a pass that kept no opening reason are already in the
+    queue; their farmers should not see a blank panel either."""
+    case = _case(db, reason="UNFAMILIAR_PHOTO")
+    c = db.get(Case, case.id)
+    c.reason, c.model_note = redecide.NOW_CONFIDENT_REASON, {"outcome": "advise", "model_version": LIVE}
+    db.commit()
+
+    view = services.result_view(db, get_kb(), db.get(Problem, case.problem_id), "hi")
+
+    assert view["gate"]["reason"] == "UNFAMILIAR_PHOTO" and view["message"]
+
+
+def test_the_farmers_data_copy_says_why_in_the_words_they_were_shown(db, photo, monkeypatch):
+    from app import erasure
+    from app.models import User
+
+    farmer = User(role="farmer", name="Sunita")
+    db.add(farmer)
+    db.commit()
+    case = _case(db, reason="BELOW_GATE")
+    db.get(Farm, db.get(Problem, case.problem_id).farm_id).user_id = farmer.id
+    db.commit()
+    _decide_as(monkeypatch, "advise", "ABOVE_GATE")
+    redecide.redecide(db, get_kb(), apply=True)
+
+    db.expire_all()
+    data = erasure.export_account(db, db.get(User, farmer.id))
+    assert [r["why"] for r in data["expert_reviews"]] == ["BELOW_GATE"]

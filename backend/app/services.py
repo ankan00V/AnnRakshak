@@ -1047,6 +1047,25 @@ def _clarify_view(kb: KB, cue: dict, top: str, lang: str) -> dict:
             "candidates": [kb.target_view(first, lang), kb.target_view(other, lang)]}
 
 
+def opened_reason(db: Session, case: Case) -> str:
+    """Why the case went to a person, as the farmer was told it.
+
+    Case.reason is the officer's. A re-read after a model ships (app.redecide)
+    rewrites it to say why the case is in front of them now, sometimes in
+    words no farmer is ever shown (MODEL_NOW_CONFIDENT, PHOTOS_DISAGREE), and
+    the farmer's "sent to an expert" panel went blank in every language. The
+    re-read keeps the opening reason on its note; a case re-read by a pass that
+    did not falls back to the photo check that opened it."""
+    note = case.model_note or {}
+    if note.get("opened_reason"):
+        return note["opened_reason"]
+    if not note:
+        return case.reason
+    first = db.scalars(select(Diagnosis.gate_reason).where(Diagnosis.problem_id == case.problem_id)
+                       .order_by(Diagnosis.id)).first()
+    return first if first in MESSAGES else case.reason
+
+
 def result_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     """A photo check's result again, in `lang` and as things stand now (the
     question answered, or sent to an expert since). Same shape as diagnose()."""
@@ -1067,8 +1086,9 @@ def result_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     advisory = db.scalars(select(Advisory).where(Advisory.problem_id == problem.id)
                           .order_by(Advisory.id.desc())).first()
     if case is not None:  # asked for an expert, or the answer didn't settle it
-        out["gate"] |= {"outcome": "escalate", "reason": case.reason}
-        out |= {"message": msg(case.reason, lang), "case": case_brief(db, case)}
+        why = opened_reason(db, case)
+        out["gate"] |= {"outcome": "escalate", "reason": why}
+        out |= {"message": msg(why, lang), "case": case_brief(db, case)}
     elif advisory is not None:
         fu = db.scalars(select(FollowUp).where(FollowUp.problem_id == problem.id).order_by(FollowUp.id.desc())).first()
         out["gate"]["outcome"] = "advise"
@@ -1214,7 +1234,7 @@ def _live_reading(kb: KB, case: Case, lang: str) -> dict | None:
     """How the model now deployed reads this photo (app.redecide), named, for
     the officer to act on — or None when nothing has re-read it."""
     note = case.model_note
-    if not note:
+    if not note or not note.get("outcome"):  # never re-read, or looked at and could not be read
         return None
     target = note.get("target")
     return note | {"name": kb.target_view(target, lang)["name"] if target in kb.targets else None}

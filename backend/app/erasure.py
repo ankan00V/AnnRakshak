@@ -193,6 +193,10 @@ def export_account(db: Session, user: User) -> dict:
     by_problem = (lambda model: model.problem_id.in_(problem_ids)) if problem_ids else (lambda model: None)
     crop_of = {p.id: f.crop for f in farms for p in problems if p.farm_id == f.id}
     confirmations = {c.case_id: c for c in _rows(db, Confirmation, by_problem(Confirmation))}
+    # Why each went to an expert in the words the farmer was shown, not the
+    # officer's later note on it (services.opened_reason). Imported here:
+    # services imports this module.
+    from app.services import opened_reason
 
     return {
         "exported_at": datetime.now().isoformat(),
@@ -248,7 +252,7 @@ def export_account(db: Session, user: User) -> dict:
                    for a in _rows(db, Advisory, by_problem(Advisory))],
         # Every time a person was asked to look, and what they said.
         "expert_reviews": [
-            {"problem_id": c.problem_id, "crop": crop_of.get(c.problem_id), "why": c.reason, "status": c.status,
+            {"problem_id": c.problem_id, "crop": crop_of.get(c.problem_id), "why": opened_reason(db, c), "status": c.status,
              "opened": _iso(c.created_at), "answered": _iso(c.resolved_at),
              "verdict": conf.verdict if conf else None, "final_label": conf.final_label if conf else None,
              "expert": conf.expert_name if conf else None, "notes": conf.notes if conf else None,

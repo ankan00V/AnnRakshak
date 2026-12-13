@@ -293,7 +293,11 @@ crop say so to the officer, a case with any photo still needing an expert keeps
 its place with a current reason, photos the model reads as different problems
 say that, and a case whose every crop photo the model is now sure of, and sure
 of the same thing, goes to the top of the queue with that answer already
-chosen, for a one-press confirm.
+chosen, for a one-press confirm. The farmer's own screens keep saying why
+the case went to an expert in the words they were first shown. A case whose
+photo is gone, or whose crop has no photo model, is left as it was decided and
+marked as looked at, so the count comes down. One press reads up to 40 cases
+and says how many are left.
 
 **Behind a proxy.** Set `ANNRAKSHAK_TRUST_PROXY=on` only when something in front
 really does set `X-Forwarded-For`; otherwise that header is whatever the caller
