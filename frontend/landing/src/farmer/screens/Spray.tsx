@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Ban, ChevronDown, FlaskConical, HelpCircle, Info, Leaf, Loader2, Search, ShieldCheck, Sparkles, SprayCan } from 'lucide-react'
+import { AlertTriangle, Ban, ChevronDown, FileSearch, FlaskConical, HelpCircle, Info, Leaf, Loader2, Search, Sparkles, SprayCan } from 'lucide-react'
 import { api } from '../../api/client'
 import type { LabelVerdict } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
@@ -112,7 +112,7 @@ export default function Spray() {
   // here; this was the one that did not.
   if (readOnly) return <DemoNotice />
 
-  const tone = v ? TONE[v.tone === 'stop' ? 'stop' : v.tone === 'unknown' ? 'unknown' : 'ok'] : null
+  const tone = v ? TONE[v.tone in TONE ? v.tone : 'unknown'] : null
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
@@ -219,13 +219,21 @@ export default function Spray() {
             <section className={`rounded-[28px] p-5 animate-fadein lg:p-6 ${tone.box}`}>
               <div className="flex items-start gap-3">
                 <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${tone.icon}`}>
-                  {v.tone === 'stop' ? <Ban className="h-7 w-7" aria-hidden /> : v.tone === 'unknown' ? <HelpCircle className="h-7 w-7" aria-hidden /> : <ShieldCheck className="h-7 w-7" aria-hidden />}
+                  {/* No shield and no tick for "no objection": the same green
+                      shield-tick means "all clear" on Home and Alerts, and a
+                      farmer at the dealer's counter reads it as "approved".
+                      A search that found nothing against it is what it is. */}
+                  {v.tone === 'stop' ? <Ban className="h-7 w-7" aria-hidden />
+                    : v.tone === 'caution' ? <AlertTriangle className="h-7 w-7" aria-hidden />
+                    : v.tone === 'unknown' ? <HelpCircle className="h-7 w-7" aria-hidden />
+                    : <FileSearch className="h-7 w-7" aria-hidden />}
                 </span>
                 <div className="min-w-0 flex-1">
                   <h2 className="text-[22px] font-semibold leading-tight">
-                    {v.title ?? (v.tone === 'stop' ? t('vetoTitle') : v.tone === 'unknown' ? t('unknownTitle') : t('noObjectionTitle'))}
+                    {v.title ?? (v.tone === 'stop' ? t('vetoTitle') : v.tone === 'caution' ? t('cautionTitle') : v.tone === 'unknown' ? t('unknownTitle') : t('noObjectionTitle'))}
                   </h2>
                   {v.product && <p className={`mt-1 text-[14px] ${tone.sub}`}>{v.product}</p>}
+                  {!v.is_veto && <p className={`mt-1 text-[14px] font-medium ${tone.sub}`}>{t('noObjectionNotApproval')}</p>}
                 </div>
                 <ListenButton text={v.message} lang={v.in_english ? 'en' : lang} label={t('listen')} stopLabel={t('stop')} compact tone={v.tone === 'stop' ? 'light' : 'dark'} />
               </div>
@@ -280,5 +288,8 @@ export default function Spray() {
 const TONE = {
   stop: { box: 'bg-[#9a2f17] text-white', icon: 'bg-white/15 text-white', sub: 'text-white/80' },
   unknown: { box: 'bg-[#fbf0dc] text-soil-dark ring-1 ring-ochre/30', icon: 'bg-[#f6e2bb] text-[#8a5a17]', sub: 'text-soil-dark/70' },
-  ok: { box: 'bg-white text-soil-dark ring-2 ring-[#4b8b3b]/30', icon: 'bg-[#e3efd9] text-[#2f6a39]', sub: 'text-soil-dark/70' },
+  // A registered use the card itself warns about (a neonicotinoid on whitefly).
+  caution: { box: 'bg-[#fbe5bd] text-soil-dark ring-2 ring-[#c98a1e]/40', icon: 'bg-[#f6d08a] text-[#7a4f12]', sub: 'text-soil-dark/75' },
+  // Neutral, not green: "no objection found" is not an approval.
+  ok: { box: 'bg-white text-soil-dark ring-1 ring-soil-dark/15', icon: 'bg-[#eeeae0] text-soil-dark/80', sub: 'text-soil-dark/70' },
 } as const
