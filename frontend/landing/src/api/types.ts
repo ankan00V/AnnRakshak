@@ -444,6 +444,14 @@ export interface ExampleInfo {
   true_name: string
 }
 
+/** A Doubt Doctor answer, kept as the code it was sent as and named in the
+ *  farmer's language only when shown, so it follows a language switch. */
+export interface DoubtAnswer {
+  cue_id: string
+  question: string
+  answer: 'yes' | 'no' | 'unknown'
+}
+
 export interface DiagnoseResult {
   /** null for an example: nothing was saved, so there is nothing to act on. */
   problem_id: number | null
@@ -460,8 +468,10 @@ export interface DiagnoseResult {
   clarify?: { cue_id: string; question: string; candidates: TargetView[] }
   case?: CaseBrief
   followup?: { id: number; due_on: string }
-  /** Set client-side when the Doubt Doctor settled the diagnosis. */
-  resolved_by?: { question: string; answer: string }
+  /** Set client-side when the farmer answered the Doubt Doctor. On advice it
+   *  says what settled the diagnosis; on an example, which is saved nowhere,
+   *  it is the only record of the answer, so a language switch can ask again. */
+  answered?: DoubtAnswer
   example?: ExampleInfo
 }
 

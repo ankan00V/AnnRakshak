@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
-import type { CaseBrief, DiagnoseResult, Farm, TargetView } from '../../api/types'
+import type { CaseBrief, ClarifyResult, DiagnoseResult, DoubtAnswer, Farm, Lang, TargetView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { ConfidenceMeter, ErrorBox, GradCamOverlay, ListenButton } from '../../ui/kit'
 import AdvisoryView from '../components/AdvisoryView'
@@ -46,14 +46,15 @@ function ResultView({ r }: { r: DiagnoseResult }) {
   const example = r.example
 
   // Language switched on this screen: the same result, re-rendered in the new
-  // language. An example is not stored anywhere, so it is checked again.
+  // language. An example is not stored anywhere, so it is checked again, and
+  // so is any Doubt Doctor answer given on it.
   const langSeen = useRef(lang)
   useEffect(() => {
     if (langSeen.current === lang) return
     langSeen.current = lang
     let on = true
     const fresh = example
-      ? api.example(farmId!, example.url, lang)
+      ? exampleIn(farmId!, example.url, r.answered, lang)
       : r.problem_id != null ? api.problemResult(r.problem_id, lang) : null
     fresh?.then((f) => on && setResult({ ...r, ...f })).catch(() => undefined)
     return () => {
@@ -233,13 +234,13 @@ function Diagnosis({ name, signature, confidence, r }: { name: string; signature
         <h1 className="font-instrument-serif text-[34px] leading-tight text-balance lg:text-[38px]">{name}</h1>
         <p className="mt-1 text-[15px] leading-snug text-soil-dark/80">{signature}</p>
       </div>
-      {r.resolved_by ? (
+      {r.answered ? (
         <div className="rounded-[18px] bg-[#fbf0dc] p-3.5">
           <p className="flex items-center gap-1.5 text-[14px] font-semibold text-[#7a4f12]">
             <HelpCircle className="h-4 w-4" aria-hidden />
             {t('advisedByDoubt')}
           </p>
-          <p className="mt-1 text-[14px] text-soil-dark/85">"{r.resolved_by.question}" → <b>{r.resolved_by.answer}</b></p>
+          <p className="mt-1 text-[14px] text-soil-dark/85">"{r.answered.question}" → <b>{t(r.answered.answer === 'yes' ? 'yes' : 'no')}</b></p>
         </div>
       ) : (
         <ConfidenceMeter value={confidence} label={t('confidence')} askLabel={t('meterAsk')} adviseLabel={t('meterAdvise')} />
@@ -290,19 +291,7 @@ function DoubtDoctor({ r }: { r: DiagnoseResult }) {
       const out = r.example || r.problem_id == null
         ? await api.exampleAnswer(farmId!, c.cue_id, a, lang)
         : await api.clarify(r.problem_id, c.cue_id, a, lang)
-      if (out.outcome === 'advise' && out.advisory) {
-        const resolved = r.gate.alternatives.find((x) => x.id === out.resolved_target) ?? r.gate.alternatives[0]
-        setResult({
-          ...r,
-          gate: { ...r.gate, outcome: 'advise', alternatives: [resolved, ...r.gate.alternatives.filter((x) => x.id !== resolved.id)] },
-          advisory: out.advisory,
-          followup: out.followup,
-          clarify: undefined,
-          resolved_by: { question: c.question, answer: a === 'yes' ? t('yes') : t('no') },
-        })
-      } else {
-        setResult({ ...r, gate: { ...r.gate, outcome: 'escalate' }, case: out.case, message: out.message ?? '', clarify: undefined })
-      }
+      setResult(afterAnswer(r, out, { cue_id: c.cue_id, question: c.question, answer: a }))
     } catch (e) {
       // The farmer looked at their crop and answered. Losing that without a
       // word leaves the question on screen as though they never did.
@@ -359,6 +348,41 @@ function DoubtDoctor({ r }: { r: DiagnoseResult }) {
       </div>
     </section>
   )
+}
+
+/** The result once the farmer has answered the Doubt Doctor: the advice the
+ *  answer settled on, or the expert it sends the photo to. The answer is kept
+ *  on the result either way, so the screen can say what decided it and, for an
+ *  example, give it again in another language. */
+function afterAnswer(r: DiagnoseResult, out: ClarifyResult, answered: DoubtAnswer): DiagnoseResult {
+  if (out.outcome === 'advise' && out.advisory) {
+    const resolved = r.gate.alternatives.find((x) => x.id === out.resolved_target) ?? r.gate.alternatives[0]
+    return {
+      ...r,
+      gate: { ...r.gate, outcome: 'advise', alternatives: [resolved, ...r.gate.alternatives.filter((x) => x.id !== resolved.id)] },
+      advisory: out.advisory,
+      followup: out.followup,
+      clarify: undefined,
+      answered,
+    }
+  }
+  return { ...r, gate: { ...r.gate, outcome: 'escalate' }, case: out.case, message: out.message ?? '', clarify: undefined, answered }
+}
+
+/** An example in another language. It is saved nowhere, so it is checked
+ *  again; and if the farmer had answered the Doubt Doctor on it, the same
+ *  answer is given again, or the switch would put the question back and take
+ *  away the advice their answer earned. */
+async function exampleIn(farmId: number, url: string, answered: DoubtAnswer | undefined, lang: Lang): Promise<DiagnoseResult> {
+  const fresh = await api.example(farmId, url, lang)
+  if (!answered) return fresh
+  const cue = fresh.gate.outcome === 'clarify' ? fresh.clarify : undefined
+  // The same photo through the same model asks the same question. If it did
+  // not (a model shipped in between), the old answer is to a question no
+  // longer asked: show the fresh result, unanswered.
+  if (!cue || cue.cue_id !== answered.cue_id) return { ...fresh, answered: undefined }
+  const out = await api.exampleAnswer(farmId, answered.cue_id, answered.answer, lang)
+  return afterAnswer(fresh, out, { ...answered, question: cue.question })
 }
 
 function Escalated({ message, kase, alternatives, example = false }: {
