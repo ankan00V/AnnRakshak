@@ -192,7 +192,10 @@ Sowing dates count back from the day of the seed (`--season-day N` puts every
 crop N days in), and every field has two or three same-crop neighbours within
 2 km, so a confirmed case warns somebody. `--presenter-email you@example.com`
 sends the codes to one real inbox, plus-addressed per account, instead of the
-outbox. Production refuses to seed presenter accounts.
+outbox. Production refuses to seed presenter accounts. Give each presenter
+account its own device, or its own browser on the laptop: a browser holds one
+sign-in for every ordinary window it has open, so signing a second account in
+to another window turns the first one into it too.
 
 Tests: `cd backend && ../.venv/bin/python -m pytest -q` — always on the
 deterministic stub, never the paid voice API.
