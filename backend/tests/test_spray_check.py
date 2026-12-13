@@ -24,7 +24,8 @@ def test_every_kind_of_problem_has_an_answer():
 @pytest.mark.parametrize("target", sorted(kb.targets))
 def test_the_spray_check_answers_every_target_for_every_product(target):
     crop = kb.targets[target]["crop"]
-    products = [p for p in kb.pesticides if not p.startswith("_")] + ["unobtainium 9000"]
+    products = [p for p in kb.pesticides if not p.startswith("_")] + ["unobtainium 9000"] \
+        + [h["name"]["en"] for h in kb.homemade.values()]
     for product in products:
         for lang in LANGS:
             v = labelcheck.check(kb, product, crop, target, lang)
@@ -171,3 +172,105 @@ def test_the_translation_job_keeps_the_spray_verdicts_but_never_sends_them():
                                       labelcheck.PROBLEM_KIND) for d in group.values()}
     assert warnings <= collected and warnings <= review_only_strings()
     assert not warnings & set(to_translate(sorted(collected), {}))
+
+
+# --- the spray check agrees with the card ---------------------------------------
+
+NOT_VETOED = ("NO_OBJECTION_FOUND", "CAUTION", "HOMEMADE_LISTED")
+
+
+@pytest.mark.parametrize("target", sorted(kb.advisories))
+def test_the_spray_check_never_refuses_what_the_card_itself_advises(target):
+    """A farmer reads a product on the advice card and types it into the spray
+    check. It said "Do not spray this" to the card's own Metarhizium for fall
+    armyworm, Trichoderma for maize leaf blight and neem oil for maize aphid.
+    Every spray the card gives is not vetoed; every seed treatment is called
+    one; every home preparation it lists is recognised as listed."""
+    crop = kb.targets[target]["crop"]
+    adv = kb.advisories[target]
+
+    def code(q):
+        return labelcheck.check(kb, q, crop, target, "en")["code"]
+
+    for r in adv["ladder"]:
+        if r["tier"] == "chemical":
+            name = kb.pesticides[r["ingredient"]]["name"]
+            want = ("SEED_ONLY", "NO_OBJECTION_FOUND", "CAUTION") if r.get("use") == "seed" else NOT_VETOED
+            assert code(name) in want, (target, name, code(name))
+        for ing in r.get("ingredients") or []:
+            name = kb.pesticides[ing]["name"]
+            assert code(name) in ("SEED_ONLY", *NOT_VETOED), (target, name, code(name))
+    for o in adv.get("organic") or []:
+        name = kb.pesticides[o["ingredient"]]["name"]
+        want = ("SEED_ONLY", *NOT_VETOED) if o["use"] in ("seed", "root_dip") else NOT_VETOED
+        assert code(name) in want, (target, name, code(name))
+    for h in adv.get("homemade") or []:
+        assert code(kb.homemade[h["prep"]]["name"]["en"]) == "HOMEMADE_LISTED", (target, h["prep"])
+
+
+def test_kitchen_neem_oil_is_not_checked_as_the_registered_neem_ec():
+    """'Neem oil' was an alias of Azadirachtin 0.15% EC, which is not
+    registered on maize, so the check vetoed the neem oil spray the card
+    gives. Neem oil is a preparation made at home; the EC keeps its own names."""
+    v = labelcheck.check(kb, "neem oil", "rice", "rice_brown_planthopper", "en")
+    assert v["code"] == "HOMEMADE_LISTED" and v["homemade"] == "neem_oil" and not v["is_veto"]
+    assert v["ingredient"] is None and "not a registered product" in v["message"]
+    hi = labelcheck.check(kb, "नीम तेल", "rice", "rice_brown_planthopper", "hi")
+    assert hi["code"] == "HOMEMADE_LISTED" and "पंजीकृत" in hi["message"]
+    # Not on the card for this problem: not refused as poison, but not waved through.
+    other = labelcheck.check(kb, "neem oil", "maize", "maize_aphid", "en")
+    assert other["code"] == "HOMEMADE_NOT_LISTED" and other["tone"] == "unknown" and other["is_veto"]
+    # The bottled 1500 ppm product is still the registered EC.
+    for q in ("neem oil 1500 ppm", "azadirachtin", "nimbecidine"):
+        assert kb.match_pesticide(q) == "azadirachtin_0_15ec", q
+    assert labelcheck.check(kb, "neem oil 1500 ppm", "cotton", "cotton_whitefly", "en")["code"] == "NO_OBJECTION_FOUND"
+
+
+def test_a_neonicotinoid_on_whitefly_quotes_the_cards_own_warning():
+    """'No objection found' to imidacloprid on whitefly, seconds after Krishi
+    had printed 'whitefly resurges after both'. A family the card warns
+    against turns the answer into that warning — registered, so not a veto,
+    and not an all-clear either."""
+    for q, crop, target in (("imidacloprid", "cotton", "cotton_whitefly"),
+                            ("thiamethoxam", "cotton", "cotton_leaf_curl"),
+                            ("cypermethrin", "cotton", "cotton_pink_bollworm"),
+                            ("pyriproxyfen bifenthrin", "soybean", "soybean_yellow_mosaic")):
+        v = labelcheck.check(kb, q, crop, target, "en")
+        assert v["code"] == "CAUTION" and v["tone"] == "caution" and not v["is_veto"], (q, target, v["code"])
+        assert v["title"] == "Read this warning first"
+        warning = next(c["avoid"] for c in kb.advisories[target]["spray_cautions"])
+        assert v["message"].endswith(warning), v["message"]
+        mr = labelcheck.check(kb, q, crop, target, "mr")["message"]
+        assert "पांढरी माशी" in mr and "{" not in mr
+    # A product of neither family on the same pest is not cautioned.
+    assert labelcheck.check(kb, "pyriproxyfen", "cotton", "cotton_whitefly", "en")["code"] == "NO_OBJECTION_FOUND"
+    # The warning reads in English in a language no native speaker has checked.
+    ta = labelcheck.check(kb, "imidacloprid", "cotton", "cotton_whitefly", "ta")
+    assert ta["in_english"] and ta["message"].startswith("Our records list")
+
+
+def test_a_seed_treatment_is_called_one_not_a_spray():
+    """Trichoderma on soybean leaf spot was "not listed for Soybean" while the
+    same card said to coat the seed with it; carboxin on cotton bacterial
+    blight was "no objection" though the register has it only on the seed."""
+    for q, crop, target in (("trichoderma viride", "soybean", "soybean_frogeye_leaf_spot"),
+                            ("carboxin", "cotton", "cotton_bacterial_blight"),
+                            ("thiamethoxam 30 fs", "soybean", "soybean_yellow_mosaic"),
+                            ("trichoderma harzianum", "maize", "maize_banded_leaf_sheath_blight")):
+        v = labelcheck.check(kb, q, crop, target, "en")
+        assert v["code"] == "SEED_ONLY" and v["is_veto"] and v["tone"] == "stop", (q, target, v["code"])
+        assert "seed" in v["message"]
+
+
+def test_every_verdict_and_heading_is_written_in_hindi_and_marathi():
+    """Hindi and Marathi are written by hand, never left to the English."""
+    import string
+
+    def fields(text):
+        return {f for _, f, _, _ in string.Formatter().parse(text) if f}
+
+    for code, text in labelcheck.VERDICTS.items():
+        for lang in ("hi", "mr"):
+            assert text.get(lang) and fields(text[lang]) == fields(text["en"]), (code, lang)
+    for tone, text in labelcheck.TITLES.items():
+        assert text.get("hi") and text.get("mr"), tone

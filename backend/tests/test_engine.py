@@ -869,7 +869,7 @@ def test_every_chemical_rung_rests_on_a_registered_use():
             reg = rung.get("registration")
             assert rung.get("verified") and reg, (target, rung["ingredient"])
             assert reg["source"].startswith("CIB&RC Major Uses of Pesticides"), target
-            names = {"rice": ("rice", "paddy"), "maize": ("maize",), "cotton": ("cotton",), "soybean": ("soybean",)}
+            names = {"rice": ("rice", "paddy"), "maize": ("maize", "corn"), "cotton": ("cotton",), "soybean": ("soybean",)}
             assert any(n in reg["crop"].lower() for n in names[crop]), (target, reg["crop"])
             if rung.get("dose_per_litre") is None:
                 continue
@@ -896,7 +896,7 @@ def test_every_organic_option_rests_on_a_registered_use():
     registered amount per hectare."""
     import re
     acre = 0.4047
-    names = {"rice": ("rice", "paddy"), "maize": ("maize",), "cotton": ("cotton",), "soybean": ("soybean",)}
+    names = {"rice": ("rice", "paddy"), "maize": ("maize", "corn"), "cotton": ("cotton",), "soybean": ("soybean",)}
     seen = 0
     for target, adv in kb.advisories.items():
         crop = target.split("_")[0]
@@ -1124,3 +1124,129 @@ def test_reference_photos_come_only_from_sets_whose_licence_allows_showing_them(
         assert p["licence"] in allowed and p["url"].startswith("https://"), (tid, p)
         assert not p["path"].startswith(("paddy_640", "hf_640", "local_640", "confirmed")), (tid, p)
         assert ".." not in p["path"], (tid, p)
+
+
+# --- the chemical rungs rest on their own register rows (3 Dec 2026) -------------
+
+def test_every_chemical_rung_names_its_target_in_its_own_register_row():
+    """A bare 'Bollworm' row is the American bollworm and a bare 'Leaf blight'
+    covers no disease it does not name (registrations.json's own rule), yet
+    profenofos and thiodicarb carried pink bollworm and mancozeb carried both
+    maize leaf blights on exactly those rows. Each rung's target is now in the
+    register row of its own product, on its own crop: named there, or the
+    virus whose vector the row names."""
+    for target, adv in kb.advisories.items():
+        crop = kb.targets[target]["crop"]
+        for r in adv["ladder"]:
+            if r["tier"] != "chemical":
+                continue
+            rows = [g for g in kb.registrations.get(r["ingredient"], []) if g["crop"] == crop]
+            assert any(target in g["targets"] for g in rows), (target, r["ingredient"])
+
+
+def test_pink_bollworm_and_maize_leaf_blight_use_products_that_name_them():
+    chem = lambda t: [r["ingredient"] for r in kb.advisories[t]["ladder"] if r["tier"] == "chemical"]  # noqa: E731
+    assert chem("cotton_pink_bollworm") == ["spinetoram_11_7sc", "cypermethrin_10ec"]
+    assert "mancozeb_75wp" not in chem("maize_turcicum_leaf_blight") + chem("maize_maydis_leaf_blight")
+    assert set(chem("maize_maydis_leaf_blight")) == {"mefentrifluconazole_pyraclostrobin_sc", "hexaconazole_zineb_wp"}
+
+
+def test_a_pest_with_one_chemical_spray_has_no_other_registered_or_says_why():
+    """Fall armyworm had one insecticide and a card that says never to repeat
+    the same one, while the register carries spinetoram for it (dropped as
+    "not registered on maize"; it is). A pest left with one spray must have no
+    other non-organic insecticide on the register for it, or say why."""
+    for target, adv in kb.advisories.items():
+        if kb.targets[target]["kind"] != "pest":
+            continue
+        crop = kb.targets[target]["crop"]
+        sprays = {r["ingredient"] for r in adv["ladder"] if r["tier"] == "chemical" and r.get("use", "spray") == "spray"}
+        if len(sprays) != 1:
+            continue
+        others = {i for i, regs in kb.registrations.items() for g in regs
+                  if g["crop"] == crop and target in g["targets"] and g.get("use") != "seed"
+                  and kb.pesticides[i]["class"] == "insecticide" and not kb.pesticides[i].get("organic")} - sprays
+        assert not others or adv.get("one_chemical_why"), (target, sorted(others))
+    faw = [r for r in kb.advisories["maize_fall_armyworm"]["ladder"] if r["tier"] == "chemical"]
+    spinetoram = next(r for r in faw if r["ingredient"] == "spinetoram_11_7sc")
+    assert spinetoram["registration"]["waiting_days"] == 32 and spinetoram["dose_per_litre"] == 0.5
+
+
+def test_every_spray_tells_the_farmer_its_waiting_period_or_to_read_the_label():
+    """Mancozeb on maize, copper hydroxide on false smut and chlorpyrifos on
+    rice hispa had no waiting period in the register, and the card said
+    nothing in its place, which reads as "no restriction"."""
+    for lang in ("en", "hi", "mr"):
+        for target in kb.advisories:
+            for r in advisory.compose(kb, target, lang, 1.0)["ladder"]:
+                if r["tier"] == "chemical" and r["use"] == "spray":
+                    assert r.get("waiting"), (target, r["product"], lang)
+    hispa = next(r for r in advisory.compose(kb, "rice_hispa", "en")["ladder"] if r["tier"] == "chemical")
+    assert "label" in hispa["waiting"] and "register gives none" in hispa["waiting"]
+    mr = next(r for r in advisory.compose(kb, "rice_hispa", "mr")["ladder"] if r["tier"] == "chemical")
+    assert "लेबल" in mr["waiting"]
+
+
+def test_a_moderately_hazardous_product_gets_stronger_care_and_comes_after_the_rest():
+    """Profenofos and chlorpyrifos, WHO class II organophosphates of the kind
+    behind the 2017 Yavatmal poisonings, reached the farmer with the same
+    'wear gloves and a mask' as neem."""
+    for ing, p in kb.pesticides.items():
+        if not ing.startswith("_") and not p.get("organic"):
+            assert "who_class" in p, ing
+    hispa = next(r for r in advisory.compose(kb, "rice_hispa", "hi")["ladder"] if r["tier"] == "chemical")
+    assert hispa["hazard"]["who_class"] == "II" and "WHO" in hispa["hazard"]["label"]
+    assert "ज़हर" in hispa["label_rule"] and hispa["label_rule"] != advisory.tr(advisory.LABEL_RULE, "hi")
+    pbw = [r for r in advisory.compose(kb, "cotton_pink_bollworm", "en")["ladder"] if r["tier"] == "chemical"]
+    assert [r["ingredient"] for r in pbw] == ["spinetoram_11_7sc", "cypermethrin_10ec"]
+    assert "hazard" not in pbw[0] and pbw[1]["hazard"]["who_class"] == "II"
+    assert "poison" in pbw[1]["label_rule"] and "poison" not in pbw[0]["label_rule"]
+    # The card never calls the rest harmless: nothing is said for them.
+    assert all("hazard" not in r for r in pbw[:1])
+    for target in kb.advisories:
+        chem = [r for r in advisory.compose(kb, target, "en")["ladder"] if r["tier"] == "chemical"]
+        flags = ["hazard" in r for r in chem]
+        assert flags == sorted(flags), target
+
+
+def test_yellow_mosaic_whitefly_is_not_fought_with_a_pyrethroid():
+    """Soybean yellow mosaic's only chemical was half bifenthrin, while the
+    cotton cards say whitefly resurges after pyrethroids. Flonicamid is
+    registered on soybean whitefly and is neither."""
+    chem = [r for r in kb.advisories["soybean_yellow_mosaic"]["ladder"] if r["tier"] == "chemical"]
+    assert chem and not any("pyrethroid" in kb.pesticides[r["ingredient"]].get("families", []) for r in chem)
+    assert {r["ingredient"] for r in chem} == {"flonicamid_50wg", "thiamethoxam_30fs"}
+    timing = next(r for r in kb.advisories["cotton_whitefly"]["ladder"] if r.get("ingredient") == "pyriproxyfen_10ec")["timing"]
+    assert "nymphs" in timing["en"] and "hoppers" not in timing["en"]
+
+
+def test_every_biological_step_is_sourced_and_no_card_gives_two_doses_for_one_product():
+    """31 of 38 biological steps had no source; rice blast's said Pseudomonas
+    1% WP at 10 g a litre beside the registered 0.5% WP option at 2 g."""
+    seen = 0
+    for target, adv in kb.advisories.items():
+        registered = {(o["ingredient"], o.get("use")) for o in adv.get("organic", [])}
+        for r in adv["ladder"]:
+            if r["tier"] != "biological":
+                continue
+            seen += 1
+            assert r.get("source") and r.get("backing") == "recommended", (target, r["action"]["en"])
+            for ing in r.get("ingredients", []):
+                assert (ing, r.get("use")) not in registered, (target, ing)
+    assert seen >= 20
+    bad = copy.deepcopy(kb)
+    bad.advisories["rice_blast"]["ladder"].insert(1, {
+        "tier": "biological", "action": {"en": "Spray Pseudomonas fluorescens at 10 g per litre."}})
+    errors = validate(bad)
+    assert any("no source" in e for e in errors) and any("not which product" in e for e in errors)
+
+
+def test_natural_farming_fungal_recipes_stay_off_diseases_the_protocol_cannot_reach():
+    """Sonthastra and sour buttermilk, which the protocol gives 'for fungus',
+    were on false smut, both rusts and banded leaf and sheath blight."""
+    for target in ("rice_false_smut", "soybean_rust", "maize_common_rust",
+                   "maize_banded_leaf_sheath_blight", "rice_sheath_blight"):
+        preps = {h["prep"] for h in kb.advisories[target].get("homemade", [])}
+        assert not preps & {"sonthastra", "khatti_lassi"}, target
+    blast = next(h for h in advisory.compose(kb, "rice_blast", "en")["homemade"] if h["prep"] == "sonthastra")
+    assert "not been tested on this disease" in blast["timing"]

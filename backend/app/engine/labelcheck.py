@@ -45,6 +45,26 @@ VERDICTS = {
         "hi": "यह खरपतवारनाशक है। यह कीट या रोग पर असर नहीं करता और फसल को नुकसान पहुँचा सकता है।",
         "mr": "हे तणनाशक आहे. ते कीड किंवा रोगावर काम करत नाही आणि पिकाचे नुकसान करू शकते.",
     },
+    "SEED_ONLY": {
+        "en": "Our records list this product for this problem only to treat the seed or seedlings before sowing or transplanting, not to spray on the standing crop.",
+        "hi": "हमारे रिकॉर्ड में यह उत्पाद इस समस्या के लिए केवल बुवाई या रोपाई से पहले बीज या पौध के उपचार के लिए है, खड़ी फसल पर छिड़कने के लिए नहीं।",
+        "mr": "आमच्या नोंदीत हे उत्पादन या समस्येसाठी फक्त पेरणी किंवा पुनर्लागवडीपूर्वी बियाणे किंवा रोपांवर प्रक्रियेसाठी आहे, उभ्या पिकावर फवारण्यासाठी नाही.",
+    },
+    "CAUTION": {
+        "en": "Our records list this product for this crop and problem, but our advice for it warns: {warning}",
+        "hi": "हमारे रिकॉर्ड में यह उत्पाद इस फसल और समस्या के लिए है, लेकिन इसकी हमारी सलाह चेतावनी देती है: {warning}",
+        "mr": "आमच्या नोंदीत हे उत्पादन या पिकासाठी व समस्येसाठी आहे, पण त्यावरील आमचा सल्ला इशारा देतो: {warning}",
+    },
+    "HOMEMADE_LISTED": {
+        "en": "This is made at home, not a registered product. Our advice for this problem lists it: use the recipe and strength on the advice card.",
+        "hi": "यह घर पर बनता है, पंजीकृत उत्पाद नहीं है। इस समस्या की हमारी सलाह में यह है: सलाह कार्ड पर दी गई विधि और मात्रा अपनाएँ।",
+        "mr": "हे घरी बनवले जाते, नोंदणीकृत उत्पादन नाही. या समस्येसाठी आमच्या सल्ल्यात हे आहे: सल्ला कार्डवरील कृती व प्रमाण वापरा.",
+    },
+    "HOMEMADE_NOT_LISTED": {
+        "en": "This is made at home, not a registered product, and our advice for this problem does not list it. It may not work; ask an expert before you rely on it.",
+        "hi": "यह घर पर बनता है, पंजीकृत उत्पाद नहीं है, और इस समस्या की हमारी सलाह में यह नहीं है। हो सकता है यह काम न करे; इस पर भरोसा करने से पहले विशेषज्ञ से पूछें।",
+        "mr": "हे घरी बनवले जाते, नोंदणीकृत उत्पादन नाही, आणि या समस्येसाठी आमच्या सल्ल्यात हे नाही. ते कदाचित काम करणार नाही; त्यावर विसंबण्यापूर्वी तज्ज्ञांना विचारा.",
+    },
     "NO_DIAGNOSIS": {
         "en": "There is no confirmed problem on this field yet, so there is nothing to spray for. Get a diagnosis first.",
         "hi": "इस खेत पर अभी कोई पुष्ट समस्या नहीं है, इसलिए छिड़काव का कारण नहीं। पहले निदान कराएँ।",
@@ -58,6 +78,7 @@ TITLES = {
     # "accept" / "approve" — the opposite of what a farmer needs to hear.
     "unknown": {"en": "I don't know this product", "hi": "यह मुझे पहचान में नहीं आया", "mr": "हे मला ओळखता आले नाही"},
     "ok": {"en": "No objection found", "hi": "कोई आपत्ति नहीं मिली", "mr": "कोणताही आक्षेप नाही"},
+    "caution": {"en": "Read this warning first", "hi": "पहले यह चेतावनी पढ़ें", "mr": "आधी हा इशारा वाचा"},
 }
 """The verdict's heading. Served from here rather than the app's own strings so
 it follows the same rule as the warning under it: a machine translation only
@@ -126,22 +147,59 @@ def safe_suggestion(kb: KB, text: str | None) -> str | None:
     return text
 
 
+TONES = {
+    "NO_OBJECTION_FOUND": "ok", "HOMEMADE_LISTED": "ok",
+    "CAUTION": "caution",
+    "NOT_IN_RECORDS": "unknown", "HOMEMADE_NOT_LISTED": "unknown",
+}
+"""Every other code is "stop". "caution" is a registered use the same card
+warns about (whitefly resurges after a repeated neonicotinoid): not a veto
+of the product, and not an all-clear either."""
+NOT_VETO = ("NO_OBJECTION_FOUND", "HOMEMADE_LISTED", "CAUTION")
+
+
+def caution_for(kb: KB, ingredient: str, target: str) -> dict | None:
+    """The card's own warning that covers this product's family, if any.
+
+    The check tests class, crop and registration. Whitefly's card also says
+    "do not spray pyrethroids or repeat neonicotinoids — whitefly resurges
+    after both", and the spray check said "No objection found" to
+    imidacloprid on whitefly a few seconds after Krishi had printed that
+    warning. A family the card warns against now turns no-objection into the
+    card's own words."""
+    families = set(kb.pesticides[ingredient].get("families") or [])
+    adv = kb.advisories.get(target) or {}
+    for c in adv.get("spray_cautions") or []:
+        if families & set(c["families"]):
+            return next(w for w in adv["what_to_avoid"] if w["en"] == c["avoid"])
+    return None
+
+
 def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
-    ingredient = kb.match_pesticide(query)
+    ingredient, matched = kb.pesticide_match(query)
+    prep, home_matched = kb.homemade_match(query)
+    # "neem oil" is a preparation made at home; "neem oil 1500 ppm" is the
+    # registered EC. Whichever names more of what the farmer typed wins.
+    if prep and home_matched > matched:
+        ingredient = None
+    else:
+        prep = None
 
     def verdict(code: str, **fmt) -> dict:
         # Reviewed translations only: an unchecked machine translation of a
         # pesticide warning is worse than the English (app.i18n.lookup_reviewed).
         raw = tr_reviewed(VERDICTS[code], lang)
         text = raw.format(**fmt) if fmt else raw
-        tone = "ok" if code == "NO_OBJECTION_FOUND" else "unknown" if code == "NOT_IN_RECORDS" else "stop"
+        tone = TONES.get(code, "stop")
         return {
             "code": code,
             "title": tr_reviewed(TITLES[tone], lang),
             "message": text,
             "ingredient": ingredient,
-            "product": kb.pesticides[ingredient]["name"] if ingredient else None,
-            "is_veto": code != "NO_OBJECTION_FOUND",
+            "product": kb.pesticides[ingredient]["name"] if ingredient
+            else tr(kb.homemade[prep]["name"], lang) if prep else None,
+            "homemade": prep,
+            "is_veto": code not in NOT_VETO,
             # Three different things, and a farmer should be able to tell them
             # apart at a glance. "stop" is a product we know is wrong here — a
             # herbicide on a disease, a fungicide on an insect. "unknown" is a
@@ -157,6 +215,11 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
             "in_english": lang not in AUTHORED and raw == VERDICTS[code]["en"],
         }
 
+    if prep is not None:
+        if target is None:
+            return verdict("NO_DIAGNOSIS")
+        listed = any(h["prep"] == prep for h in kb.advisories[target].get("homemade", []))
+        return verdict("HOMEMADE_LISTED" if listed else "HOMEMADE_NOT_LISTED")
     if ingredient is None:
         return verdict("NOT_IN_RECORDS")
 
@@ -177,9 +240,30 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
             problem_kind=tr_reviewed(PROBLEM_KIND[kind], lang),
         )
 
-    uses = kb.registered_uses(ingredient)
+    if (crop, target) in kb.registered_uses(ingredient):
+        warning = caution_for(kb, ingredient, target)
+        if warning:
+            return verdict("CAUTION", warning=tr_reviewed(warning, lang))
+        return verdict("NO_OBJECTION_FOUND")
+    if (crop, target) in kb.seed_uses(ingredient):
+        return verdict("SEED_ONLY")
     if crop not in kb.registered_crops(ingredient):
         return verdict("WRONG_CROP", crop=crop_name)
-    if (crop, target) not in uses:
-        return verdict("NOT_FOR_TARGET", target=tr(kb.targets[target]["names"], lang))
-    return verdict("NO_OBJECTION_FOUND")
+    return verdict("NOT_FOR_TARGET", target=tr(kb.targets[target]["names"], lang))
+
+
+def tech_verdict(kb: KB, tech: dict, target: str) -> dict | None:
+    """The spray check's answer for an ICAR biocontrol that is a pesticide
+    (Bt, Metarhizium, an NPV) on one problem; None for anything else — a
+    parasitoid card, a predator, a variety, an app — which no register covers.
+
+    The office stocked Bt NBAIR-BT25 and Metarhizium Ma-35 for maize fall
+    armyworm from the ICAR catalogue, and the farmer's own spray check vetoed
+    both: neither is registered on maize. Both screens now ask the same
+    question of the same register."""
+    if tech.get("type") != "biocontrol" or not (tech.get("ingredient") or tech.get("pesticide")):
+        return None
+    ing = tech.get("ingredient")
+    query = kb.pesticides[ing]["name"] if ing in kb.pesticides else tech["short"]
+    return check(kb, query, kb.targets[target]["crop"], target, "en")
+

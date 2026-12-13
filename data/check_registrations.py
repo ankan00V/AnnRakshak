@@ -61,6 +61,7 @@ HEADINGS: dict[str, str] = {
     "azoxystrobin_mancozeb_wg": r"^Azoxystrobin8\.3%\+Mancozeb66\.7%WG$",
     "mefentrifluconazole_pyraclostrobin_sc": r"^Mefentrifluconazole200g/l\+Pyraclostrobin200g/lSC$",
     "hexaconazole_validamycin_sc": r"^Hexaconazole5\.0%\+Validamycin2\.50%SC$",
+    "hexaconazole_zineb_wp": r"^Hexaconazole4%\+Zineb68%WP$",
     "ipconazole_metalaxyl_me": r"^Ipconazole2\.35%\+Metalaxyl1\.88%w/wME$",
     "sedaxane_fludioxonil_thiamethoxam_fs": r"^Sedaxane2\.5%w/v\+Fludioxonil2\.5%w/v\+Thiamethoxam26\.25%w/vFS$",
     "carboxin_75wp": r"^Carboxin75%WP$",

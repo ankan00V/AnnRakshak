@@ -12,6 +12,7 @@ product amount come from one place.
 
 from __future__ import annotations
 
+from app.engine import labelcheck
 from app.kb import KB, TIER_ORDER, tr, trl
 
 UNIT_WORDS = {
@@ -28,11 +29,34 @@ LABEL_RULE = {
     "hi": "छपे लेबल का पालन करें। दस्ताने और मास्क पहनें; बच्चों और पशुओं को दूर रखें।",
     "mr": "छापील लेबलचे पालन करा. हातमोजे व मास्क वापरा; मुले व जनावरे दूर ठेवा.",
 }
+# For a product WHO classes as moderately hazardous or worse (data/who_hazard.py):
+# the kind of organophosphate and pyrethroid behind the 2017 Yavatmal spraying
+# poisonings. It used to get the same line as neem.
+LABEL_RULE_HAZARD = {
+    "en": "Follow the printed label. This is a poison: cover your whole body while mixing and spraying — long sleeves, full trousers, shoes, gloves and a mask. Do not eat, drink or smoke; spray with the wind behind you; bathe and change your clothes after. Keep children and animals away.",
+    "hi": "छपे लेबल का पालन करें। यह ज़हर है: घोल बनाते और छिड़कते समय पूरा शरीर ढकें — पूरी बाँह के कपड़े, पूरी पतलून, जूते, दस्ताने और मास्क। खाएँ, पिएँ या धूम्रपान न करें; हवा की दिशा में पीठ करके छिड़कें; बाद में नहाएँ और कपड़े बदलें। बच्चों और पशुओं को दूर रखें।",
+    "mr": "छापील लेबलचे पालन करा. हे विष आहे: द्रावण बनवताना व फवारताना संपूर्ण अंग झाका — पूर्ण बाह्यांचे कपडे, पूर्ण पँट, बूट, हातमोजे व मास्क. खाऊ, पिऊ किंवा धूम्रपान करू नका; वाऱ्याच्या दिशेला पाठ करून फवारा; नंतर आंघोळ करून कपडे बदला. मुले व जनावरे दूर ठेवा.",
+}
+HAZARD = {
+    "Ia": {"en": "Extremely hazardous (WHO class Ia)", "hi": "अत्यंत खतरनाक (WHO श्रेणी Ia)", "mr": "अत्यंत धोकादायक (WHO वर्ग Ia)"},
+    "Ib": {"en": "Highly hazardous (WHO class Ib)", "hi": "बहुत खतरनाक (WHO श्रेणी Ib)", "mr": "अतिशय धोकादायक (WHO वर्ग Ib)"},
+    "II": {"en": "Moderately hazardous (WHO class II)", "hi": "मध्यम खतरनाक (WHO श्रेणी II)", "mr": "मध्यम धोकादायक (WHO वर्ग II)"},
+}
+"""Shown only for the classes that call for more than the usual care. Nothing
+is said for the rest: "unlikely to present acute hazard" would read as
+"safe", which the app never says about a pesticide."""
 # The registered waiting period: the days between the last spray and harvest.
 WAIT = {
     "en": "Last spray at least {days} days before harvest.",
     "hi": "आखिरी छिड़काव कटाई से कम से कम {days} दिन पहले करें।",
     "mr": "शेवटची फवारणी काढणीच्या किमान {days} दिवस आधी करा.",
+}
+# A spray whose register row gives no waiting period ("-"). Saying nothing
+# read as "no restriction", and chlorpyrifos on rice near harvest is not that.
+WAIT_LABEL = {
+    "en": "Waiting period before harvest: the register gives none for this use. Read the printed label before spraying near harvest.",
+    "hi": "कटाई से पहले की प्रतीक्षा अवधि: रजिस्टर में इस उपयोग के लिए नहीं दी गई। कटाई के पास छिड़कने से पहले छपा लेबल पढ़ें।",
+    "mr": "काढणीपूर्वीचा प्रतीक्षा कालावधी: नोंदवहीत या वापरासाठी दिलेला नाही. काढणीजवळ फवारण्यापूर्वी छापील लेबल वाचा.",
 }
 # Organic options: a spray per acre with no registered water volume, a seed
 # treatment, and a seedling root dip.
@@ -183,18 +207,23 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> 
                 item["backing"] = rung["backing"]  # "recommended": ICAR, a university or the government IPM packages
         else:
             pest = kb.pesticides[rung["ingredient"]]
+            hazard = pest.get("who_class") if pest.get("who_class") in HAZARD else None
             item |= {
                 "ingredient": rung["ingredient"],
                 "product": pest["name"],
                 "class": pest["class"],
                 "timing": tr(rung.get("timing"), lang),
                 "verified": bool(rung.get("verified")),
-                "label_rule": tr(LABEL_RULE, lang),
+                "label_rule": tr(LABEL_RULE_HAZARD if hazard else LABEL_RULE, lang),
             }
+            if hazard:
+                item["hazard"] = {"who_class": hazard, "label": tr(HAZARD[hazard], lang)}
             days = (rung.get("registration") or {}).get("waiting_days")
+            item["use"] = rung.get("use", "spray")
             if days:
                 item["waiting"] = tr(WAIT, lang).format(days=days)
-            item["use"] = rung.get("use", "spray")
+            elif item["use"] == "spray":
+                item["waiting"] = tr(WAIT_LABEL, lang)
             if rung.get("per_kg_seed"):
                 sd = rung["per_kg_seed"]
                 water = tr(SEED_WATER, lang).format(ml=_fmt(sd["water_ml"])) if sd.get("water_ml") else ""
@@ -210,6 +239,7 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> 
                     item["for_field"] = tr(FIELD_HOME, lang).format(
                         area=_fmt(area_acres), qty=_qty(a["amount"], a["unit"], area_acres, lang), water="")
         ladder_out.append(item)
+    ladder_out = _less_hazardous_first(ladder_out)
 
     order = [TIER_ORDER[r["tier"]] for r in ladder_out]
     organic = [_organic(kb, o, lang, area_acres, kb.targets[target]["crop"]) for o in adv.get("organic", [])]
@@ -242,8 +272,20 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> 
         "expert_trigger": tr(adv["expert_trigger"], lang),
         "citations": adv["citations"],
         # ICAR-released products and tools for this problem, with who to call.
-        "icar_options": [kb.tech_view(x, lang) for x in kb.technologies_for(target=target, audience="farmer")],
+        # A biocontrol the register does not carry for this crop and problem
+        # is left out: the farmer's spray check would veto it (labelcheck.tech_verdict).
+        "icar_options": [kb.tech_view(x, lang) for x in kb.technologies_for(target=target, audience="farmer")
+                         if not (labelcheck.tech_verdict(kb, x, target) or {}).get("is_veto")],
     }
+
+
+def _less_hazardous_first(ladder: list[dict]) -> list[dict]:
+    """Among the chemical rungs, a product WHO classes as moderately hazardous
+    or worse goes after the ones it does not: a farmer reads the first product
+    as the one to buy. Otherwise the order is the card's own."""
+    chem = [r for r in ladder if r["tier"] == "chemical"]
+    rest = [r for r in ladder if r["tier"] != "chemical"]
+    return rest + [r for r in chem if "hazard" not in r] + [r for r in chem if "hazard" in r]
 
 
 def _spray_dose(rung: dict, lang: str, area_acres: float | None) -> dict:
