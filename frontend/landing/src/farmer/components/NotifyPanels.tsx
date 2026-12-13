@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { BellRing, CloudSun, Loader2, Mail, Smartphone } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Contact, EmailPref } from '../../api/types'
+import { useAuth } from '../../auth/AuthContext'
 import { useAsync } from '../../lib/hooks'
 import { disablePush, enablePush, pushState, type PushState } from '../../lib/push'
 import { useFarmer } from '../FarmerContext'
-import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
+import { PANEL, PRIMARY, SECONDARY } from '../tokens'
 import { PanelHead } from '../ui'
+import { EmailConfirm } from './ContactConfirm'
 import DemoNotice, { useReadOnlyFarm } from './DemoNotice'
 import { Advisories } from '../screens/Weather'
 
@@ -54,6 +56,7 @@ const PREFS: EmailPref[] = ['warnings', 'all', 'digest', 'off']
 /** Phone notifications (Web Push) and email, per farm. */
 export function NotifySettings() {
   const { farmId, lang, t } = useFarmer()
+  const { me } = useAuth()
   // A shared demonstration field is everybody's, so nobody puts their address
   // on its warnings — the next visitor would inherit it, and the mail would
   // be about somebody else's crop.
@@ -62,14 +65,16 @@ export function NotifySettings() {
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [contact, setContact] = useState<Contact | null>(null)
-  const [email, setEmail] = useState('')
   const [pref, setPref] = useState<EmailPref>('warnings')
+  // A field's mail goes to the address the account proved and nowhere else:
+  // typed here it was the one address nobody had to prove, and a typo had the
+  // farmer's crop and village mailed to a stranger.
+  const proved = me?.email ?? null
 
   useEffect(() => {
     pushState().then(setPush).catch(() => setPush('unsupported'))
     api.contact(farmId!).then((c) => {
       setContact(c)
-      setEmail(c.email ?? '')
       setPref(c.email_pref)
     }).catch(() => undefined)
   }, [farmId])
@@ -90,7 +95,7 @@ export function NotifySettings() {
     setPush(push === 'on' ? await disablePush() : await enablePush(farmId!))
   })
   const save = () => run('save', async () => {
-    const c = await api.saveContact(farmId!, email.trim() || null, pref)
+    const c = await api.saveContact(farmId!, proved, pref)
     setContact(c)
     setMsg(t('saved'))
   })
@@ -123,37 +128,42 @@ export function NotifySettings() {
         </button>
       )}
 
-      <div className="space-y-3">
-        <label className={LABEL}>
-          <span className="flex items-center gap-1.5"><Mail className="h-4 w-4" aria-hidden />{t('emailLabel')}</span>
-          <input type="email" inputMode="email" autoComplete="email" value={email} placeholder={t('emailPlaceholder')}
-            onChange={(e) => setEmail(e.target.value)} className={FIELD} />
-        </label>
-        <div className="grid gap-2">
-          {PREFS.map((p) => (
-            <label key={p} className={`flex min-h-[48px] cursor-pointer items-center gap-3 rounded-2xl px-4 text-[15px] ring-1 transition-colors ${
-              pref === p ? 'bg-[#e3efd9] font-medium text-leaf-deep ring-[#4b8b3b]/40' : 'bg-white ring-soil-dark/10 hover:bg-[#f5f7f1]'}`}>
-              <input type="radio" name="email-pref" checked={pref === p} onChange={() => setPref(p)} className="h-4 w-4 accent-[#2f6a39]" />
-              {t(`emailPref_${p}`)}
-            </label>
-          ))}
-        </div>
-        <button onClick={save} disabled={busy !== null} className={PRIMARY}>
-          {busy === 'save' ? <Loader2 className="h-5 w-5 animate-spin" /> : t('saveBtn')}
-        </button>
-        {contact?.email && (
-          <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => run('etest', async () => sent((await api.emailTest(farmId!)).status))} disabled={busy !== null}
-              className={`${SECONDARY} px-3 text-[14px]`}>
-              {busy === 'etest' ? '…' : t('emailTestBtn')}
-            </button>
-            <button onClick={() => run('esum', async () => sent((await api.emailSummary(farmId!)).status))} disabled={busy !== null}
-              className={`${SECONDARY} px-3 text-[14px]`}>
-              {busy === 'esum' ? '…' : t('emailSummaryBtn')}
-            </button>
+      {proved ? (
+        <div className="space-y-3">
+          <p className="flex min-w-0 items-center gap-2 rounded-[20px] bg-[#f5f7f1] p-3.5 text-[15px]">
+            <Mail className="h-5 w-5 shrink-0 text-leaf-deep" aria-label={t('emailLabel')} />
+            <span className="min-w-0 break-all font-semibold">{proved}</span>
+          </p>
+          <div className="grid gap-2">
+            {PREFS.map((p) => (
+              <label key={p} className={`flex min-h-[48px] cursor-pointer items-center gap-3 rounded-2xl px-4 text-[15px] ring-1 transition-colors ${
+                pref === p ? 'bg-[#e3efd9] font-medium text-leaf-deep ring-[#4b8b3b]/40' : 'bg-white ring-soil-dark/10 hover:bg-[#f5f7f1]'}`}>
+                <input type="radio" name="email-pref" checked={pref === p} onChange={() => setPref(p)} className="h-4 w-4 accent-[#2f6a39]" />
+                {t(`emailPref_${p}`)}
+              </label>
+            ))}
           </div>
-        )}
-      </div>
+          <button onClick={save} disabled={busy !== null} className={PRIMARY}>
+            {busy === 'save' ? <Loader2 className="h-5 w-5 animate-spin" /> : t('saveBtn')}
+          </button>
+          {contact?.email && contact.email === proved && (
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => run('etest', async () => sent((await api.emailTest(farmId!)).status))} disabled={busy !== null}
+                className={`${SECONDARY} px-3 text-[14px]`}>
+                {busy === 'etest' ? '…' : t('emailTestBtn')}
+              </button>
+              <button onClick={() => run('esum', async () => sent((await api.emailSummary(farmId!)).status))} disabled={busy !== null}
+                className={`${SECONDARY} px-3 text-[14px]`}>
+                {busy === 'esum' ? '…' : t('emailSummaryBtn')}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : !me?.is_demo && (
+        // No proved address yet: prove one here rather than send the farmer
+        // looking for it on another screen.
+        <EmailConfirm key={me?.pending_email ?? ''} pending={me?.pending_email ?? null} />
+      )}
       {msg && <p role="status" className="text-center text-[14px] text-leaf-deep">{msg}</p>}
     </section>
   )

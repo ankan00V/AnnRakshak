@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Bell, BrainCircuit, Bug, CheckCircle2, FlaskRound, HelpCircle, History, Loader2, MapPin, Send, Timer, Users, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import type { CaseBundle, CaseListItem, CaseSatellite, CaseBrief } from '../api/types'
+import type { CaseBundle, CaseListItem, CaseSatellite, CaseBrief, LiveReading } from '../api/types'
 import { useAsync } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
 import { Bone, BoneLines, Card, ErrorBox, GradCamOverlay, Loading, Pill } from '../ui/kit'
@@ -29,6 +29,8 @@ const REASON_LABEL: Record<string, string> = {
   NOT_A_CROP_PHOTO: 'Not a crop photo',
   UNFAMILIAR_PHOTO: 'Unfamiliar photo',
   BELOW_GATE_LIVE: 'Live call: not confident',
+  MODEL_NOW_CONFIDENT: 'New model is sure — confirm',
+  PHOTOS_DISAGREE: 'The photos point to different problems',
 }
 
 /** A reason this table has no words for yet still reads as words, never as a
@@ -310,6 +312,11 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
   const [showCam, setShowCam] = useState(true)
   const open = b.case.status === 'open'
   const top = b.model.hypotheses[0]
+  const live = b.model.live_reading
+  // What the deployed model would answer, when it would answer: chosen for the
+  // officer already, so confirming it is one press.
+  const suggested = live?.outcome === 'retake' ? NEW_PHOTO
+    : live && (live.outcome === 'advise' || live.outcome === 'clarify') && live.target ? live.target : top?.id
 
   const pctOf = (c: number | null | undefined) => Math.round((c ?? 0) * 100)
 
@@ -424,6 +431,7 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
                 ))}
               </ul>
             )}
+            {live && <LiveReadingNote r={live} />}
             {b.model.version && (
               <details className="mt-3 text-[12px] text-soil-dark/65">
                 <summary className="cursor-pointer select-none hover:text-soil-dark/85">Model version</summary>
@@ -507,13 +515,34 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
 
       {b.satellite && <SatelliteEvidence s={b.satellite} />}
 
-      {open ? <Decision b={b} top={top?.id} elapsed={timer.s} onResolved={onResolved} /> : (
+      {open ? <Decision b={b} top={suggested} elapsed={timer.s} onResolved={onResolved} /> : (
         <Card className="flex items-center gap-2 bg-[#eef6ea] p-5 text-[15px] font-semibold text-[#2f6a39]">
           <CheckCircle2 className="h-5 w-5" /> Resolved
         </Card>
       )}
 
       {b.icar_referral?.length > 0 && <IcarReferral b={b} />}
+    </div>
+  )
+}
+
+/** The queue was re-read after a model shipped (app/redecide.py). What the
+ *  deployed model makes of this photo now, said plainly, beside what the
+ *  older one said when the farmer sent it. Nothing has reached the farmer:
+ *  the decision below is still the officer's. */
+function LiveReadingNote({ r }: { r: LiveReading }) {
+  const pct = Math.round(r.confidence * 100)
+  const said = r.outcome === 'retake'
+    ? 'This is not a photo of a crop. Ask the farmer for a new photo of the affected leaf.'
+    : r.outcome === 'escalate'
+      ? `Still needs a person: ${reasonText(r.reason)}.`
+      : `${r.name ?? r.target ?? 'A diagnosis'} at ${pct}%. It is chosen below; confirm it if you agree.`
+  return (
+    <div className="mt-4 rounded-2xl bg-[#eef6ea] p-3.5 text-[14px] text-[#24502d]">
+      <p className="font-semibold">
+        {(r.photos ?? 1) > 1 ? `The model now deployed reads all ${r.photos} photos again` : 'The model now deployed reads this photo again'}
+      </p>
+      <p className="mt-1">{said}</p>
     </div>
   )
 }
@@ -527,11 +556,15 @@ const OUTCOME_WORD: Record<string, string> = {
 
 const DFIELD = 'mt-1.5 w-full min-h-[46px] rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px] font-normal text-soil-dark ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]'
 
+/** The verdict that asks the farmer for another photo: the photo could not be
+ *  read, which says nothing about whether the model was right. */
+const NEW_PHOTO = 'new_photo'
+
 function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string; elapsed: number; onResolved: () => void }) {
   // The verdict is recorded under the signed-in expert (the server takes the name from the session).
   const name = useAuth().me?.name ?? ''
   // No default beyond the model's own guess: pre-filling some other label would nudge the reviewer.
-  const [label, setLabel] = useState(top && b.candidate_labels.some((c) => c.id === top) ? top : '')
+  const [label, setLabel] = useState(top && (top === NEW_PHOTO || b.candidate_labels.some((c) => c.id === top)) ? top : '')
   const [notes, setNotes] = useState('')
   const [lab, setLab] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -563,12 +596,17 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
   if (done) {
     return (
       <Card className="bg-[#eef6ea] p-5 lg:p-6">
-        <p className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]"><CheckCircle2 className="w-5 h-5" /> {done.verdict === 'confirmed' ? 'Confirmed' : 'Corrected'} in {Math.floor(done.secs / 60)}:{String(done.secs % 60).padStart(2, '0')}</p>
+        <p className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]"><CheckCircle2 className="w-5 h-5" /> {done.label === NEW_PHOTO ? 'New photo asked for' : done.verdict === 'confirmed' ? 'Confirmed' : 'Corrected'} in {Math.floor(done.secs / 60)}:{String(done.secs % 60).padStart(2, '0')}</p>
         <ul className="mt-3 space-y-1.5 text-[14px] text-soil-dark/85">
           {done.label === 'healthy' ? (
             <>
               <li>• The farmer is told their crop is fine — no treatment, nothing to buy.</li>
               <li>• No neighbour was warned, and the model's guess is on record as wrong.</li>
+            </>
+          ) : done.label === NEW_PHOTO ? (
+            <>
+              <li>• The farmer is asked, in their language, for a close photo of the affected leaf.</li>
+              <li>• Nothing is counted for or against the model, and no neighbour is warned.</li>
             </>
           ) : done.label === 'other' ? (
             <>
@@ -608,6 +646,7 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
             <optgroup label="Neither">
               <option value="healthy">Healthy — nothing wrong with this crop</option>
               <option value="other">Something else — not in this list</option>
+              <option value={NEW_PHOTO}>Ask the farmer for a new photo — this one cannot be read</option>
             </optgroup>
           </select>
         </label>
@@ -628,6 +667,12 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
           Recorded as healthy: no advisory, no spread alert, and the model's guess is marked wrong.
         </p>
       )}
+      {label === NEW_PHOTO && (
+        <p className="rounded-2xl bg-[#eef6ea] p-3.5 text-[14px] text-[#2f5a24]">
+          The farmer is asked for a close photo of the affected leaf, in daylight, in their own language.
+          Nothing is counted for or against the model.
+        </p>
+      )}
       {label === 'other' && (
         <p className="rounded-2xl bg-[#fdf5e6] p-3.5 text-[14px] text-[#7a4f12]">
           Outside the knowledge base, so the app offers no treatment of its own — the farmer sees your
@@ -643,6 +688,7 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
         className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
         {label === 'healthy' ? 'Record as healthy'
+          : label === NEW_PHOTO ? 'Ask for a new photo'
           : label === 'other' ? 'Record and refer'
             : label === top ? 'Confirm model diagnosis' : 'Correct and send'}
       </button>

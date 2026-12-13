@@ -19,6 +19,14 @@ a photo confirmed twice — the same upload checked again — which would count
 once in the data and twice in the weights. Both by perceptual hash (dHash,
 Hamming <= 4), against ml/artifacts/split.json's held-out photos and against
 what this export has already taken.
+
+Verdicts on the shared demo farms are left out as well. Those are judges and
+visitors pressing Confirm on a walkthrough, not an agronomist looking at a
+field, and a label is only as good as the person who gave it.
+
+Each copy is named c<confirmation>_d<diagnosis>.jpg, and that name is how an
+erasure finds it again: deleting a field or an account removes its copies here
+and their manifest rows (backend/app/erasure.forget_photos).
 """
 
 from __future__ import annotations
@@ -36,15 +44,23 @@ sys.path.insert(0, str(ROOT / "data"))
 
 from sqlalchemy import select  # noqa: E402
 
-from app.config import UPLOAD_DIR  # noqa: E402
+from app.config import CONFIRMED_EXPORT_DIR, CONFIRMED_MANIFEST, UPLOAD_DIR  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.models import Confirmation, Diagnosis, Farm, Problem  # noqa: E402
 from ingest_more import dhash, near  # noqa: E402
 from PIL import Image  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
-OUT = ROOT / "data" / "processed" / "confirmed"
-MANIFEST = ROOT / "data" / "processed" / "confirmed.csv"
+OUT = CONFIRMED_EXPORT_DIR
+MANIFEST = CONFIRMED_MANIFEST
+
+
+def _shown(path: Path) -> str:
+    """The manifest's path: relative to the repo when the export is inside it."""
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
 
 
 def class_for(target: str, classes: list[str], c2t: dict[str, str]) -> str | None:
@@ -54,6 +70,14 @@ def class_for(target: str, classes: list[str], c2t: dict[str, str]) -> str | Non
     if not matches:
         return None
     return target if target in matches else matches[0]
+
+
+def trainable(db) -> list[Confirmation]:
+    """Every verdict worth learning from: given on a real farm, oldest first."""
+    return list(db.scalars(
+        select(Confirmation).join(Problem, Problem.id == Confirmation.problem_id)
+        .join(Farm, Farm.id == Problem.farm_id)
+        .where(Farm.is_demo.is_(False)).order_by(Confirmation.id)).all())
 
 
 def main() -> None:
@@ -68,7 +92,7 @@ def main() -> None:
     rows, skipped = [], Counter()
     shutil.rmtree(OUT, ignore_errors=True)  # an earlier export's leftovers would not be in this manifest
     with SessionLocal() as db:
-        for conf in db.scalars(select(Confirmation).order_by(Confirmation.id)).all():
+        for conf in trainable(db):
             problem = db.get(Problem, conf.problem_id)
             farm = db.get(Farm, problem.farm_id) if problem else None
             cls = class_for(conf.final_label, classes, c2t)
@@ -94,7 +118,7 @@ def main() -> None:
                 dst = OUT / cls / f"c{conf.id}_d{d.id}.jpg"
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, dst)
-                rows.append({"path": str(dst.relative_to(ROOT)), "train_class": cls, "target": conf.final_label,
+                rows.append({"path": _shown(dst), "train_class": cls, "target": conf.final_label,
                              "crop": cls.split("_")[0], "source": "confirmed", "bg": "field",
                              "verdict": conf.verdict, "model_label": conf.model_label or "",
                              "district": farm.district if farm else "", "confirmed_at": conf.created_at.isoformat()})
@@ -104,7 +128,7 @@ def main() -> None:
         w.writeheader()
         w.writerows(rows)
     by = Counter((r["train_class"], r["verdict"]) for r in rows)
-    print(f"exported {len(rows)} expert-labelled field photos -> {MANIFEST.relative_to(ROOT)}")
+    print(f"exported {len(rows)} expert-labelled field photos -> {_shown(MANIFEST)}")
     for (c, v), n in sorted(by.items()):
         print(f"  {c:32s} {v:9s} {n}")
     for why, n in skipped.items():

@@ -21,7 +21,7 @@ from sqlalchemy import delete as sql_delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.i18n import month_name as i18n_month
-from app import config
+from app import config, erasure
 from app.config import (
     CASE_ETA_MINUTES_PER_POSITION,
     CASE_RESPONSE_HOURS,
@@ -478,6 +478,9 @@ def delete_farm(db: Session, farm: Farm) -> None:
     """
     pids = list(db.scalars(select(Problem.id).where(Problem.farm_id == farm.id)))
     cids = list(db.scalars(select(Case.id).where(Case.problem_id.in_(pids)))) if pids else []
+    # Read before the rows go: once they have, nothing names these files, and
+    # a later erasure of the account could not find them either.
+    photos = erasure.photos_of(db, pids)
 
     # Confirmations point at both a case and a problem, so they go first.
     if cids:
@@ -496,6 +499,7 @@ def delete_farm(db: Session, farm: Farm) -> None:
         db.execute(sql_delete(model).where(model.farm_id == farm.id))
     db.delete(farm)
     db.commit()
+    erasure.forget_photos(photos)   # the photographs too, not only their rows
 
 
 def alert_view(kb: KB, a: Alert, lang: str) -> dict:
@@ -1044,6 +1048,25 @@ def _clarify_view(kb: KB, cue: dict, top: str, lang: str) -> dict:
             "candidates": [kb.target_view(first, lang), kb.target_view(other, lang)]}
 
 
+def opened_reason(db: Session, case: Case) -> str:
+    """Why the case went to a person, as the farmer was told it.
+
+    Case.reason is the officer's. A re-read after a model ships (app.redecide)
+    rewrites it to say why the case is in front of them now, sometimes in
+    words no farmer is ever shown (MODEL_NOW_CONFIDENT, PHOTOS_DISAGREE), and
+    the farmer's "sent to an expert" panel went blank in every language. The
+    re-read keeps the opening reason on its note; a case re-read by a pass that
+    did not falls back to the photo check that opened it."""
+    note = case.model_note or {}
+    if note.get("opened_reason"):
+        return note["opened_reason"]
+    if not note:
+        return case.reason
+    first = db.scalars(select(Diagnosis.gate_reason).where(Diagnosis.problem_id == case.problem_id)
+                       .order_by(Diagnosis.id)).first()
+    return first if first in MESSAGES else case.reason
+
+
 def result_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     """A photo check's result again, in `lang` and as things stand now (the
     question answered, or sent to an expert since). Same shape as diagnose()."""
@@ -1064,8 +1087,9 @@ def result_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     advisory = db.scalars(select(Advisory).where(Advisory.problem_id == problem.id)
                           .order_by(Advisory.id.desc())).first()
     if case is not None:  # asked for an expert, or the answer didn't settle it
-        out["gate"] |= {"outcome": "escalate", "reason": case.reason}
-        out |= {"message": msg(case.reason, lang), "case": case_brief(db, case)}
+        why = opened_reason(db, case)
+        out["gate"] |= {"outcome": "escalate", "reason": why}
+        out |= {"message": msg(why, lang), "case": case_brief(db, case)}
     elif advisory is not None:
         fu = db.scalars(select(FollowUp).where(FollowUp.problem_id == problem.id).order_by(FollowUp.id.desc())).first()
         out["gate"]["outcome"] = "advise"
@@ -1207,11 +1231,25 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
 # --------------------------------------------------------------------------
 
 
+def _live_reading(kb: KB, case: Case, lang: str) -> dict | None:
+    """How the model now deployed reads this photo (app.redecide), named, for
+    the officer to act on — or None when nothing has re-read it."""
+    note = case.model_note
+    if not note or not note.get("outcome"):  # never re-read, or looked at and could not be read
+        return None
+    target = note.get("target")
+    return note | {"name": kb.target_view(target, lang)["name"] if target in kb.targets else None}
+
+
 def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
     problem = db.get(Problem, case.problem_id)
     farm = problem.farm
     diags = problem.diagnoses
     last = diags[-1] if diags else None
+    # Each photograph once. Earlier re-reads of the queue (app.redecide) added a
+    # reading per pass on the same file, and the officer saw one leaf three times.
+    seen: set[str] = set()
+    shown = [d for d in diags if d.image_path and not (d.image_path in seen or seen.add(d.image_path))]
     obs = problem.observations
     traps = db.scalars(
         select(TrapReading).where(TrapReading.farm_id == farm.id, TrapReading.season_no == farm.season_no)
@@ -1230,8 +1268,8 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
         "case": case_brief(db, case) | {"created_at": case.created_at.isoformat() if case.created_at else None},
         "farm": farm_view(kb, farm, lang),
         "problem": {"id": problem.id, "severity": problem.severity, "status": problem.status},
-        "photos": [_image_url(d.image_path) for d in diags if d.image_path],
-        "heatmaps": [d.heatmap for d in diags if d.image_path],  # aligned with photos; null = none
+        "photos": [_image_url(d.image_path) for d in shown],
+        "heatmaps": [d.heatmap for d in shown],  # aligned with photos; null = none
         "model": {
             "version": last.model_version if last else None,
             "is_stub": last.is_stub if last else None,
@@ -1239,6 +1277,7 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
             "hypotheses": [
                 _pred_view(kb, gate.Prediction(p["target"], p["confidence"]), lang) for p in (last.topk if last else [])
             ],
+            "live_reading": _live_reading(kb, case, lang),
         },
         "doubt_doctor": [
             {"question": o.question, "answer": o.answer, "cue_id": o.cue_id} for o in obs if o.kind == "doubt_doctor"
@@ -1320,7 +1359,16 @@ base, a nutrient or water problem, damage. The officer must say what it is in
 their notes; the farmer is told a person looked and what they wrote. Nothing is
 invented: with no authored advisory for it, the app offers none."""
 
-SPECIAL_VERDICTS = (HEALTHY_VERDICT, OTHER_VERDICT)
+NEW_PHOTO_VERDICT = "new_photo"
+"""The photo cannot be judged: not a crop, too far, too dark. The officer asks
+the farmer for a new one, in their language, and the case is closed as
+answered. It says nothing about the model — nobody could tell from that photo
+either — so it is not counted as the model being right or wrong, teaches the
+label prior nothing and is never a training label. This is how a case that
+app.redecide marks "not a crop photo" is closed: by a person, with a word to
+the farmer, never by the re-read itself."""
+
+SPECIAL_VERDICTS = (HEALTHY_VERDICT, OTHER_VERDICT, NEW_PHOTO_VERDICT)
 
 #: What an expert's two non-disease verdicts are called, for the farmer.
 #: Neither is a knowledge-base label, so problem.target is cleared when one is
@@ -1342,10 +1390,22 @@ VERDICT_NAMES = {
     },
 }
 
+NEW_PHOTO_NAME = {"en": "Please take another photo", "hi": "कृपया दूसरी फ़ोटो लें", "mr": "कृपया दुसरा फोटो घ्या"}
+"""What a request for a new photo is called, for the farmer. Authored in the
+three hand-written languages; the others come from the translation memory
+(translate_i18n.py), as every other backend message does."""
+
+
+def judged(column):
+    """A filter for the verdicts that say whether the model was right: every
+    one but a request for a new photo, which says only that the photo could
+    not be read. `column` is Confirmation.final_label."""
+    return column != NEW_PHOTO_VERDICT
+
 
 def verdict_name(final_label: str | None, lang: str) -> str | None:
     """The farmer-facing name of a verdict that is not a disease."""
-    table = VERDICT_NAMES.get(final_label or "")
+    table = NEW_PHOTO_NAME if final_label == NEW_PHOTO_VERDICT else VERDICT_NAMES.get(final_label or "")
     return tr(table, lang) if table else None
 
 
@@ -1386,9 +1446,17 @@ def resolve_case(
     # A sentinel is not one of the model's labels, so it teaches the prior
     # nothing about what to predict — but being wrong still counts against the
     # label the model did put forward.
-    if not special:
+    #
+    # A verdict on a shared demo farm teaches nothing. Those farms sit in real
+    # districts and the prior is keyed by district, so a judge pressing Confirm
+    # on a walkthrough would move what every real farmer there is told.
+    #
+    # Nor does a request for a new photo: it says the photo could not be read,
+    # not that the model's guess was wrong.
+    learns = not farm.is_demo and final_label != NEW_PHOTO_VERDICT
+    if learns and not special:
         bump(final_label, "confirmed")
-    if model_label and model_label != final_label and model_label in kb.targets:
+    if learns and model_label and model_label != final_label and model_label in kb.targets:
         bump(model_label, "corrected")
 
     if special:
@@ -1407,7 +1475,8 @@ def resolve_case(
     # is already committed fails to return.
     try:
         from app import notify
-        notify.verdict_reached(db, kb, farm, problem.id, None if special else final_label)
+        notify.verdict_reached(db, kb, farm, problem.id, None if special else final_label,
+                               new_photo=final_label == NEW_PHOTO_VERDICT)
     except Exception:  # noqa: BLE001  a dead push endpoint is not a failed verdict
         log.exception("verdict notification failed for farm %s", farm.id)
     return {

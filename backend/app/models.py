@@ -86,6 +86,13 @@ class User(Base):
     it until a code sent there comes back (POST /api/auth/me/email/verify):
     otherwise anyone could put someone else's address on their account, block
     that person from signing up with it, and have the app write to a stranger."""
+    pending_phone: Mapped[str | None] = mapped_column(String(16), index=True)
+    """A mobile number typed but not yet proved, for the same reasons as
+    pending_email. When the sign-in code went by email (SMS off, or the text
+    did not go), nothing has shown that the person holds the number they typed.
+    Kept here it is only a way to find the account at login; it blocks nobody
+    else's sign-up, no SMS goes to it, and no field's alerts or SMS replies are
+    tied to it. A code sent to it by SMS and typed back moves it to `phone`."""
     lang: Mapped[str] = mapped_column(String(2), default="en")
     is_demo: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
@@ -463,6 +470,16 @@ class Case(Base):
     passed_over: Mapped[list | None] = mapped_column(JSON)
     """The officers who held it and let the clock run out. They are not offered
     it again while anyone else is eligible."""
+    model_note: Mapped[dict | None] = mapped_column(JSON)
+    """How the model now deployed reads this case's photo, when that differs in
+    time from the reading that opened it (app.redecide): outcome, reason,
+    target, confidence and the two model versions.
+
+    Kept on the case and not as another Diagnosis row on purpose. A Diagnosis
+    is what the farmer was told: the farmer's own screens read the newest one,
+    and the office's counts count them. A re-read nobody has looked at yet is a
+    suggestion to the officer, and only the officer's verdict reaches the
+    farmer."""
 
 
 class OfficerAction(Base):

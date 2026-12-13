@@ -484,7 +484,8 @@ def _model(db, kb, *, demo, args, officer, text):
         select(Confirmation.verdict, func.count(Confirmation.id))
         .join(Problem, Problem.id == Confirmation.problem_id)
         .join(Farm, Farm.id == Problem.farm_id)
-        .where(Farm.is_demo.is_(demo)).group_by(Confirmation.verdict)
+        .where(Farm.is_demo.is_(demo), services.judged(Confirmation.final_label))
+        .group_by(Confirmation.verdict)
     ).all()
     counts = {v: n for v, n in confs}
     lines = []

@@ -233,7 +233,20 @@ VERDICT_TEXT = {
 }
 
 
-def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: str | None) -> dict:
+NEW_PHOTO_TEXT = {
+    "en": "An expert looked but could not see the problem clearly in your photo. "
+          "Please send a close photo of the affected leaf, in daylight.",
+    "hi": "विशेषज्ञ ने देखा, पर आपकी फ़ोटो में समस्या साफ़ नहीं दिखी। "
+          "कृपया दिन की रोशनी में प्रभावित पत्ती की पास से फ़ोटो भेजें।",
+    "mr": "तज्ज्ञांनी पाहिले, पण तुमच्या फोटोत समस्या स्पष्ट दिसली नाही. "
+          "कृपया दिवसाच्या उजेडात बाधित पानाचा जवळून फोटो पाठवा.",
+}
+"""Said when the expert asks for a new photo. Hand-written in three languages;
+the others come from the translation memory, like the backend's messages."""
+
+
+def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: str | None,
+                    *, new_photo: bool = False) -> dict:
     """Tell the farmer what the expert said, on the channels they already have.
 
     The rest of the chain worked: the farms around them were warned, and the
@@ -248,7 +261,8 @@ def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: st
     """
     lang = farm.lang or "en"
     name = tr(kb.targets[target]["names"], lang) if target and target in kb.targets else ""
-    body = (tr(VERDICT_TEXT["found"], lang).replace("{name}", name) if name
+    body = (tr(NEW_PHOTO_TEXT, lang) if new_photo
+            else tr(VERDICT_TEXT["found"], lang).replace("{name}", name) if name
             else tr(VERDICT_TEXT["none"], lang))
     title, url = tr(VERDICT_TEXT["title"], lang), f"/app/history/{problem_id}"
     broker.publish(farm.id, {"type": "verdict", "id": problem_id, "severity": "info",
@@ -257,7 +271,7 @@ def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: st
     # And by SMS, for the farmer who sent a photo from a borrowed smartphone or
     # whose own has no data left: push reaches neither. The key carries the
     # label, so a corrected verdict is news and the same one sent twice is not.
-    out["sms"] = text_farm(db, farm, kind="verdict", ref=f"verdict:{problem_id}:{target or 'none'}",
+    out["sms"] = text_farm(db, farm, kind="verdict", ref=f"verdict:{problem_id}:{'new_photo' if new_photo else target or 'none'}",
                            text=f"AnnRakshak: {title}. {body}", link=app_url(url), now=clock.now())
     db.commit()  # the verdict itself is already committed; this keeps the push and SMS records
     return out

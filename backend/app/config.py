@@ -141,6 +141,13 @@ SARVAM_LANG = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN", "bn": "bn-IN", "ta":
 KB_DIR = BACKEND_DIR / "kb"
 DATA_DIR = Path(os.environ.get("ANNRAKSHAK_DATA_DIR", BACKEND_DIR / ".data"))
 UPLOAD_DIR = DATA_DIR / "uploads"
+CONFIRMED_EXPORT_DIR = Path(os.environ.get("ANNRAKSHAK_CONFIRMED_DIR",
+                                           BACKEND_DIR.parent / "data" / "processed" / "confirmed"))
+"""Where ml/export_confirmed.py copies expert-confirmed farmer photos for the
+next training run, one file per photo named c<confirmation>_d<diagnosis>.jpg.
+The copies are still the farmer's photographs: erasing the farmer, or deleting
+the field, removes them here too (erasure.forget_photos)."""
+CONFIRMED_MANIFEST = CONFIRMED_EXPORT_DIR.parent / "confirmed.csv"
 WEATHER_CACHE_DIR = DATA_DIR / "weather"
 DB_URL = os.environ.get("ANNRAKSHAK_DB_URL", f"sqlite:///{DATA_DIR / 'annrakshak.db'}")
 
@@ -444,6 +451,13 @@ PUBLIC_APP_URL = os.environ.get("ANNRAKSHAK_PUBLIC_URL", "http://localhost:5173"
 # Secrets and delivery settings (from .env; see .env.example)
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY")  # PEM; generated into DATA_DIR if unset
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:alerts@annrakshak.in")
+GEOCODER_CONTACT = (os.environ.get("ANNRAKSHAK_GEOCODER_CONTACT")
+                    or VAPID_SUBJECT.removeprefix("mailto:")).strip()
+"""Who a geocoding service should write to about our traffic (app/geo.py).
+
+OpenStreetMap's Nominatim asks every application to say who it is and how to
+reach it, and bans the ones it cannot reach before it bans the ones it can.
+Defaults to the address push services already have for the same reason."""
 SMTP_HOST = os.environ.get("SMTP_HOST")
 SMTP_PORT = int(os.environ.get("SMTP_PORT") or 587)
 SMTP_USER = os.environ.get("SMTP_USER")

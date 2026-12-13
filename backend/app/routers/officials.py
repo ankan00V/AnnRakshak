@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, load_only
 
-from app import auth, config, geo, office, services
+from app import auth, config, geo, office, redecide, services
 from app.limits import caller, limit
 from app.db import get_db
 from app.engine import vision
@@ -26,6 +26,22 @@ from app import clock
 
 router = APIRouter(prefix="/api/officials", tags=["officials"],
                    dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified)])
+
+
+def _first_readings(diags) -> list:
+    """One reading per problem: the first the model made, which is what the
+    farmer was told.
+
+    A photo a farmer attached to an escalation had no model reading at all
+    (model_version "none"), and earlier passes of app.redecide added a reading
+    per problem each time they ran. Counted as they were, both swelled "photo
+    diagnoses", and a re-read that found the model now confident was counted
+    as a farmer "advised directly" although nobody was advised."""
+    first: dict[int, object] = {}
+    for d in sorted(diags, key=lambda d: d.id):
+        if d.model_version != "none":
+            first.setdefault(d.problem_id, d)
+    return list(first.values())
 
 
 @router.get("/summary")
@@ -51,8 +67,9 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
     # Only the columns this summary counts. Diagnosis.topk and Alert.reason /
     # tasks are JSON blobs, and parsing seven hundred of them to count their
     # outcomes was most of the two seconds this endpoint used to take.
-    diags = on_this_side(Diagnosis, load_only(Diagnosis.problem_id, Diagnosis.gate_outcome,
-                                              Diagnosis.gate_reason))
+    diags = _first_readings(on_this_side(Diagnosis, load_only(Diagnosis.id, Diagnosis.problem_id,
+                                                              Diagnosis.gate_outcome, Diagnosis.gate_reason,
+                                                              Diagnosis.model_version)))
     cases = on_this_side(Case)
     confs = on_this_side(Confirmation)
     alerts = db.scalars(select(Alert).join(Farm, Farm.id == Alert.farm_id)
@@ -64,11 +81,14 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
 
     gate_outcomes = Counter(d.gate_outcome for d in diags)
     reasons = Counter(d.gate_reason for d in diags if d.gate_outcome == "escalate")
-    verdicts = Counter(c.verdict for c in confs)
+    # A request for a new photo is an answer to the farmer, not a judgement
+    # of the model: it stays out of the model's field accuracy.
+    judged = [c for c in confs if c.final_label != services.NEW_PHOTO_VERDICT]
+    verdicts = Counter(c.verdict for c in judged)
     n_conf = verdicts["confirmed"] + verdicts["corrected"]
 
     acc: dict[str, Counter] = defaultdict(Counter)
-    for c in confs:
+    for c in judged:
         if c.model_label:
             acc[c.model_label][c.verdict] += 1
 
@@ -419,7 +439,20 @@ def officer_workload(request: Request, db: Session = Depends(get_db)):
         .join(Farm, Farm.id == Problem.farm_id)
         .where(Case.status == "open", Case.assigned_to.is_(None), Farm.is_demo.is_(demo))) or 0
     return {"officers": rows, "unassigned": unplaced,
-            "open_total": sum(r["open_cases"] for r in rows) + unplaced}
+            "open_total": sum(r["open_cases"] for r in rows) + unplaced,
+            "older_reads": _older_reads(db, demo)}
+
+
+def _older_reads(db: Session, demo: bool) -> int | None:
+    """Open cases the model opened whose photo the deployed model has not read.
+
+    After a model ships, these are decisions the current model would not make,
+    and nothing else tells an office they are there. None on the labelled stub:
+    a stub re-reads nothing (app.redecide)."""
+    status = vision.model_status()
+    if status["is_stub"]:
+        return None
+    return len(redecide.stale(db, status["model_version"], demo=demo))
 
 
 @router.post("/cases/route", dependencies=[Depends(auth.require_supervisor)])
@@ -432,6 +465,37 @@ def route_cases(request: Request, db: Session = Depends(get_db)):
                       detail={"assigned": out["assigned"]})
         db.commit()
     return out
+
+
+#: Cases one press re-reads. Each is every photo of it through the model, in
+#: the request: an unbounded pass after a deploy held one request for as long
+#: as the whole backlog took. The rest wait for the next press.
+REREAD_BATCH = 40
+
+
+@router.post("/cases/reread", dependencies=[Depends(auth.require_supervisor)])
+def reread_cases(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """Re-read the real open cases the model opened, with the model now deployed.
+
+    The same pass as `python -m app.redecide --apply`, for the person who
+    answers for the queue rather than whoever holds a shell. It closes
+    nothing and tells no farmer anything: it puts the current reading in
+    front of an officer (app/redecide.py says exactly what it does). It is
+    the whole deployment's queue, not one district's, because the model is
+    the deployment's: the count on the workload panel is the same set.
+
+    "reread" counts only cases the model actually read. A case it could not
+    read (its photo is gone, or the crop has no photo model) is "skipped",
+    and is not offered again until another model ships."""
+    me = auth.current_user(request, db)
+    if me is not None and me.is_demo:
+        raise HTTPException(403, {"code": "demo_read_only"})
+    if vision.model_status()["is_stub"]:
+        raise HTTPException(409, "no trained model is loaded, so there is nothing to re-read with")
+    rows = redecide.redecide(db, kb, apply=True, demo=False, limit=REREAD_BATCH, by=me)
+    read = [r for r in rows if r.action != redecide.SKIPPED]
+    return {"reread": len(read), "skipped": len(rows) - len(read),
+            "actions": dict(Counter(r.action for r in read)), "left": _older_reads(db, False) or 0}
 
 
 @router.post("/risk/run-all", dependencies=[Depends(auth.require_supervisor)])

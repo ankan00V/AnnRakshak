@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import auth, cache, config, geo, llm, services, voice
+from app import auth, bodylimit, cache, config, geo, llm, services, voice
 from app.db import get_db
 from app.limits import limit
 from app.engine import labelcheck, vision
@@ -27,8 +27,7 @@ from app import clock
 log = logging.getLogger("annrakshak.farmer")
 router = APIRouter(prefix="/api", tags=["farmer"], dependencies=[Depends(auth.require())])
 Lang = Literal["en", "hi", "mr", "bn", "ta", "te", "kn", "ml", "gu", "pa"]  # Odia off for now: app/i18n.py
-MAX_UPLOAD_BYTES = 12 * 1024 * 1024
-CHUNK_BYTES = 256 * 1024
+MAX_UPLOAD_BYTES = bodylimit.PHOTO_BYTES
 
 
 def _farm(db: Session, farm_id: int) -> Farm:
@@ -203,7 +202,10 @@ def samples(request: Request, crop: str | None = None, per_class: int = 1,
 
 class FarmIn(BaseModel):
     farmer_name: str = Field(min_length=1, max_length=120)
-    phone: str | None = None
+    # No phone. A field's phone is where its SMS alerts go and how a texted
+    # reply ("3", STOP) finds the field, so it is only ever the number the
+    # account has proved (User.phone) — never one typed here, which could be
+    # anybody's.
     lang: Lang = "en"
     crop: str
     variety: str | None = None
@@ -301,8 +303,8 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
     if user is not None:
         _room_for_another_field(db, user, body.lang)
     farm = Farm(**(body.model_dump() | {"district": place[1]}), user_id=user.id if user else None)
-    if user is not None:  # the account's contact details reach this field's alerts too
-        farm.phone = farm.phone or user.phone
+    if user is not None:  # the account's proved contact details reach this field's alerts too
+        farm.phone = user.phone
         farm.email = user.email
         # Everything an officer sees is split on this flag — the queue, the
         # hotspots, the summary, the indent. A field added from the shared
@@ -742,22 +744,8 @@ class LabelCheckIn(BaseModel):
 
 
 async def _read_capped(upload: UploadFile) -> bytes:
-    """Read an upload, refusing it the moment it goes past the cap.
-
-    `await upload.read()` with no argument returns the whole body, so the
-    server holds whatever was sent before it can decide the file is too big —
-    which makes "too large" an answer you have to buy the memory for. Read it a
-    chunk at a time instead and stop at the first chunk that crosses the line."""
-    chunks, total = [], 0
-    while True:
-        chunk = await upload.read(CHUNK_BYTES)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "image too large (max 12 MB)")
-        chunks.append(chunk)
-    return b"".join(chunks)
+    """The photo's bytes, or a 413 the moment it passes MAX_UPLOAD_BYTES."""
+    return await bodylimit.read_capped(upload, MAX_UPLOAD_BYTES, "image too large (max 12 MB)")
 
 
 def _label_target(db: Session, kb: KB, farm: Farm, problem_id: int | None, target: str | None = None) -> str | None:

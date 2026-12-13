@@ -30,6 +30,7 @@ from app.engine import vision
 from app.headers import SecurityHeaders
 from app.kb import get_kb
 from app import voice
+from app.bodylimit import BodyLimit
 from app import cache, logs, metrics, mosdac, notify, runtime, watch
 from app import krishi as krishi_kb
 from app.routers import auth, darpan, expert, farmer, geo, krishi, live, officials, weather
@@ -111,6 +112,10 @@ app = FastAPI(title="AnnRakshak API", version="0.2.0", lifespan=lifespan,
               docs_url="/docs" if PUBLIC_DOCS else None,
               redoc_url="/redoc" if PUBLIC_DOCS else None,
               openapi_url="/openapi.json" if PUBLIC_DOCS else None)
+
+# Added first, so it sits innermost of the middleware: the CORS headers still
+# go on its 413, and no route has parsed a byte of the body yet (app.bodylimit).
+app.add_middleware(BodyLimit)
 
 # One host serving both the app and this API is the normal deployment (see the
 # Dockerfile) and makes no cross-origin request at all. ANNRAKSHAK_ORIGINS is

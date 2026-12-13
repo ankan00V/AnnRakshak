@@ -180,6 +180,49 @@ def test_a_farmer_signs_up_with_a_mobile_number_and_nothing_else(client, phone, 
         assert (ch.channel, ch.destination) == ("sms", E164)
 
 
+def test_a_number_typed_at_an_email_sign_up_gets_no_sms_until_a_text_to_it_comes_back(client, phone, mail,
+                                                                                        monkeypatch):
+    """The sign-up code went by email (SMS off that day), so nobody has shown
+    they hold the number. Nothing is texted to it and no field is tied to it
+    until a code texted there is typed back."""
+    monkeypatch.setattr(config, "SMS_BACKEND", "off")
+    sent, _ = signup(client, phone, email="sunita@example.in")
+    assert sent["channel"] == "email"
+    code = re.search(r"\b(\d{6})\b", mail[-1]["subject"]).group(1)
+    me = finish_signup(client, sent["challenge_id"], code, email="sunita@example.in").json()
+    assert me["phone"] is None and me["pending_phone"] == E164
+    assert client.post("/api/auth/me/phone", json={"lang": "en"}).status_code == 409   # SMS is off: say so
+
+    monkeypatch.setattr(config, "SMS_BACKEND", "outbox")   # SMS arrives
+    r = client.post("/api/auth/me/phone", json={"lang": "en"})
+    assert r.status_code == 200 and phone.sent[-1]["to"] == E164
+    wrong = client.post("/api/auth/me/phone/verify", json={"challenge_id": r.json()["challenge_id"],
+                                                           "code": "000000"})
+    assert wrong.status_code >= 400
+    ok = client.post("/api/auth/me/phone/verify", json={"challenge_id": r.json()["challenge_id"],
+                                                        "code": phone.code()})
+    assert ok.status_code == 200 and ok.json()["phone"] == E164 and ok.json()["pending_phone"] is None
+    with SessionLocal() as s:   # and now the field's alerts and texted replies are tied to it
+        assert s.scalar(select(Farm).where(Farm.user_id == me["id"])).phone == E164
+
+
+def test_a_number_proved_by_sms_wins_over_one_only_typed(client, phone, mail, monkeypatch):
+    """Someone typed Sunita's number at an email sign-up. Sunita, signing up
+    with a text to that number, gets it; the other account's claim goes."""
+    monkeypatch.setattr(config, "SMS_BACKEND", "off")
+    sent, _ = signup(client, phone, email="impostor@example.com")
+    code = re.search(r"\b(\d{6})\b", mail[-1]["subject"]).group(1)
+    assert finish_signup(client, sent["challenge_id"], code, email="impostor@example.com").status_code == 201
+    client.post("/api/auth/logout")
+
+    monkeypatch.setattr(config, "SMS_BACKEND", "outbox")
+    sent, code = signup(client, phone)
+    assert sent["channel"] == "sms"
+    assert finish_signup(client, sent["challenge_id"], code).json()["phone"] == E164
+    with SessionLocal() as s:
+        assert s.scalar(select(func.count(User.id)).where(User.pending_phone == E164)) == 0
+
+
 def test_the_code_sms_is_the_code_and_its_expiry_in_the_farmers_language(client, phone):
     signup(client, phone, lang="mr")
     text = phone.sent[-1]["text"]

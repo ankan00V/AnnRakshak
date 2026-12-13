@@ -70,7 +70,8 @@ ADDED_COLUMNS = {
               "advisory_id": "INTEGER REFERENCES officer_advisory(id)"},
     "case": {"assigned_to": "INTEGER REFERENCES app_user(id)", "assigned_at": "DATETIME",
              "snoozed_until": "DATETIME", "response_due_at": "DATETIME",
-             "handovers": "INTEGER DEFAULT 0", "passed_over": "JSON"},
+             "handovers": "INTEGER DEFAULT 0", "passed_over": "JSON",
+             "model_note": "JSON"},
     "problem": {"season_no": "INTEGER DEFAULT 1", "client_ref": "VARCHAR(64)"},
     "followup": {"reminded_at": "DATETIME"},
     "trap_reading": {"season_no": "INTEGER DEFAULT 1"},
@@ -80,7 +81,8 @@ ADDED_COLUMNS = {
     "season": {"season_no": "INTEGER DEFAULT 1"},
     # sms_pref has no default on purpose: null is "never asked", and what that
     # means depends on whether the farmer gave an email (notify.sms_pref_for).
-    "app_user": {"email_pref": "VARCHAR(10)", "sms_pref": "VARCHAR(10)", "pending_email": "VARCHAR(200)"},
+    "app_user": {"email_pref": "VARCHAR(10)", "sms_pref": "VARCHAR(10)", "pending_email": "VARCHAR(200)",
+                 "pending_phone": "VARCHAR(16)"},
     "farmer_profile": {"state": "VARCHAR(60)"},
     "expert_profile": {"supervisor": "BOOLEAN DEFAULT FALSE",
                        "department": "VARCHAR(30)", "office_address": "VARCHAR(240)",
@@ -265,6 +267,31 @@ def _migrate(conn: Connection) -> None:
     _add_indexes(conn)
     _backfill_expert_ranks(conn)
     _dedupe_open_followups(conn)
+    _recount_label_prior(conn)
+    _forget_unproved_contacts(conn)
+
+
+def _forget_unproved_contacts(bind) -> None:
+    """Take off every field the addresses nobody proved.
+
+    A field's email could be typed freely (PUT /farms/{id}/contact) and a
+    field's phone given in POST /farms, and both were then used: warnings
+    and summaries were mailed, SMS alerts sent, and texted replies read
+    against the number. Now a field only ever carries its owner's proved
+    email and phone. This clears what the old behaviour left behind — a
+    field whose address is not its owner's — so nothing more goes to it.
+    A field with no owner has nobody who proved anything.
+
+    Safe to repeat: once every field matches its owner, it matches nothing.
+    """
+    from sqlalchemy import text  # noqa: PLC0415
+
+    owner = "SELECT {col} FROM app_user u WHERE u.id = farm.user_id"
+    with _transaction(bind) as conn:
+        for col in ("email", "phone"):
+            conn.execute(text(
+                f"UPDATE farm SET {col} = NULL WHERE {col} IS NOT NULL AND NOT is_demo AND ("
+                f"  user_id IS NULL OR {col} <> COALESCE(({owner.format(col='u.' + col)}), ''))"))
 
 
 # Designation ids that were in use before the sign-up form fixed the vocabulary.
@@ -302,6 +329,39 @@ def _dedupe_open_followups(bind) -> None:
             "  SELECT MIN(id) FROM followup WHERE response IS NULL GROUP BY problem_id"
             ")"
         ))
+
+
+def _recount_label_prior(bind) -> None:
+    """Count the district prior again from the verdicts on real fields.
+
+    resolve_case used to teach the prior from every verdict, including the
+    ones judges and visitors gave on the shared demo farms. Those farms sit in
+    real districts and the prior is keyed by district, so a walkthrough in
+    Bhandara moved what every real farmer there was diagnosed with. The
+    counts are only ever a tally of Confirmation rows, so they can be put back
+    exactly: each row becomes the number of real verdicts that agree with its
+    label, and the number that corrected the model away from it. A request
+    for a new photo corrects nothing: it says the photo could not be read
+    (services.NEW_PHOTO_VERDICT).
+
+    Updates and deletes only, never inserts, so two workers booting together
+    reach the same table instead of colliding on its key. A verdict whose field
+    the farmer has since deleted no longer counts, which is what deleting it
+    asked for. Safe to repeat: on a clean table it changes nothing.
+    """
+    from sqlalchemy import text  # noqa: PLC0415
+
+    real = ("FROM confirmation c JOIN problem p ON p.id = c.problem_id "
+            "JOIN farm f ON f.id = p.farm_id "
+            "WHERE NOT f.is_demo AND f.district = label_prior.district "
+            "AND f.crop = label_prior.crop")
+    with _transaction(bind) as conn:
+        conn.execute(text(
+            f"UPDATE label_prior SET "
+            f"confirmed = (SELECT COUNT(*) {real} AND c.final_label = label_prior.target), "
+            f"corrected = (SELECT COUNT(*) {real} AND c.model_label = label_prior.target "
+            f"             AND c.final_label <> c.model_label AND c.final_label <> 'new_photo')"))
+        conn.execute(text("DELETE FROM label_prior WHERE confirmed = 0 AND corrected = 0"))
 
 
 def _backfill_expert_ranks(bind) -> None:

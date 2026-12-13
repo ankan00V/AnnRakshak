@@ -48,7 +48,7 @@ from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
 from app.limits import caller, client_ip, limit
-from app.models import ExpertProfile, Farm, FarmerProfile, User
+from app.models import ExpertProfile, Farm, FarmerProfile, PushSubscription, User
 from app import clock
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -143,6 +143,18 @@ MESSAGES = {
     "other_code": {"en": "This code was for a different kind of account. Ask for a new code.",
                    "hi": "यह कोड किसी दूसरे प्रकार के खाते के लिए था। नया कोड माँगें।",
                    "mr": "हा कोड दुसऱ्या प्रकारच्या खात्यासाठी होता. नवीन कोड मागा."},
+    "phone_shared": {"en": "More than one account gave this mobile number. Log in with your email instead.",
+                     "hi": "यह मोबाइल नंबर एक से ज़्यादा खातों में दिया गया है। इसकी जगह अपने ईमेल से लॉग इन करें।",
+                     "mr": "हा मोबाइल नंबर एकापेक्षा जास्त खात्यांत दिलेला आहे. त्याऐवजी तुमच्या ईमेलने लॉग इन करा."},
+    "no_phone_to_prove": {"en": "There is no mobile number waiting to be confirmed on this account.",
+                          "hi": "इस खाते में पुष्टि के लिए कोई मोबाइल नंबर बाकी नहीं है।",
+                          "mr": "या खात्यात पडताळणीसाठी कोणताही मोबाइल नंबर बाकी नाही."},
+    "sms_off": {"en": "This server cannot send SMS yet, so the number cannot be confirmed now.",
+                "hi": "यह सर्वर अभी SMS नहीं भेज सकता, इसलिए नंबर की पुष्टि अभी नहीं हो सकती।",
+                "mr": "हा सर्व्हर अजून SMS पाठवू शकत नाही, त्यामुळे नंबरची पडताळणी आत्ता होऊ शकत नाही."},
+    "phone_code_other": {"en": "This code was for a different mobile number. Ask for a new code.",
+                         "hi": "यह कोड किसी दूसरे मोबाइल नंबर के लिए था। नया कोड माँगें।",
+                         "mr": "हा कोड दुसऱ्या मोबाइल नंबरसाठी होता. नवीन कोड मागा."},
     "email_code_other": {"en": "This code was for a different email address. Ask for a new code.",
                          "hi": "यह कोड किसी दूसरे ईमेल पते के लिए था। नया कोड माँगें।",
                          "mr": "हा कोड दुसऱ्या ईमेल पत्त्यासाठी होता. नवीन कोड मागा."},
@@ -244,14 +256,33 @@ def _by(db: Session, col, value: str) -> User | None:
 
 
 def _lookup(db: Session, identifier: str, lang: str) -> User | None:
-    """A login identifier: a mobile number or an email."""
+    """A login identifier: a mobile number or an email.
+
+    A number someone has proved is theirs is found first. Failing that, a
+    number still waiting for proof (User.pending_phone) finds the one account
+    that typed it; the code then goes to that account's email, which is what
+    that account was proved by. Unproved numbers are not unique, so when more
+    than one account typed the same one the number says nothing about who is
+    asking, and the farmer is sent to their email instead."""
     if "@" in identifier:
         return _by(db, User.email, _email(identifier, lang))
-    return _by(db, User.phone, _phone(identifier, lang))
+    phone = _phone(identifier, lang)
+    user = _by(db, User.phone, phone)
+    if user is not None:
+        return user
+    waiting = list(db.scalars(select(User).where(User.pending_phone == phone).limit(2)).all())
+    if len(waiting) > 1:
+        raise HTTPException(409, _say("phone_shared", lang))
+    return waiting[0] if waiting else None
 
 
 def _taken(db: Session, email: str | None, phone: str) -> str | None:
-    """Which identifier is already on an account, if either is."""
+    """Which identifier is already on an account, if either is.
+
+    Only a proved number counts. One typed at an email sign-up proves nothing
+    about who holds it, and letting it count let anyone register a stranger's
+    number and lock that person out of signing up with it — and made /check a
+    way to ask whether a number uses AnnRakshak."""
     if email and _by(db, User.email, email):
         return "email"
     if _by(db, User.phone, phone):
@@ -545,7 +576,7 @@ def _designation_name(designation: str | None) -> str | None:
 
 def _me(db: Session, user: User) -> dict:
     out = {"id": user.id, "role": user.role, "name": user.name, "phone": user.phone, "email": user.email,
-           "pending_email": user.pending_email,
+           "pending_email": user.pending_email, "pending_phone": user.pending_phone,
            "lang": user.lang, "is_demo": user.is_demo, "email_pref": user.email_pref or "warnings",
            "created_at": user.created_at.isoformat() if user.created_at else None}
     if user.role == "farmer":
@@ -614,17 +645,25 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
         # The code proved the phone, not the email typed beside it. That one
         # waits, unused, until a code sent there comes back (/me/email).
         email, pending = None, given_email
+        proved, pending_phone = phone, None
     else:
+        # The code proved the email. The number typed beside it waits in the
+        # same way, until a text sent to it comes back (/me/phone): until then
+        # no SMS goes to it and no field's alerts are tied to it.
         email, pending = ch.destination, None
+        proved, pending_phone = None, phone
     _unused(db, email, phone, body.lang)
     name, village, taluka = body.name.strip(), body.village.strip(), (body.taluka or "").strip() or None
-    user = User(role="farmer", name=name, phone=phone, email=email, pending_email=pending, lang=body.lang)
+    user = User(role="farmer", name=name, phone=proved, pending_phone=pending_phone, email=email,
+                pending_email=pending, lang=body.lang)
     db.add(user)
     db.flush()
+    if proved:
+        _release_claims(db, user, proved)
     db.add(FarmerProfile(user_id=user.id, state=state, district=district, taluka=taluka, village=village,
                          total_land_acres=body.total_land_acres, consent_at=auth.now()))
     for f in body.farms:  # one row per plot: each has its own crop stage, risks and advice
-        db.add(Farm(user_id=user.id, farmer_name=name, phone=phone, email=email, lang=body.lang,
+        db.add(Farm(user_id=user.id, farmer_name=name, phone=proved, email=email, lang=body.lang,
                     crop=f.crop, variety=(f.variety or "").strip() or None, sowing_date=f.sowing_date,
                     date_basis=f.date_basis,
                     state=state, district=district, taluka=taluka, village=village, lat=lat, lon=lon,
@@ -654,7 +693,9 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
     if ch.channel != "email":  # an officer's account is their checked work email; codes never go by SMS
         raise HTTPException(400, _say("other_code", lang))
     _unused(db, ch.destination, phone, lang)
-    user = User(role="expert", name=body.name.strip(), email=ch.destination, phone=phone,
+    # The code went to the work email, so the number is only what was typed:
+    # it waits like a farmer's does, and blocks nobody.
+    user = User(role="expert", name=body.name.strip(), email=ch.destination, pending_phone=phone,
                 lang=body.lang if body.lang in LANGS else "en")
     db.add(user)
     db.flush()
@@ -1014,6 +1055,68 @@ def verify_email(body: EmailCodeIn, request: Request, db: Session = Depends(get_
     return _me(db, user)
 
 
+def _release_claims(db: Session, owner: User, phone: str) -> None:
+    """A number someone has now proved stops waiting on anyone else's account.
+
+    Those were claims nobody could back, and left there they would keep
+    asking the real holder to sign in with an email they do not have."""
+    for other in db.scalars(select(User).where(User.pending_phone == phone, User.id != owner.id)).all():
+        other.pending_phone = None
+
+
+class PhoneIn(BaseModel):
+    lang: str = "en"
+
+
+@router.post("/me/phone")
+def prove_phone(body: PhoneIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Text a code to the number waiting on this account.
+
+    A farmer whose sign-up code went by email typed a number nobody has
+    checked. Once this server can send SMS, this is how that number becomes
+    theirs — the one their field's alerts go to and their SMS replies are
+    read from."""
+    user = auth.current_user(request, db)
+    if user is None:
+        raise HTTPException(401, "not signed in")
+    lang = body.lang if body.lang in LANGS else "en"
+    if not user.pending_phone:
+        raise HTTPException(409, _say("no_phone_to_prove", lang))
+    if not sms.enabled("otp"):
+        raise HTTPException(409, _say("sms_off", lang))
+    if _by(db, User.phone, user.pending_phone) is not None:
+        raise HTTPException(409, {"message": _say("phone_taken", lang), "field": "phone"})
+    limit(f"phone-add:user:{user.id}", 5, 3600)
+    ch = _send_code(db, channel="sms", dest=user.pending_phone, purpose="phone", role=user.role, lang=lang,
+                    request=request, response=response)
+    if ch is None:
+        raise HTTPException(502, _say("sms_failed", lang))
+    return {"challenge_id": ch.public_id, "channel": "sms", "sent_to": auth.mask("sms", ch.destination),
+            "expires_in": auth.expires_in(ch), "resend_in": auth.resend_in(ch),
+            "digits": config.OTP_DIGITS}
+
+
+@router.post("/me/phone/verify")
+def verify_phone(body: EmailCodeIn, request: Request, db: Session = Depends(get_db)):
+    """The text came back: the number is proved, and becomes the account's —
+    for signing in by SMS, and on the fields that had none, for their alerts."""
+    user = auth.current_user(request, db)
+    if user is None:
+        raise HTTPException(401, "not signed in")
+    lang = body.lang if body.lang in LANGS else "en"
+    ch = auth.check_otp(db, body.challenge_id, body.code, purpose="phone", lang=lang)
+    if ch.destination != user.pending_phone:
+        raise HTTPException(400, _say("phone_code_other", lang))
+    if _by(db, User.phone, ch.destination) is not None:   # proved by someone else meanwhile
+        raise HTTPException(409, {"message": _say("phone_taken", lang), "field": "phone"})
+    user.phone, user.pending_phone = ch.destination, None
+    _release_claims(db, user, user.phone)
+    for farm in db.scalars(select(Farm).where(Farm.user_id == user.id, Farm.phone.is_(None))).all():
+        farm.phone = user.phone
+    db.commit()
+    return _me(db, user)
+
+
 @router.get("/me/data")
 def my_data(request: Request, db: Session = Depends(get_db)):
     """Everything this account holds, as a document the farmer can keep.
@@ -1028,11 +1131,18 @@ def my_data(request: Request, db: Session = Depends(get_db)):
     me = auth.signed_in(request, db)
     if me is None:
         raise HTTPException(401, "sign in first")
+    # A few copies a minute is more than anyone reading them needs; laying out
+    # a long record with every photograph is real work, and repeated it holds
+    # a worker that other farmers are waiting on.
+    limit(f"my-data:user:{me.id}", 3, 60)
     data = erasure.export_account(db, me)
     name = f"annrakshak-{me.id}-{clock.today().isoformat()}.pdf"
     return Response(content=report.render(data, me.lang),
                     media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                    # Everything about one person: no shared cache, and no
+                    # copy left in the browser's, may keep it.
+                    headers={"Content-Disposition": f'attachment; filename="{name}"',
+                             "Cache-Control": "no-store", "Pragma": "no-cache"})
 
 
 class EraseIn(BaseModel):
@@ -1067,8 +1177,28 @@ def erase_me(body: EraseIn, request: Request, response: Response, db: Session = 
     return {"erased": True, **removed}
 
 
+class LogoutIn(BaseModel):
+    # This browser's push address, if it has one. Sent by the phone that is
+    # logging out, so the farm's alerts stop reaching it.
+    push_endpoint: str | None = Field(default=None, max_length=2000)
+
+
 @router.post("/logout")
-def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+def logout(request: Request, response: Response, body: LogoutIn | None = None,
+           db: Session = Depends(get_db)):
+    """End this session, and the notifications this phone was getting for it.
+
+    A push subscription is the browser's, not the session's: before this, the
+    farmer who logged out of a shared phone went on having their verdicts and
+    pest alerts — the disease by name — shown on its lock screen to whoever
+    held it next. Only a subscription on a farm this account can open is
+    dropped: the address alone proves nothing about whose it is."""
+    me = auth.current_user(request, db)   # logging out never needs a session
+    if me is not None and body is not None and body.push_endpoint:
+        sub = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.push_endpoint))
+        farm = db.get(Farm, sub.farm_id) if sub is not None else None
+        if farm is not None and auth.can_open_farm(me, farm, db):
+            db.delete(sub)
     auth.end_session(db, request.cookies.get(auth.COOKIE), response)
     db.commit()
     return {"signed_out": True}

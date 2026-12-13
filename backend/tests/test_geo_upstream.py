@@ -19,6 +19,10 @@ from app.main import app
 def _fresh_cache(monkeypatch):
     monkeypatch.setattr(cache, "_mem", {})
     monkeypatch.setattr(cache, "_counts", {})
+    # Nominatim's one turn a second is test_geo_terms' subject; here every
+    # lookup gets its turn, so what is counted is what this file is about.
+    monkeypatch.setattr(cache, "_slots", {})
+    monkeypatch.setattr(geo, "NOMINATIM_EVERY_S", 0.0)
 
 
 @pytest.fixture()
@@ -30,8 +34,7 @@ def asked(monkeypatch):
         calls.append((lat, lon))
         return None
 
-    monkeypatch.setattr(geo, "_big_data_cloud", nobody)
-    monkeypatch.setattr(geo, "_nominatim", lambda c, lat, lon: None)
+    monkeypatch.setattr(geo, "_nominatim", nobody)
     return calls
 
 
@@ -45,7 +48,7 @@ def test_a_point_outside_india_is_refused_before_anyone_is_asked(asked):
 
 
 def test_a_field_in_india_is_still_looked_up(asked, monkeypatch):
-    monkeypatch.setattr(geo, "_big_data_cloud",
+    monkeypatch.setattr(geo, "_nominatim",
                         lambda c, lat, lon: {"state": "Maharashtra", "district": "Bhandara", "village": "Sakoli"})
     with TestClient(app) as c:
         r = c.get("/api/geo/reverse", params={"lat": 21.17, "lon": 79.65})

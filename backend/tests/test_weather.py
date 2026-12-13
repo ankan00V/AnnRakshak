@@ -17,7 +17,7 @@ from app.engine import agromet, agroweather
 from app.engine.weather import Day, Window
 from app.kb import get_kb
 from app.main import app
-from app.models import EmailLog, Farm, Notice, Problem, PushSubscription
+from app.models import EmailLog, Farm, Notice, Problem, PushSubscription, User
 
 kb = get_kb()
 AM = kb.agromet
@@ -239,8 +239,13 @@ def world(monkeypatch):
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:
         with SessionLocal() as db:
+            # Sunita proved her address on her account; a field's mail can go
+            # to that address and no other.
+            owner = User(role="farmer", name="Sunita", email="sunita@example.in", lang="mr")
+            db.add(owner)
+            db.flush()
             db.add(Farm(farmer_name="Sunita", crop="rice", sowing_date=NOW.date() - timedelta(days=80),
-                        district="Bhandara", lat=21.17, lon=79.65, area_acres=2, lang="mr"))
+                        district="Bhandara", lat=21.17, lon=79.65, area_acres=2, lang="mr", user_id=owner.id))
             db.commit()
         yield c, sent
 
@@ -355,6 +360,31 @@ def test_warning_email_right_away_and_one_summary_a_day(world):
     assert "cid:emblem@annrakshak" in html_part.get_content()
     assert any(p.get_content_type() == "image/png" for p in digest.walk())
     assert len(body.split()) < 160
+
+
+def test_a_fields_mail_goes_only_to_the_address_the_account_proved(world):
+    """Typed freely, a field's email was the one address nobody had to prove:
+    a typo or a stranger's address got the farmer's crop and village mailed to
+    it, on the app's name."""
+    c, _ = world
+    r = c.put("/api/farms/1/contact", json={"email": "stranger@example.com", "email_pref": "all"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "email_unproved"
+    assert c.get("/api/farms/1/contact").json()["email"] is None
+    # The proved one, however it is capitalised, is taken as the account has it.
+    ok = c.put("/api/farms/1/contact", json={"email": "Sunita@Example.in", "email_pref": "all"})
+    assert ok.status_code == 200 and ok.json()["email"] == "sunita@example.in"
+    assert ok.json()["account_email"] == "sunita@example.in"
+    # And no address at all is always allowed: that is turning mail off.
+    assert c.put("/api/farms/1/contact", json={"email": None}).json()["email"] is None
+
+
+def test_a_field_whose_owner_proved_no_address_takes_none(world):
+    c, _ = world
+    with SessionLocal() as db:
+        db.get(User, 1).email = None
+        db.commit()
+    r = c.put("/api/farms/1/contact", json={"email": "sunita@example.in"})
+    assert r.status_code == 409 and c.get("/api/farms/1/contact").json()["account_email"] is None
 
 
 def test_unsubscribe_link_asks_and_the_button_turns_emails_off(world):

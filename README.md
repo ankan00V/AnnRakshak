@@ -196,17 +196,39 @@ it finds.
 Consent at sign-up is half a bargain. The account menu holds the other half:
 
 - **Download everything we hold** — a PDF report in the farmer's own language,
-  carrying the app's stamp: the account, the profile, every field, every
-  problem, every photograph, every alert and every email we sent. It is a
-  document rather than a data dump because the person who asked is the person
-  who has to be able to read it, and a farmer handed a `.json` file has been
-  answered without being told. Devanagari and the other six Indic scripts are
-  shaped with HarfBuzz and drawn from fonts that ship with the app, since a
-  container has none and the farmer's own language rendering as broken pieces
-  would be worse than English (`app/report.py`).
+  carrying the app's stamp: the account, the profile, every field and past
+  season with the farmer's own notes, every problem, every photograph (as a
+  picture, with what the app told them), their answers and field notes, the
+  advice they were given, what an expert said about their field, follow-ups,
+  live walks with where they stood, trap and sensor readings, every alert,
+  weather warning, email and SMS both ways, the phones that get their warnings
+  and every sign-in. `erasure.EXPORTED` maps each table to its section, and a
+  test fails on any table that points at a person and is in nobody's copy.
+  It is a document rather than a data dump because the person who asked is the
+  person who has to be able to read it: diseases, crops, statuses and dates are
+  words in their language, not codes. Devanagari and the other seven Indic
+  scripts are shaped with HarfBuzz and drawn from fonts that ship with the app,
+  since a container has none and the farmer's own language rendering as broken
+  pieces would be worse than English (`app/report.py`).
 - **Delete my account** — the person is erased. Name, phone, email, village,
   the fields' coordinates, the sessions, the push subscriptions, the record of
-  our emails, and every photograph, as files on disk and not only rows.
+  our emails and texts, their season history and notes, what an expert wrote
+  about their field, and every photograph, as files on disk and not only rows —
+  the copies taken for model training too. Deleting a single field removes its
+  photographs the same way.
+
+**Who else sees anything, and what.** Some answers need an outside service,
+and the sign-up screen names each before the consent box is ticked (the same
+list is under "What we keep" in the account menu). Each gets only what its
+answer needs. Finding a village from the phone's location is the one that
+touches the farmer's doorstep, so the point leaves the phone rounded to three
+decimals (about 110 m), and only when the farmer presses "Use my location",
+under a line saying who is asked. BigDataCloud's free geocoder is a client-side
+service, so the farmer's browser calls it; when it gives nothing the server asks
+OpenStreetMap's Nominatim, at no more than one request a second for the whole
+deployment (shared through Redis), with a User-Agent that says how to reach us
+(`ANNRAKSHAK_GEOCODER_CONTACT`), and the screen credits OpenStreetMap whenever
+its data named the place (`app/geo.py`, `frontend/landing/src/lib/geocode.ts`).
 
 What survives erasure is the disease, with nobody in it: a confirmed case of
 bacterial blight in Bhandara in September is a fact about a district, not about
@@ -294,10 +316,25 @@ things have to be shared with them:
   other.
 
 **When a new model ships.** Open cases carry the verdict of whatever model was
-live when the photo arrived. `python -m app.redecide` re-reads them through the
-deployed one — a photo that is not a crop withdraws its case, one still needing
-an expert keeps its place with a current reason, and a model that is now
-confident changes nothing by itself. Dry run unless asked otherwise.
+live when the photo arrived. Re-read them through the deployed one, once per
+model, right after the new `ml/artifacts/` is in place and the API restarted:
+a supervisor's workload panel says how many are waiting and re-reads them in
+one press, or from the container
+`docker compose exec api python -m app.redecide` (a dry run) and then
+`... --apply` (`--demo yes` for the demo office). Only cases a model opened
+are re-read; one a person opened (the farmer asking for an expert, a crop
+that got worse, an alert check that found the pest, a live walk) is left
+exactly as it is. Every photograph of a problem is read, not only the newest.
+Nothing is closed and no farmer is told anything: photos none of which is a
+crop say so to the officer, a case with any photo still needing an expert keeps
+its place with a current reason, photos the model reads as different problems
+say that, and a case whose every crop photo the model is now sure of, and sure
+of the same thing, goes to the top of the queue with that answer already
+chosen, for a one-press confirm. The farmer's own screens keep saying why
+the case went to an expert in the words they were first shown. A case whose
+photo is gone, or whose crop has no photo model, is left as it was decided and
+marked as looked at, so the count comes down. One press reads up to 40 cases
+and says how many are left.
 
 **Upgrading a database from before India's clock.** Every time the app keeps
 is now India's (`app/clock.py`). A server that ran in UTC, as the container

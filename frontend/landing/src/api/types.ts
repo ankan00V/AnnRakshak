@@ -400,6 +400,9 @@ export interface Workload {
   officers: OfficerLoad[]
   unassigned: number
   open_total: number
+  /** Open cases the model opened that the deployed model has not read yet;
+   *  null on the labelled stub, which re-reads nothing. */
+  older_reads?: number | null
 }
 
 /** This field's greenness from clear Sentinel-2 / Landsat 8 scenes. */
@@ -576,13 +579,34 @@ export interface CaseListItem extends CaseBrief {
   is_stub: boolean | null
 }
 
+export interface LiveReading {
+  outcome: 'advise' | 'clarify' | 'escalate' | 'retake'
+  reason: string
+  target: string | null
+  /** The target's name in the officer's language, when it is a known target. */
+  name: string | null
+  confidence: number
+  model_version: string
+  from_model: string
+  /** How many of the problem's photographs it read. Its answer stands for
+   *  them all: one still needing a person keeps the case with a person. */
+  photos?: number
+  at: string
+}
+
 export interface CaseBundle {
   case: CaseBrief & { created_at: string | null }
   farm: Farm
   problem: { id: number; severity: string; status: string }
   photos: string[]
   heatmaps: (Heatmap | null)[]
-  model: { version: string | null; is_stub: boolean | null; gate_reason: string; hypotheses: TargetView[] }
+  model: {
+    version: string | null; is_stub: boolean | null; gate_reason: string; hypotheses: TargetView[]
+    /** How the model now deployed reads the photo, when the queue was re-read
+     *  after a model shipped. A suggestion for the officer; the farmer has not
+     *  been told anything about it. */
+    live_reading?: LiveReading | null
+  }
   doubt_doctor: { question: string; answer: string; cue_id: string }[]
   /** What the farmer wrote when they escalated this, in their own words. */
   farmer_report: { question: string; answer: string }[]
@@ -1011,6 +1035,8 @@ export type EmailPref = 'warnings' | 'all' | 'digest' | 'off'
 export interface Contact {
   email: string | null
   email_pref: EmailPref
+  /** The address the account proved: the only one this field's mail may go to. */
+  account_email: string | null
   phones: number
   email_delivery: 'live' | 'outbox'
 }
@@ -1050,6 +1076,9 @@ export interface Me {
   /** An address typed at an SMS sign-up and not yet confirmed: nothing is
    *  sent to it until a code sent there comes back. */
   pending_email?: string | null
+  /** A number typed at a sign-up whose code went by email, not yet proved by a
+   *  text: no SMS goes to it, and it blocks nobody else's sign-up. */
+  pending_phone?: string | null
   /** Farmers only: alerts by SMS, and whether this server can send any. */
   sms_pref?: 'warnings' | 'off'
   sms_available?: boolean
@@ -1142,6 +1171,15 @@ export interface KrishiAnswer {
 export interface StatePlaces {
   name: string
   districts: { name: string; local: string | null }[]
+}
+
+/** The place at a point. `source` says whose answer it is: OpenStreetMap's
+ *  data must be credited wherever it is shown. */
+export interface PlaceAt {
+  state: string | null
+  district: string | null
+  village: string | null
+  source: 'bigdatacloud' | 'osm' | null
 }
 
 export interface PlaceHit {

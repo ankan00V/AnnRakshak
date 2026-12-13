@@ -239,8 +239,9 @@ function Shell() {
           deleteAccount: t('deleteAccount'), deleteWhat: t('deleteWhat'),
           typeToConfirm: t('deleteTypeToConfirm'), confirmWord: t('deleteConfirmWord'),
           forever: t('deleteForever'), cancel: t('deleteCancel'), done: t('deleteDone'),
+          offline: t('offline'), failed: t('notSaved'),
           what: t('privacyWhat'), phone: t('privacyPhone'), cookie: t('privacyCookie'),
-          noAds: t('privacyNoAds'), server: t('privacyServer'),
+          noAds: t('privacyNoAds'), server: t('privacyServer'), others: t('privacyOthers'),
         }}
         extra={farm ? { label: t('tourMenu'), onClick: startTour } : undefined} />
     </div>

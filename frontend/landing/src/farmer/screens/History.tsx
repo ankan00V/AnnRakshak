@@ -87,6 +87,16 @@ export function ProblemDetail() {
           {d.expert && (
             <section className={`${PANEL} p-5`}>
               <PanelHead icon={UserCheck} title={t('expertVerdict')} sub={d.expert.expert_name} />
+              {/* The expert could not read the photo: how to take a better one, and the camera, right here. */}
+              {d.expert.final_label === 'new_photo' && (
+                <div className="mt-4 space-y-3">
+                  <p className="rounded-[20px] bg-[#f5f7f1] p-4 text-[15px] leading-relaxed text-soil-dark/85">{t('retakeTips')}</p>
+                  <Link to="/app/scan"
+                    className="flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-[#2f6a39] px-5 text-[16px] font-semibold text-white hover:bg-[#2a5f33]">
+                    <Camera className="h-5 w-5" aria-hidden /> {t('scanRetake')}
+                  </Link>
+                </div>
+              )}
               {d.expert.notes && <p className="mt-4 rounded-[20px] bg-[#f1f6ec] p-4 text-[15px] leading-relaxed">{d.expert.notes}</p>}
               {d.expert.referred_to_lab && (
                 <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-3 py-1 text-[14px] font-medium text-sky-800">

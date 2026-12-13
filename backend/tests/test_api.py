@@ -15,7 +15,7 @@ from app.db import Base, SessionLocal, engine
 from app.engine import phenology
 from app.engine.weather import Day, Window
 from app.main import app
-from app.models import Alert, Case, Farm, OfficerAction, Problem, Season, User
+from app.models import Alert, Case, Diagnosis, Farm, OfficerAction, Problem, Season, User
 
 
 def _leaf_jpeg() -> bytes:
@@ -450,6 +450,57 @@ def test_a_sentinel_verdict_teaches_the_prior_nothing(client):
         assert all(r.confirmed == 0 for r in rows)  # only the model's own guess was marked wrong
 
 
+def test_an_officer_can_ask_the_farmer_for_a_new_photo(client, monkeypatch):
+    """How a case the re-read marks "not a crop photo" is closed: by a person,
+    who asks the farmer for another photo in their own language. Closing it
+    without a word made the farmer's request vanish from their screens."""
+    from app import notify
+    from app.models import LabelPrior
+    told = []
+    real = notify.verdict_reached
+    monkeypatch.setattr(notify, "verdict_reached",
+                        lambda *a, **k: told.append(k.get("new_photo")) or real(*a, **k))
+    _officers(2)
+    case_id = diagnose(client, 1, "unsure")["case"]["id"]
+    out = client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "corrected", "final_label": "new_photo", "expert_name": "Dr. Kale"}).json()
+
+    assert out["final_label"] == "new_photo" and out["spread_alerts"] == 0 and out["followup"] is None
+    assert told == [True]
+    with SessionLocal() as db:
+        # Nobody could tell from that photo: the model is neither right nor wrong.
+        assert db.scalars(select(LabelPrior)).all() == []
+        # Nor does the prior learn it when it is counted again at boot.
+        db.add(LabelPrior(district="Bhandara", crop="rice", target=out["model_label"], confirmed=0, corrected=5))
+        db.commit()
+    from app.db import init_db
+    init_db()
+    with SessionLocal() as db:
+        assert db.scalars(select(LabelPrior)).all() == []
+    summary = client.get("/api/officials/summary").json()["totals"]
+    assert (summary["confirmed"], summary["corrected"], summary["field_accuracy"]) == (0, 0, None)
+    rows = [p for p in client.get("/api/farms/1/home?lang=hi").json()["problems"] if p["target"] is None]
+    assert rows and rows[0]["name"] == "कृपया दूसरी फ़ोटो लें"
+
+
+def test_the_farmer_is_asked_for_a_new_photo_in_their_language(client, monkeypatch):
+    from app import notify
+    from app.kb import get_kb
+    from app.models import Farm
+    sent = []
+    monkeypatch.setattr(notify, "push", lambda db, farm_id, payload: sent.append(payload) or {})
+    monkeypatch.setattr(notify, "text_farm", lambda db, farm, **k: sent.append(k) or None)
+    with SessionLocal() as db:
+        farm = db.get(Farm, 1)
+        farm.lang = "mr"
+        db.commit()
+        notify.verdict_reached(db, get_kb(), farm, 1, None, new_photo=True)
+    said = str(sent)
+    assert "पानाचा जवळून फोटो" in said                  # asked for a close photo, in Marathi
+    assert "काही आढळले नाही" not in said                 # not told nothing was found
+    assert "verdict:1:new_photo" in said
+
+
 def test_the_queue_narrows_the_way_an_officer_narrows_it(client):
     """District, crop, search and 'past the SLA' are how a queue becomes work."""
     _officers(2)
@@ -546,6 +597,70 @@ def test_correction_feeds_prior_and_accuracy(client):
     assert s["accuracy_by_label"][0]["model_label"] == "rice_sheath_blight"
 
 
+def _demo_case_in(district: str = "Bhandara") -> int:
+    """An open case on a shared demo farm in a real district, as the seeded
+    walkthrough has them. Built directly: a demo account cannot diagnose."""
+    from app.models import Diagnosis
+    with SessionLocal() as db:
+        demo = Farm(farmer_name="Demo Sunita", crop="rice", sowing_date=date.today() - timedelta(days=60),
+                    district=district, lat=21.17, lon=79.65, area_acres=2, is_demo=True)
+        db.add(demo)
+        db.flush()
+        problem = Problem(farm_id=demo.id, status="open")
+        db.add(problem)
+        db.flush()
+        db.add(Diagnosis(problem_id=problem.id, topk=[{"target": "rice_sheath_blight", "confidence": 0.5}],
+                         gate_outcome="escalate", gate_reason="BELOW_GATE", confidence=0.5,
+                         model_version="test", is_stub=False))
+        case = Case(problem_id=problem.id, status="open", reason="BELOW_GATE")
+        db.add(case)
+        db.commit()
+        return case.id
+
+
+def test_a_demo_verdict_leaves_the_real_districts_prior_alone(client):
+    """Demo farms sit in real districts and the prior is keyed by district. A
+    judge confirming a walkthrough case in Bhandara used to move what every
+    real Bhandara farmer was diagnosed with."""
+    from app.kb import get_kb
+    from app.models import LabelPrior
+    case_id = _demo_case_in()
+    with SessionLocal() as db:
+        services.resolve_case(db, get_kb(), db.get(Case, case_id), verdict="corrected",
+                              final_label="rice_false_smut", expert_name="A judge",
+                              notes=None, referred_to_lab=False)
+        assert db.scalars(select(LabelPrior)).all() == []
+        assert services.prior_counts(db, "Bhandara", "rice") == {}
+
+
+def test_a_restart_takes_the_demo_verdicts_back_out_of_the_prior(client):
+    """Databases that learnt from demo verdicts before the line was drawn are
+    counted again at boot, from the real verdicts alone."""
+    from app.db import init_db
+    from app.models import Confirmation, LabelPrior
+    real_case = diagnose(client, 1, "unsure")["case"]["id"]
+    client.post(f"/api/cases/{real_case}/resolve", json={
+        "verdict": "corrected", "final_label": "rice_false_smut", "expert_name": "KVK"})
+    demo_case = _demo_case_in()
+    with SessionLocal() as db:
+        # What the old code did on a demo verdict: the same counts again.
+        case = db.get(Case, demo_case)
+        db.add(Confirmation(case_id=case.id, problem_id=case.problem_id, verdict="corrected",
+                            model_label="rice_sheath_blight", final_label="rice_false_smut",
+                            expert_name="A judge"))
+        case.status = "resolved"
+        for row in db.scalars(select(LabelPrior)).all():
+            row.confirmed, row.corrected = row.confirmed * 2, row.corrected * 2
+        db.add(LabelPrior(district="Bhandara", crop="rice", target="rice_blast", confirmed=3, corrected=0))
+        db.commit()
+
+    init_db()
+
+    with SessionLocal() as db:
+        assert services.prior_counts(db, "Bhandara", "rice") == {
+            "rice_false_smut": (1, 0), "rice_sheath_blight": (0, 1)}
+
+
 def test_the_summary_counts_one_side_of_the_demo_line(client):
     """The dashboard's headline and the queue below it must agree. The summary
     used to read every farm, so a demo case was counted for a real district."""
@@ -561,6 +676,24 @@ def test_the_summary_counts_one_side_of_the_demo_line(client):
     s = client.get("/api/officials/summary").json()     # signed out: the real side
     assert s["includes_demo_data"] is False
     assert s["totals"]["farms"] == 4 and s["totals"]["open_cases"] == 1
+
+
+def test_the_summary_counts_what_each_farmer_was_told_once(client):
+    """A photo attached to an escalation has no model reading, and an earlier
+    re-read of the queue added another reading on the same problem. Neither is
+    a second diagnosis, and a re-read that found the model confident is not a
+    farmer advised directly."""
+    r = diagnose(client, 1, "unsure")
+    before = client.get("/api/officials/summary").json()
+    with SessionLocal() as db:
+        db.add(Diagnosis(problem_id=r["problem_id"], image_path=None, topk=[], gate_outcome="escalate",
+                         gate_reason="FOLLOWUP_WORSE", confidence=0.0, model_version="none", is_stub=False))
+        db.add(Diagnosis(problem_id=r["problem_id"], image_path=None, topk=[], gate_outcome="advise",
+                         gate_reason="ABOVE_GATE", confidence=0.95, model_version="later-model", is_stub=False))
+        db.commit()
+    after = client.get("/api/officials/summary").json()
+    assert after["totals"]["diagnoses"] == before["totals"]["diagnoses"]
+    assert after["gate_outcomes"] == before["gate_outcomes"]
 
 
 def test_the_map_and_the_sweep_stay_on_one_side_of_the_demo_line(client):
@@ -1319,6 +1452,42 @@ def test_a_farmer_can_delete_a_field_and_its_history(client):
         assert db.scalars(select(Problem).where(Problem.farm_id == 1)).all() == []
         assert db.scalars(select(Season).where(Season.farm_id == 1)).all() == []
         assert db.get(Farm, 2) is not None, "a neighbour's field was taken too"
+
+
+def _training_copy(diagnosis_id: int, kept_id: int) -> tuple:
+    """A training export holding a copy of this diagnosis's photo and one other,
+    laid out the way ml/export_confirmed.py writes it."""
+    import csv
+    folder = config.CONFIRMED_EXPORT_DIR / "rice_blast"
+    folder.mkdir(parents=True, exist_ok=True)
+    mine, theirs = folder / f"c7_d{diagnosis_id}.jpg", folder / f"c8_d{kept_id}.jpg"
+    for p in (mine, theirs):
+        p.write_bytes(_leaf_jpeg())
+    with config.CONFIRMED_MANIFEST.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["path", "district"])
+        w.writeheader()
+        w.writerows([{"path": str(mine), "district": "Bhandara"}, {"path": str(theirs), "district": "Latur"}])
+    return mine, theirs
+
+
+def test_deleting_a_field_deletes_its_photographs_too(client):
+    """The rows went and the files stayed, with nothing left that named them —
+    so not even erasing the account later could find them again. The copies
+    the training export took are the farmer's photographs as well."""
+    from app.config import UPLOAD_DIR
+    mine = diagnose(client, 1, "clear")
+    other = diagnose(client, 2, "clear")
+    photo = UPLOAD_DIR / mine["image_url"].removeprefix("/media/")
+    neighbour = UPLOAD_DIR / other["image_url"].removeprefix("/media/")
+    copy, kept = _training_copy(mine["diagnosis_id"], other["diagnosis_id"])
+    assert photo.exists() and copy.exists()
+
+    assert client.delete("/api/farms/1").status_code == 204
+
+    assert not photo.exists() and not copy.exists()
+    assert neighbour.exists() and kept.exists(), "a neighbour's photographs went too"
+    manifest = config.CONFIRMED_MANIFEST.read_text()
+    assert f"d{mine['diagnosis_id']}.jpg" not in manifest and "Latur" in manifest
 
 
 def test_a_harvest_cannot_predate_the_sowing(client):

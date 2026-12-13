@@ -12,6 +12,18 @@ Three things the sign-up screen needs:
 
 The two network lookups are best-effort: on any failure the farmer simply fills
 the form in themselves, which is why nothing here raises.
+
+Whose services these are, and on what terms. A point is a farmer's doorstep, so
+it leaves this server rounded to three decimals (about 110 m: a village, not a
+house), which is also the precision the answer is cached at. BigDataCloud's free
+reverse geocoder is meant to be called from the visitor's own browser, so the
+browser calls it (frontend lib/geocode.ts) and hands this module the names it
+got, to be matched to the Government's list here. When that gives nothing, the
+server asks OpenStreetMap's Nominatim, whose policy is one request a second for
+the whole application, an identifying User-Agent with a way to reach us, and
+credit wherever its answer is shown: `claim` keeps the first across every
+server, GEOCODER_CONTACT the second, and the answer says `source: "osm"` so the
+screen can give the third.
 """
 
 from __future__ import annotations
@@ -19,6 +31,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 import unicodedata
 from contextlib import contextmanager
 from functools import lru_cache
@@ -26,7 +39,7 @@ from functools import lru_cache
 import httpx
 
 from app import cache
-from app.config import KB_DIR
+from app.config import GEOCODER_CONTACT, KB_DIR, PUBLIC_APP_URL
 
 TIMEOUT_S = 3.0
 """Per upstream call. These run on the server's worker threads, the same ones
@@ -46,10 +59,18 @@ UPSTREAM_PER_MINUTE = 60
 """Lookups a minute across every instance (cache.hit, shared through Redis):
 the free services these go to ask for about one a second, and an address
 banned by them is a sign-up form with no place names for anybody."""
-UA = "AnnRakshak/1.0 (crop advisory; +https://github.com/annrakshak)"
-REVERSE_URL = "https://api.bigdatacloud.net/data/reverse-geocode-client"
+UA = f"AnnRakshak/1.0 (crop advisory for farmers; {PUBLIC_APP_URL}; {GEOCODER_CONTACT})"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse"
 SEARCH_URL = "https://geocoding-api.open-meteo.com/v1/search"
+
+POINT_DECIMALS = 3
+"""How much of a point leaves the server: three decimals is about 110 m."""
+NOMINATIM_EVERY_S = 1.0
+"""Nominatim's usage policy: at most one request a second, per application."""
+NOMINATIM_WAIT_S = 2.0
+"""How long a farmer's lookup waits for Nominatim's turn before going without.
+The form is still there to fill by hand; a request held longer holds a server
+worker that other farmers are waiting on."""
 
 PLACE_LIMITS = {"state": 60, "district": 60, "taluka": 80, "village": 80}
 """How long a place name may be before this app cannot keep it.
@@ -188,49 +209,66 @@ def _cached(key: str, fetch) -> dict | list | None:
     return out
 
 
-def reverse(lat: float, lon: float) -> dict | None:
-    """{'state', 'district', 'village'} at a point, or None if no service answers.
+def coarse(lat: float, lon: float) -> tuple[float, float]:
+    """A point as far as anyone outside this server needs it: the village."""
+    return round(lat, POINT_DECIMALS), round(lon, POINT_DECIMALS)
 
-    A point outside India is answered at once and asked of nobody, and the
-    point is rounded to about a hundred metres before it is asked: closer than
-    that names the same village, and a finer one would be a fresh question --
-    a fresh upstream call -- for every jiggle of a phone's GPS."""
+
+def _snapped(out: dict, source: str) -> dict:
+    state, district = match_district(out.get("state"), out.get("district"))
+    return {"state": _fits("state", state), "district": _fits("district", district),
+            "village": _fits("village", out.get("village")), "source": source}
+
+
+def reverse(lat: float, lon: float, found: dict | None = None) -> dict | None:
+    """{'state', 'district', 'village', 'source'} at a point, or None if no
+    service answers.
+
+    A point outside India is answered at once and asked of nobody: nothing
+    there can be a field here.
+
+    `found` is what the farmer's browser already got from BigDataCloud for this
+    point. It is matched to the official names and not cached: it came from a
+    visitor, and a cache shared by everyone must hold only what this server
+    asked for itself.
+
+    Otherwise the point is rounded to a village (coarse) before it is asked,
+    which is also what keeps every jiggle of a phone's GPS from being a fresh
+    upstream call. The lookup waits for room among this process's lookups
+    (_upstream) and for Nominatim's one turn a second (_nominatim_turn); going
+    without either is not remembered, so it is asked properly next time. A
+    point nobody knows is remembered briefly as a miss (MISS_CACHE_S)."""
     if not in_india(lat, lon):
         return None
-    lat, lon = round(lat, 3), round(lon, 3)
+    if found and any((found.get(k) or "").strip() for k in ("state", "district", "village")):
+        return _snapped(found, "bigdatacloud")
+    lat, lon = coarse(lat, lon)
 
     def fetch() -> dict | None:
         with _upstream() as room:
-            if not room:
+            if not room or not _nominatim_turn():
                 return None
             with httpx.Client(timeout=TIMEOUT_S, headers={"User-Agent": UA}) as c:
-                out = _big_data_cloud(c, lat, lon) or _nominatim(c, lat, lon)
-        if not out:
-            return {}
-        state, district = match_district(out.get("state"), out.get("district"))
-        return {"state": _fits("state", state), "district": _fits("district", district),
-                "village": _fits("village", out.get("village"))}
+                out = _nominatim(c, lat, lon)
+        return _snapped(out, "osm") if out else {}
 
     return _cached(f"geo:rev:{lat},{lon}", fetch) or None  # type: ignore[return-value]
 
 
-def _big_data_cloud(c: httpx.Client, lat: float, lon: float) -> dict | None:
-    try:
-        r = c.get(REVERSE_URL, params={"latitude": lat, "longitude": lon, "localityLanguage": "en"})
-        j = r.json() if r.status_code == 200 else {}
-    except (httpx.HTTPError, ValueError):
-        return None
-    if j.get("countryCode") != "IN":
-        return None
-    admin = {a.get("adminLevel"): a.get("name") for a in (j.get("localityInfo") or {}).get("administrative") or []}
-    return {"state": j.get("principalSubdivision") or admin.get(4),
-            "district": admin.get(5) or j.get("city"),
-            "village": j.get("locality") or j.get("city")}
+def _nominatim_turn() -> bool:
+    """Wait, briefly, for this application's one Nominatim request a second."""
+    deadline = time.monotonic() + NOMINATIM_WAIT_S
+    while not cache.claim("nominatim", NOMINATIM_EVERY_S):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def _nominatim(c: httpx.Client, lat: float, lon: float) -> dict | None:
     try:
-        r = c.get(NOMINATIM_URL, params={"lat": lat, "lon": lon, "format": "json", "zoom": 12, "accept-language": "en"})
+        r = c.get(NOMINATIM_URL, params={"lat": lat, "lon": lon, "format": "json", "zoom": 12,
+                                         "accept-language": "en", "email": GEOCODER_CONTACT})
         a = (r.json() if r.status_code == 200 else {}).get("address") or {}
     except (httpx.HTTPError, ValueError):
         return None

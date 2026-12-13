@@ -1,8 +1,26 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Download, Headphones, LogOut, ShieldCheck, Trash2, UserRound } from 'lucide-react'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import { useAuth } from './AuthContext'
+
+/** What the server takes as "yes, erase me". It is a token, not a word to
+ *  read, so it is never translated: the farmer types it in their own language
+ *  or in English, and either way this is what is sent. */
+export const ERASE_TOKEN = 'DELETE'
+
+/** Whether what the farmer typed is the confirmation their screen asked for.
+ *
+ *  The word is translated, and the prompt beside it sometimes names the
+ *  translation and sometimes the English. Seven languages had a prompt saying
+ *  DELETE and a button that only woke for the native word, which the server
+ *  then refused: nobody reading Tamil, Telugu, Kannada, Malayalam, Gujarati,
+ *  Punjabi or Bengali could erase their account. Either is accepted now. */
+export function confirmsErase(typed: string, word: string): boolean {
+  const said = typed.trim().normalize('NFC').toUpperCase()
+  if (!said) return false
+  return said === ERASE_TOKEN || said === word.trim().normalize('NFC').toUpperCase()
+}
 
 /** Labels for the two things the law gives a farmer over their own data.
  *  Absent, the section is not shown — an officer's account is a different
@@ -10,10 +28,15 @@ import { useAuth } from './AuthContext'
 export type PrivacyLabels = {
   yourData: string; downloadData: string; deleteAccount: string; deleteWhat: string
   typeToConfirm: string; confirmWord: string; forever: string; cancel: string; done: string
+  /** Said when the erase did not go through: no signal, or the server refused. */
+  offline: string; failed: string
   /** The notice: what is kept, where, and who can see it. The DPDP Act asks
    *  for this to be told plainly rather than buried, and it belongs beside the
    *  two buttons that act on it. */
   what: string; phone: string; cookie: string; noAds: string; server: string
+  /** Which outside services get what, by name: a promise about our server
+   *  says nothing about the geocoder or the weather service. */
+  others: string
 }
 
 /** "Verified" in the page's language. AccountMenu is shared with the expert
@@ -49,6 +72,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [erased, setErased] = useState(false)
+  const [eraseError, setEraseError] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   // A show-and-hide panel, not a menu: no role=menu items or arrow keys,
@@ -106,7 +130,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
           <p className="font-semibold leading-tight">{me.name}</p>
           {org && <p className="mt-0.5 text-[13px] text-soil-dark/70 leading-snug">{org}</p>}
           {place && <p className="mt-0.5 text-[13px] text-soil-dark/70">{place}</p>}
-          <p className="mt-2 text-[13px] text-soil-dark/70 break-all">{[me.phone, me.email].filter(Boolean).join(' · ')}</p>
+          <p className="mt-2 text-[13px] text-soil-dark/70 break-all">{[me.phone ?? me.pending_phone, me.email].filter(Boolean).join(' · ')}</p>
           <div className="mt-2 flex gap-1.5 flex-wrap">
             {me.is_demo && <span className="px-2 py-0.5 rounded-full bg-ochre/15 text-[#8a5a17] text-[12px] font-medium">{demoLabel}</span>}
             {me.profile?.verified && (
@@ -146,6 +170,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
                   <li>{privacy.cookie}</li>
                   <li>{privacy.noAds}</li>
                   <li>{privacy.server}</li>
+                  <li>{privacy.others}</li>
                 </ul>
               </details>
               <a href={api.myDataUrl} download
@@ -165,7 +190,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
                 <div className="mt-4 rounded-xl bg-ember/5 border border-ember/20 p-3">
                   <p className="text-[13px] leading-snug text-soil-dark/80">{privacy.deleteWhat}</p>
                   <label className="mt-2 block text-[12px] text-soil-dark/75">{privacy.typeToConfirm}</label>
-                  <input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus
+                  <input value={typed} onChange={(e) => { setTyped(e.target.value); setEraseError(null) }} autoFocus
                     aria-label={privacy.typeToConfirm}
                     className="mt-1 w-full min-h-[44px] rounded-lg border border-soil-dark/20 bg-white px-3 text-[16px]" />
                   {erased ? (
@@ -175,15 +200,21 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
                   ) : (
                     <>
                       <button
-                        disabled={busy || typed.trim().toUpperCase() !== privacy.confirmWord}
+                        disabled={busy || !confirmsErase(typed, privacy.confirmWord)}
                         onClick={async () => {
                           setBusy(true)
+                          setEraseError(null)
                           try {
-                            await api.eraseAccount(typed.trim().toUpperCase())
+                            await api.eraseAccount(ERASE_TOKEN)
                             setErased(true)
                             // A moment to read it, then out — there is no
                             // account to come back to.
                             setTimeout(() => window.location.replace('/'), 1800)
+                          } catch (e) {
+                            // Said, not swallowed: a farmer who pressed this
+                            // and saw nothing happen would believe they were
+                            // erased.
+                            setEraseError(e instanceof ApiError && e.status === 0 ? privacy.offline : privacy.failed)
                           } finally {
                             setBusy(false)
                           }
@@ -191,6 +222,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
                         className="mt-2 w-full min-h-[44px] rounded-full bg-ember text-cream text-sm font-semibold disabled:opacity-40">
                         {privacy.forever}
                       </button>
+                      {eraseError && <p role="alert" className="mt-2 text-[13px] font-medium text-ember">{eraseError}</p>}
                       <button onClick={() => { setErasing(false); setTyped('') }}
                         className="mt-1.5 w-full min-h-[44px] rounded-full text-sm text-soil-dark/75 hover:bg-white">
                         {privacy.cancel}

@@ -4,6 +4,7 @@ degrades to single-instance behaviour instead of an error.
 
   get_json / set_json   shared cache (weather bundles, soil, translations)
   hit                   fixed-window rate limits (paid Sarvam calls, emails, pushes)
+  claim                 one turn per interval for us, across instances (Nominatim's 1/s)
   leader                "only one watcher runs" across API instances
   acquire / release     "only one sweep at a time", the manual one included
   publish / listen      in-app events to every instance's open app tabs (SSE)
@@ -141,6 +142,31 @@ def coordinated() -> bool:
     """Whether this deployment says other instances may exist: it names a
     Redis. Without one this process is the whole deployment."""
     return bool(REDIS_URL)
+
+
+_slots: dict[str, float] = {}
+_slot_lock = threading.Lock()
+
+
+def claim(name: str, interval_s: float) -> bool:
+    """Take the one turn `name` gets every `interval_s`, across every instance.
+
+    A rate limit for *us*, not for a visitor: some services allow an
+    application one request a second however many servers it runs on, and a
+    per-visitor limit cannot keep that promise. False means someone else had
+    this turn; ask again shortly or go without."""
+    r = client()
+    if r is not None:
+        try:
+            return bool(r.set(f"{NS}slot:{name}", INSTANCE, nx=True, px=max(1, int(interval_s * 1000))))
+        except Exception as e:  # noqa: BLE001
+            _down(e)
+    with _slot_lock:
+        now = time.monotonic()
+        if _slots.get(name, 0.0) > now:
+            return False
+        _slots[name] = now + interval_s
+        return True
 
 
 def leader(name: str, ttl_s: int) -> bool:

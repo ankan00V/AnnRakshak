@@ -6,15 +6,13 @@ import { api } from '../api/client'
 import type { KccPanel as KccData, ModelCard, OutlookRow, PesticideBaseline, Summary } from '../api/types'
 import { useAsync } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
+import { many, rereadSaid } from './words'
 import { Link } from 'react-router-dom'
 import { Bone, BoneLines, Card, ErrorBox, Loading, Pill } from '../ui/kit'
 
 export const pct = (n: number | null | undefined, d = 0) => (n == null ? '—' : `${(n * 100).toFixed(d)}%`)
 
-/** "1 farm", "2 farms". The console counts farms, cases and officers all over,
- *  and a district screen that says "1 farms" reads as unfinished to the person
- *  whose district it is. */
-export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`
+export { many }
 
 /** "rice_brown_planthopper" under crop "rice" → "Brown planthopper". The id
  *  already names the crop, and repeating it is what pushed these names past
@@ -74,6 +72,21 @@ export function OfficerLoadPanel() {
   // offered to every officer and refused by the server on press, with nothing
   // caught and nothing shown, so it read as a dead control.
   const mayRoute = me?.profile?.supervisor === true
+
+  const reread = async () => {
+    setBusy(true)
+    setFailed(null)
+    setSaid(null)
+    try {
+      const r = await api.rereadCases()
+      setSaid(rereadSaid(r))
+      w.reload()
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'Could not re-read the cases just now.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const route = async () => {
     setBusy(true)
@@ -168,6 +181,15 @@ export function OfficerLoadPanel() {
           — the Agriculture Officer or the KVK scientist — places these.
         </p>
       ))}
+      {/* After a model ships, the open cases still carry the old model's
+          decisions, and nothing else says so. */}
+      {mayRoute && (w.data.older_reads ?? 0) > 0 && (
+        <button onClick={reread} disabled={busy}
+          className="mt-2 w-full min-h-[44px] rounded-full bg-white ring-1 ring-soil-dark/15 text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60">
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+          Re-read {many(w.data.older_reads ?? 0, 'case')} an older model decided
+        </button>
+      )}
       {said && <p className="mt-2 text-[13px] text-leaf-deep">{said}</p>}
       {failed && <p className="mt-2 text-[13px] text-ember">{failed}</p>}
     </Card>
@@ -587,6 +609,8 @@ const REASON_LABEL: Record<string, string> = {
   NOT_A_CROP_PHOTO: 'Not a photo of a crop',
   LAB_CLASS_CONFIRM: 'Lab-trained class, asked to confirm',
   LOOKALIKE_CONFIRM: 'Often mistaken for a look-alike, asked to confirm',
+  MODEL_NOW_CONFIDENT: 'The new model is sure; waiting for a confirm',
+  PHOTOS_DISAGREE: 'The new model reads the photos as different problems',
 }
 const reasonLabel = (r: string) =>
   REASON_LABEL[r] ?? r.charAt(0) + r.slice(1).toLowerCase().replace(/_/g, ' ')

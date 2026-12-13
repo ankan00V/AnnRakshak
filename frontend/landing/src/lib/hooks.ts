@@ -6,6 +6,11 @@ const CACHE = new Map<string, unknown>()
 // When the server gave each of those answers, so a screen that could not reach
 // it can say how old what it is showing is.
 const WHEN = new Map<string, number>()
+/** Bumped every time the cache is cleared — that is, every sign-in and
+ *  sign-out. An answer that set off before the bump belongs to the session that
+ *  has gone: kept, a slow home screen arriving after a log-out wrote the last
+ *  farmer's field back onto the phone for the next one, for three days. */
+let generation = 0
 
 /** The requests that are also written to this phone.
  *
@@ -74,6 +79,7 @@ function recall<T>(key: string): { data: T; at: number | null } | null {
 /** Forget every answer, in memory and on this phone. A farmer's home screen is
  *  their own; it must not be waiting here for whoever signs in next. */
 export const clearCache = () => {
+  generation += 1
   CACHE.clear()
   WHEN.clear()
   try {
@@ -111,8 +117,10 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], key?: string)
     shown.current = key
     setLoading(!cached)
     setError(null)
+    const born = generation
     fn()
       .then((d) => {
+        if (born !== generation) return   // asked by a session that has since ended
         if (key !== undefined) {
           CACHE.set(key, d)
           WHEN.set(key, save(key, d))

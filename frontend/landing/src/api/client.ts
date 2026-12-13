@@ -38,6 +38,7 @@ import type {
   OtpSent,
   OutlookRow,
   PendingOfficer,
+  PlaceAt,
   PlaceHit,
   ProblemView,
   Role,
@@ -52,6 +53,7 @@ import type {
   Worklist,
   Workload,
 } from './types'
+import { coarse, type FoundPlace } from '../lib/geocode'
 
 /** Fired when a signed-in call comes back 401 (session expired or revoked). */
 export const UNAUTHORIZED = 'ar:unauthorized'
@@ -157,10 +159,20 @@ export const api = {
     req<OtpSent>('/api/auth/me/email', json({ email, lang })),
   verifyEmail: (challenge_id: string, code: string, lang: Lang) =>
     req<Me>('/api/auth/me/email/verify', json({ challenge_id, code, lang })),
+  /** Text a code to the number waiting on the account (one typed at a sign-up
+   *  whose code went by email); it is the account's once the code comes back. */
+  addPhone: (lang: Lang) => req<OtpSent>('/api/auth/me/phone', json({ lang })),
+  verifyPhone: (challenge_id: string, code: string, lang: Lang) =>
+    req<Me>('/api/auth/me/phone/verify', json({ challenge_id, code, lang })),
   places: () => req<{ states: StatePlaces[] }>('/api/geo/places'),
-  whereAmI: (lat: number, lon: number) =>
-    req<{ state: string | null; district: string | null; village: string | null }>(
-      `/api/geo/reverse?lat=${lat}&lon=${lon}`),
+  /** The place at a point, rounded to a village before it leaves the phone.
+   *  `found` is what BigDataCloud told this browser (lib/geocode.ts), for the
+   *  server to match to the Government's names. */
+  whereAmI: (lat: number, lon: number, found?: FoundPlace | null) => {
+    const q = new URLSearchParams({ lat: String(coarse(lat)), lon: String(coarse(lon)) })
+    for (const k of ['state', 'district', 'village'] as const) if (found?.[k]) q.set(k, found[k] as string)
+    return req<PlaceAt>(`/api/geo/reverse?${q}`)
+  },
   findPlace: (q: string) => req<{ results: PlaceHit[] }>(`/api/geo/search?q=${encodeURIComponent(q)}`),
 
   authOptions: (lang: Lang) => req<AuthOptions>(`/api/auth/options?lang=${lang}`),
@@ -174,7 +186,9 @@ export const api = {
   signupFarmer: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/farmer', json(body)),
   signupExpert: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/expert', json(body)),
   demoLogin: (role: Role) => req<Me>('/api/auth/demo', json({ role })),
-  logout: () => req<{ signed_out: boolean }>('/api/auth/logout', { method: 'POST' }),
+  /** `pushEndpoint`: this browser's notifications, dropped with the session. */
+  logout: (pushEndpoint?: string | null) =>
+    req<{ signed_out: boolean }>('/api/auth/logout', json({ push_endpoint: pushEndpoint ?? null })),
 
   /** Everything this account holds, as a PDF in the farmer's own language.
    *  A browser download, not a fetch: the server renders it, names it and the
@@ -302,6 +316,8 @@ export const api = {
   gaps: () => req<GapRow[]>('/api/officials/gaps'),
   indent: () => req<IndentRow[]>('/api/officials/indent'),
   routeCases: () => req<{ considered: number; assigned: number }>('/api/officials/cases/route', { method: 'POST' }),
+  /** Re-read the open model cases with the deployed model. Closes nothing. */
+  rereadCases: () => req<{ reread: number; skipped: number; left: number; actions: Record<string, number> }>('/api/officials/cases/reread', { method: 'POST' }),
   resolveCase: (id: number, body: Record<string, unknown>) =>
     req<{ verdict: string; final_label: string; model_label: string | null; spread_alerts: number }>(
       `/api/cases/${id}/resolve`,

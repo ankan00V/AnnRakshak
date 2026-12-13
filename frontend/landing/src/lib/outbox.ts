@@ -149,6 +149,23 @@ export async function pendingPhotos(farmId?: number): Promise<Queued[]> {
   return farmId == null ? all : all.filter((q) => q.farmId === farmId)
 }
 
+/** Drop waiting photographs: all of them, or those `keep` says no to.
+ *
+ *  A photo waiting here is one farmer's field, kept on the phone itself. When
+ *  that farmer logs out, or someone else signs in on the same phone, it must
+ *  not stay behind for the next person — nor be sent under their account. */
+export async function clearOutbox(keep: (q: Queued) => boolean = () => false): Promise<number> {
+  const s = current()
+  let dropped = 0
+  for (const q of await s.all()) {
+    if (keep(q)) continue
+    await s.del(q.id)
+    dropped += 1
+  }
+  if (dropped) announce({})
+  return dropped
+}
+
 export type Send = (q: Queued) => Promise<DiagnoseResult>
 
 /** Why a send failed, which decides whether the photo is kept. */
