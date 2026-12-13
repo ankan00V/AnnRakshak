@@ -781,7 +781,7 @@ def test_one_demo_visitors_dozen_advisories_do_not_close_the_screen_for_the_next
 
 
 def test_what_the_demo_officer_sent_is_taken_down_after_a_while(client):
-    from app import office, watch
+    from app import clock, office, watch
     from app.models import Alert, OfficerAdvisory
 
     _real_farm()
@@ -797,7 +797,7 @@ def test_what_the_demo_officer_sent_is_taken_down_after_a_while(client):
             a.issued_at -= timedelta(minutes=config.DEMO_ADVISORY_MINUTES + 1)
         db.commit()
     with SessionLocal() as db:
-        stats = watch.cycle(db, now=datetime.now(), fetch=lambda farm: None)
+        stats = watch.cycle(db, now=clock.now(), fetch=lambda farm: None)
     assert stats["demo_advisories_forgotten"] == 1
     with SessionLocal() as db:
         assert db.scalar(select(OfficerAdvisory.id)) is None

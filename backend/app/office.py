@@ -26,7 +26,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import Counter
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -294,10 +294,12 @@ def forget_demo_advisories(db: Session, now: datetime | None = None) -> int:
     them. The demo is there to show an advisory going out, not to keep one."""
     from app import config  # noqa: PLC0415
 
-    now = now or datetime.now(UTC)
-    cutoff = (now if now.tzinfo else now.replace(tzinfo=UTC)) - timedelta(minutes=config.DEMO_ADVISORY_MINUTES)
-    old = [a.id for a in db.scalars(select(OfficerAdvisory).where(OfficerAdvisory.is_demo.is_(True))).all()
-           if (a.issued_at if a.issued_at.tzinfo else a.issued_at.replace(tzinfo=UTC)) < cutoff]
+    # issued_at is written on the app's clock (India's, naive), so the cutoff
+    # is read on the same one: an aware UTC "now" against it kept every demo
+    # advisory five and a half hours past its half hour.
+    cutoff = (now or clock.now()) - timedelta(minutes=config.DEMO_ADVISORY_MINUTES)
+    old = list(db.scalars(select(OfficerAdvisory.id).where(OfficerAdvisory.is_demo.is_(True),
+                                                             OfficerAdvisory.issued_at < cutoff)))
     if not old:
         return 0
     db.query(Alert).filter(Alert.advisory_id.in_(old)).delete(synchronize_session=False)
