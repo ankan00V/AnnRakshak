@@ -54,9 +54,18 @@ function remember(me: Me | null) {
  *  to the browser, not to whoever is signed in, and a waiting photo is someone
  *  else's field. `farms` are the fields that stay (none, on a log-out). */
 function leaveOnly(farms: number[]) {
-  const theirs = pushFarm()
-  if (theirs != null && !farms.includes(theirs)) void forgetPush()
+  void dropOthersPush(farms)
   void clearOutbox((q) => farms.includes(q.farmId)).catch(() => undefined)
+}
+
+/** Stop the lock-screen alerts unless they are for one of `farms`. A browser
+ *  that turned notifications on before it remembered whose field they were
+ *  for has a subscription and no farm: nobody can say it is this farmer's,
+ *  so it goes too, and they turn it back on in one tap. */
+async function dropOthersPush(farms: number[]) {
+  const theirs = pushFarm()
+  const others = theirs != null ? !farms.includes(theirs) : (await pushEndpoint()) != null
+  if (others) await forgetPush()
 }
 
 function recalled(): Me | null {

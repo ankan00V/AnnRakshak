@@ -91,6 +91,23 @@ describe('someone else signing in on the same phone', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(push.forgot).toBe(0)
   })
+
+  it('drops notifications a browser turned on before it remembered whose field they were for', async () => {
+    // Subscribed before the farm was kept beside it, then the session ran
+    // out: nothing says these alerts are the next farmer's.
+    push.endpoint = 'https://fcm.googleapis.com/fcm/send/this-phone'
+    push.farm = null
+    app({ ...FARMER, id: 2, name: 'Ramesh', farm_ids: [9] })
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(push.forgot).toBe(1))
+  })
+
+  it('has nothing to drop on a browser that never turned notifications on', async () => {
+    app(FARMER)
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await act(async () => { await Promise.resolve() })
+    expect(push.forgot).toBe(0)
+  })
 })
 
 describe('an answer that arrives after the log-out', () => {
