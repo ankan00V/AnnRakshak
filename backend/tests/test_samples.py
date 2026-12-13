@@ -159,6 +159,55 @@ def test_the_doubt_doctor_on_an_example_answers_and_records_nothing(demo, monkey
     assert _rows() == {k: 0 for k in _rows()}
 
 
+def test_an_example_that_would_go_to_an_expert_does_not_say_one_will(demo, monkeypatch):
+    """An example is sent nowhere. The gate's own message for a saved case ends
+    "An expert will look at your photo", which on an example is not true."""
+    from app import services  # noqa: PLC0415
+
+    monkeypatch.setattr(vision, "SCENARIO_ORDER", ("unsure",))   # the stub's "unsure" will not guess
+    sample = demo.get("/api/samples?crop=rice").json()[0]
+    for lang in ("en", "hi", "mr"):
+        out = demo.get(f"/api/farms/{farm_id('rice')}/example", params={"url": sample["url"], "lang": lang}).json()
+        assert out["gate"]["outcome"] == "escalate", out
+        reason = out["gate"]["reason"]
+        assert reason in services.EXAMPLE_WHY
+        assert out["message"] == services.example_message(reason, lang)
+        assert out["message"] != services.msg(reason, lang)
+        if lang == "en":
+            assert "An expert will" not in out["message"] and "would look" in out["message"]
+    assert _rows() == {k: 0 for k in _rows()}
+
+
+def test_a_cant_tell_on_an_example_does_not_say_an_expert_will_look(demo, monkeypatch):
+    from app import services  # noqa: PLC0415
+
+    monkeypatch.setattr(vision, "SCENARIO_ORDER", ("torn",))
+    sample = demo.get("/api/samples?crop=rice").json()[0]
+    cue = demo.get(f"/api/farms/{farm_id('rice')}/example", params={"url": sample["url"]}).json()["clarify"]["cue_id"]
+    out = demo.get(f"/api/farms/{farm_id('rice')}/example/answer",
+                   params={"cue_id": cue, "answer": "unknown", "lang": "en"}).json()
+    assert out["outcome"] == "escalate"
+    assert out["message"] == services.example_message("ANSWER_DID_NOT_DISCRIMINATE", "en")
+    assert "An expert will" not in out["message"]
+
+
+@pytest.mark.parametrize("lang", ["en", "hi", "mr"])
+def test_no_example_message_carries_the_promise_a_saved_case_makes(lang):
+    """Every reason that sends a saved photo to an expert, said of an example:
+    the promise sentence that ends the saved message is never in it."""
+    import re  # noqa: PLC0415
+
+    from app import services  # noqa: PLC0415
+
+    for code, text in services.MESSAGES.items():
+        if "expert" not in text["en"]:
+            continue
+        promise = [x for x in re.split(r"(?<=[.।;])\s+", services.msg(code, lang)) if x][-1]
+        said = services.example_message(code, lang)
+        assert promise not in said, (code, said)
+        assert said.endswith(tr(services.EXAMPLE_THEN, lang))
+
+
 @pytest.mark.parametrize("url", [
     "/samples/../../../backend/app/config.py",
     "/samples-more/../icar_640/rice_brown_spot/0.jpg",
