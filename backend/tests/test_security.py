@@ -949,6 +949,9 @@ def test_an_account_holds_a_bounded_number_of_fields(client, mail, monkeypatch):
     field = {"farmer_name": "R", "crop": "rice", "sowing_date": SOWN.isoformat(), "district": "Bhandara",
              "lat": 21.2, "lon": 79.7, "area_acres": 1}
     assert [client.post("/api/farms", json=field).status_code for _ in range(3)] == [201, 201, 409]
+    # Said in the farmer's language: the add-field screen shows the server's sentence as it is.
+    refused = client.post("/api/farms", json=field | {"lang": "mr"})
+    assert refused.status_code == 409 and "शेते" in refused.json()["detail"]
 
 
 def test_fields_added_in_a_day_are_bounded(client, mail, monkeypatch):
@@ -960,6 +963,21 @@ def test_fields_added_in_a_day_are_bounded(client, mail, monkeypatch):
              "lat": 21.2, "lon": 79.7, "area_acres": 1}
     codes = [client.post("/api/farms", json=field).status_code for _ in range(config.FARMS_ADDED_PER_DAY + 1)]
     assert codes[-1] == 429 and set(codes[:-1]) == {201}
+    refused = client.post("/api/farms", json=field | {"lang": "hi"})
+    assert refused.status_code == 429 and "खेत" in refused.json()["detail"] and refused.headers["Retry-After"]
+
+
+def test_a_mistyped_district_costs_none_of_the_days_fields(client, mail, monkeypatch):
+    from app import cache
+
+    monkeypatch.setattr(cache, "_counts", {})
+    assert farmer_signup(client, mail).status_code == 201
+    field = {"farmer_name": "R", "crop": "rice", "sowing_date": SOWN.isoformat(), "district": "=1+1",
+             "lat": 21.2, "lon": 79.7, "area_acres": 1, "lang": "hi"}
+    for _ in range(config.FARMS_ADDED_PER_DAY + 1):
+        r = client.post("/api/farms", json=field)
+        assert r.status_code == 422 and "ज़िला" in r.json()["detail"]
+    assert client.post("/api/farms", json=field | {"district": "Bhandara"}).status_code == 201
 
 
 # --------------------------------------------------------------------------
