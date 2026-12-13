@@ -196,17 +196,26 @@ it finds.
 Consent at sign-up is half a bargain. The account menu holds the other half:
 
 - **Download everything we hold** — a PDF report in the farmer's own language,
-  carrying the app's stamp: the account, the profile, every field, every
-  problem, every photograph, every alert and every email we sent. It is a
-  document rather than a data dump because the person who asked is the person
-  who has to be able to read it, and a farmer handed a `.json` file has been
-  answered without being told. Devanagari and the other six Indic scripts are
-  shaped with HarfBuzz and drawn from fonts that ship with the app, since a
-  container has none and the farmer's own language rendering as broken pieces
-  would be worse than English (`app/report.py`).
+  carrying the app's stamp: the account, the profile, every field and past
+  season with the farmer's own notes, every problem, every photograph (as a
+  picture, with what the app told them), their answers and field notes, the
+  advice they were given, what an expert said about their field, follow-ups,
+  live walks with where they stood, trap and sensor readings, every alert,
+  weather warning, email and SMS both ways, the phones that get their warnings
+  and every sign-in. `erasure.EXPORTED` maps each table to its section, and a
+  test fails on any table that points at a person and is in nobody's copy.
+  It is a document rather than a data dump because the person who asked is the
+  person who has to be able to read it: diseases, crops, statuses and dates are
+  words in their language, not codes. Devanagari and the other seven Indic
+  scripts are shaped with HarfBuzz and drawn from fonts that ship with the app,
+  since a container has none and the farmer's own language rendering as broken
+  pieces would be worse than English (`app/report.py`).
 - **Delete my account** — the person is erased. Name, phone, email, village,
   the fields' coordinates, the sessions, the push subscriptions, the record of
-  our emails, and every photograph, as files on disk and not only rows.
+  our emails and texts, their season history and notes, what an expert wrote
+  about their field, and every photograph, as files on disk and not only rows —
+  the copies taken for model training too. Deleting a single field removes its
+  photographs the same way.
 
 What survives erasure is the disease, with nobody in it: a confirmed case of
 bacterial blight in Bhandara in September is a fact about a district, not about

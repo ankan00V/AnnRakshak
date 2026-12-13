@@ -136,6 +136,12 @@ MESSAGES = {
     "other_code": {"en": "This code was for a different kind of account. Ask for a new code.",
                    "hi": "यह कोड किसी दूसरे प्रकार के खाते के लिए था। नया कोड माँगें।",
                    "mr": "हा कोड दुसऱ्या प्रकारच्या खात्यासाठी होता. नवीन कोड मागा."},
+    "officer_erase": {"en": "An officer's account holds the district's record of how farmers were answered. "
+                            "Ask your district office to close it.",
+                      "hi": "अधिकारी के खाते में ज़िले का रिकॉर्ड है कि किसानों को क्या जवाब दिया गया। "
+                            "इसे बंद करने के लिए अपने ज़िला कार्यालय से कहें।",
+                      "mr": "अधिकाऱ्याच्या खात्यात शेतकऱ्यांना काय उत्तर दिले याची जिल्ह्याची नोंद असते. "
+                            "ते बंद करण्यासाठी तुमच्या जिल्हा कार्यालयाला सांगा."},
     "phone_shared": {"en": "More than one account gave this mobile number. Log in with your email instead.",
                      "hi": "यह मोबाइल नंबर एक से ज़्यादा खातों में दिया गया है। इसकी जगह अपने ईमेल से लॉग इन करें।",
                      "mr": "हा मोबाइल नंबर एकापेक्षा जास्त खात्यांत दिलेला आहे. त्याऐवजी तुमच्या ईमेलने लॉग इन करा."},
@@ -1041,11 +1047,18 @@ def my_data(request: Request, db: Session = Depends(get_db)):
     me = auth.signed_in(request, db)
     if me is None:
         raise HTTPException(401, "sign in first")
+    # A few copies a minute is more than anyone reading them needs; laying out
+    # a long record with every photograph is real work, and repeated it holds
+    # a worker that other farmers are waiting on.
+    limit(f"my-data:user:{me.id}", 3, 60)
     data = erasure.export_account(db, me)
     name = f"annrakshak-{me.id}-{date.today().isoformat()}.pdf"
     return Response(content=report.render(data, me.lang),
                     media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                    # Everything about one person: no shared cache, and no
+                    # copy left in the browser's, may keep it.
+                    headers={"Content-Disposition": f'attachment; filename="{name}"',
+                             "Cache-Control": "no-store", "Pragma": "no-cache"})
 
 
 class EraseIn(BaseModel):
@@ -1067,6 +1080,12 @@ def erase_me(body: EraseIn, request: Request, response: Response, db: Session = 
         raise HTTPException(422, "type DELETE to confirm")
     if me.is_demo:
         raise HTTPException(403, "the demo account is shared; it is not anyone's to erase")
+    if me.role != "farmer":
+        # An officer's verdicts, routing and advisories are the district's
+        # record of how farmers were answered, and other rows point at the
+        # account. Erasing it here used to fail half-way with a server error;
+        # the district office closes an officer's account instead.
+        raise HTTPException(409, _say("officer_erase", me.lang if me.lang in LANGS else "en"))
     removed = erasure.erase_account(db, me)
     response.delete_cookie(auth.COOKIE, path="/")
     return {"erased": True, **removed}

@@ -843,6 +843,7 @@ def test_a_farmer_can_take_their_data_and_have_it_erased(client, mail):
     assert out.headers["content-type"] == "application/pdf"
     assert "attachment" in out.headers["content-disposition"]
     assert out.headers["content-disposition"].endswith('.pdf"')
+    assert out.headers["cache-control"] == "no-store"   # one person's everything: no cache keeps a copy
     assert out.content[:5] == b"%PDF-"
 
     # The content the document is built from is still the whole record.
@@ -1541,3 +1542,21 @@ def test_addresses_nobody_proved_are_taken_off_the_fields_they_were_typed_on(cli
         assert (kept.phone, kept.email) == ("+919800000001", "asha@example.com")
         assert (typed.phone, typed.email) == (None, None)
         assert (nobody.phone, nobody.email) == (None, None)
+
+
+def test_the_data_copy_cannot_be_asked_for_over_and_over(client, mail, monkeypatch):
+    """Laying out a long record is real work on a shared worker."""
+    from app import cache
+    from app.limits import limit as real_limit
+    assert farmer_signup(client, mail).status_code == 201
+    monkeypatch.setattr(auth_router, "limit", real_limit)
+    cache._counts.clear()
+    codes = [client.get("/api/auth/me/data").status_code for _ in range(4)]
+    assert codes[:3] == [200, 200, 200] and codes[3] == 429
+
+
+def test_an_officer_is_told_who_closes_their_account_rather_than_a_server_error(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
+    assert r.status_code == 409 and "district office" in r.json()["detail"]
+    assert client.get("/api/auth/me").status_code == 200   # nothing was half-erased
