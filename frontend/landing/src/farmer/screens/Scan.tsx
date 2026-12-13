@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowRight, Camera, CheckCircle2, CloudOff, Focus, Hand, ImagePlus, Loader2, ScanLine, Sun, Video, X,
+  ArrowRight, Camera, CloudOff, Focus, Hand, ImagePlus, Loader2, ScanLine, Sun, Video, X,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
-import type { ProblemView } from '../../api/types'
+import type { ProblemView, SamplePhoto } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { shrink } from '../../lib/image'
 import { EVENT, pendingPhotos, queuePhoto, type OutboxChange } from '../../lib/outbox'
@@ -43,7 +43,8 @@ export default function Scan() {
   const [blob, setBlob] = useState<Blob | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [step, setStep] = useState(0)
+  // The sample photo being checked on a shared demo field, while it is.
+  const [opening, setOpening] = useState<string | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [saved, setSaved] = useState(false)
   const [waiting, setWaiting] = useState(0)
@@ -59,24 +60,24 @@ export default function Scan() {
   // The crop comes from the gate as well as from Home: on a shared field the
   // samples are the whole screen, and they must not wait on a second request.
   const sampleCrop = demoFarm?.crop ?? (farm?.is_demo ? farm.crop : null)
-  const samples = useAsync(() => (sampleCrop ? api.samples(sampleCrop) : Promise.resolve([])),
-    [sampleCrop])
+  const samples = useAsync(() => (sampleCrop ? api.samples(sampleCrop, lang) : Promise.resolve([])),
+    [sampleCrop, lang])
   // A handful, one per problem, not the whole scoring set.
   const shown = useMemo(() => {
     const seen = new Set<string>()
     return (samples.data ?? []).filter((x) => !seen.has(x.true_class) && seen.add(x.true_class)).slice(0, 8)
   }, [samples.data])
-  const steps = t('scanningSteps').split('|')
+  // Named by the set each photo really came from. The strip used to say "ICAR
+  // test photos" over cotton and soybean, which have no ICAR photos at all.
+  const sources = [...new Set(shown.map((s) => s.source_name))].join(', ')
+  // What is being done while the answer is on its way. Listed, not ticked off
+  // on a timer: the screen cannot see which of these the server is on, and a
+  // tick it cannot vouch for is theatre that also held every answer back ~2 s.
+  const steps = t('scanSteps').split('|')
 
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview)
   }, [preview])
-
-  useEffect(() => {
-    if (!busy) return
-    const id = setInterval(() => setStep((s) => Math.min(s + 1, steps.length - 1)), 650)
-    return () => clearInterval(id)
-  }, [busy, steps.length])
 
   // Photos from this field still waiting for signal, kept current as the
   // outbox sends them (the shell sends; this only counts).
@@ -113,14 +114,10 @@ export default function Scan() {
 
   const run = async () => {
     if (!blob) return
-    setStep(0)
     setBusy(true)
     setError(null)
     try {
-      const [r] = await Promise.all([
-        api.diagnose(farmId!, blob, lang, isStub ? scenario || undefined : undefined),
-        new Promise((res) => setTimeout(res, 1900)), // let the farmer see what is being checked
-      ])
+      const r = await api.diagnose(farmId!, blob, lang, isStub ? scenario || undefined : undefined)
       setResult(r)
       navigate('/app/result')
     } catch (e) {
@@ -137,6 +134,21 @@ export default function Scan() {
       }
       setError(e as Error)
       setBusy(false)
+    }
+  }
+
+  /** A sample photo on a shared demo field: checked by the real model and gate,
+   *  and shown as an example. Nothing is saved — the field is everyone's. */
+  const openExample = async (s: SamplePhoto) => {
+    setOpening(s.url)
+    setError(null)
+    try {
+      setResult(await api.example(farmId!, s.url, lang))
+      navigate('/app/result')
+    } catch (e) {
+      setError(e as Error)
+    } finally {
+      setOpening(null)
     }
   }
 
@@ -159,40 +171,48 @@ export default function Scan() {
 
   const samplesEl = !busy && (demoFarm ? true : !preview) && shown.length > 0 && (
     <section className={`${PANEL} p-5`}>
-      <PanelHead title={t('samplesTitle')} />
+      <PanelHead title={demoFarm ? t('demoSamplesTitle') : t('samplesHeldOut')}
+        sub={t('samplesFrom').replace('{sources}', sources)} />
       {/* Three across on a phone: at four, a 12px label has ~60px and "white
           stem borer" could only be clipped. */}
       <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-4 lg:grid-cols-3">
-        {shown.map((s) => {
-          const Frame = demoFarm ? 'span' : 'button'
-          return (
-            <Frame key={s.url}
-              {...(demoFarm ? {} : { onClick: async () => pick(await (await fetch(s.url)).blob()) })}
-              className="block text-left">
-              <span className="relative block">
-                <img src={s.url} alt={s.true_class} loading="lazy" className="aspect-square w-full rounded-2xl object-cover ring-1 ring-soil-dark/10" />
-                {s.expected && s.expected !== 'advise' && (
-                  <span className={`absolute inset-x-1 bottom-1 rounded-md px-1 py-0.5 text-center text-[12px] font-semibold leading-tight ${EXPECT_TINT[s.expected]}`}>
-                    {t(`expect_${s.expected}`)}
-                  </span>
-                )}
-              </span>
-              <span className="mt-1 block text-[13px] leading-snug text-soil-dark/80 [overflow-wrap:anywhere]">
-                {s.true_class.replace(/^(rice|maize|cotton|soybean)_/, '').replace(/_/g, ' ')}
-              </span>
-            </Frame>
-          )
-        })}
+        {shown.map((s) => (
+          // Every photo is a button. On a demo visitor's own field it becomes
+          // the photo to check; on a shared one it opens as an example, since
+          // that field takes no photo of anyone's.
+          <button key={s.url} type="button" disabled={opening !== null}
+            onClick={demoFarm ? () => void openExample(s) : async () => pick(await (await fetch(s.url)).blob())}
+            className="block text-left disabled:cursor-wait">
+            <span className="relative block">
+              <img src={s.url} alt={s.name} loading="lazy" className="aspect-square w-full rounded-2xl object-cover ring-1 ring-soil-dark/10" />
+              {s.expected && s.expected !== 'advise' && (
+                <span className={`absolute inset-x-1 bottom-1 rounded-md px-1 py-0.5 text-center text-[12px] font-semibold leading-tight ${EXPECT_TINT[s.expected]}`}>
+                  {t(`expect_${s.expected}`)}
+                </span>
+              )}
+              {opening === s.url && (
+                <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-leaf-deep/55">
+                  <Loader2 className="h-8 w-8 animate-spin text-white" aria-label={t('scanCheck')} />
+                </span>
+              )}
+            </span>
+            <span aria-hidden className="mt-1 block text-[13px] leading-snug text-soil-dark/80 [overflow-wrap:anywhere]">
+              {s.name}
+            </span>
+          </button>
+        ))}
       </div>
     </section>
   )
 
-  // A shared demo field cannot take a photo: the samples are the screen.
+  // A shared demo field cannot take a photo: the samples are the screen, and
+  // each opens as an example result that is shown and never saved.
   if (demoFarm) {
     return (
       <div className="space-y-6">
-        <DemoNotice title={t('demoScanTitle')} body={t('demoScanBody')} />
         {samplesEl}
+        {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+        <DemoNotice body={t('demoSamplesBody')} />
       </div>
     )
   }
@@ -259,15 +279,17 @@ export default function Scan() {
           {inputs}
           <div className="p-3 sm:p-4">
             {busy ? (
-              <ol className="space-y-2.5 rounded-[20px] bg-[#f5f7f1] p-4" aria-live="polite">
-                {steps.map((s, i) => (
-                  <li key={s} className={`flex items-center gap-2.5 text-[15px] transition-opacity ${i <= step ? 'opacity-100' : 'opacity-40'}`}>
-                    {i < step ? <CheckCircle2 className="h-5 w-5 text-[#4b8b3b]" />
-                      : i === step ? <Loader2 className="h-5 w-5 animate-spin text-ochre" /> : <ScanLine className="h-5 w-5" />}
-                    {s}
-                  </li>
-                ))}
-              </ol>
+              <div role="status" className="flex items-start gap-3 rounded-[20px] bg-[#f5f7f1] p-4">
+                <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-ochre" aria-hidden />
+                <ul className="space-y-2">
+                  {steps.map((s) => (
+                    <li key={s} className="flex items-center gap-2.5 text-[15px]">
+                      <ScanLine className="h-5 w-5 shrink-0 text-soil-dark/60" aria-hidden />
+                      {s}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : preview ? (
               <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
                 <button onClick={run}

@@ -174,3 +174,23 @@ def test_a_signed_out_visitor_gets_no_example(demo):
     demo.post("/api/auth/logout")
     r = demo.get(f"/api/farms/{farm_id('rice')}/example", params={"url": "/samples/rice_brown_spot/0.jpg"})
     assert r.status_code in (401, 403, 404)
+
+
+def test_a_neighbours_field_on_the_demo_line_gives_no_example(demo):
+    """The seeded neighbours are on the demo line but are somebody's fields: a
+    visitor reads the shared four, not theirs. The farm guard in front of every
+    /api/farms/{id} route says so (app.auth.can_open_farm)."""
+    from app.models import User  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        owner = User(role="farmer", name="Neighbouring farmers", is_demo=True)
+        db.add(owner)
+        db.flush()
+        f = Farm(farmer_name="Neighbour", crop="rice", sowing_date=date.today() - timedelta(days=50),
+                 district="Bhandara", lat=21.18, lon=79.66, area_acres=1.0, is_demo=True, user_id=owner.id)
+        db.add(f)
+        db.commit()
+        fid = f.id
+    for path in (f"/api/farms/{fid}/example?url=/samples/rice_brown_spot/0.jpg",
+                 f"/api/farms/{fid}/example/answer?cue_id=x&answer=yes"):
+        assert demo.get(path).status_code in (403, 404)
