@@ -112,3 +112,32 @@ def test_degree_days_floor_at_the_base_and_cap_at_the_top():
     hot = {date(2026, 5, i + 1): 44.0 for i in range(10)}
     assert phenology.gdd(cold, base=10.0) == 0.0
     assert phenology.gdd(hot, base=10.0, cap=35.0) == 10 * 25.0
+
+
+def test_a_transplanted_field_is_in_tillering_from_the_day_after_planting_out():
+    """The nursery stage ran to day 25 while the nursery is 21 days, so a field
+    whose farmer gave the transplanting date read as nursery for four more
+    days and its tillering alerts (blight, tungro, stem borer) started late.
+    Where a state transplants older seedlings, the nursery lasts that long."""
+    kb = kb_for_tests()
+    planted = date(2026, 7, 1)
+
+    def field(state):
+        return type("F", (), {"crop": "rice", "sowing_date": planted, "date_basis": "transplanted",
+                              "state": state})()
+
+    assert kb.stage_of(field("Maharashtra"), planted)[0] == "nursery"
+    assert kb.stage_of(field("Maharashtra"), planted + timedelta(days=1)) == ("tillering", 22)
+    assert kb.stage_of(field("Tamil Nadu"), planted) == ("nursery", 31)
+    assert kb.stage_of(field("Tamil Nadu"), planted + timedelta(days=1)) == ("tillering", 32)
+
+
+def test_soybean_harvest_is_the_calendar_until_a_sourced_heat_total_exists():
+    """Its 1500 degree-days were reached about 90 days after sowing, before its
+    maturity window opens, so every 'thermal' estimate was the clamp: a
+    constant dressed as a computation."""
+    kb = kb_for_tests()
+    farm = Plot(crop="soybean", sown_days_ago=60, lat=20.5, lon=76.5)
+    _cache(farm, kb, mean_c=27.0, days=60)
+    h = phenology.predict(kb, farm)
+    assert "gdd_to_harvest" not in kb.crops["soybean"] and h.basis == "calendar"

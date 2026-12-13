@@ -126,8 +126,17 @@ class KB:
                   date_basis: str | None = None, state: str | None = None) -> tuple[str, int]:
         das = ((today or date.today()) - self.sown_on(crop, sowing, date_basis, state)).days
         stages = self.crops[crop]["stages"]
-        for s in stages:
+        nursery = self.nursery_days(crop, state)
+        for i, s in enumerate(stages):
             lo, hi = s["das"]
+            # A transplanted crop leaves the nursery the day it is planted
+            # out, which is that state's nursery length, not the calendar's
+            # default: the Cauvery delta's 31-day seedlings are not in
+            # tillering at day 22.
+            if nursery and i == 0:
+                hi = nursery
+            elif nursery and i == 1:
+                lo = nursery + 1
             if lo <= das <= hi:
                 return s["key"], das
         return (stages[0]["key"] if das < 0 else stages[-1]["key"]), das
@@ -343,6 +352,10 @@ def _strip_notes(d: dict) -> dict:
 def validate(kb: KB) -> list[str]:
     errors: list[str] = []
     crops = kb.crops
+
+    for cid, c in crops.items():
+        if c.get("nursery_days") and c["stages"][0]["das"][1] != c["nursery_days"]:
+            errors.append(f"crop {cid}: the nursery stage does not end on nursery_days")
 
     for tid, t in kb.targets.items():
         if t["crop"] not in crops:
