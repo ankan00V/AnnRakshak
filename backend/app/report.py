@@ -182,6 +182,7 @@ L = {
     "closed_unanswered": {"en": "Closed without an answer", "hi": "बिना जवाब बंद", "mr": "उत्तराशिवाय बंद"},
     "healthy": {"en": "Crop is healthy", "hi": "फसल ठीक है", "mr": "पीक ठीक आहे"},
     "other": {"en": "Something else", "hi": "कुछ और", "mr": "दुसरे काहीतरी"},
+    "new_photo": {"en": "Please take another photo", "hi": "कृपया दूसरी फ़ोटो लें", "mr": "कृपया दुसरा फोटो घ्या"},
     "followups": {"en": "Follow-up questions", "hi": "बाद में पूछे गए सवाल", "mr": "नंतर विचारलेले प्रश्न"},
     "due": {"en": "Asked on", "hi": "कब पूछा", "mr": "कधी विचारले"},
     "fu_improved": {"en": "Better", "hi": "बेहतर", "mr": "बरे"},
@@ -339,6 +340,8 @@ class _Words:
             return _t("healthy", self.lang)
         if target == "other":
             return _t("other", self.lang)
+        if target == "new_photo":
+            return _t("new_photo", self.lang)
         t = self.kb.targets.get(target)
         return tr(t["names"], self.lang) if t else target.replace("_", " ")
 

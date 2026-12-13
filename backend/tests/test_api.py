@@ -450,6 +450,50 @@ def test_a_sentinel_verdict_teaches_the_prior_nothing(client):
         assert all(r.confirmed == 0 for r in rows)  # only the model's own guess was marked wrong
 
 
+def test_an_officer_can_ask_the_farmer_for_a_new_photo(client, monkeypatch):
+    """How a case the re-read marks "not a crop photo" is closed: by a person,
+    who asks the farmer for another photo in their own language. Closing it
+    without a word made the farmer's request vanish from their screens."""
+    from app import notify
+    from app.models import LabelPrior
+    told = []
+    real = notify.verdict_reached
+    monkeypatch.setattr(notify, "verdict_reached",
+                        lambda *a, **k: told.append(k.get("new_photo")) or real(*a, **k))
+    _officers(2)
+    case_id = diagnose(client, 1, "unsure")["case"]["id"]
+    out = client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "corrected", "final_label": "new_photo", "expert_name": "Dr. Kale"}).json()
+
+    assert out["final_label"] == "new_photo" and out["spread_alerts"] == 0 and out["followup"] is None
+    assert told == [True]
+    with SessionLocal() as db:
+        # Nobody could tell from that photo: the model is neither right nor wrong.
+        assert db.scalars(select(LabelPrior)).all() == []
+    summary = client.get("/api/officials/summary").json()["totals"]
+    assert (summary["confirmed"], summary["corrected"], summary["field_accuracy"]) == (0, 0, None)
+    rows = [p for p in client.get("/api/farms/1/home?lang=hi").json()["problems"] if p["target"] is None]
+    assert rows and rows[0]["name"] == "कृपया दूसरी फ़ोटो लें"
+
+
+def test_the_farmer_is_asked_for_a_new_photo_in_their_language(client, monkeypatch):
+    from app import notify
+    from app.kb import get_kb
+    from app.models import Farm
+    sent = []
+    monkeypatch.setattr(notify, "push", lambda db, farm_id, payload: sent.append(payload) or {})
+    monkeypatch.setattr(notify, "text_farm", lambda db, farm, **k: sent.append(k) or None)
+    with SessionLocal() as db:
+        farm = db.get(Farm, 1)
+        farm.lang = "mr"
+        db.commit()
+        notify.verdict_reached(db, get_kb(), farm, 1, None, new_photo=True)
+    said = str(sent)
+    assert "पानाचा जवळून फोटो" in said                  # asked for a close photo, in Marathi
+    assert "काही आढळले नाही" not in said                 # not told nothing was found
+    assert "verdict:1:new_photo" in said
+
+
 def test_the_queue_narrows_the_way_an_officer_narrows_it(client):
     """District, crop, search and 'past the SLA' are how a queue becomes work."""
     _officers(2)

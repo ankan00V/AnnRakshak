@@ -80,11 +80,14 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
 
     gate_outcomes = Counter(d.gate_outcome for d in diags)
     reasons = Counter(d.gate_reason for d in diags if d.gate_outcome == "escalate")
-    verdicts = Counter(c.verdict for c in confs)
+    # A request for a new photo is an answer to the farmer, not a judgement
+    # of the model: it stays out of the model's field accuracy.
+    judged = [c for c in confs if c.final_label != services.NEW_PHOTO_VERDICT]
+    verdicts = Counter(c.verdict for c in judged)
     n_conf = verdicts["confirmed"] + verdicts["corrected"]
 
     acc: dict[str, Counter] = defaultdict(Counter)
-    for c in confs:
+    for c in judged:
         if c.model_label:
             acc[c.model_label][c.verdict] += 1
 

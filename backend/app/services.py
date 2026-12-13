@@ -1338,7 +1338,16 @@ base, a nutrient or water problem, damage. The officer must say what it is in
 their notes; the farmer is told a person looked and what they wrote. Nothing is
 invented: with no authored advisory for it, the app offers none."""
 
-SPECIAL_VERDICTS = (HEALTHY_VERDICT, OTHER_VERDICT)
+NEW_PHOTO_VERDICT = "new_photo"
+"""The photo cannot be judged: not a crop, too far, too dark. The officer asks
+the farmer for a new one, in their language, and the case is closed as
+answered. It says nothing about the model — nobody could tell from that photo
+either — so it is not counted as the model being right or wrong, teaches the
+label prior nothing and is never a training label. This is how a case that
+app.redecide marks "not a crop photo" is closed: by a person, with a word to
+the farmer, never by the re-read itself."""
+
+SPECIAL_VERDICTS = (HEALTHY_VERDICT, OTHER_VERDICT, NEW_PHOTO_VERDICT)
 
 #: What an expert's two non-disease verdicts are called, for the farmer.
 #: Neither is a knowledge-base label, so problem.target is cleared when one is
@@ -1360,10 +1369,22 @@ VERDICT_NAMES = {
     },
 }
 
+NEW_PHOTO_NAME = {"en": "Please take another photo", "hi": "कृपया दूसरी फ़ोटो लें", "mr": "कृपया दुसरा फोटो घ्या"}
+"""What a request for a new photo is called, for the farmer. Authored in the
+three hand-written languages; the others come from the translation memory
+(translate_i18n.py), as every other backend message does."""
+
+
+def judged(column):
+    """A filter for the verdicts that say whether the model was right: every
+    one but a request for a new photo, which says only that the photo could
+    not be read. `column` is Confirmation.final_label."""
+    return column != NEW_PHOTO_VERDICT
+
 
 def verdict_name(final_label: str | None, lang: str) -> str | None:
     """The farmer-facing name of a verdict that is not a disease."""
-    table = VERDICT_NAMES.get(final_label or "")
+    table = NEW_PHOTO_NAME if final_label == NEW_PHOTO_VERDICT else VERDICT_NAMES.get(final_label or "")
     return tr(table, lang) if table else None
 
 
@@ -1408,7 +1429,10 @@ def resolve_case(
     # A verdict on a shared demo farm teaches nothing. Those farms sit in real
     # districts and the prior is keyed by district, so a judge pressing Confirm
     # on a walkthrough would move what every real farmer there is told.
-    learns = not farm.is_demo
+    #
+    # Nor does a request for a new photo: it says the photo could not be read,
+    # not that the model's guess was wrong.
+    learns = not farm.is_demo and final_label != NEW_PHOTO_VERDICT
     if learns and not special:
         bump(final_label, "confirmed")
     if learns and model_label and model_label != final_label and model_label in kb.targets:
@@ -1430,7 +1454,8 @@ def resolve_case(
     # is already committed fails to return.
     try:
         from app import notify
-        notify.verdict_reached(db, kb, farm, problem.id, None if special else final_label)
+        notify.verdict_reached(db, kb, farm, problem.id, None if special else final_label,
+                               new_photo=final_label == NEW_PHOTO_VERDICT)
     except Exception:  # noqa: BLE001  a dead push endpoint is not a failed verdict
         log.exception("verdict notification failed for farm %s", farm.id)
     return {

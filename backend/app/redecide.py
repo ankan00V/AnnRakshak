@@ -22,8 +22,11 @@ Those are left exactly as they are, reason and all.
 
 What it does with a reading is deliberately narrow, and never final:
 
-  retake    the photo is not a crop photo at all. The case says so, for an
-            officer to close with a word to the farmer; it is not closed here.
+  retake    the photo is not a crop photo at all. The case says so, with
+            "ask for a new photo" already chosen in the console, for an
+            officer to close in one press; the farmer is then asked for
+            another photo in their language (services.NEW_PHOTO_VERDICT).
+            It is not closed here.
             Closing it here made the farmer's request vanish from their own
             screens with nobody having looked and nothing said.
   escalate  still an expert's call. Keep the case and update its reason, so the
