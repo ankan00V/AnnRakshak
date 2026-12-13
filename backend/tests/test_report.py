@@ -22,8 +22,8 @@ from app import erasure, report
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
 from app.i18n import LANGS
-from app.models import (Advisory, Alert, Case, Confirmation, Diagnosis, Farm, FarmerProfile, FollowUp, LiveScan,
-                        Notice, Observation, Problem, PushSubscription, Season, SensorReading, SmsLog, TrapReading,
+from app.models import (Advisory, Alert, Case, Confirmation, Diagnosis, Farm, FarmerProfile, FollowUp, KnownDevice,
+                        LiveScan, Notice, Observation, Problem, PushSubscription, Season, SensorReading, SmsLog, TrapReading,
                         User, UserSession)
 
 NOTE = "Sold to the trader in Tumsar"
@@ -156,6 +156,21 @@ def test_the_export_has_every_section_and_the_report_prints_each(farmer):
         assert data[key], f"the fixture holds {key}, and the export left it out"
     assert data["seasons"][0]["note"] == NOTE and data["expert_reviews"][0]["notes"] == EXPERT_NOTE
     assert data["live_walks"][0]["location"] == {"lat": 21.171, "lon": 79.651}
+
+
+def test_a_browser_remembered_as_theirs_is_in_their_copy_without_its_key(farmer):
+    """auth.known_device keeps a hash of a browser's cookie and when it was
+    first and last used. The dates are about the farmer and go in their copy;
+    the hash is a key, and stays out."""
+    first, last = datetime(2026, 7, 1, 9, 30), datetime(2026, 11, 2, 18, 5)
+    with SessionLocal() as db:
+        db.add(KnownDevice(user_id=farmer.id, token_hash="k" * 64, created_at=first, last_used_at=last))
+        db.commit()
+    data = _export(farmer)
+    remembered = [x for x in data["sign_ins"] if x.get("remembered_browser")]
+    assert [(x["started"], x["last_seen"]) for x in remembered] == [(first.isoformat(), last.isoformat())]
+    assert "k" * 64 not in str(data)
+    assert report.render(data, "mr")[:5] == b"%PDF-"     # a row with no device name still prints
 
 
 def test_what_reaches_the_page_is_words_not_codes(farmer, tmp_path):

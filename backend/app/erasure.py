@@ -152,6 +152,7 @@ EXPORTED = {
     "sms_log": "sms",
     "push_subscription": "devices",
     "user_session": "sign_ins",
+    "known_device": "sign_ins",
     "officer_action": "officer_actions",
     "officer_advisory": "officer_advisories",
 }
@@ -297,7 +298,13 @@ def export_account(db: Session, user: User) -> dict:
                     for p in _rows(db, PushSubscription, by_farm(PushSubscription))],
         "sign_ins": [{"started": _iso(x.created_at), "last_seen": _iso(x.last_seen_at),
                       "ended": _iso(x.revoked_at), "device": x.user_agent}
-                     for x in _rows(db, UserSession, UserSession.user_id == user.id)],
+                     for x in _rows(db, UserSession, UserSession.user_id == user.id)]
+        # The browsers remembered as theirs (auth.known_device): when each was
+        # first and last used to sign in. The cookie's hash is a key, not
+        # something a person can read, so it stays out, as the push address does.
+        + [{"started": _iso(k.created_at), "last_seen": _iso(k.last_used_at), "ended": None,
+            "device": None, "remembered_browser": True}
+           for k in _rows(db, KnownDevice, KnownDevice.user_id == user.id)],
         # An officer's own work, which is about them as much as the fields.
         "officer_actions": [{"action": a.action, "subject": a.subject, "subject_id": a.subject_id,
                              "at": _iso(a.at)} for a in _rows(db, OfficerAction, OfficerAction.actor_id == user.id)],
