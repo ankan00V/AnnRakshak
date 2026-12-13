@@ -541,18 +541,47 @@ export function KccPanel({ k }: { k: KccData }) {
   )
 }
 
+/** Says that what is on screen is the demonstration's, not a district's.
+ *
+ *  The demo line's photos are real held-out test photos, but the rest of its
+ *  record is made up to show the console working: the expert verdicts are the
+ *  dataset's own labels, and whether a warned farm was inspected, and what
+ *  was found there, is a random draw (backend/demo_story.py). Shown bare,
+ *  those read as a district's facts, which is the one thing they are not. */
+export function DemoDataTag({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
+      tone === 'dark' ? 'bg-[#d29a3a] text-white' : 'bg-[#fbe9c4] text-[#7a4f12]'}`}>
+      <FlaskConical className="h-3.5 w-3.5" aria-hidden />
+      Demonstration data
+    </span>
+  )
+}
+
 export function Kpis({ s }: { s: Summary }) {
   const t = s.totals
+  const demo = s.includes_demo_data
   const foundRate = t.alerts_answered ? t.alerts_found / t.alerts_answered : null
   const items = [
     { icon: Stethoscope, label: 'Photo diagnoses', value: t.diagnoses, sub: `${s.gate_outcomes.advise ?? 0} advised directly`, to: '/officer/model' },
     // Experts only see what the gate sent them — the hard cases — so this is
     // agreement on escalations, not overall accuracy. Low here = gate did its job.
-    { icon: ShieldCheck, label: 'Expert agreed with AI', value: pct(t.field_accuracy), sub: `${t.confirmed} confirmed · ${t.corrected} corrected, on cases AI flagged unsure`, to: '/officer/model' },
+    // On the demo line nobody reviewed them: the dataset's label stood in.
+    { icon: ShieldCheck, label: 'Expert agreed with AI', value: pct(t.field_accuracy),
+      sub: demo ? `${t.confirmed} confirmed · ${t.corrected} corrected, by the dataset's own label`
+        : `${t.confirmed} confirmed · ${t.corrected} corrected, on cases AI flagged unsure`, to: '/officer/model' },
     { icon: Activity, label: 'Cases closed', value: t.resolved_cases, sub: `${t.referred_to_lab} referred to a lab`, to: '/officer/queue' },
-    { icon: TriangleAlert, label: 'Risk alerts issued', value: t.alerts_issued, sub: `${t.alerts_answered} inspected · ${pct(foundRate)} found something`, to: '/officer/advisories' },
+    { icon: TriangleAlert, label: 'Risk alerts issued', value: t.alerts_issued,
+      sub: `${t.alerts_answered} inspected${demo ? ' (simulated)' : ''} · ${pct(foundRate)} found something`, to: '/officer/advisories' },
   ]
   return (
+    <div className="space-y-2">
+    {demo && (
+      <p className="flex flex-wrap items-center gap-2 text-[13px] text-soil-dark/75">
+        <DemoDataTag />
+        Real test photos; the verdicts and inspections on them are simulated.
+      </p>
+    )}
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
       {items.map(({ icon: Icon, label, value, sub, to }) => (
         <Link key={label} to={to} className="group">
@@ -566,6 +595,7 @@ export function Kpis({ s }: { s: Summary }) {
           </Card>
         </Link>
       ))}
+    </div>
     </div>
   )
 }
