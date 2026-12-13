@@ -284,3 +284,147 @@ def test_an_office_can_see_and_clear_the_cases_an_older_model_decided(photo, mon
         assert (first.get("case") or first)["id"] == ids[0]
     with SessionLocal() as s:
         assert s.get(Case, ids[1]).reason == "FARMER_REQUEST"
+
+
+# --------------------------------------------------------------------------
+# A problem with more than one photograph
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def leaves():
+    """Three different photos on disk; what each "shows" is set per test."""
+    from PIL import Image
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for i, colour in enumerate([(40, 120, 50), (120, 40, 50), (50, 40, 120)]):
+        path = UPLOAD_DIR / f"leaf-{i}.jpg"
+        Image.new("RGB", (64, 64), colour).save(path, "JPEG")
+        paths.append(path)
+    yield paths
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+def _more_photos(db, case, *images):
+    """Later photos of the same problem, as a farmer's follow-up adds them."""
+    for image in images:
+        db.add(Diagnosis(problem_id=case.problem_id, image_path=image, topk=[], gate_outcome="escalate",
+                         gate_reason=case.reason, confidence=0.0, model_version="none", is_stub=False))
+    db.commit()
+
+
+def _each_photo_reads(monkeypatch, readings):
+    """`readings[file] = (outcome, reason, target, confidence)`: what the live
+    model and gate make of each photo, told apart by the file's bytes."""
+    by_bytes = {(UPLOAD_DIR / f).read_bytes(): spec for f, spec in readings.items()}
+    said: dict[int, tuple] = {}
+
+    def classify(data, crop):
+        outcome, reason, target, confidence = by_bytes[data]
+        topk = gate.TopK([gate.Prediction(target, confidence), gate.Prediction("rice_hispa", 0.01)], LIVE, False)
+        said[id(topk)] = (outcome, reason, target, confidence)
+        return topk
+
+    def decide(topk, **k):
+        outcome, reason, target, confidence = said[id(topk)]
+        return gate.GateDecision(outcome, reason, confidence, 0.7, [gate.Prediction(target, confidence)])
+
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": LIVE})
+    monkeypatch.setattr(vision, "classify", classify)
+    monkeypatch.setattr(redecide.prior, "apply_prior", lambda topk, counts: topk)
+    monkeypatch.setattr(redecide.gate, "decide", decide)
+
+
+def test_every_photo_of_a_problem_is_read_not_only_the_newest(db, leaves, monkeypatch):
+    """The newest photo alone was the whole evidence: a farmer who sent three
+    leaves was judged on the last one."""
+    case = _case(db, image="leaf-0.jpg", reason="BELOW_GATE")
+    _more_photos(db, case, "leaf-1.jpg", "leaf-2.jpg")
+    _each_photo_reads(monkeypatch, {
+        "leaf-0.jpg": ("advise", "ABOVE_GATE", "rice_brown_spot", 0.88),
+        "leaf-1.jpg": ("advise", "ABOVE_GATE", "rice_brown_spot", 0.95),
+        "leaf-2.jpg": ("advise", "ABOVE_GATE", "rice_brown_spot", 0.81),
+    })
+
+    rows = redecide.redecide(db, get_kb(), apply=True)
+
+    assert [r.action for r in rows] == [redecide.NOW_CONFIDENT]
+    db.expire_all()
+    note = db.get(Case, case.id).model_note
+    assert note["photos"] == 3
+    assert (note["target"], note["confidence"]) == ("rice_brown_spot", 0.95)   # the surest of the three
+
+
+def test_one_photo_that_still_needs_a_person_keeps_the_case_with_a_person(db, leaves, monkeypatch):
+    case = _case(db, image="leaf-0.jpg", reason="BELOW_GATE")
+    _more_photos(db, case, "leaf-1.jpg")
+    _each_photo_reads(monkeypatch, {
+        "leaf-0.jpg": ("escalate", "UNFAMILIAR_PHOTO", "rice_blast", 0.4),
+        "leaf-1.jpg": ("advise", "ABOVE_GATE", "rice_brown_spot", 0.95),   # the newest, and sure
+    })
+
+    rows = redecide.redecide(db, get_kb(), apply=True)
+
+    assert [r.action for r in rows] == [redecide.REASON_UPDATED]
+    db.expire_all()
+    c = db.get(Case, case.id)
+    assert c.reason == "UNFAMILIAR_PHOTO" and c.model_note["outcome"] == "escalate"
+
+
+def test_photos_that_name_different_problems_are_not_offered_as_one_answer(db, leaves, monkeypatch):
+    """Sure of each, but not of the same thing: no answer is chosen for the
+    officer's one-press confirm."""
+    case = _case(db, image="leaf-0.jpg", reason="BELOW_GATE")
+    _more_photos(db, case, "leaf-1.jpg")
+    _each_photo_reads(monkeypatch, {
+        "leaf-0.jpg": ("advise", "ABOVE_GATE", "rice_brown_spot", 0.9),
+        "leaf-1.jpg": ("advise", "ABOVE_GATE", "rice_blast", 0.92),
+    })
+
+    rows = redecide.redecide(db, get_kb(), apply=True)
+
+    assert [(r.action, r.now) for r in rows] == [(redecide.REASON_UPDATED, redecide.DISAGREE_REASON)]
+    db.expire_all()
+    c = db.get(Case, case.id)
+    assert c.reason == redecide.DISAGREE_REASON
+    assert (c.model_note["outcome"], c.model_note["target"]) == ("escalate", None)
+    # A later pass with the same model leaves it be; a newer model reads it again.
+    assert redecide.DISAGREE_REASON in redecide.MODEL_REASONS
+    assert redecide.redecide(db, get_kb(), apply=True) == []
+
+
+def test_a_photo_of_something_else_does_not_outvote_the_leaves(db, leaves, monkeypatch):
+    case = _case(db, image="leaf-0.jpg", reason="CROP_MISMATCH")
+    _more_photos(db, case, "leaf-1.jpg")
+    _each_photo_reads(monkeypatch, {
+        "leaf-0.jpg": ("advise", "ABOVE_GATE", "rice_brown_spot", 0.9),
+        "leaf-1.jpg": ("retake", "NOT_A_CROP_PHOTO", "rice_brown_spot", 0.1),
+    })
+
+    assert [r.action for r in redecide.redecide(db, get_kb(), apply=True)] == [redecide.NOW_CONFIDENT]
+
+
+def test_only_when_no_photo_is_of_a_crop_is_a_new_photo_suggested(db, leaves, monkeypatch):
+    case = _case(db, image="leaf-0.jpg", reason="CROP_MISMATCH")
+    _more_photos(db, case, "leaf-1.jpg")
+    _each_photo_reads(monkeypatch, {
+        "leaf-0.jpg": ("retake", "NOT_A_CROP_PHOTO", "rice_brown_spot", 0.1),
+        "leaf-1.jpg": ("retake", "UNFAMILIAR_PHOTO", "rice_brown_spot", 0.1),
+    })
+
+    rows = redecide.redecide(db, get_kb(), apply=True)
+
+    assert [(r.action, r.now) for r in rows] == [(redecide.RETAKE_SUGGESTED, "UNFAMILIAR_PHOTO")]  # the newest
+
+
+def test_a_photo_gone_from_disk_leaves_the_others_to_be_read(db, leaves, monkeypatch):
+    case = _case(db, image="leaf-0.jpg", reason="BELOW_GATE")
+    _more_photos(db, case, "gone.jpg")
+    _each_photo_reads(monkeypatch, {"leaf-0.jpg": ("advise", "ABOVE_GATE", "rice_brown_spot", 0.9)})
+
+    rows = redecide.redecide(db, get_kb(), apply=True)
+
+    assert [r.action for r in rows] == [redecide.NOW_CONFIDENT]
+    db.expire_all()
+    assert db.get(Case, case.id).model_note["photos"] == 1

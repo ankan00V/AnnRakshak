@@ -35,6 +35,13 @@ What it does with a reading is deliberately narrow, and never final:
             MODEL_NOW_CONFIDENT, which the console puts first with the model's
             answer already chosen, for an officer to confirm in one press.
 
+Every photograph of the problem is read, not only the newest: a farmer who
+sent three leaves sent three pieces of evidence. One photo that is still an
+expert's call keeps the case one. The model is only "now confident" when every
+crop photo it can read names the same problem; photos that disagree are put to
+the officer as PHOTOS_DISAGREE. Photos that are not crop photos at all count
+for nothing either way, unless none of them is a crop photo.
+
 The reading itself goes on the case (Case.model_note), not into another
 Diagnosis row. A Diagnosis is what the farmer was told -- their screens show
 the newest, and the office's counts count them -- and a re-read is only a
@@ -77,6 +84,8 @@ SKIPPED = "skipped"
 
 NOW_CONFIDENT_REASON = "MODEL_NOW_CONFIDENT"
 """The reason a case carries once the live model would have answered it."""
+DISAGREE_REASON = "PHOTOS_DISAGREE"
+"""The live model is sure of each photo, but not of the same problem in each."""
 
 MODEL_REASONS = frozenset({
     # Why engine/gate.py sends a photo to a person (and the model's own
@@ -86,7 +95,7 @@ MODEL_REASONS = frozenset({
     # ...a crop that had no photo model when the photo came (it may have one now)...
     "CROP_NOT_SUPPORTED",
     # ...and what an earlier pass of this module left on a case.
-    NOW_CONFIDENT_REASON,
+    NOW_CONFIDENT_REASON, DISAGREE_REASON,
 })
 """The reasons a model gave. Only a case opened for one of these is re-read.
 
@@ -113,6 +122,58 @@ def _newest_diagnosis(db: Session, problem_id: int) -> Diagnosis | None:
     return db.scalars(
         select(Diagnosis).where(Diagnosis.problem_id == problem_id).order_by(Diagnosis.id.desc())
     ).first()
+
+
+def _photos(db: Session, problem_id: int) -> list[Diagnosis]:
+    """Each photograph of the problem once, oldest first, that is still on disk.
+
+    A follow-up photo a farmer attached is evidence too (it carries no model
+    reading of its own); a file an earlier pass already read is not counted
+    twice."""
+    seen: set[str] = set()
+    out = []
+    for d in db.scalars(select(Diagnosis).where(Diagnosis.problem_id == problem_id).order_by(Diagnosis.id)).all():
+        if d.image_path and d.image_path not in seen and (UPLOAD_DIR / d.image_path).exists():
+            seen.add(d.image_path)
+            out.append(d)
+    return out
+
+
+def _read(db: Session, kb: KB, farm: Farm, diag: Diagnosis) -> tuple[gate.TopK, gate.GateDecision]:
+    """One photo through the live pipeline, as `services.diagnose` reads it."""
+    raw = vision.classify((UPLOAD_DIR / diag.image_path).read_bytes(), farm.crop)
+    topk = prior.apply_prior(raw, services.prior_counts(db, farm.district, farm.crop))
+    return topk, gate.decide(
+        topk,
+        farm_crop=farm.crop,
+        tier_of=lambda t: kb.targets.get(t, {}).get("tier"),
+        has_advisory=lambda t: t in kb.advisories,
+        cue_for=kb.cue_for,
+    )
+
+
+def _top(decision: gate.GateDecision) -> str | None:
+    return decision.alternatives[0].target if decision.alternatives else None
+
+
+def _verdict(readings: list[tuple[gate.TopK, gate.GateDecision]]) -> tuple[str, str, gate.TopK, gate.GateDecision]:
+    """What the photos say together: (action, case reason, and the reading
+    that stands for them). `readings` is oldest first.
+
+    Cautious on purpose. Nothing here is final, but MODEL_NOW_CONFIDENT puts
+    the case first with an answer already chosen for a one-press confirm, so it
+    is offered only when every crop photo agrees."""
+    newest_first = readings[::-1]
+    unsure = [r for r in newest_first if r[1].outcome == "escalate"]
+    if unsure:
+        return "", unsure[0][1].reason, *unsure[0]
+    sure = [r for r in newest_first if r[1].outcome in ("advise", "clarify")]
+    if not sure:  # not one crop photo among them
+        return RETAKE_SUGGESTED, newest_first[0][1].reason, *newest_first[0]
+    if len({_top(d) for _, d in sure}) > 1:
+        return "", DISAGREE_REASON, *sure[0]
+    best = max(sure, key=lambda r: r[1].confidence)
+    return NOW_CONFIDENT, NOW_CONFIDENT_REASON, *best
 
 
 def _read_with(case: Case, diag: Diagnosis) -> str:
@@ -151,9 +212,9 @@ def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = No
         farm = db.get(Farm, problem.farm_id)
         old = _newest_diagnosis(db, problem.id)
         was = case.reason  # read before anything below can change it
-        path = UPLOAD_DIR / old.image_path if old and old.image_path else None
+        photos = _photos(db, problem.id)
 
-        if path is None or not path.exists():
+        if not photos:
             # The photo is the evidence. Without it the old decision is all
             # there is, and it stays untouched.
             results.append(Reread(case.id, problem.id, was, "photo missing", SKIPPED,
@@ -170,40 +231,29 @@ def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = No
                                   old.model_version))
             continue
 
-        raw = vision.classify(path.read_bytes(), farm.crop)
-        topk = prior.apply_prior(raw, services.prior_counts(db, farm.district, farm.crop))
-        decision = gate.decide(
-            topk,
-            farm_crop=farm.crop,
-            tier_of=lambda t: kb.targets.get(t, {}).get("tier"),
-            has_advisory=lambda t: t in kb.advisories,
-            cue_for=kb.cue_for,
-        )
+        action, reason, topk, decision = _verdict([_read(db, kb, farm, d) for d in photos])
+        if not action:  # still an expert's call
+            action = REASON_UPDATED if reason != was else UNCHANGED
+        split = reason == DISAGREE_REASON
+        now = DISAGREE_REASON if split else decision.reason
 
-        if decision.outcome == "retake":
-            action, reason = RETAKE_SUGGESTED, decision.reason
-        elif decision.outcome == "escalate":
-            action = REASON_UPDATED if decision.reason != was else UNCHANGED
-            reason = decision.reason
-        else:
-            action, reason = NOW_CONFIDENT, NOW_CONFIDENT_REASON
-
-        results.append(Reread(case.id, problem.id, was, decision.reason, action,
-                              old.model_version, topk.model_version))
+        results.append(Reread(case.id, problem.id, was, now, action, old.model_version, topk.model_version))
         if not apply:
             continue
 
         top = topk.predictions[0] if topk.predictions else None
         case.model_note = {
-            "outcome": decision.outcome, "reason": decision.reason,
-            "target": top.target if top else None,
+            # Photos that disagree are an expert's call, and no one of their
+            # answers is put forward as the model's.
+            "outcome": "escalate" if split else decision.outcome, "reason": now,
+            "target": None if split else (top.target if top else None),
             "confidence": round(float(decision.confidence), 4),
             "model_version": topk.model_version, "from_model": old.model_version,
-            "at": datetime.now(UTC).isoformat(),
+            "photos": len(photos), "at": datetime.now(UTC).isoformat(),
         }
         case.reason = reason
         office.record(db, actor=None, action="redecide", subject="case", subject_id=case.id,
-                      detail={"was": was, "now": decision.reason, "outcome": decision.outcome,
+                      detail={"was": was, "now": now, "outcome": case.model_note["outcome"], "photos": len(photos),
                               "from_model": old.model_version, "to_model": topk.model_version,
                               "action": action},
                       is_demo=farm.is_demo)

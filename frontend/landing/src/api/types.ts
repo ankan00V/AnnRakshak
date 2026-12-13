@@ -588,6 +588,9 @@ export interface LiveReading {
   confidence: number
   model_version: string
   from_model: string
+  /** How many of the problem's photographs it read. Its answer stands for
+   *  them all: one still needing a person keeps the case with a person. */
+  photos?: number
   at: string
 }
 

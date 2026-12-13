@@ -30,6 +30,7 @@ const REASON_LABEL: Record<string, string> = {
   UNFAMILIAR_PHOTO: 'Unfamiliar photo',
   BELOW_GATE_LIVE: 'Live call: not confident',
   MODEL_NOW_CONFIDENT: 'New model is sure — confirm',
+  PHOTOS_DISAGREE: 'The photos point to different problems',
 }
 
 /** A reason this table has no words for yet still reads as words, never as a
@@ -537,7 +538,9 @@ function LiveReadingNote({ r }: { r: LiveReading }) {
       : `${r.name ?? r.target ?? 'A diagnosis'} at ${pct}%. It is chosen below; confirm it if you agree.`
   return (
     <div className="mt-4 rounded-2xl bg-[#eef6ea] p-3.5 text-[14px] text-[#24502d]">
-      <p className="font-semibold">The model now deployed reads this photo again</p>
+      <p className="font-semibold">
+        {(r.photos ?? 1) > 1 ? `The model now deployed reads all ${r.photos} photos again` : 'The model now deployed reads this photo again'}
+      </p>
       <p className="mt-1">{said}</p>
     </div>
   )

@@ -617,6 +617,7 @@ const REASON_LABEL: Record<string, string> = {
   LAB_CLASS_CONFIRM: 'Lab-trained class, asked to confirm',
   LOOKALIKE_CONFIRM: 'Often mistaken for a look-alike, asked to confirm',
   MODEL_NOW_CONFIDENT: 'The new model is sure; waiting for a confirm',
+  PHOTOS_DISAGREE: 'The new model reads the photos as different problems',
 }
 const reasonLabel = (r: string) =>
   REASON_LABEL[r] ?? r.charAt(0) + r.slice(1).toLowerCase().replace(/_/g, ' ')

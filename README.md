@@ -287,10 +287,13 @@ one press, or from the container
 `... --apply` (`--demo yes` for the demo office). Only cases a model opened
 are re-read; one a person opened (the farmer asking for an expert, a crop
 that got worse, an alert check that found the pest, a live walk) is left
-exactly as it is. Nothing is closed and no farmer is told anything: a photo
-that is not a crop says so to the officer, one still needing an expert keeps
-its place with a current reason, and one the model is now sure of goes to the
-top of the queue with that answer already chosen, for a one-press confirm.
+exactly as it is. Every photograph of a problem is read, not only the newest.
+Nothing is closed and no farmer is told anything: photos none of which is a
+crop say so to the officer, a case with any photo still needing an expert keeps
+its place with a current reason, photos the model reads as different problems
+say that, and a case whose every crop photo the model is now sure of, and sure
+of the same thing, goes to the top of the queue with that answer already
+chosen, for a one-press confirm.
 
 **Behind a proxy.** Set `ANNRAKSHAK_TRUST_PROXY=on` only when something in front
 really does set `X-Forwarded-For`; otherwise that header is whatever the caller
