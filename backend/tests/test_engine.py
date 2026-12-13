@@ -1268,3 +1268,37 @@ def test_a_risk_rule_states_the_numbers_it_fires_on():
     bad = copy.deepcopy(kb)
     bad.rules["rice_sheath_blight"]["weather"]["rh_min"] = 90
     assert any("rh_min 90 is in neither" in e for e in validate(bad))
+
+
+def test_rice_maize_and_soybean_traps_can_raise_an_alert():
+    """Only the two cotton bollworms had a trap rule, so rice, maize and
+    soybean farmers set the traps their advice told them to, typed in the
+    catch, and nothing could ever happen. Rice stem borers now have the IPM
+    package's weekly level; fall armyworm and tobacco caterpillar, whose
+    sources give no trap threshold, raise a watch at the first catch."""
+    today = date(2026, 8, 10)
+
+    def reading(days_ago, count, traps=2, nights=1):
+        return {"recorded_on": today - timedelta(days=days_ago), "count": count, "traps": traps, "nights": nights}
+
+    ysb = kb.rules["rice_yellow_stem_borer"]
+    below = risk.score_traps("rice_yellow_stem_borer", ysb, [reading(i, 6) for i in range(7)], today)
+    assert not below.fired and below.detail["week_total"] == 21
+    over = risk.score_traps("rice_yellow_stem_borer", ysb, [reading(i, 8) for i in range(7)], today)
+    assert over.fired and over.level == "high" and "25" in over.reason["en"] and "28" in over.reason["en"]
+    assert "{" not in over.reason["mr"] and over.reason["mr"] != over.reason["en"]
+
+    faw = kb.rules["maize_fall_armyworm"]
+    name = kb.targets["maize_fall_armyworm"]["names"]
+    none = risk.score_traps("maize_fall_armyworm", faw, [reading(0, 0)], today, target_name=name)
+    first = risk.score_traps("maize_fall_armyworm", faw, [reading(0, 3)], today, target_name=name)
+    assert not none.fired and first.fired and first.level == "medium" and first.detail["arrival"]
+    assert "arrived" in first.reason["en"] and name["en"] in first.reason["en"]
+    assert name["hi"] in first.reason["hi"]
+
+    for target in ("rice_yellow_stem_borer", "rice_white_stem_borer", "maize_fall_armyworm",
+                   "soybean_tobacco_caterpillar", "cotton_pink_bollworm"):
+        assert kb.target_view(target, "en")["trap"], target
+    bad = copy.deepcopy(kb)
+    bad.rules["rice_yellow_stem_borer"]["trap"]["etl_per_trap_week"] = 30
+    assert any("trap level 30 is in no source" in e for e in validate(bad))

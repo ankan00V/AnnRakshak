@@ -174,6 +174,10 @@ class KB:
             # for the few targets whose cause is a complex or not an organism.
             "eppo": t.get("eppo"),
             "trap_etl": (self.rules.get(target_id, {}).get("trap") or {}).get("etl_per_trap_night"),
+            # Which kind of trap rule this pest has, if any: "night" (an action
+            # level per trap per night), "week" (per trap per week), or
+            # "arrival" (any catch means scout now).
+            "trap": _trap_view(self.rules.get(target_id, {}).get("trap")),
         }
 
     def match_pesticide(self, query: str) -> str | None:
@@ -281,6 +285,16 @@ class KB:
 PESTICIDE_FAMILIES = {"pyrethroid", "neonicotinoid"}
 """The families an advice card can warn against by name (spray_cautions);
 pesticides.json carries them per product (data/who_hazard.py)."""
+
+def _trap_view(trap: dict | None) -> dict | None:
+    if not trap:
+        return None
+    if trap.get("arrival"):
+        return {"per": "arrival", "etl": None}
+    if "etl_per_trap_week" in trap:
+        return {"per": "week", "etl": trap["etl_per_trap_week"]}
+    return {"per": "night", "etl": trap.get("etl_per_trap_night")}
+
 
 SEED_USES = ("seed", "root_dip")
 """Uses that happen before the crop is in the field: coating the seed, dipping
@@ -462,6 +476,19 @@ def validate(kb: KB) -> list[str]:
                 errors.append(f"rule {tid}: {lang} tasks do not match en")
         if not (rule.get("weather") or rule.get("phenology") or rule.get("trap")):
             errors.append(f"rule {tid}: no trigger (weather, phenology or trap)")
+        trap = rule.get("trap")
+        if trap:
+            kinds = [k for k in ("etl_per_trap_night", "etl_per_trap_week", "arrival") if trap.get(k)]
+            if len(kinds) != 1:
+                errors.append(f"rule {tid}: a trap rule must be exactly one of a nightly level, a weekly level or arrival")
+            elif kinds == ["etl_per_trap_night"] and not trap.get("nights"):
+                errors.append(f"rule {tid}: a nightly trap level needs its number of nights")
+            said = f"{rule.get('source', '')} {trap.get('source', '')}"
+            for k in ("etl_per_trap_night", "etl_per_trap_week"):
+                if k in trap and f"{trap[k]:g}" not in re.findall(r"\d+(?:\.\d+)?", said):
+                    errors.append(f"rule {tid}: trap level {trap[k]} is in no source")
+            if kinds == ["arrival"] and not trap.get("source"):
+                errors.append(f"rule {tid}: an arrival trap rule needs a source")
         for n in rule_numbers_unstated(rule):
             errors.append(f"rule {tid}: {n} is in neither its source nor its basis")
 

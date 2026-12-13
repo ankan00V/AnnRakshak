@@ -1,5 +1,5 @@
 {
- "_note": "Starting favourability rules from the plant-pathology literature, to be calibrated against confirmed field cases and Kisan Call Centre query peaks. A weather rule fires when the daily window has `days` consecutive favourable days: RH max >= rh_min, rh_max_cap not exceeded (if set), daily mean temperature inside [t_min, t_max], rain >= rain_min (if set) and rain <= rain_max (if set). Phenology rules read days after sowing. If both are present both must hold. Trap rules compare moths per trap per night against the economic threshold level (ETL) for `nights` consecutive nights. Every rule carries at least two inspection tasks — an alert without a task is noise. Where a rule's numbers are not all in its source sentence, 'basis' states them and says why: a night temperature read as a daily mean, or a source that names no number, so the value is a starting point to calibrate. kb.validate() refuses a rule whose numbers neither its source nor its basis states.",
+ "_note": "Starting favourability rules from the plant-pathology literature, to be calibrated against confirmed field cases and Kisan Call Centre query peaks. A weather rule fires when the daily window has `days` consecutive favourable days: RH max >= rh_min, rh_max_cap not exceeded (if set), daily mean temperature inside [t_min, t_max], rain >= rain_min (if set) and rain <= rain_max (if set). Phenology rules read days after sowing. If both are present both must hold. Trap rules are one of three kinds, each with its own source: moths per trap per night against the economic threshold level (ETL) for `nights` consecutive nights (cotton bollworms); moths per trap over the last week against a weekly ETL (rice stem borers); or arrival, where any catch means the moths are here and the field must be scouted, for a pest whose sources give no trap threshold (maize fall armyworm, soybean tobacco caterpillar). Every rule carries at least two inspection tasks — an alert without a task is noise. Where a rule's numbers are not all in its source sentence, 'basis' states them and says why: a night temperature read as a daily mean, or a source that names no number, so the value is a starting point to calibrate. kb.validate() refuses a rule whose numbers neither its source nor its basis states.",
  "rules": {
   "rice_blast": {
    "stages": [
@@ -222,6 +222,11 @@
      "10 चुडांवरील वाळलेले मधले कोंब मोजा व एक ओढा — सहज निघाल्यास आत खोडकिडा आहे.",
      "कामगंध सापळे लावले असल्यास पतंगांची संख्या नोंदवा."
     ]
+   },
+   "trap": {
+    "etl_per_trap_week": 25,
+    "trap_type": "pheromone",
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice, economic threshold levels: stem borer, 25 moths per trap per week."
    }
   },
   "rice_brown_planthopper": {
@@ -431,6 +436,11 @@
      "W आकारात चालत 20 झाडे पाहा व पोंग्यात ताजी छिद्रे आणि ओली विष्ठा असलेली झाडे मोजा.",
      "पानांखाली राखाडी केसांनी झाकलेले अंडीपुंज शोधून नष्ट करा."
     ]
+   },
+   "trap": {
+    "arrival": true,
+    "trap_type": "pheromone",
+    "source": "FAO, Fall Armyworm Guidance Note 5 (Early action policy guide): pheromone traps are for early detection and monitoring, not for control; a catch says the moths have arrived, and the field has to be scouted."
    }
   },
   "maize_stem_borer": {
@@ -663,6 +673,11 @@
      "जाळीदार पाने पाहा व खाली समूहातील लहान अळ्यांसह तोडा.",
      "5 ठिकाणी 1 मीटर ओळीत अळ्या मोजा."
     ]
+   },
+   "trap": {
+    "arrival": true,
+    "trap_type": "pheromone",
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean: install pheromone traps with the Spodoptera litura lure and look for egg masses and gregarious larvae."
    }
   },
   "soybean_rust": {
@@ -744,6 +759,11 @@
      "10 चुडांवरील वाळलेले मधले कोंब मोजा व एक ओढा — सहज निघाल्यास आत खोडकिडा आहे.",
      "पहाटे प्रकाश सापळा किंवा पानांवर पूर्ण पांढरे पतंग पाहा."
     ]
+   },
+   "trap": {
+    "etl_per_trap_week": 25,
+    "trap_type": "pheromone",
+    "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice, economic threshold levels: stem borer, 25 moths per trap per week."
    }
   },
   "maize_curvularia_leaf_spot": {

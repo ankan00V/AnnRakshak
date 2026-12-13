@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Cpu, Loader2, ShieldCheck } from 'lucide-react'
 import type { TargetView } from '../../api/types'
 import { api } from '../../api/client'
@@ -90,16 +91,24 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
   const { farmId, lang, t } = useFarmer()
   const kb = useAsync(() => api.targets(lang, crop), [lang, crop], ['targets', lang, crop].join(':'))
   const pests: TargetView[] = (kb.data ?? []).filter((x) => x.kind === 'pest')
-    .sort((a, b) => Number(b.trap_etl != null) - Number(a.trap_etl != null))
+    .sort((a, b) => Number(b.trap != null) - Number(a.trap != null))
   const [chosen, setTarget] = useState<string | null>(null)
   const target = chosen ?? pests[0]?.id ?? ''
-  const etl = pests.find((p) => p.id === target)?.trap_etl ?? null
+  const rule = pests.find((p) => p.id === target)?.trap ?? null
+  const ruleLabel = (r: TargetView['trap']) => !r ? ''
+    : r.per === 'arrival' ? ` · ${t('trapArrival')}`
+    : ` · ETL ${r.etl}/${t(r.per === 'week' ? 'perTrapWeek' : 'perTrapNight')}`
   const [count, setCount] = useState('')
   const [traps, setTraps] = useState('3')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const readings = useAsync(() => api.traps(farmId!), [farmId], ['traps', farmId!].join(':'))
+  // Home's "Trap count" tile lands here: the form sits below today's checks.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#traps') document.getElementById('traps')?.scrollIntoView({ block: 'start' })
+  }, [hash, pests.length])
 
   const save = async () => {
     setBusy(true)
@@ -107,8 +116,10 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
     setFailed(false)
     try {
       const r = await api.addTrap(farmId!, { target, count: parseInt(count, 10), traps: parseInt(traps, 10), nights: 1, trap_type: 'pheromone' })
-      const fired = r.fired.some((f) => f.trigger === 'trap' && f.target === target)
-      setMsg(fired ? `⚠ ${t('level_high')} — ${t('trig_trap')}` : etl == null ? t('trapNoEtl') : t('trapRecorded'))
+      const fired = r.fired.find((f) => f.trigger === 'trap' && f.target === target)
+      setMsg(fired
+        ? rule?.per === 'arrival' ? `⚠ ${t('trapArrived')}` : `⚠ ${t('level_high')} — ${t('trig_trap')}`
+        : rule == null ? t('trapNoEtl') : t('trapRecorded'))
       setCount('')
       readings.reload()
       onSaved()
@@ -121,15 +132,15 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
   }
 
   return (
-    <section className={`${PANEL} space-y-4 p-5`}>
-      <PanelHead icon={Bug} title={t('trapsTitle')} sub={t('trapsSub')} />
+    <section id="traps" className={`${PANEL} scroll-mt-24 space-y-4 p-5`}>
+      <PanelHead icon={Bug} title={t('trapsTitle')} sub={t('trapsSubLevel')} />
       <label className={LABEL}>
         {t('trapPest')}
         <select className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)}>
-          {pests.map((p) => <option key={p.id} value={p.id}>{p.name}{p.trap_etl != null ? ` · ETL ${p.trap_etl}/${t('perTrapNight')}` : ''}</option>)}
+          {pests.map((p) => <option key={p.id} value={p.id}>{p.name}{ruleLabel(p.trap)}</option>)}
         </select>
       </label>
-      {etl == null && pests.length > 0 && <p className="text-[13px] text-soil-dark/70">{t('trapNoEtl')}</p>}
+      {rule == null && pests.length > 0 && <p className="text-[13px] text-soil-dark/70">{t('trapNoEtl')}</p>}
       <div className="grid grid-cols-2 gap-3">
         <label className={LABEL}>
           {t('mothsCaught')}

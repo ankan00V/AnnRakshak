@@ -1474,3 +1474,23 @@ def test_startup_waits_for_a_database_that_is_not_reachable_yet(monkeypatch):
     monkeypatch.setattr(main.asyncio, "sleep", lambda s: real_sleep(0))
     asyncio.run(main._init_db_when_reachable())
     assert len(calls) == 3
+
+
+def test_a_rice_stem_borer_trap_count_over_the_weekly_level_raises_an_alert(client):
+    """Rice farmers set the pheromone traps their advice tells them to and
+    typed in the catch; with no trap rule for any rice pest, nothing happened.
+    The IPM package's level is 25 moths per trap per week."""
+    r = client.post("/api/farms/1/traps", json={"target": "rice_yellow_stem_borer", "count": 40,
+                                                 "traps": 2, "nights": 1})
+    assert r.status_code == 201
+    assert not any(f["trigger"] == "trap" for f in r.json()["fired"]), "20 a trap is under 25 a week"
+    r = client.post("/api/farms/1/traps", json={"target": "rice_yellow_stem_borer", "count": 12,
+                                                 "traps": 2, "nights": 1,
+                                                 "recorded_on": (date.today() - timedelta(days=1)).isoformat()})
+    fired = [f for f in r.json()["fired"] if f["trigger"] == "trap"]
+    assert fired and fired[0]["target"] == "rice_yellow_stem_borer" and fired[0]["level"] == "high"
+    alerts = client.get("/api/farms/1/alerts").json()
+    assert any(a["target"] == "rice_yellow_stem_borer" and a["trigger"] == "trap" for a in alerts)
+    view = next(t for t in client.get("/api/kb/targets", params={"crop": "rice", "lang": "en"}).json()
+                if t["id"] == "rice_yellow_stem_borer")
+    assert view["trap"] == {"per": "week", "etl": 25}

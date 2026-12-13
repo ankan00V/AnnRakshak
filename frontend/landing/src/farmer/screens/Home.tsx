@@ -209,7 +209,9 @@ function FieldCard({ farm, stages, attention }: { farm: Farm; stages: CropInfo['
   )
 }
 
-/** The four things a farmer comes to the app to do. */
+/** The things a farmer comes to the app to do, and the trap count every
+ *  crop's advice now asks for: it sat under the Alerts tab with no way in
+ *  from here. */
 function QuickActions() {
   const { t } = useFarmer()
   // White cards that sit off the cream page, each led by its own colour so
@@ -230,7 +232,7 @@ function QuickActions() {
         <h2 className="text-[22px] font-semibold tracking-tight text-soil-dark">{t('qaTitle')}</h2>
         <p className="text-[15px] text-soil-dark/75">{t('qaSub')}</p>
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
         <Link to="/app/scan" data-tour="scan"
           className={`${tile} bg-gradient-to-br from-[#3a7d45] to-[#24552d] text-white shadow-[0_14px_28px_-14px_rgba(29,74,44,0.85)] hover:shadow-[0_18px_32px_-14px_rgba(29,74,44,0.9)]`}>
           <span className="flex items-start justify-between">
@@ -262,6 +264,14 @@ function QuickActions() {
           </span>
           <span className={label}>{t('qaAdvice')}</span>
         </button>
+        <Link to="/app/alerts#traps" className={`${card} col-span-2 min-h-[88px] flex-row items-center lg:col-span-1 lg:min-h-[136px] lg:flex-col lg:items-stretch`}>
+          <span className="flex items-start justify-between lg:w-full">
+            <span className={`${badge} bg-[#efe6d6] text-[#6b4a1c]`}><Bug className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
+            <span className="hidden lg:flex">{go}</span>
+          </span>
+          <span className={`${label} flex-1 lg:flex-none`}>{t('trig_trap')}</span>
+          <span className="lg:hidden">{go}</span>
+        </Link>
       </div>
     </section>
   )
