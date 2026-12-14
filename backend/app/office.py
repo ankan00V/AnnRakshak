@@ -39,9 +39,11 @@ from app.models import (
     Confirmation,
     ExpertProfile,
     Farm,
+    FollowUp,
     OfficerAction,
     OfficerAdvisory,
     Problem,
+    SmsLog,
     User,
 )
 
@@ -804,3 +806,76 @@ def worklist(db: Session, kb: KB, *, demo: bool, lang: str = "en") -> dict:
             .where(Confirmation.final_label == "other", Farm.is_demo.is_(demo))) or 0,
         "sla_hours": SLA_HOURS,
     }
+
+
+# --------------------------------------------------------------------------
+# Did the advice work: the day-four answers
+# --------------------------------------------------------------------------
+
+FOLLOWUP_SILENT_DAYS = 3
+"""Days past due before an unanswered follow-up is put in front of the office.
+The farmer was asked in the app, by push and by SMS; three days of silence
+after that is a field somebody should ring."""
+
+
+def followup_outcomes(db: Session, kb: KB, *, demo: bool, days: int = 30, today: date | None = None) -> dict:
+    """What farmers said when asked whether the treatment worked, by problem.
+
+    The only evidence that the advice this app gives does anything — "X of the
+    blast advisories improved by day four" — was visible one case at a time,
+    in the expert's bundle. Here it is in one table, with the fields that never
+    answered listed so an extension officer can ring them."""
+    today = today or date.today()
+    rows = db.execute(
+        select(FollowUp, Problem.target, Farm)
+        .join(Problem, Problem.id == FollowUp.problem_id)
+        .join(Farm, Farm.id == Problem.farm_id)
+        .where(Farm.is_demo.is_(demo), FollowUp.due_on <= today, FollowUp.due_on >= today - timedelta(days=days))
+    ).all()
+    by: dict[str, Counter] = {}
+    silent = []
+    for fu, target, farm in rows:
+        key = target or "unknown"
+        c = by.setdefault(key, Counter())
+        c["due"] += 1
+        if fu.response:
+            c["answered"] += 1
+            c[fu.response] += 1
+        elif fu.due_on <= today - timedelta(days=FOLLOWUP_SILENT_DAYS):
+            c["silent"] += 1
+            silent.append({"farm_id": farm.id, "farmer": farm.farmer_name, "village": farm.village,
+                           "district": farm.district, "target": key,
+                           "name": tr(kb.targets[key]["names"], "en") if key in kb.targets else "Not named",
+                           "due_on": fu.due_on.isoformat(), "days_overdue": (today - fu.due_on).days})
+    targets = [{"target": t, "name": tr(kb.targets[t]["names"], "en") if t in kb.targets else "Not named",
+                "due": c["due"], "answered": c["answered"], "improved": c["improved"],
+                "no_change": c["no_change"], "got_worse": c["got_worse"], "silent": c["silent"]}
+               for t, c in by.items()]
+    targets.sort(key=lambda r: -r["due"])
+    total = sum((Counter(by[t]) for t in by), Counter())
+    return {"days": days, "silent_after_days": FOLLOWUP_SILENT_DAYS,
+            "totals": {k: total[k] for k in ("due", "answered", "improved", "no_change", "got_worse", "silent")},
+            "by_target": targets,
+            "silent": sorted(silent, key=lambda r: -r["days_overdue"])[:20]}
+
+
+# --------------------------------------------------------------------------
+# Texts to farmers
+# --------------------------------------------------------------------------
+
+def sms_recent(db: Session, *, demo: bool, limit: int = 20) -> list[dict]:
+    """The latest SMS in and out for this side of the demo line: what a farmer
+    on a basic phone was sent, and what they answered.
+
+    With SMS_BACKEND=outbox nothing leaves the server, and this is where a
+    warning, a verdict and a farmer's "3" can be seen to have happened. Numbers
+    are masked in the table itself (sms.mask); a sign-in code never is stored."""
+    rows = db.execute(
+        select(SmsLog, Farm.farmer_name, Farm.district)
+        .join(Farm, Farm.id == SmsLog.farm_id)
+        .where(Farm.is_demo.is_(demo), SmsLog.kind != "otp")
+        .order_by(SmsLog.id.desc()).limit(limit)
+    ).all()
+    return [{"id": r.id, "at": r.at.isoformat(), "direction": r.direction, "kind": r.kind, "status": r.status,
+             "number": r.number, "farmer": name, "district": district, "body": r.body}
+            for r, name, district in rows]

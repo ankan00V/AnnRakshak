@@ -1160,3 +1160,21 @@ export interface PlaceHit {
   lat: number
   lon: number
 }
+
+/** What farmers said at day four, by problem (office.followup_outcomes). */
+export interface FollowupOutcomes {
+  days: number
+  silent_after_days: number
+  totals: { due: number; answered: number; improved: number; no_change: number; got_worse: number; silent: number }
+  by_target: { target: string; name: string; due: number; answered: number; improved: number; no_change: number;
+    got_worse: number; silent: number }[]
+  silent: { farm_id: number; farmer: string; village: string | null; district: string; name: string;
+    due_on: string; days_overdue: number }[]
+}
+
+/** The latest texts to and from farmers, numbers masked (office.sms_recent). */
+export interface SmsRecent {
+  backend: 'off' | 'outbox' | 'msg91' | 'twilio'
+  items: { id: number; at: string; direction: 'in' | 'out'; kind: string; status: string; number: string;
+    farmer: string; district: string; body: string | null }[]
+}

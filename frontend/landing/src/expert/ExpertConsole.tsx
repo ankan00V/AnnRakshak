@@ -18,6 +18,7 @@ const REASON_LABEL: Record<string, string> = {
   NO_KB_ENTRY: 'No verified advice',
   FARMER_REQUEST: 'Farmer asked',
   FOLLOWUP_WORSE: 'Got worse after treatment',
+  FOLLOWUP_NO_CHANGE: 'No change after two checks',
   INSPECTION_FOUND: 'Found during alert check',
   LIVE_FEW_VIEWS: 'Live call: too few clear views',
   FEW_VIEWS: 'Live call: too few clear views',

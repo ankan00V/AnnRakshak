@@ -838,3 +838,20 @@ def test_the_verdict_sms_says_what_to_do_and_a_failed_one_is_sent_again(db, phon
     text = phone.sent[-1]["text"]
     assert "1800-180-1551" in text and "पहिले पाऊल" in text
     assert notify.sms_alerts(db, kb, farm, NIGHT + timedelta(minutes=30)) == 0
+
+
+def test_the_same_twice_goes_to_an_expert_and_the_farmer_is_told_so(client, phone, asked):
+    """'No change' only ever asked again in four days, for ever: a treatment
+    that was not working never reached anyone who could change it."""
+    reply(client, "2")
+    with SessionLocal() as s:
+        again = s.scalar(select(FollowUp).where(FollowUp.response.is_(None)))
+        again.due_on = date.today()
+        s.commit()
+        problem_id = again.problem_id
+    out = reply(client, "2").json()
+    assert out["escalated"] is True
+    with SessionLocal() as s:
+        case = s.scalar(select(Case).where(Case.problem_id == problem_id))
+        assert case.status == "open" and case.reason == "FOLLOWUP_NO_CHANGE"
+    assert "विशेषज्ञ" in phone.sent[-1]["text"]  # not "we will ask again"

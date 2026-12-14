@@ -150,6 +150,11 @@ MESSAGES = {
         "hi": "खेद है कि हालत बिगड़ी। विशेषज्ञ आज आपका मामला देखेंगे।",
         "mr": "परिस्थिती बिघडल्याबद्दल क्षमस्व. तज्ज्ञ आज तुमचे प्रकरण पाहतील.",
     },
+    "FOLLOWUP_NO_CHANGE": {
+        "en": "Twice now it has not changed, so the treatment is not working. An expert will look at your case today.",
+        "hi": "दो बार से कोई फ़र्क नहीं पड़ा, यानी उपचार काम नहीं कर रहा। विशेषज्ञ आज आपका मामला देखेंगे।",
+        "mr": "दोनदा काहीच फरक पडला नाही, म्हणजे उपचार लागू पडत नाही. तज्ज्ञ आज तुमचे प्रकरण पाहतील.",
+    },
     "LIVE_FEW_VIEWS": {
         "en": "Seen in the live check, but not in enough views to be sure. An expert will look at the photos.",
         "hi": "लाइव जाँच में दिखा, पर पक्का होने लायक दृश्यों में नहीं। विशेषज्ञ फोटो देखेंगे।",
@@ -1202,6 +1207,14 @@ def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, a
     }
 
 
+def _unchanged_before(db: Session, fu: FollowUp) -> bool:
+    """Whether the answer before this one, on the same problem, was also 'the same'."""
+    prev = db.scalar(select(FollowUp).where(
+        FollowUp.problem_id == fu.problem_id, FollowUp.id < fu.id, FollowUp.response.is_not(None))
+        .order_by(FollowUp.id.desc()))
+    return prev is not None and prev.response == "no_change"
+
+
 def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str,
                      *, image_bytes: bytes | None = None, note: str | None = None) -> dict:
     fu.response = response
@@ -1215,6 +1228,13 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
         attach_report(db, problem, image_bytes=image_bytes, note=note, reason="FOLLOWUP_WORSE")
         case = escalate(db, problem, "FOLLOWUP_WORSE")
         out |= {"case": case_brief(db, case), "message": msg("FOLLOWUP_WORSE", lang)}
+    elif _unchanged_before(db, fu):
+        # "The same" a second time in a row is a treatment that is not
+        # working. Asked again every four days for ever, it never reached an
+        # expert; eight days of no change is the expert's business.
+        attach_report(db, problem, image_bytes=image_bytes, note=note, reason="FOLLOWUP_NO_CHANGE")
+        case = escalate(db, problem, "FOLLOWUP_NO_CHANGE")
+        out |= {"case": case_brief(db, case), "message": msg("FOLLOWUP_NO_CHANGE", lang)}
     else:
         nxt = _schedule_followup(db, problem)
         out["next_followup"] = {"id": nxt.id, "due_on": nxt.due_on.isoformat()}
