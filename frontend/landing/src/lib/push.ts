@@ -92,6 +92,6 @@ export async function enableOfficerPush(): Promise<PushState> {
 export async function disableOfficerPush(): Promise<PushState> {
   const reg = await navigator.serviceWorker.getRegistration('/')
   const sub = await reg?.pushManager.getSubscription()
-  if (sub) await api.officerPushUnsubscribe(sub.endpoint).catch(() => undefined)
+  if (sub) await api.officerPushUnsubscribe(sub.toJSON()).catch(() => undefined)
   return 'off'
 }

@@ -179,3 +179,39 @@ def test_an_officer_turns_case_alerts_on_for_a_browser(client, clock, sent):
     _sign_in(client, me)
     client.post("/api/cases/push/unsubscribe", json={"endpoint": ENDPOINT})
     assert client.post("/api/cases/push/status", json={"endpoint": ENDPOINT}).json() == {"on": False}
+
+
+def test_a_colleague_cannot_take_over_a_browser_by_its_endpoint(client, clock, sent):
+    """Subscribing with an endpoint another officer holds moved it to the
+    caller, whoever they were: a colleague's case alerts then went to a
+    browser of the caller's choosing, and the owner heard nothing. Only the
+    browser itself, with the keys it made the subscription with, may hand it
+    on (a shared office computer); and the same for turning it off."""
+    me, other = _officers(2)
+    keys = {"p256dh": "p" * 40, "auth": "a" * 16}
+    _sign_in(client, me)
+    assert client.post("/api/cases/push/subscribe", json={"endpoint": ENDPOINT, "keys": keys}).status_code == 201
+
+    def holder() -> int:
+        with SessionLocal() as db:
+            return db.scalar(select(OfficerPushSubscription.user_id).where(
+                OfficerPushSubscription.endpoint == ENDPOINT))
+
+    _sign_in(client, other)
+    theirs = {"p256dh": "q" * 40, "auth": "b" * 16}
+    assert client.post("/api/cases/push/subscribe", json={"endpoint": ENDPOINT, "keys": theirs}).status_code == 404
+    assert client.post("/api/cases/push/unsubscribe", json={"endpoint": ENDPOINT}).status_code == 404
+    assert client.post("/api/cases/push/unsubscribe",
+                       json={"endpoint": ENDPOINT, "keys": theirs}).status_code == 404
+    assert holder() == me, "refused: still the owner's"
+
+    _sign_in(client, me)                                          # the owner may subscribe again
+    assert client.post("/api/cases/push/subscribe", json={"endpoint": ENDPOINT, "keys": keys}).status_code == 201
+    assert holder() == me
+
+    _sign_in(client, other)                                       # the same browser, the next officer
+    assert client.post("/api/cases/push/subscribe", json={"endpoint": ENDPOINT, "keys": keys}).status_code == 201
+    assert holder() == other
+    _sign_in(client, me)
+    assert client.post("/api/cases/push/unsubscribe", json={"endpoint": ENDPOINT, "keys": keys}).status_code == 200
+    assert holder() is None, "and that browser may turn it off for whoever holds it"

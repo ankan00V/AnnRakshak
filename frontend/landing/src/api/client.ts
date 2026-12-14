@@ -349,8 +349,10 @@ export const api = {
   officerPushSubscribe: (sub: PushSubscriptionJSON) =>
     req<{ subscribed: boolean }>('/api/cases/push/subscribe', json(sub)),
   officerPushStatus: (endpoint: string) => req<{ on: boolean }>('/api/cases/push/status', json({ endpoint })),
-  officerPushUnsubscribe: (endpoint: string) =>
-    req<{ subscribed: boolean }>('/api/cases/push/unsubscribe', json({ endpoint })),
+  // With the browser's keys: the server lets the browser a subscription was
+  // made in turn it off, whoever holds it (a shared office computer).
+  officerPushUnsubscribe: (sub: PushSubscriptionJSON) =>
+    req<{ subscribed: boolean }>('/api/cases/push/unsubscribe', json({ endpoint: sub.endpoint, keys: sub.keys })),
   officerPushTest: () =>
     req<{ sent: number; removed: number; failed: number }>('/api/cases/push/test', { method: 'POST' }),
   contact: (farmId: number) => req<Contact>(`/api/farms/${farmId}/contact`),

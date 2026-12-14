@@ -3,6 +3,7 @@ decisions. Every verdict becomes a labelled field confirmation."""
 
 from __future__ import annotations
 
+import hmac
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -133,6 +134,12 @@ class EndpointIn(BaseModel):
     endpoint: str = Field(min_length=10, max_length=2000)
 
 
+class UnsubscribeIn(EndpointIn):
+    keys: PushKeys | None = None
+    """The browser's own keys, sent so the same browser may turn off a
+    subscription another officer left on it (a shared office computer)."""
+
+
 def _me(request: Request, db: Session):
     me = auth.current_user(request, db)
     if me is None:
@@ -154,10 +161,32 @@ def push_subscribe(body: PushIn, request: Request, db: Session = Depends(get_db)
                                        p256dh=body.keys.p256dh, auth=body.keys.auth))
     else:
         # A shared office computer, signed into by the next officer: the
-        # browser is theirs now, not the last person's.
+        # browser is theirs now, not the last person's. But only the browser
+        # itself can say so (_same_browser): an endpoint alone is no secret,
+        # and taking one over sent a colleague's case alerts to whoever asked.
+        _yours(s, me, body.keys)
         s.user_id, s.p256dh, s.auth, s.failures = me.id, body.keys.p256dh, body.keys.auth, 0
     db.commit()
     return {"subscribed": True}
+
+
+def _same_browser(s: OfficerPushSubscription, keys: PushKeys | None) -> bool:
+    """Whether these are the keys this subscription was made with.
+
+    A push endpoint travels: it is in the push service's logs, in a
+    screenshot of devtools, in a support ticket. The keys the browser made
+    it with are what only that browser holds."""
+    return keys is not None and hmac.compare_digest(s.p256dh, keys.p256dh) \
+        and hmac.compare_digest(s.auth, keys.auth)
+
+
+def _yours(s: OfficerPushSubscription, me, keys: PushKeys | None) -> OfficerPushSubscription:
+    """The subscription, if it is this officer's or this is the browser it
+    was made in; otherwise not found, as the farmers' route answers
+    (routers.weather._mine), so a guess learns nothing."""
+    if s.user_id != me.id and not _same_browser(s, keys):
+        raise HTTPException(404, "not found")
+    return s
 
 
 @router.post("/push/status")
@@ -171,12 +200,13 @@ def push_status(body: EndpointIn, request: Request, db: Session = Depends(get_db
 
 
 @router.post("/push/unsubscribe")
-def push_unsubscribe(body: EndpointIn, request: Request, db: Session = Depends(get_db)):
+def push_unsubscribe(body: UnsubscribeIn, request: Request, db: Session = Depends(get_db)):
+    """This browser stops hearing about cases. The same rule as subscribing:
+    the officer's own, or the browser it was made in."""
     me = _me(request, db)
-    s = db.scalar(select(OfficerPushSubscription).where(
-        OfficerPushSubscription.endpoint == body.endpoint, OfficerPushSubscription.user_id == me.id))
+    s = db.scalar(select(OfficerPushSubscription).where(OfficerPushSubscription.endpoint == body.endpoint))
     if s:
-        db.delete(s)
+        db.delete(_yours(s, me, body.keys))
         db.commit()
     return {"subscribed": False}
 
