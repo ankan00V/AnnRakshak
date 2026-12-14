@@ -1683,9 +1683,10 @@ def weather_for(db: Session, farm: Farm):
     # Satellite-observed rain for past days (INSAT-3DS via MOSDAC), then the
     # farmer's own sensor or gauge on top: the closer to the field, the later.
     # A window read off the weather bundle has the satellite's rain in it
-    # already, blended hour by hour; only the archive's needs it put in, and
+    # already, blended hour by hour; only the archive's needs it put in (also
+    # where the archive's past sits in front of a forecast-only bundle), and
     # then the unread share of a day keeps the archive's own rain.
-    if window is not None and window.source == "archive":
+    if window is not None and window.source in ("archive", "archive+live"):
         from app import mosdac
         model_days = {d.on: d.rain_mm for d in window.days}
         observed = {d: mm for d, mm in mosdac.trusted(mosdac.observed_days(db, farm.lat, farm.lon),

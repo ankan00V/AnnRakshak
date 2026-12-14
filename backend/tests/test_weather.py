@@ -808,6 +808,77 @@ def test_the_risk_window_is_read_off_the_same_bundle_the_screen_shows(monkeypatc
     assert next(d for d in w.days if d.on == NOW.date()).rh_max == 65
 
 
+def owm_bundle() -> dict:
+    """What agroweather sends when Open-Meteo is rate-limited and OpenWeather
+    answers: today and the days ahead, three-hourly, and no past at all."""
+    b = bundle()
+    b["hours"] = [h for h in b["hours"] if h["t"] >= NOW.strftime("%Y-%m-%dT%H:%M") and int(h["t"][11:13]) % 3 == 0]
+    b["days"] = [d for d in b["days"] if d["on"] >= NOW.date().isoformat()][:6]
+    b["source"] = {"forecast": "OpenWeather 5-day / 3-hour", "current": "OpenWeather (observed)"}
+    return b
+
+
+class Archive:
+    """The Open-Meteo archive: fourteen days ending today, the week behind
+    humid, or down."""
+
+    def __init__(self, up=True):
+        self.up, self.calls = up, 0
+
+    def get(self, url, params=None):
+        import httpx
+
+        self.calls += 1
+        if not self.up:
+            raise httpx.ConnectError("rate-limited")
+        days = [NOW.date() - timedelta(days=13 - i) for i in range(14)]
+        return httpx.Response(200, json={"daily": {
+            "time": [d.isoformat() for d in days], "temperature_2m_max": [30.0] * 14,
+            "temperature_2m_min": [23.0] * 14, "relative_humidity_2m_max": [96.0] * 14,
+            "precipitation_sum": [6.0] * 14}})
+
+    def close(self):
+        pass
+
+
+def test_a_forecast_with_no_past_never_becomes_the_risk_window(monkeypatch, tmp_path):
+    """With Open-Meteo rate-limited, OpenWeather's five-day forecast was taken
+    as the live window: the humid week behind today vanished, the archive was
+    never asked, and the saved fourteen days were overwritten with the
+    forecast. Now the week behind comes from the archive, or failing that from
+    the saved window, and a forecast alone is never saved."""
+    from app.engine import weather
+
+    monkeypatch.setattr(weather, "WEATHER_CACHE_DIR", tmp_path)
+    monkeypatch.setattr(agroweather, "bundle", lambda lat, lon, client=None: owm_bundle())
+    past = range(1, 8)
+
+    archive = Archive()
+    w = weather.fetch_window(21.17, 79.65, client=archive)
+    assert archive.calls == 1 and w.source == "archive+live"
+    by_day = {d.on: d for d in w.days}
+    assert all(by_day[NOW.date() - timedelta(days=k)].rh_max == 96.0 for k in past), "the week behind is kept"
+    assert by_day[NOW.date() + timedelta(days=3)].t_max == 31.0, "and the days ahead are the forecast's"
+    assert [d.on for d in w.days] == [w.days[0].on + timedelta(days=i) for i in range(len(w.days))]
+    full = weather._read_cache(21.17, 79.65)
+    assert full is not None and weather.covers_past_week(Window(full.days, "x", w.fetched_at))
+
+    # The archive down as well: the saved window's past, the fresh forecast's
+    # days, and the saved window left as it was.
+    saved_text = (tmp_path / "21.17_79.65.json").read_text()
+    w = weather.fetch_window(21.17, 79.65, client=Archive(up=False))
+    assert w.source == "cache+live"
+    assert {d.on: d for d in w.days}[NOW.date() - timedelta(days=3)].rh_max == 96.0
+    assert (tmp_path / "21.17_79.65.json").read_text() == saved_text
+
+    # Nothing saved and nothing else answering: the forecast is all there
+    # is, and it is still not saved as if it were a window.
+    (tmp_path / "21.17_79.65.json").unlink()
+    w = weather.fetch_window(21.17, 79.65, client=Archive(up=False))
+    assert min(d.on for d in w.days) == NOW.date()
+    assert not (tmp_path / "21.17_79.65.json").exists()
+
+
 def test_a_window_saved_weeks_ago_warns_nobody():
     """After an outage the last saved window was scored as today's weather:
     a window from sixty days ago fired rice blast today."""

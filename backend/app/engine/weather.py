@@ -5,7 +5,10 @@ Source chain, first that answers wins, and the answer always says which:
      past 7 days + next 7, the same request and the same model run the
      weather screen shows                                source="live"
   2. Open-Meteo archive (last 14 days, no forecast)      source="archive"
+     — with the bundle's coming days after it when the bundle is a forecast
+     with no past (OpenWeather's)                        source="archive+live"
   3. the last saved window or bundle for this location  source="cache"
+     — again with a fresh forecast-only bundle's days   source="cache+live"
 An outage raises WeatherUnavailable rather than returning an empty window: an
 empty window scores as "not favourable" everywhere, which would silently turn
 a failed API call into a calm day.
@@ -15,6 +18,15 @@ next to the bundle's hourly one cached for thirty minutes: two calls per farm
 against a rate-limited quota, and a weather screen whose humidity and whose
 "watch for" list could come from different model runs. Now it is read off
 the bundle; the archive is only asked when the bundle cannot be had fresh.
+
+A forecast with no past is not a window. OpenWeather, the bundle's fallback
+when Open-Meteo is rate-limited, sends only today and the days ahead: taken
+as the live window it dropped the trailing week every humid spell and run of
+rain is counted over, and overwrote the saved fourteen days with it. A bundle
+is the window only when it covers the week behind it (covers_past_week);
+otherwise the past comes from the archive, or the last saved window, and the
+bundle's coming days are put after it. Only a window that has its past is
+ever saved.
 
 A saved window is a record, not a forecast. One older than ALERT_MAX_AGE_H,
 or one that stops before today, scores nothing (too_old): a fungal warning
@@ -39,6 +51,12 @@ from app.config import (
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 ALERT_MAX_AGE_H = 36
 """How old a window may be and still be scored for warnings."""
+PAST_DAYS_NEEDED = 5
+"""Days before the fetch, with humidity, that make a bundle a window. Seven is
+what Open-Meteo sends; a day or two may lack humidity at the edges, and a
+forecast-only bundle has none at all."""
+PAST_DAYS_KEPT = 14
+"""How far back a saved window's days are put in front of a fresh forecast."""
 DAILY = "temperature_2m_max,temperature_2m_min,relative_humidity_2m_max,precipitation_sum"
 
 
@@ -137,6 +155,26 @@ def window_from_bundle(b: dict) -> Window:
     return Window(days, "cache" if b.get("stale") else "live", fetched.astimezone(UTC))
 
 
+def covers_past_week(window: Window) -> bool:
+    """Whether a window has the week before it was fetched, not just what is ahead."""
+    fetched_on = window.fetched_at.astimezone(IST).date()
+    return sum(1 for d in window.days if d.on < fetched_on and d.rh_max is not None) >= PAST_DAYS_NEEDED
+
+
+def join(past: Window, ahead: Window, source: str) -> Window:
+    """`past`'s days before `ahead` begins, then `ahead`'s, one row per
+    calendar day. A day neither has stays in as a gap (no humidity), so a run
+    of favourable days is never joined across it. Dated by `ahead`: whether
+    it may be warned from is a question about the forecast."""
+    first = min(d.on for d in ahead.days)
+    keep = first - timedelta(days=PAST_DAYS_KEPT)
+    by_day = {d.on: d for d in past.days if keep <= d.on < first} | {d.on: d for d in ahead.days}
+    start, end = min(by_day), max(by_day)
+    days = [by_day.get(start + timedelta(days=i)) or Day(start + timedelta(days=i), None, None, None, None)
+            for i in range((end - start).days + 1)]
+    return Window(days, source, ahead.fetched_at)
+
+
 def too_old(window: Window | None, today: date, now: datetime | None = None) -> bool:
     """Whether a window is too old to warn anybody from."""
     if window is None or not window.days:
@@ -157,15 +195,18 @@ def fetch_window(lat: float, lon: float, *, client: httpx.Client | None = None) 
     lat, lon = round(lat, 2), round(lon, 2)
     cached = _read_cache(lat, lon)
     now = datetime.now(UTC)
-    saved = None
+    saved = ahead = None
     try:
         b = agroweather.bundle(lat, lon, client=client)
         w = window_from_bundle(b)
         if any(d.rh_max is not None for d in w.days):
-            if not b.get("stale"):
-                _write_cache(lat, lon, w)
-                return w
-            saved = w
+            if covers_past_week(w):
+                if not b.get("stale"):
+                    _write_cache(lat, lon, w)
+                    return w
+                saved = w
+            elif not b.get("stale"):
+                ahead = w  # a forecast with no past (OpenWeather): the week behind it comes from below
     except (agroweather.AgroWeatherUnavailable, KeyError, ValueError, TypeError):
         pass
 
@@ -192,6 +233,8 @@ def fetch_window(lat: float, lon: float, *, client: httpx.Client | None = None) 
                 days = _parse(payload)
                 if any(d.rh_max is not None for d in days):
                     w = Window(days, "archive", now)
+                    if ahead is not None:
+                        w = join(w, ahead, "archive+live")
                     _write_cache(lat, lon, w)
                     return w
         except (httpx.HTTPError, ValueError, KeyError):
@@ -201,6 +244,10 @@ def fetch_window(lat: float, lon: float, *, client: httpx.Client | None = None) 
             client.close()
 
     newest = max((x for x in (saved, cached) if x is not None), key=lambda x: x.fetched_at, default=None)
+    if ahead is not None:
+        # The forecast is fresh; only its past is missing, and the last saved
+        # window has it. Not saved: the saved window is the only full record.
+        return join(newest, ahead, "cache+live") if newest else ahead
     if newest:
         return Window(newest.days, "cache", newest.fetched_at)
     raise WeatherUnavailable(f"no weather for {lat},{lon}: live, archive and cache all failed")
