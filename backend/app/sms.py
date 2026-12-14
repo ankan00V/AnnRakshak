@@ -260,12 +260,15 @@ DLT = {
         "hi": "AnnRakshak: आज अपने खेत में {what} की जाँच करें। क्यों और क्या देखें: {link}",
         "mr": "AnnRakshak: आज तुमच्या शेतात {what} तपासा. का आणि काय पाहावे: {link}",
     }),
+    # The step is the knowledge base's own (advisories.json 'sms_step'),
+    # written to fit the slot: a link opens nothing on a basic phone, so
+    # without it the farmer learnt the disease's name and not what to do.
     "verdict": ("verdict", {
-        "en": "AnnRakshak: an expert found {what} on your crop. What to do: {link} "
+        "en": "AnnRakshak: an expert found {what} on your crop. First step: {step}. More: {link} "
               "Free help: Kisan Call Centre 1800-180-1551",
-        "hi": "AnnRakshak: विशेषज्ञ को आपकी फसल पर {what} मिला। क्या करें: {link} "
+        "hi": "AnnRakshak: विशेषज्ञ को आपकी फसल पर {what} मिला। पहला कदम: {step}। पूरी जानकारी: {link} "
               "मुफ़्त मदद: किसान कॉल सेंटर 1800-180-1551",
-        "mr": "AnnRakshak: तज्ज्ञांना तुमच्या पिकावर {what} आढळले. काय करावे: {link} "
+        "mr": "AnnRakshak: तज्ज्ञांना तुमच्या पिकावर {what} आढळले. पहिले पाऊल: {step}. संपूर्ण माहिती: {link} "
               "मोफत मदत: किसान कॉल सेंटर 1800-180-1551",
     }),
     "verdict_none": ("verdict", {

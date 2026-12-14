@@ -751,6 +751,34 @@ def test_a_language_without_its_template_goes_in_english_not_half_and_half(db, m
     body = calls[-1]
     assert body["template_id"] == "en-verdict"
     assert body["recipients"][0]["what"] == "Rice blast"
+    assert body["recipients"][0]["step"] == "Keep water standing in field"
+
+
+def test_the_expert_s_answer_by_msg91_says_what_to_do_in_the_farmer_s_language(db, monkeypatch):
+    """The registered verdict template carried the disease's name and a link,
+    which opens nothing on a basic phone: the 'first step' the free text gave
+    was dropped on the one path that reaches India's phones."""
+    calls = msg91_on(monkeypatch, {f"{n}:en": f"en-{n}" for n in sms.DLT} | {"verdict:mr": "mr-verdict"})
+    kb = get_kb()
+    farm = a_farmer(db, lang="mr")
+    fu = a_question(db, farm)
+    notify.verdict_reached(db, kb, farm, fu.problem_id, "rice_blast")
+    (rcpt,) = calls[-1]["recipients"]
+    assert calls[-1]["template_id"] == "mr-verdict" and rcpt["step"] == "शेतात पाणी साचलेले ठेवा"
+    row = db.query(SmsLog).filter(SmsLog.kind == "verdict").one()
+    assert "पहिले पाऊल: शेतात पाणी साचलेले ठेवा." in row.body and "1800-180-1551" in row.body
+
+
+def test_every_problem_has_a_first_step_that_fits_a_dlt_slot():
+    """Cut at thirty characters, a step says half of something; so each is
+    written short, by hand, in every language a template is registered in."""
+    kb = get_kb()
+    for target in kb.targets:
+        step = kb.advisories[target].get("sms_step") or {}
+        for lang in sms.DLT_LANGS:
+            assert step.get(lang), f"{target} has no {lang} step for the verdict SMS"
+            assert len(step[lang]) <= sms.DLT_VAR_MAX, f"{target} {lang}: {step[lang]!r} does not fit"
+            assert sms.clip(step[lang]) == step[lang]
 
 
 def test_the_delivery_report_turns_a_dropped_message_into_a_retry(db, monkeypatch, client):

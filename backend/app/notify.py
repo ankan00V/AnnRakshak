@@ -534,7 +534,11 @@ def verdict_sms(kb: KB, farm: Farm, target: str | None) -> tuple[str, str, objec
     told the farmer the name of the disease and nothing they could do about
     it. Now the first non-chemical step goes with the name, and the Kisan Call
     Centre number, which any phone can ring. The number comes before the step,
-    so trimming to two segments cuts the step's end and never the number."""
+    so trimming to two segments cuts the step's end and never the number.
+
+    On MSG91 the registered template carries the step too, as the knowledge
+    base's own short form of it ('sms_step'): a DLT slot holds thirty
+    characters, and the step cut at thirty would say half of something."""
     lang = farm.lang or "en"
     if not target or target not in kb.targets:
         return f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}. {tr(VERDICT_TEXT['none'], lang)}", "verdict_none", None
@@ -542,7 +546,9 @@ def verdict_sms(kb: KB, farm: Farm, target: str | None) -> tuple[str, str, objec
     steps = live.prevention_for(kb, target, lang)["do"] if target in kb.advisories else []
     step = tr(FIRST_STEP, lang).format(step=steps[0]) if steps else ""
     text = f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}: {name}. {tr(KCC_TEXT, lang)} {step}".strip()
-    return text, "verdict", lambda lg: {"what": tr(kb.targets[target]["names"], lg)}
+    short = (kb.advisories.get(target) or {}).get("sms_step")
+    return text, "verdict", lambda lg: {"what": tr(kb.targets[target]["names"], lg),
+                                        "step": tr(short, lg) if short else ""}
 
 
 def _alert_sms(kb: KB, farm: Farm, a: Alert) -> tuple[str, object]:
