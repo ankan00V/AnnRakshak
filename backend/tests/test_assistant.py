@@ -407,3 +407,35 @@ def test_the_assistants_spray_check_answers_an_unknown_product_as_the_spray_scre
     got = _tool_result(sent)
     screen = labelcheck.check(kb, "monocrotophos", "maize", "maize_fall_armyworm", "en")
     assert screen["code"] == "NOT_IN_RECORDS"
+    assert got["message"] == screen["message"] and got["product"] == "monocrotophos"
+
+
+def test_darpan_sends_the_model_no_farmers_name_or_village(world, scripted, monkeypatch):
+    """Darpan's lookups list farmers by name and village. Those go to the
+    model as markers; the lookup still gets the name the officer typed, and
+    the officer's answer gets the names back."""
+    replies, sent = scripted
+    with SessionLocal() as db:
+        farm = db.query(Farm).filter_by(farmer_name="Asha").one()
+        farm.village = "Wadgaon"
+        db.commit()
+        private = assistant.people(db)
+    asha = next(m for m, v in private.values.items() if v == "Asha")
+    wadgaon = next(m for m, v in private.values.items() if v == "Wadgaon")
+    looked_up: list[str] = []
+
+    def fake_farm(db, kb, *, demo, args, officer, text):
+        looked_up.append(text)
+        return {"lines": ["Asha, Wadgaon, maize, Pune."], "go": []}
+
+    monkeypatch.setattr(darpan, "_farm", fake_farm)
+    find = {"id": "c_find", "type": "function",
+            "function": {"name": "find_farmer", "arguments": json.dumps({"name": asha})}}
+    replies += [{"content": "", "tool_calls": [find]},
+                {"content": json.dumps({"lines": [f"{asha} grows maize at {wadgaon}, Pune."]})}]
+    with SessionLocal() as db:
+        out = assistant.darpan(db, kb, question="find Asha in Wadgaon", demo=False, officer=None)
+    to_model = json.dumps(sent, ensure_ascii=False)
+    assert "Asha" not in to_model and "Wadgaon" not in to_model
+    assert looked_up == ["Asha"]
+    assert out["lines"] == ["Asha grows maize at Wadgaon, Pune."]

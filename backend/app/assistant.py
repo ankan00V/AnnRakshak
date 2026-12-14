@@ -21,7 +21,8 @@ What it may say is fenced, because a farmer acts on it:
     before any of this existed.
   * The farmer's name, email, phone and village never reach the model. They
     are swapped for markers in everything it is sent (`Private`), and the
-    server writes them back into the answer after the check.
+    server writes them back into the answer after the check. Darpan's lookups
+    name farmers, villages and officers; those go out as markers too (`people`).
   * No model, a timeout, a malformed reply: None, and the fixed answer stands.
 """
 
@@ -107,6 +108,26 @@ class Private:
 NO_PRIVATE = Private({})
 
 
+def people(db) -> Private:
+    """Every farmer's and officer's name and every village the records hold,
+    as markers, for Darpan: its lookups list farmers by name and village
+    ("find Sunita", the queue, the officers' load), and none of that is sent
+    to the model. The officer's answer gets the names back after its check,
+    and a name the officer typed reaches the lookup as written (run)."""
+    from sqlalchemy import select  # noqa: PLC0415
+    from app.models import Farm, FarmerProfile, User  # noqa: PLC0415
+    names = {n for (n,) in db.execute(select(User.name)).all() if n}
+    names |= {n for (n,) in db.execute(select(Farm.farmer_name)).all() if n}
+    villages = {v for (v,) in db.execute(select(Farm.village)).all() if v}
+    villages |= {v for (v,) in db.execute(select(FarmerProfile.village)).all() if v}
+    values: dict[str, str] = {}
+    for i, n in enumerate(sorted(names), 1):
+        values[f"<<person {i}>>"] = n
+    for i, v in enumerate(sorted(villages - names), 1):
+        values[f"<<village {i}>>"] = v
+    return Private(values)
+
+
 CONJUNCTIONS = (" and ", " aur ", " ani ", " आणि ", " और ", " also ", " bhi ", " तसेच ", " then ", " plus ",
                 " as well", " साथ ही ")
 
@@ -154,6 +175,9 @@ def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str, fa
                 args = json.loads(fn.get("arguments") or "{}")
             except ValueError:
                 args = {}
+            if isinstance(args, dict):
+                # A name the model passes on as its marker is looked up as the name.
+                args = {k: private.fill(v) if isinstance(v, str) else v for k, v in args.items()}
             if tool is None or not isinstance(args, dict):
                 result: dict = {"error": "no such lookup"}
             else:
@@ -473,9 +497,11 @@ def darpan(db, kb: KB, *, question: str, demo: bool, officer) -> dict | None:
     me = d._me(db, officer, demo)
     who = (f"The officer is {officer.name}, covering {', '.join(me['districts'])}." if officer is not None and
            me.get("districts") else "The officer covers every district.")
+    private = people(db)
     out = run(kb, system=DARPAN_SYSTEM.format(today=clock.today().isoformat(), who=who), question=question,
-              tools=tools, shape="officer", facts=f"Today is {clock.today().isoformat()}. {who}")
+              tools=tools, shape="officer", facts=f"Today is {clock.today().isoformat()}. {who}", private=private)
     if out is None:
         return None
-    return {"intent": "assistant", "lines": out["lines"], "go": out["go"], "used": out["used"], "asked": question}
+    return {"intent": "assistant", "lines": [private.fill(x) for x in out["lines"]], "go": out["go"],
+            "used": out["used"], "asked": question}
 
