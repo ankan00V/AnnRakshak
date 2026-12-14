@@ -26,7 +26,9 @@ This reads them. Four kinds of question:
 
 A pest of another crop than the one asked about is never answered with that
 crop's chemicals and this field's amounts: Krishi says whose pest it is and
-asks for a photo. A name shared by crops, with no crop known, asks which.
+asks for a photo — unless this crop has the same problem under a name of its
+own ("रस्ट" is only in soybean's name; maize's common rust is still rust).
+A name shared by crops, with no crop known, asks which.
 
 Every sentence is the knowledge base's own words in the farmer's language,
 placed in a template; in the seven machine-translated languages a line about a
@@ -125,7 +127,9 @@ COMMON = {
     "smut": ["rice_false_smut"],
     "semilooper": ["soybean_tobacco_caterpillar"],
     "semi looper": ["soybean_tobacco_caterpillar"],
-    "spodoptera": ["soybean_tobacco_caterpillar"],
+    # Two crops' caterpillars: Spodoptera litura on soybean, S. frugiperda
+    # (fall armyworm) on maize. The crop decides.
+    "spodoptera": ["soybean_tobacco_caterpillar", "maize_fall_armyworm"],
     "leafhopper": ["cotton_jassid"],
     "pink worm": ["cotton_pink_bollworm"],
     # One crop's whole name that is the short name of another crop's problem
@@ -362,8 +366,20 @@ def _variants(name: str) -> list[str]:
 def _bracketed(name: str) -> list[str]:
     """What a name's brackets hold, as names of their own: 'Jassid
     (leafhopper)' is also 'leafhopper', 'Leaf-eating caterpillars (tobacco
-    caterpillar, semilooper)' is also each of those."""
-    return [x.strip() for inside in re.findall(r"\((.*?)\)", name) for x in inside.split(",") if x.strip()]
+    caterpillar, semilooper)' is also each of those. A bracket inside a name
+    glosses the word before it, not the whole: "पोटाश (पोटैशियम) की कमी" is
+    also "पोटैशियम की कमी", never just "पोटैशियम" — which made "पोटैशियम
+    कितना डालें", a fertiliser question, read as soybean's shortage."""
+    out = []
+    for m in re.finditer(r"\((.*?)\)", name):
+        inside = [x.strip() for x in m.group(1).split(",") if x.strip()]
+        after = re.sub(r"\s*\(.*?\)", "", name[m.end():]).strip()
+        if not after:
+            out += inside
+            continue
+        before = name[:m.start()].split()[:-1]  # the glossed word is the last one
+        out += [" ".join([*before, x, after]) for x in inside]
+    return out
 
 
 @lru_cache(maxsize=4)
@@ -1043,6 +1059,36 @@ def _as_written(text: str, phrase: str) -> str:
     return m.group(0) if m else phrase
 
 
+def _core(kb: KB, tid: str) -> list[str]:
+    """A target's English name without its brackets and crop words: what the
+    problem is, whichever crop has it ("Soybean rust" -> "rust")."""
+    crop_words = {_norm(w) for ws in CROP_WORDS.values() for w in ws}
+    bare = re.sub(r"\s*\(.*?\)", "", tr(kb.targets[tid]["names"], "en") or "")
+    return [w for w in _norm(bare).split() if w not in crop_words]
+
+
+def same_problem_here(kb: KB, hits: list[tuple[str, float]], crop: str) -> list[tuple[str, float]]:
+    """This crop's own targets for the problem another crop's name was used
+    for. A loan word is in one crop's Hindi or Marathi name only ("डाउनी
+    मिल्ड्यू" is in soybean's, "रस्ट" too), so on a maize field it found
+    soybean's, and Krishi said it had no advice for it on maize — which has
+    downy mildew and common rust of its own. A target here whose name holds
+    every word of the other's core name is the same problem ("rust" in
+    "common rust")."""
+    top = hits[0][1]
+    out: list[tuple[str, float]] = []
+    for tid, score in hits:
+        if score < top - 1e-9 or not (core := _core(kb, tid)):
+            continue
+        for here, t in kb.targets.items():
+            if t["crop"] != crop or any(here == h for h, _ in out):
+                continue
+            words = _core(kb, here)
+            if all(any(a == b or _plural(a, b) or _plural(b, a) for b in words) for a in core):
+                out.append((here, score))
+    return out
+
+
 def other_crop_answer(kb: KB, hits: list[tuple[str, float]], crop: str, lang: str) -> dict:
     """The name the farmer used belongs to another crop's problem. Not that
     crop's chemicals with amounts worked out for this farmer's field (which
@@ -1100,7 +1146,10 @@ def answer(kb: KB, text: str, lang: str, farm=None, app_score: float = 0.0) -> d
         # a cotton pest; "whitefly" on a soybean field names the cotton pest.
         elsewhere = [h for h in find(kb, text) if kb.targets[h[0]]["crop"] != crop]
         if elsewhere and not read_as_description(elsewhere[0][0]):
-            return other_crop_answer(kb, elsewhere, crop, lang)
+            # Only when this crop has no problem of that name: then say so.
+            hits = same_problem_here(kb, elsewhere, crop)
+            if not hits:
+                return other_crop_answer(kb, elsewhere, crop, lang)
 
     product = product_asked(kb, text, names_target=bool(hits))
 

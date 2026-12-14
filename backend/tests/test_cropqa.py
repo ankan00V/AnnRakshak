@@ -388,6 +388,48 @@ def test_another_crops_pest_is_never_answered_with_its_chemicals_for_this_field(
     assert opened["steps"] and not any("For your" in s or "आपके" in s or "तुमच्या" in s for s in opened["steps"])
 
 
+@pytest.mark.parametrize("crop, lang, text, target", [
+    ("maize", "hi", "मक्का में डाउनी मिल्ड्यू", "maize_downy_mildew"),
+    ("maize", "mr", "डाउनी मिल्ड्यू", "maize_downy_mildew"),
+    ("rice", "hi", "डाउनी मिल्ड्यू का इलाज", "rice_downy_mildew"),
+    ("maize", "hi", "रस्ट का इलाज", "maize_common_rust"),
+    ("maize", "mr", "रस्ट", "maize_common_rust"),
+    ("maize", "en", "spodoptera", "maize_fall_armyworm"),
+    ("soybean", "en", "spodoptera", "soybean_tobacco_caterpillar"),
+])
+def test_another_crops_word_for_a_problem_this_crop_has_too_gets_this_crops_advice(crop, lang, text, target):
+    """"डाउनी मिल्ड्यू" and "रस्ट" are in soybean's Hindi and Marathi names
+    only. On a maize field they were answered "listed for soybean, the app
+    has no advice for it on maize", though maize has both of its own."""
+    out = ask(text, lang, farm=field(crop))
+    assert out["topic"] == f"crop:{target}:control", (text, out["topic"])
+
+
+@pytest.mark.parametrize("crop, lang, text", [
+    ("cotton", "hi", "रस्ट का इलाज"),
+    ("rice", "mr", "रस्ट"),
+    ("cotton", "hi", "पोटैशियम की कमी"),
+])
+def test_a_problem_this_crop_does_not_have_is_still_said_to_be_another_crops(crop, lang, text):
+    out = ask(text, lang, farm=field(crop))
+    assert out["topic"].endswith(":other_crop"), (text, out["topic"])
+
+
+@pytest.mark.parametrize("crop, lang, text", [
+    ("rice", "hi", "पोटैशियम कितना डालें"),
+    ("cotton", "mr", "पोटॅशियम किती द्यावे"),
+])
+def test_a_word_a_name_only_glosses_is_not_the_name(crop, lang, text):
+    """"पोटाश (पोटैशियम) की कमी": the bracket glosses potash, so "पोटैशियम"
+    alone — a fertiliser question — is not soybean's potassium shortage."""
+    out = ask(text, lang, farm=field(crop))
+    assert not (out.get("topic") or "").startswith("crop:soybean_potassium_deficiency"), out.get("topic")
+
+
+def test_spodoptera_with_no_crop_asks_which():
+    assert ask("spodoptera")["topic"] == "crop:need_crop"
+
+
 def test_a_crop_named_in_the_question_with_another_crops_pest_says_whose_it_is():
     assert ask("whiteflies on soybean")["topic"] == "crop:cotton_whitefly:other_crop"
 
