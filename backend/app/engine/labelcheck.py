@@ -79,7 +79,14 @@ TITLES = {
     "unknown": {"en": "I don't know this product", "hi": "यह मुझे पहचान में नहीं आया", "mr": "हे मला ओळखता आले नाही"},
     "ok": {"en": "No objection found", "hi": "कोई आपत्ति नहीं मिली", "mr": "कोणताही आक्षेप नाही"},
     "caution": {"en": "Read this warning first", "hi": "पहले यह चेतावनी पढ़ें", "mr": "आधी हा इशारा वाचा"},
+    # A home preparation the card does not list looks like "unknown" (neither
+    # refused nor waved through), but "I don't know this product" sat over a
+    # message naming it, and the product name under it.
+    "homemade": {"en": "Made at home, not on this card", "hi": "घर पर बना, इस सलाह में नहीं",
+                 "mr": "घरी बनवलेले, या सल्ल्यात नाही"},
 }
+TITLE_OF = {"HOMEMADE_NOT_LISTED": "homemade"}
+"""A verdict whose heading is not its tone's."""
 """The verdict's heading. Served from here rather than the app's own strings so
 it follows the same rule as the warning under it: a machine translation only
 after a native speaker approved it."""
@@ -254,7 +261,7 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
     tone = TONES.get(code, "stop")
     return {
         "code": code,
-        "title": tr_reviewed(TITLES[tone], lang),
+        "title": tr_reviewed(TITLES[TITLE_OF.get(code, tone)], lang),
         "message": text,
         "ingredient": ingredient,
         "product": kb.pesticides[ingredient]["name"] if ingredient
@@ -275,6 +282,13 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
         # farmer why, rather than look like a missed translation.
         "in_english": lang not in AUTHORED and raw == VERDICTS[code]["en"],
     }
+
+
+def unrecognised(verdict: dict) -> bool:
+    """Nothing we hold a record of: the only answer a model's note may add to.
+    A home preparation the card does not list shares the neutral look, but we
+    know what it is, so it gets the verified answer only."""
+    return verdict["code"] == "NOT_IN_RECORDS"
 
 
 def tech_verdict(kb: KB, tech: dict, target: str) -> dict | None:

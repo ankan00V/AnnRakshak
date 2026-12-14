@@ -734,7 +734,7 @@ def label_check(body: LabelCheckIn, request: Request, db: Session = Depends(get_
     # what was typed, the app asks /labelcheck/note separately for the AI's
     # explanation of what it is — so a slow model delays one extra line, not
     # the answer the farmer came for.
-    out["note_available"] = out["tone"] == "unknown" and llm.enabled()
+    out["note_available"] = labelcheck.unrecognised(out) and llm.enabled()
     return out
 
 
@@ -754,7 +754,7 @@ def label_note(body: LabelCheckIn, request: Request, db: Session = Depends(get_d
     farm = _farm(db, body.farm_id)
     auth.check_farm(auth.signed_in(request, db), farm)
     target = _label_target(db, kb, farm, body.problem_id, body.target)
-    if labelcheck.check(kb, body.product, farm.crop, target, body.lang)["tone"] != "unknown":
+    if not labelcheck.unrecognised(labelcheck.check(kb, body.product, farm.crop, target, body.lang)):
         return {"suggestion": None}  # a product we know about gets the verified answer only
     limit(f"labelnote:{farm.id}", 30, 60)
     word = " ".join(body.product.lower().split())

@@ -889,6 +889,22 @@ def test_the_ai_note_is_only_for_what_we_have_no_record_of(client, monkeypatch):
     assert unknown["suggestion"].startswith("Water is just water")
 
 
+def test_a_home_preparation_the_card_leaves_out_is_named_not_unknown(client, monkeypatch):
+    """Neem oil on rice blast, whose card does not give it, was headed "I don't
+    know this product" over a message naming it as made at home, and an AI
+    note was offered for something the knowledge base does know."""
+    from app import llm
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "suggest", lambda *a, **k: "Neem oil is many things.")
+    body = {"farm_id": 1, "product": "neem oil", "target": "rice_blast", "lang": "en"}
+    v = client.post("/api/labelcheck", json=body).json()
+    assert v["code"] == "HOMEMADE_NOT_LISTED" and v["tone"] == "unknown" and v["is_veto"]
+    assert v["title"] == "Made at home, not on this card" and v["note_available"] is False
+    assert client.post("/api/labelcheck/note", json=body).json()["suggestion"] is None
+    mr = client.post("/api/labelcheck", json=body | {"lang": "mr"}).json()
+    assert mr["title"] == "घरी बनवलेले, या सल्ल्यात नाही"
+
+
 def test_the_ai_note_is_written_in_english_then_translated(client, monkeypatch):
     """The model writes English (fast, and what the safety guard reads); the
     farmer's language comes from the translator. A failed translation shows the
