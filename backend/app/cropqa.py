@@ -902,25 +902,125 @@ ASKED_PRODUCT = [
     re.compile(r"\b(?:can|could|should|may|shall)\s+(?:i|we)\s+(?:use|spray|apply|put|mix|try)\s+(?P<x>.+?)"
                r"(?:\s+(?:on|for|in|against|to|with|at|over|now|today)\b|$)"),
     re.compile(r"^(?:is|are)\s+(?P<x>.+?)\s+(?:good|ok|okay|safe|right|useful|fine|effective)\b"),
-    # "confidor daal sakte", "confidor वापरू शकतो": the product just before the verb
-    re.compile(r"(?P<x>\S+)\s+(?:daal|dal|chhidak|chidak|dal|istemal|use)\s+(?:kar\s+)?sakte"),
-    re.compile(r"(?P<x>\S+)\s+(?:वापरू|फवारू|vapru|favaru)\s+(?:शकतो|शकते|shakto|shakte)"),
-    re.compile(r"(?P<x>\S+)\s+(?:डाल|छिड़क|इस्तेमाल\s+कर)\s+सकते"),
 ]
+# "confidor daal sakte", "confidor वापरू शकतो": the product is the word just
+# before the verb, or the one before a postposition ("xyz ko chhidak sakte").
+# Of the two words caught, the last that is not filler is the one asked about:
+# "sham ko chhidak sakte" asks about the evening, and "ko" is not a product.
+ASKED_BEFORE_VERB = [
+    re.compile(r"(?P<x>(?:\S+\s+)?\S+)\s+(?:daal|dal|chhidak|chidak|istemal|use)\s+(?:kar\s+)?sakte"),
+    re.compile(r"(?P<x>(?:\S+\s+)?\S+)\s+(?:वापरू|फवारू|vapru|favaru)\s+(?:शकतो|शकते|shakto|shakte)"),
+    re.compile(r"(?P<x>(?:\S+\s+)?\S+)\s+(?:डाल|छिड़क|इस्तेमाल\s+कर)\s+सकते"),
+]
+
+# Words that say when, how often, how or with what, not which product: "can
+# I spray in the evening", "sham ko chhidak sakte", "can I use a drone", "can
+# I use urea". English, Hindi and Marathi, and the two in Latin letters.
+WHEN_OR_HOW = frozenset("""
+morning evening night afternoon noon day days daily week weeks weekly time times once twice thrice again
+after before during while until rain rains rainy raining wind windy sun sunny hot cold heat dew fog flowering
+sowing harvest early late soon later first second third every each both together mixed mixture
+trap traps sprayer sprayers drone drones pump pumps machine tractor nozzle knapsack hand app phone light
+fertiliser fertilizer urea dap potash npk manure compost water
+hum ham subah sham shaam raat dopahar din roz baar do teen baad pehle pahle baarish barish mausam phool khad
+pani sakal sakali sandhyakali ratri dupari divas roj vela paus pausat nantar aadhi adhi phulora khat paani
+सुबह शाम रात दोपहर दिन रोज़ रोज बार दो तीन बाद पहले बारिश मौसम फूल खाद पानी यूरिया ड्रोन पंप हम
+सकाळी संध्याकाळी रात्री दुपारी दिवस वेळा पाऊस पावसात पावसानंतर पावसापूर्वी नंतर आधी फुलोऱ्यात फुलोरा खत
+पाणी युरिया सापळा सापळे आम्ही
+""".split())
+# Formulation marks: "xyz gold 25 ec" is read off a product's label. A mark,
+# or a strength, is never a product on its own.
+FORMULATION = frozenset("ec wp sc sl wg wdg gr cs od fs dp ew zc df ws sp".split())
+
+
+def _strings(o):
+    """Every string inside a knowledge-base record, at any depth."""
+    if isinstance(o, str):
+        yield o
+    elif isinstance(o, dict):
+        for v in o.values():
+            yield from _strings(v)
+    elif isinstance(o, (list, tuple)):
+        for v in o:
+            yield from _strings(v)
+
+
+@lru_cache(maxsize=4)
+def _words_we_use(kb_id: int) -> tuple[frozenset[str], frozenset[str]]:
+    """Every word the cards, advisories, preparations and technologies use,
+    in every language they are written in, with the question filler Krishi
+    skips, and the stems of the Devanagari ones. A word the app's own advice
+    uses ("pheromone trap", "Trichogramma", "water") is not a product nobody
+    has a record of: the farmer is asking about a step the ladder gives."""
+    from app.krishi import STOP  # noqa: PLC0415  krishi imports this module
+    kb = _KB_REF[kb_id]
+    words = set(STOP) | WHEN_OR_HOW | NOT_A_PRODUCT
+    for records in (kb.targets, kb.advisories, kb.homemade, kb.crops, kb.technologies):
+        for s in _strings(records):
+            words.update(_norm(s).split())
+    return frozenset(words), frozenset(_stem(w)[0] for w in words if _devanagari(w))
+
+
+def _ordinary(kb: KB, word: str) -> bool:
+    """`word` is one the app itself uses: as it is, as a plural, or (in
+    Hindi and Marathi) with an ending ("पावसानंतर")."""
+    words, stems = _words_we_use(_register(kb))
+    if word in words:
+        return True
+    if word.isascii():
+        return any(_plural(word, w) for w in (word[:-1], word[:-2], word[:-3]) if w in words)
+    return _devanagari(word) and _stem(word)[0] in stems
+
+
+def _looks_like_product(kb: KB, x: str) -> bool:
+    """Whether the words asked about could be a product nobody has a record
+    of: one word the app never uses ("xyzgold"), or words with a formulation
+    mark or a strength ("xyz gold 25 ec", "2 4 d"). Not "in the evening",
+    "after rain", "twice", "ko" or "pheromone trap": a time, a method or a
+    step of the ladder once got "I do not have a record of this product, ask
+    an expert", against the app's own advice for that pest."""
+    tokens = x.split()
+    def mark(t: str) -> bool:
+        return t in FORMULATION or any(c.isdigit() for c in t)
+    core = [t for t in tokens if not mark(t)]
+    if not core:
+        return False
+    if len(core) < len(tokens):
+        return any(not _ordinary(kb, t) for t in core)
+    return len(core) == 1 and len(core[0]) >= 3 and not _ordinary(kb, core[0])
+
+
+def _unknown_asked(kb: KB, q: str) -> str | None:
+    """The words after "can I use" (or before "daal sakte") when they could
+    be a product the spray check has no record of; None for anything else."""
+    from app.krishi import STOP  # noqa: PLC0415  krishi imports this module
+    filler = NOT_A_PRODUCT | STOP
+    caught = [m.group("x").split() for p in ASKED_PRODUCT if (m := p.search(q))]
+    for p in ASKED_BEFORE_VERB:
+        if m := p.search(q):
+            caught.append([w for w in m.group("x").split() if w not in filler][-1:])
+    for words in caught:
+        x = " ".join(w for w in words if w not in filler)
+        if x and _looks_like_product(kb, x) and not (
+                find(kb, x) or crop_named(x) or prep_named(kb, x) or _has(x, REMEDY)
+                or any(_has(x, c) for c in CUES.values())):
+            return x
+    return None
 
 
 def product_asked(kb: KB, text: str, names_target: bool = True) -> str | None:
     """The product a question asks about, whether or not it says "can I use":
     one the spray check knows (product_named), any pesticide India has a
     record of — a banned one or a trade name (app.grounding's lexicon) — or,
-    after "can I use", a word nobody has a record of. The spray check then
-    answers about exactly that, as it would on the Spray screen: "can I use
-    monocrotophos on whitefly" once got the whitefly ladder with a different
-    chemical in it, read as a yes. None for a question naming no product,
-    and for "neem" or "bio" asked without "can I use" — those ask for the
-    organic options. `names_target`: the question names a pest or disease;
-    only then is an unknown word after "can I use" a product ("can I spray
-    now" is not)."""
+    after "can I use", a word that looks like a product and that nobody has a
+    record of (_unknown_asked). The spray check then answers about exactly
+    that, as it would on the Spray screen: "can I use monocrotophos on
+    whitefly" once got the whitefly ladder with a different chemical in it,
+    read as a yes. None for a question naming no product, for one asking
+    when or how to spray, and for "neem" or "bio" asked without "can I use" —
+    those ask for the organic options. `names_target`: the question names a
+    pest or disease; only then is an unknown word after "can I use" a product
+    ("can I spray now" is not)."""
     cued = _has(text, PRODUCT_CUES)
     known = product_named(kb, text)
     if known and (cued or not _has(known, CUES["organic"])):
@@ -931,18 +1031,8 @@ def product_asked(kb: KB, text: str, names_target: bool = True) -> str | None:
         return _as_written(text, listed[0])
     if not names_target:
         return None
-    q = _norm(text)
-    for pattern in ASKED_PRODUCT:
-        m = pattern.search(q)
-        if not m:
-            continue
-        words = [w for w in m.group("x").split() if w not in NOT_A_PRODUCT]
-        x = " ".join(words)
-        if x and not (find(kb, x) or crop_named(x) or prep_named(kb, x) or _has(x, REMEDY)
-                      or any(_has(x, c) for c in CUES.values()) or x in {_norm(w) for ws in CROP_WORDS.values()
-                                                                         for w in ws}):
-            return _as_written(text, x)
-    return None
+    x = _unknown_asked(kb, _norm(text))
+    return _as_written(text, x) if x else None
 
 
 def _as_written(text: str, phrase: str) -> str:

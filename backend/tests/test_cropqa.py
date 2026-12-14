@@ -508,6 +508,66 @@ def test_a_question_with_no_product_is_not_a_product_question(text):
     assert not (out.get("topic") or "").endswith(":product") and out.get("topic") != "crop:product"
 
 
+@pytest.mark.parametrize("crop, lang, text, target", [
+    ("cotton", "en", "should I spray in the evening for whitefly", "cotton_whitefly"),
+    ("rice", "en", "can I spray after rain on blast", "rice_blast"),
+    ("cotton", "en", "can we spray during flowering against pink bollworm", "cotton_pink_bollworm"),
+    ("rice", "en", "can I spray twice for blast", "rice_blast"),
+    ("rice", "en", "can I spray 2 times for blast", "rice_blast"),
+    ("cotton", "en", "can I use water for whitefly", "cotton_whitefly"),
+    ("cotton", "en", "can I use urea for whitefly", "cotton_whitefly"),
+    ("cotton", "en", "can I use drone for whitefly", "cotton_whitefly"),
+    ("cotton", "en", "can I use the app for whitefly", "cotton_whitefly"),
+    ("cotton", "hi", "kya hum sham ko chhidak sakte safed makhi par", "cotton_whitefly"),
+    ("cotton", "hi", "safed makhi par subah chhidak sakte", "cotton_whitefly"),
+    ("cotton", "hi", "सफेद मक्खी पर शाम को छिड़क सकते", "cotton_whitefly"),
+    ("cotton", "hi", "सफेद मक्खी पर ड्रोन से छिड़क सकते", "cotton_whitefly"),
+    ("cotton", "mr", "पांढऱ्या माशीवर संध्याकाळी फवारू शकतो", "cotton_whitefly"),
+    ("cotton", "mr", "पांढऱ्या माशीवर पावसानंतर फवारू शकतो", "cotton_whitefly"),
+    ("cotton", "mr", "pandhri mashi var sandhyakali favaru shakto", "cotton_whitefly"),
+])
+def test_asking_when_or_how_to_spray_gets_the_ladder_not_a_check_on_a_made_up_product(crop, lang, text, target):
+    """"Should I spray in the evening for whitefly" was answered "Spray check:
+    in evening ... I do not have a record of this product", and "sham ko
+    chhidak sakte" with "ko" as the product. A time, a method or a tool is
+    not a product: the farmer gets what to do, safest first."""
+    out = ask(text, lang, farm=field(crop))
+    assert out["topic"] == f"crop:{target}:control", (text, out["topic"])
+
+
+@pytest.mark.parametrize("crop, lang, text, target, step", [
+    ("cotton", "en", "can I use pheromone trap for pink bollworm", "cotton_pink_bollworm", "trap"),
+    ("rice", "en", "can I use trichogramma for stem borer", "rice_yellow_stem_borer", "Trichogramma"),
+    ("cotton", "hi", "गुलाबी सुंडी के लिए फेरोमोन ट्रैप इस्तेमाल कर सकते", "cotton_pink_bollworm", None),
+    ("rice", "hi", "धान के तना छेदक पर ट्राइकोग्रामा इस्तेमाल कर सकते", "rice_yellow_stem_borer", None),
+    ("cotton", "mr", "गुलाबी बोंडअळीसाठी कामगंध सापळे वापरू शकतो", "cotton_pink_bollworm", None),
+    ("cotton", "mr", "गुलाबी बोंडअळीसाठी ट्रायकोग्रामा वापरू शकतो", "cotton_pink_bollworm", None),
+])
+def test_a_step_the_ladder_gives_is_never_answered_ask_an_expert(crop, lang, text, target, step):
+    """The pink bollworm ladder gives pheromone traps and the stem borer one
+    Trichogramma cards; asked "can I use" them, Krishi said it had no record
+    and to ask an expert, against its own advice and the IPM order."""
+    out = ask(text, lang, farm=field(crop))
+    assert out["topic"] == f"crop:{target}:control", (text, out["topic"])
+    said = " ".join([out["text"], *out["steps"]])
+    assert "do not have a record" not in said and "रिकॉर्ड" not in said
+    assert step is None or step.lower() in said.lower()
+
+
+@pytest.mark.parametrize("lang, text, asked", [
+    ("en", "can I use Xyzgold on whitefly", "Xyzgold"),
+    ("en", "can I use xyz gold 25 ec on whitefly", "xyz gold 25 ec"),
+    ("hi", "safed makhi par xyzgold ko chhidak sakte", "xyzgold"),
+    ("hi", "kya hum xyzgold chhidak sakte safed makhi par", "xyzgold"),
+    ("mr", "पांढऱ्या माशीवर झायगोल्ड फवारू शकतो", "झायगोल्ड"),
+])
+def test_a_product_nobody_has_a_record_of_still_gets_the_spray_checks_verdict(lang, text, asked):
+    out = ask(text, lang, farm=field("cotton"))
+    assert out["topic"] == "crop:cotton_whitefly:product", (text, out["topic"])
+    assert cropqa.product_asked(kb, text) == asked
+    assert out["steps"][0] == labelcheck.check(kb, asked, "cotton", "cotton_whitefly", lang)["message"]
+
+
 @pytest.mark.parametrize("text", ["downy mildew", "bacterial blight", "aphid", "sheath blight"])
 def test_a_name_shared_by_crops_asks_which_crop(text):
     assert ask(text)["topic"] == "crop:need_crop", text
