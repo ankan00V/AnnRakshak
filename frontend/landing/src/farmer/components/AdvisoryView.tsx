@@ -1,4 +1,4 @@
-import { Ban, BadgeCheck, BookOpen, ChevronDown, CookingPot, FlaskConical, GraduationCap, Info, LandPlot, Leaf, ListChecks, Microscope, Phone, PhoneCall, Radio, ShieldAlert, Sprout } from 'lucide-react'
+import { AlertTriangle, Ban, BadgeCheck, BookOpen, ChevronDown, CookingPot, FlaskConical, GraduationCap, Info, LandPlot, Leaf, ListChecks, Microscope, Phone, PhoneCall, Radio, ShieldAlert, Sprout } from 'lucide-react'
 import type { Advisory, HomemadeOption, IcarTech, LadderRung, OrganicOption } from '../../api/types'
 import { ListenButton, Pill } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
@@ -173,6 +173,9 @@ function ChemDetails({ rung }: { rung: LadderRung }) {
   return (
     <div className="mt-0.5 space-y-1.5">
       {rung.use === 'seed' && <Pill tone="neutral" className="!text-[12px]">{t('useSeed')}</Pill>}
+      {rung.hazard && <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#9a2f17]">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden /> {rung.hazard.label}
+      </p>}
       {rung.dose && <p className="text-[14px]">{rung.dose}</p>}
       {rung.for_field && (
         <p className="text-[13px] rounded-lg bg-cream px-2 py-1.5">
@@ -226,7 +229,8 @@ function Ladder({ advisory, nonChem, chem }: { advisory: Advisory; nonChem: Ladd
 
       <Stage n={3} tone="rust" title={t('stepChemical')} sub={chem.length ? t('stepChemicalSub') : ''} last
         foot={chem.length > 0
-          ? <Note icon={ShieldAlert}>{chem[0].label_rule}</Note>
+          // The strongest care any product here calls for, not the first one's.
+          ? <Note icon={ShieldAlert}>{(chem.find((r) => r.hazard) ?? chem[0]).label_rule}</Note>
           : advisory.chemical_none
             ? <p className="text-[14px] leading-snug text-soil-dark/85"><span className="font-semibold text-[#9a2f17]">{t('chemicalNoneTitle')}. </span>{advisory.chemical_none}</p>
             : null}>
@@ -392,6 +396,9 @@ function ChemRow({ rung }: { rung: LadderRung }) {
     <Row icon={FlaskConical} iconCls="bg-[#f9dcd5] text-[#9a2f17]" title={rung.product ?? ''} dose={rung.dose}
       badge={<span className="flex flex-wrap gap-1">
         <Backing kind="registered" />
+        {rung.hazard && <span className="inline-flex items-center gap-1 rounded-full bg-[#9a2f17] px-2 py-0.5 text-[11px] font-semibold text-white">
+          <AlertTriangle className="h-3 w-3" aria-hidden /> {rung.hazard.label}
+        </span>}
         {rung.use === 'seed' && <span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[11px] font-semibold text-soil-dark/70">{t('useSeed')}</span>}
         {!rung.verified && <span className="rounded-full bg-[#fbf0d8] px-2 py-0.5 text-[11px] font-semibold text-[#7a5410]">{t('dosePending')}</span>}
       </span>}

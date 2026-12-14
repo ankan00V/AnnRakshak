@@ -68,6 +68,9 @@ export interface TargetView {
   agent?: string | null
   confidence?: number
   trap_etl?: number | null
+  /** This pest's trap rule: an action level per trap per night or per week,
+   *  or 'arrival' (the first moths raise a watch). None: no published level. */
+  trap?: { per: 'night' | 'week' | 'arrival'; etl: number | null } | null
 }
 
 export interface LadderRung {
@@ -80,7 +83,9 @@ export interface LadderRung {
   timing?: string
   verified?: boolean
   label_rule?: string
-  /** The registered waiting period before harvest, as a sentence. */
+  /** WHO class II or worse: shown, with fuller protective clothing in label_rule. */
+  hazard?: { who_class: 'Ia' | 'Ib' | 'II'; label: string }
+  /** The registered waiting period before harvest, or where to read it, as a sentence. */
   waiting?: string
   for_field?: string
   quantity?: { amount: number; unit: string; water_l: number }
@@ -317,6 +322,9 @@ export interface IndentRow {
    *  for this problem. Not always a thing to buy — brown planthopper's is
    *  "protect the spiders already in the field" — so the screen labels it. */
   biological: string | null
+  /** ICAR microbial pesticides not ordered: the register does not carry them
+   *  for this crop and problem, so the farmer's spray check would refuse them. */
+  withheld?: { input: string; why: string }[]
 }
 
 /** Darpan's answer: lines built from the district's own rows, and the screens
@@ -569,13 +577,18 @@ export interface LabelVerdict {
   ingredient: string | null
   product: string | null
   is_veto: boolean
-  /** 'stop' = known to be wrong here, 'unknown' = no record of it, 'ok' = no objection found. */
-  tone: 'stop' | 'unknown' | 'ok'
+  /** 'stop' = known to be wrong here, 'unknown' = no record of it, 'caution' =
+   *  registered, but the card warns against its family here, 'ok' = no objection found. */
+  tone: 'stop' | 'unknown' | 'caution' | 'ok'
+  /** A preparation made at home (neem oil, NSKE), not a registered product. */
+  homemade?: string | null
   /** The heading, from the server: machine-translated only once reviewed. */
   title?: string
   /** No record of this input: the app may fetch an AI note from
    *  /api/labelcheck/note, which never waits the verdict above. */
   note_available?: boolean
+  /** The warning is the English: no native speaker has checked it in this language yet. */
+  in_english?: boolean
   target: string | null
 }
 

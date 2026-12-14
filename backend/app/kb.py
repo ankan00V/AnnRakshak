@@ -7,6 +7,8 @@ and nothing downstream would notice.
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
@@ -21,6 +23,9 @@ TIER_ORDER = {"cultural": 0, "biological": 1, "chemical": 2}
 MIN_TASKS = 2
 TECH_TYPES = ("biocontrol", "variety", "practice", "monitoring", "app", "reference")
 TECH_AUDIENCES = ("farmer", "official")
+TARGET_KINDS = ("disease", "virus", "pest", "deficiency", "disorder")
+"""Every kind of problem a target can be. The spray check answers each one
+(app.engine.labelcheck.CLASS_FITS); a kind it did not know crashed it."""
 
 
 class KBError(ValueError):
@@ -101,6 +106,17 @@ class KB:
         c = self.crops[crop]
         return int((c.get("nursery_days_by_state") or {}).get(state or "", c.get("nursery_days", 0)))
 
+    def seed_rate(self, crop: str, state: str | None = None) -> dict | None:
+        """The seed an acre is sown with, for working out a whole field's seed
+        treatment: {"amount", "source"}.
+
+        Regional, like the nursery. A state's own university rate wins (VNMKV
+        Parbhani's 65 kg a hectare of soybean, for Maharashtra); a state we hold
+        no rate for gets the default, whose `basis` says where it comes from and
+        why it stands in."""
+        c = self.crops.get(crop) or {}
+        return (c.get("seed_kg_per_acre_by_state") or {}).get(state or "") or c.get("seed_kg_per_acre")
+
     def sown_on(self, crop: str, given: date, date_basis: str | None = None,
                 state: str | None = None) -> date:
         """The date the growth clock starts from.
@@ -123,8 +139,17 @@ class KB:
                   date_basis: str | None = None, state: str | None = None) -> tuple[str, int]:
         das = ((today or clock.today()) - self.sown_on(crop, sowing, date_basis, state)).days
         stages = self.crops[crop]["stages"]
-        for s in stages:
+        nursery = self.nursery_days(crop, state)
+        for i, s in enumerate(stages):
             lo, hi = s["das"]
+            # A transplanted crop leaves the nursery the day it is planted
+            # out, which is that state's nursery length, not the calendar's
+            # default: the Cauvery delta's 31-day seedlings are not in
+            # tillering at day 22.
+            if nursery and i == 0:
+                hi = nursery
+            elif nursery and i == 1:
+                lo = nursery + 1
             if lo <= das <= hi:
                 return s["key"], das
         return (stages[0]["key"] if das < 0 else stages[-1]["key"]), das
@@ -162,30 +187,67 @@ class KB:
             # for the few targets whose cause is a complex or not an organism.
             "eppo": t.get("eppo"),
             "trap_etl": (self.rules.get(target_id, {}).get("trap") or {}).get("etl_per_trap_night"),
+            # Which kind of trap rule this pest has, if any: "night" (an action
+            # level per trap per night), "week" (per trap per week), or
+            # "arrival" (any catch means scout now).
+            "trap": _trap_view(self.rules.get(target_id, {}).get("trap")),
         }
 
     def match_pesticide(self, query: str) -> str | None:
-        q = query.strip().lower()
-        if not q:
-            return None
-        if q in self.pesticides:
-            return q
-        # The most specific name wins. "Copper hydroxide 53.8% DF" contains
-        # "copper hydroxide", an alias of the 77% WP; the first match was the
-        # wrong product, registered for different uses, so the spray check
-        # refused a use the label allows. A name found inside the query is
-        # ranked by its length; a query found inside a name keeps file order.
-        best, best_len = None, -1
-        for pid, p in self.pesticides.items():
-            names = [p["name"].lower(), *[a.lower() for a in p.get("aliases", [])]]
-            if q in names:
-                return pid
-            within = [len(n) for n in names if n in q]
-            if within and max(within) > best_len:
-                best, best_len = pid, max(within)
-            elif best is None and any(q in n for n in names):
-                best, best_len = pid, 0
-        return best
+        return self.pesticide_match(query)[0]
+
+    def pesticide_match(self, query: str) -> tuple[str | None, int]:
+        """The product a farmer named, and how much of what they typed it
+        matched (the length of the name found; the whole query for an exact
+        name; 0 when only the query was found inside a longer name)."""
+        return _best_match(query, {pid: [p["name"], *p.get("aliases", [])] for pid, p in self.pesticides.items()},
+                           ids=True)
+
+    def pesticide_candidates(self, query: str) -> tuple[list[str], int]:
+        """Every product the farmer's words could mean, the best match first,
+        and how much of what they typed was matched (as pesticide_match).
+
+        A farmer types the name they remember from the packet: "Trichoderma",
+        not "Trichoderma harzianum 2% WP". That word is an alias of the viride
+        1% WP and the start of the harzianum 2% WP's name; the first in file
+        order won, and the check told a farmer whose card says to coat maize
+        seed with harzianum not to use Trichoderma on maize at all. When what
+        they typed is a name we hold for one product and also the start of
+        others' names, every product of the same class whose name begins with
+        those words is a candidate, and the check answers for the one the
+        register supports best here, naming it.
+
+        Never a candidate: a mixture ("A + B"), since typing one of its actives
+        does not mean the other; a product of another class; and anything for
+        a word that is no product's name at all. "Copper" is the start of
+        copper oxychloride and of copper hydroxide, two different chemicals,
+        and "ha" is inside "Acephate": neither names a product, so neither
+        picks one for the farmer."""
+        best, matched = self.pesticide_match(query)
+        if best is None:
+            return [], 0
+        q = " ".join(query.strip().lower().split())
+
+        def names(pid: str) -> list[str]:
+            return [self.pesticides[pid]["name"], *self.pesticides[pid].get("aliases", [])]
+
+        out = [best]
+        if matched == len(query.strip()) and q not in self.pesticides \
+                and any(" ".join(n.lower().split()) == q for n in names(best)):
+            cls = self.pesticides[best]["class"]
+            for pid, p in self.pesticides.items():
+                if pid not in out and not pid.startswith("_") and "+" not in p["name"] \
+                        and p["class"] == cls and any(_begins_with(n, q) for n in names(pid)):
+                    out.append(pid)
+        return out, matched
+
+    def homemade_match(self, query: str) -> tuple[str | None, int]:
+        """A preparation made at home that the farmer named ("neem oil",
+        "निंबोळी अर्क"), scored as pesticide_match is. Neem oil from the
+        kitchen or the kolhu is not the registered 1500 ppm EC, and checking
+        it as that product vetoed the neem oil spray our own advice gives."""
+        return _best_match(query, {pid: [*(p.get("name") or {}).values(), *p.get("aliases", [])]
+                                   for pid, p in self.homemade.items() if not pid.startswith("_")})
 
     def technologies_for(
         self, *, target: str | None = None, crop: str | None = None, audience: str | None = None
@@ -225,24 +287,172 @@ class KB:
     def registered_uses(self, ingredient: str) -> list[tuple[str, str]]:
         """(crop, target) pairs this product is registered for: every entry of
         the CIB&RC register (kb/registrations.json), and every place our own
-        advice uses it. Our advice alone named two or three products a problem,
-        so carbendazim on rice blast — on the register at 250-500 g/ha — was
-        told "Do not spray this"."""
+        advice sprays it. Our advice alone named two or three products a
+        problem, so carbendazim on rice blast — on the register at 250-500
+        g/ha — was told "Do not spray this".
+
+        A seed treatment in our advice is not a spray use: the spray check is
+        asked about a product a farmer is about to spray on a standing crop
+        (seed_uses)."""
         out = []
         for tid, adv in self.advisories.items():
             for rung in [*adv["ladder"], *adv.get("organic", [])]:
+                if rung.get("use") in SEED_USES:
+                    continue
                 if rung.get("ingredient") == ingredient and (self.targets[tid]["crop"], tid) not in out:
                     out.append((self.targets[tid]["crop"], tid))
         for reg in self.registrations.get(ingredient, []):
+            if reg.get("use") in SEED_USES:
+                continue
             for tid in reg["targets"]:
                 if (reg["crop"], tid) not in out:
                     out.append((reg["crop"], tid))
+        return out
+
+    def seed_uses(self, ingredient: str) -> list[tuple[str, str]]:
+        """(crop, target) pairs our advice uses this product on as a seed or
+        seedling treatment, before sowing or transplanting: a chemical seed
+        rung, a registered organic seed or root-dip option, or a biological
+        step naming the agent. The spray check says so, rather than "not
+        listed for this crop" about the Trichoderma the same card tells the
+        farmer to coat the seed with."""
+        out = []
+        for tid, adv in self.advisories.items():
+            for rung in [*adv["ladder"], *adv.get("organic", [])]:
+                named = rung.get("ingredients") or [rung.get("ingredient")]
+                if rung.get("use") in SEED_USES and ingredient in named and (self.targets[tid]["crop"], tid) not in out:
+                    out.append((self.targets[tid]["crop"], tid))
+        for reg in self.registrations.get(ingredient, []):
+            if reg.get("use") in SEED_USES:
+                out += [(reg["crop"], tid) for tid in reg["targets"] if (reg["crop"], tid) not in out]
         return out
 
     def registered_crops(self, ingredient: str) -> set[str]:
         """Crops the register lists this product on at all, for any pest."""
         return {c for c, _ in self.registered_uses(ingredient)} | \
             {r["crop"] for r in self.registrations.get(ingredient, [])}
+
+
+PESTICIDE_FAMILIES = {"pyrethroid", "neonicotinoid"}
+"""The families an advice card can warn against by name (spray_cautions);
+pesticides.json carries them per product (data/who_hazard.py)."""
+
+def _trap_view(trap: dict | None) -> dict | None:
+    if not trap:
+        return None
+    if trap.get("arrival"):
+        return {"per": "arrival", "etl": None}
+    if "etl_per_trap_week" in trap:
+        return {"per": "week", "etl": trap["etl_per_trap_week"]}
+    return {"per": "night", "etl": trap.get("etl_per_trap_night")}
+
+
+SEED_USES = ("seed", "root_dip")
+"""Uses that happen before the crop is in the field: coating the seed, dipping
+the seedlings' roots. Not sprays."""
+
+
+def _begins_with(name: str, words: str) -> bool:
+    """`name` starts with the whole words `words`: "trichoderma" begins
+    "Trichoderma harzianum 2% WP", not "Trichodermax"."""
+    n = " ".join(name.lower().split())
+    if not n.startswith(words):
+        return False
+    rest = n[len(words):]
+    # A Devanagari vowel sign is a mark, not a letter, but it is still inside
+    # the word: "ट्राइकोडर्मा" is not a whole word of "ट्राइकोडर्माx" either.
+    return not rest or unicodedata.category(rest[0])[0] not in "LMN"
+
+
+def _best_match(query: str, names_by_id: dict[str, list[str]], ids: bool = False) -> tuple[str | None, int]:
+    """The most specific name wins. "Copper hydroxide 53.8% DF" contains
+    "copper hydroxide", an alias of the 77% WP; the first match was the wrong
+    product, registered for different uses, so the spray check refused a use
+    the label allows. A name found inside the query is ranked by its length; a
+    query found inside a name keeps file order."""
+    q = query.strip().lower()
+    if not q:
+        return None, 0
+    if ids and q in names_by_id:
+        return q, len(q)
+    best, best_len = None, -1
+    for pid, raw in names_by_id.items():
+        names = [n.lower() for n in raw if n]
+        if q in names:
+            return pid, len(q)
+        within = [len(n) for n in names if n in q]
+        if within and max(within) > best_len:
+            best, best_len = pid, max(within)
+        elif best is None and any(q in n for n in names):
+            best, best_len = pid, 0
+    return best, max(best_len, 0)
+
+
+def _biological_errors(kb: KB, tid: str, adv: dict, r: dict) -> list[str]:
+    """A biological step must say where it comes from, and a bio-pesticide it
+    names must be one the spray check knows and that the card does not
+    already give as a registered organic option.
+
+    Thirty-one of thirty-eight biological steps had no source; several gave
+    a product and a dose the same card's registered option contradicted
+    (Pseudomonas 1% WP at 10 g a litre for blast, against 0.5% WP on the
+    register), and the spray check told the farmer not to use others."""
+    errors = []
+    text = (r.get("action") or {}).get("en", "").lower()
+    if not r.get("source") or r.get("backing") != "recommended":
+        errors.append(f"advisory {tid}: a biological step has no source recommending it")
+    named = r.get("ingredients") or []
+    for ing in named:
+        if not kb.pesticides.get(ing, {}).get("organic"):
+            errors.append(f"advisory {tid}: biological step names {ing}, not an organic product")
+    agents = {a.lower() for p in kb.pesticides.values() if p.get("kind") == "bio-agent"
+              for a in (p["name"], *p.get("aliases", [])) if len(a) >= 5}
+    if any(a in text for a in agents) and not named:
+        errors.append(f"advisory {tid}: biological step names a bio-pesticide but not which product")
+    if named and r.get("use") not in (*SEED_USES, "spray"):
+        errors.append(f"advisory {tid}: biological step names a product but not how it is used")
+    registered = {(o["ingredient"], o.get("use")) for o in adv.get("organic") or []}
+    for ing in named:
+        if (ing, r.get("use")) in registered:
+            errors.append(f"advisory {tid}: biological step repeats the registered organic option {ing}")
+    return errors
+
+
+def _seed_rate_errors(cid: str, c: dict) -> list[str]:
+    """Every seed rate says where it comes from, and the default says why it
+    stands for the states that have none of their own.
+
+    All three rates were Punjab's (PAU) while the app is Maharashtra's: a
+    state's own rate goes under seed_kg_per_acre_by_state, and the default
+    carries a `basis` naming what was looked for and not found."""
+    errors = []
+    default = c.get("seed_kg_per_acre")
+    for where, rate in [("default", default), *(c.get("seed_kg_per_acre_by_state") or {}).items()]:
+        if rate is None:
+            continue
+        if not rate.get("amount") or not rate.get("source"):
+            errors.append(f"crop {cid}: the {where} seed rate has no amount or no source")
+    if default and not default.get("basis"):
+        errors.append(f"crop {cid}: the default seed rate does not say why it stands for every other state")
+    return errors
+
+
+def _citation_errors(tid: str, adv: dict) -> list[str]:
+    """A citation points at the document it cites, not the institute's front page.
+
+    86 of 96 citations were bare homepages (niphm.gov.in, cicr.org.in), which
+    show no dose, threshold or practice. A homepage is allowed only with a
+    `link_note` saying why: the site would not answer when the document's own
+    address was looked for, so the reader knows it is still to be found."""
+    errors = []
+    for c in adv.get("citations") or []:
+        if not (c.get("title") and c.get("publisher") and c.get("url")):
+            errors.append(f"advisory {tid}: a citation lacks a title, publisher or url")
+            continue
+        path = c["url"].split("://", 1)[-1].partition("/")[2]
+        if not path.strip("/") and not c.get("link_note"):
+            errors.append(f"advisory {tid}: citation '{c['title']}' links a homepage, not the document")
+    return errors
 
 
 def _load(name: str, kb_dir: Path):
@@ -257,6 +467,11 @@ def validate(kb: KB) -> list[str]:
     errors: list[str] = []
     crops = kb.crops
 
+    for cid, c in crops.items():
+        if c.get("nursery_days") and c["stages"][0]["das"][1] != c["nursery_days"]:
+            errors.append(f"crop {cid}: the nursery stage does not end on nursery_days")
+        errors += _seed_rate_errors(cid, c)
+
     for tid, t in kb.targets.items():
         if t["crop"] not in crops:
             errors.append(f"target {tid}: unknown crop {t['crop']}")
@@ -264,6 +479,8 @@ def validate(kb: KB) -> list[str]:
             errors.append(f"target {tid}: id must be namespaced by crop")
         if t["tier"] not in ("diagnosable", "inspection"):
             errors.append(f"target {tid}: bad tier {t['tier']}")
+        if t.get("kind") not in TARGET_KINDS:
+            errors.append(f"target {tid}: unknown kind {t.get('kind')}")
         if tid not in kb.advisories:
             errors.append(f"target {tid}: no advisory")
         if tid not in kb.rules:
@@ -286,12 +503,16 @@ def validate(kb: KB) -> list[str]:
         for r in ladder:
             if r.get("backing") not in (None, "recommended"):
                 errors.append(f"advisory {tid}: a ladder step has an unknown backing")
+            if r.get("tier") == "biological":
+                errors += _biological_errors(kb, tid, adv, r)
             if r.get("tier") == "chemical":
                 ing = r.get("ingredient")
                 if ing not in kb.pesticides:
                     errors.append(f"advisory {tid}: unknown ingredient {ing}")
                 elif kb.pesticides[ing]["class"] == "herbicide":
                     errors.append(f"advisory {tid}: herbicide {ing} on a pest/disease ladder")
+                elif "who_class" not in kb.pesticides[ing]:
+                    errors.append(f"advisory {tid}: {ing} has no WHO hazard class recorded (data/who_hazard.py)")
                 if r.get("dose_per_litre") is None and not r.get("dose_basis") and not r.get("per_kg_seed"):
                     errors.append(f"advisory {tid}: chemical rung {ing} has no dose")
                 if r.get("use", "spray") not in ("spray", "seed"):
@@ -319,8 +540,14 @@ def validate(kb: KB) -> list[str]:
                 errors.append(f"advisory {tid}: homemade option {prep} has no source")
             if any(not (h.get("timing") or {}).get(lang) for lang in ("en", "hi", "mr")):
                 errors.append(f"advisory {tid}: homemade option {prep} timing is not in en, hi and mr")
+        for c in adv.get("spray_cautions") or []:
+            if not set(c.get("families") or []) <= PESTICIDE_FAMILIES:
+                errors.append(f"advisory {tid}: a spray caution names an unknown family")
+            if c.get("avoid") not in [w.get("en") for w in adv.get("what_to_avoid") or []]:
+                errors.append(f"advisory {tid}: a spray caution does not quote one of its what_to_avoid lines")
         if not adv.get("citations"):
             errors.append(f"advisory {tid}: no citation")
+        errors += _citation_errors(tid, adv)
         if not adv.get("what_to_avoid"):
             errors.append(f"advisory {tid}: no what_to_avoid")
 
@@ -351,6 +578,21 @@ def validate(kb: KB) -> list[str]:
                 errors.append(f"rule {tid}: {lang} tasks do not match en")
         if not (rule.get("weather") or rule.get("phenology") or rule.get("trap")):
             errors.append(f"rule {tid}: no trigger (weather, phenology or trap)")
+        trap = rule.get("trap")
+        if trap:
+            kinds = [k for k in ("etl_per_trap_night", "etl_per_trap_week", "arrival") if trap.get(k)]
+            if len(kinds) != 1:
+                errors.append(f"rule {tid}: a trap rule must be exactly one of a nightly level, a weekly level or arrival")
+            elif kinds == ["etl_per_trap_night"] and not trap.get("nights"):
+                errors.append(f"rule {tid}: a nightly trap level needs its number of nights")
+            said = f"{rule.get('source', '')} {trap.get('source', '')}"
+            for k in ("etl_per_trap_night", "etl_per_trap_week"):
+                if k in trap and f"{trap[k]:g}" not in re.findall(r"\d+(?:\.\d+)?", said):
+                    errors.append(f"rule {tid}: trap level {trap[k]} is in no source")
+            if kinds == ["arrival"] and not trap.get("source"):
+                errors.append(f"rule {tid}: an arrival trap rule needs a source")
+        for n in rule_numbers_unstated(rule):
+            errors.append(f"rule {tid}: {n} is in neither its source nor its basis")
 
     for inst_id, inst in kb.institutes.items():
         if not inst.get("name") or not (inst.get("phone") or inst.get("email")):
@@ -402,6 +644,19 @@ def validate(kb: KB) -> list[str]:
                 if tid not in kb.targets or kb.targets[tid]["crop"] != reg.get("crop"):
                     errors.append(f"registrations: {ing} lists {tid}, not a {reg.get('crop')} target")
     return errors
+
+
+RULE_NUMBERS = ("rh_min", "rh_max_cap", "t_min", "t_max", "rain_min", "rain_max", "rain_total_min")
+
+
+def rule_numbers_unstated(rule: dict) -> list[str]:
+    """The weather numbers a risk rule fires on that neither its source
+    sentence nor its basis states. Sheath blight's rule fired at 90% humidity
+    and 27 °C under a source that says 95% and 28–32 °C; an officer reading the
+    explanation saw thresholds the cited literature does not give."""
+    w = rule.get("weather") or {}
+    said = set(re.findall(r"\d+(?:\.\d+)?", f"{rule.get('source', '')} {rule.get('basis', '')}"))
+    return [f"{k} {w[k]}" for k in RULE_NUMBERS if k in w and f"{w[k]:g}" not in said]
 
 
 AGROMET_SEVERITIES = ("warning", "advice", "info")

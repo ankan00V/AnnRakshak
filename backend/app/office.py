@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.engine import labelcheck
 from app.kb import KB, tr, trl
 from app.models import (
     Advisory,
@@ -514,14 +515,34 @@ LEAD_DAYS = 45
 ordering six weeks late, which is why the outlook is a procurement screen."""
 
 
-def _biological_step(kb: KB, target: str, lang: str) -> str | None:
-    """The biological rung of this problem's advice ladder, in `lang`.
+REGISTERED_HERE = {
+    "en": "registered for this crop and problem",
+    "hi": "इस फसल और समस्या के लिए पंजीकृत",
+    "mr": "या पिकासाठी व समस्येसाठी नोंदणीकृत",
+}
+NOT_REGISTERED_HERE = {
+    "en": "Not ordered: the CIB&RC register does not list it for this crop and problem, and the farmer's spray check would refuse it.",
+    "hi": "मँगाया नहीं गया: CIB&RC रजिस्टर में यह इस फसल और समस्या के लिए नहीं है, और किसान की छिड़काव जाँच इसे मना करेगी।",
+    "mr": "मागवले नाही: CIB&RC नोंदवहीत हे या पिकासाठी व समस्येसाठी नाही, आणि शेतकऱ्याची फवारणी तपासणी ते नाकारेल.",
+}
 
-    Not every one of them is a thing to buy — brown planthopper's is "protect
-    the spiders and mirid bugs already in the field" — so the screen labels it
-    as the biological step rather than as stock, and the officer reads which
-    it is."""
-    for rung in (kb.advisories.get(target, {}).get("ladder") or []):
+
+def _biological_step(kb: KB, target: str, lang: str) -> str | None:
+    """What the office would stock for this problem when the ICAR catalogue is
+    silent, in `lang`.
+
+    First the bio-pesticides and neem products CIB&RC registers for this crop
+    and problem (the card's organic options): a thing to buy, with a
+    registration behind it. Otherwise the biological rung of the advice
+    ladder. Not every one of those is a thing to buy — brown planthopper's is
+    "protect the spiders and mirid bugs already in the field" — so the screen
+    labels it as the biological step rather than as stock, and the officer
+    reads which it is."""
+    adv = kb.advisories.get(target, {})
+    products = list(dict.fromkeys(kb.pesticides[o["ingredient"]]["name"] for o in adv.get("organic") or []))
+    if products:
+        return f"{', '.join(products)} — {tr(REGISTERED_HERE, lang)}"
+    for rung in (adv.get("ladder") or []):
         if rung.get("tier") == "biological":
             return tr(rung["action"], lang)
     return None
@@ -550,8 +571,12 @@ def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en") 
 
     out = []
     for g in groups.values():
-        inputs = [kb.tech_view(x, lang) for x in kb.technologies_for(target=g["target"])
-                  if x["type"] in ("biocontrol", "variety", "monitoring")]
+        techs = [x for x in kb.technologies_for(target=g["target"]) if x["type"] in ("biocontrol", "variety", "monitoring")]
+        # A microbial pesticide the register does not carry for this crop and
+        # problem is not stocked: the farmer's spray check would veto it.
+        vetoed = {x["id"] for x in techs if (labelcheck.tech_verdict(kb, x, g["target"]) or {}).get("is_veto")}
+        inputs = [kb.tech_view(x, lang) for x in techs if x["id"] not in vetoed]
+        withheld = [{"input": x["short"], "why": tr(NOT_REGISTERED_HERE, lang)} for x in techs if x["id"] in vetoed]
         # The ICAR repository is a curated list and it reaches ten of our
         # forty-eight problems, so most rows had nothing in the column an
         # officer indents from — which reads as "nothing to stock" rather than
@@ -564,7 +589,7 @@ def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en") 
             "target": g["target"], "name": g["name"], "crop": g["crop"],
             "farms": len(g["farm_ids"]), "acres": round(g["acres"], 1),
             "districts": sorted(g["districts"]), "high": g["high"],
-            "inputs": inputs, "biological": bio,
+            "inputs": inputs, "biological": bio, "withheld": withheld,
             # Tricho-cards are quoted per acre; the rest is a count of farms to
             # supply. Both are a starting quantity for the office, not a bill.
             "suggested": [{"input": i["short"], "institute": _institute_name(i),

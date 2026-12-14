@@ -55,6 +55,17 @@ export default function Inputs() {
                           catalogue is silent, the problem's own advice ladder
                           already says what the biological step is — and that
                           is what the office would be buying. */}
+                      {(r.withheld ?? []).length > 0 && (
+                        <ul className="mb-2 space-y-1">
+                          {/* Stocking these would hand the farmer a product his own
+                              spray check refuses: not on the register for this crop. */}
+                          {r.withheld!.map((w) => (
+                            <li key={w.input} className="text-[12px] text-[#9a2f17]">
+                              <span className="font-semibold line-through decoration-1">{w.input}</span> · {w.why}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       {r.suggested.length === 0 ? (
                         r.biological ? (
                           <div className="text-[13px]">

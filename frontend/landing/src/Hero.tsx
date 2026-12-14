@@ -121,7 +121,7 @@ function FeatureStrip() {
   const { t } = useFarmer()
   const items = [
     [LeafSolid, t('landFScan'), t('landFScanSub'), 'bg-[#e4eedb]'],
-    [SprayBottleSolid, t('landFSpray'), t('landFSpraySub'), 'bg-[#e4eedb]'],
+    [SprayBottleSolid, t('landFSpray'), t('landFSprayStops'), 'bg-[#e4eedb]'],
     [SunSolid, t('landFWeather'), t('landFWeatherSub'), ''],
     [BellSolid, t('landFAlerts'), t('landFAlertsSub'), 'bg-[#e4eedb]'],
   ] as const

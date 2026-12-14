@@ -4,6 +4,7 @@
     "received": "2026-09-15, rows pasted by the team; the full CSV is not yet in data/raw (see data/MANUAL_DOWNLOADS.md)",
     "selection": "Only rows for our four crops and their pests/diseases, plus decision tools and Maharashtra crop-weather calendars. 'source_name' is the repository's Technology Name, kept verbatim (mojibake removed) so data/ingest.py can cross-check it against the CSV.",
     "wording": "Summaries are ours, written from the repository's description. 'claim' fields repeat only what the repository states and say who reported it. 'link_reason' marks a link we drew ourselves.",
+    "pesticide": "A biocontrol that is a pesticide under the Insecticides Act (a living microbe or virus, not a parasitoid or predator) carries 'ingredient' (its pesticides.json id) or 'pesticide': true. The office indent and the farmer's advice put it through the spray check for its crop and problem, and withhold one the register does not carry there: Bt and Metarhizium on maize fall armyworm were being stocked by the office and vetoed by the farmer's own spray check.",
     "licence": "Government Open Data License - India"
   },
   "institutes": {
@@ -17,7 +18,7 @@
   },
   "technologies": [
     {
-      "id": "nbair_bt25_faw", "short": "Bt NBAIR-BT25",
+      "id": "nbair_bt25_faw", "ingredient": "bt_kurstaki_wp", "short": "Bt NBAIR-BT25",
       "source_name": "Liquid Based Formulation of Bacillus thuringiensis var. kurstaki (NBAIR-BT-25 strain) (10% Water Miscible Liquid for control of Spodoptera frugiperda (fall army worm).",
       "institute": "nbair", "type": "biocontrol", "audience": "farmer",
       "crops": ["maize"], "targets": ["maize_fall_armyworm"],
@@ -33,7 +34,7 @@
       }
     },
     {
-      "id": "nbair_ma35_faw", "short": "Metarhizium Ma-35",
+      "id": "nbair_ma35_faw", "ingredient": "metarhizium_1_15wp", "short": "Metarhizium Ma-35",
       "source_name": "Metarhizium anisopliae ICAR-NBAIR Ma-35 for management of Fall armyworm Spodoptera frugiperda in Maize",
       "institute": "nbair", "type": "biocontrol", "audience": "farmer",
       "crops": ["maize"], "targets": ["maize_fall_armyworm"],
@@ -49,7 +50,7 @@
       }
     },
     {
-      "id": "nbair_spfrnpv_faw", "short": "SpfrNPV virus",
+      "id": "nbair_spfrnpv_faw", "pesticide": true, "short": "SpfrNPV virus",
       "source_name": "Aqueous formulation of Spodoptera frugiperda nucleopolyhedrovirus NBAIR-1 (SpfrNPV NBAIR-1) for the management of invasive fall armyworm",
       "institute": "nbair", "type": "biocontrol", "audience": "farmer",
       "crops": ["maize"], "targets": ["maize_fall_armyworm"],
@@ -199,7 +200,7 @@
       }
     },
     {
-      "id": "nbair_btg4", "short": "Bt NBAIR-BTG4",
+      "id": "nbair_btg4", "ingredient": "bt_kurstaki_wp", "short": "Bt NBAIR-BTG4",
       "source_name": "Liquid formulation of Bacillus thuringiensis var. kurstaki (NBAIR-BTG4) for control of lepidopteran insect pests.",
       "institute": "nbair", "type": "biocontrol", "audience": "farmer",
       "crops": ["cotton", "soybean"], "targets": ["cotton_american_bollworm", "soybean_tobacco_caterpillar"],

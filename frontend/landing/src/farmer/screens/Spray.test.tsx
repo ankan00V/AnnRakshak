@@ -106,6 +106,32 @@ describe('the spray check', () => {
     expect(screen.getByRole('button', { name: /spraying now/i })).toBeInTheDocument()
   })
 
+  it('does not dress "no objection" as an approval', async () => {
+    // The green shield-tick is "all clear" on Home and Alerts; under a spray
+    // verdict a farmer at the counter reads it as "approved".
+    labelCheck.mockResolvedValue(verdict({ tone: 'ok', is_veto: false, message: 'No objection found in our records.' }))
+    screenUnderTest()
+    await check()
+
+    const card = (await screen.findByText('No objection found in our records.')).closest('section')!
+    expect(card.querySelector('.lucide-shield-check')).toBeNull()
+    expect(card.textContent).toMatch(/not a safety approval/i)
+  })
+
+  it('shows the card\'s own warning for a registered product it warns about', async () => {
+    labelCheck.mockResolvedValue(verdict({
+      tone: 'caution', is_veto: false, title: 'Read this warning first',
+      message: 'Our records list this product for this crop and problem, but our advice for it warns: Do not spray pyrethroids or repeat neonicotinoids — whitefly resurges after both.',
+    }))
+    screenUnderTest()
+    await check('Imidacloprid')
+
+    expect(await screen.findByRole('heading', { name: 'Read this warning first' })).toBeInTheDocument()
+    const card = screen.getByText(/whitefly resurges/).closest('section')!
+    expect(card.querySelector('.lucide-triangle-alert, .lucide-alert-triangle')).not.toBeNull()
+    expect(card.textContent).toMatch(/not a safety approval/i)
+  })
+
   it('does not call an unrecognised product safe', async () => {
     // 'unknown' means no record, which is not approval. Nothing on the card
     // may read as one.

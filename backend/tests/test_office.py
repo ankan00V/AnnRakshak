@@ -392,3 +392,46 @@ def test_an_officers_line_is_on_their_own_side_of_the_demo_line(client):
         db.commit()
         assert office.actions(db, demo=False) == []
         assert [a["actor"] for a in office.actions(db, demo=True)] == ["Dr. Kale"]
+
+
+def test_the_indent_never_stocks_what_the_farmers_spray_check_refuses(client):
+    """The ICAR catalogue lists Bt NBAIR-BT25 and Metarhizium Ma-35 for maize
+    fall armyworm; neither is registered on maize, so the office was buying
+    what the farmer's own spray check said not to spray. Every microbial
+    pesticide on a row passes the spray check for that crop and problem, or
+    is withheld with the reason."""
+    from app.engine import labelcheck
+
+    officer = _officer()
+    with SessionLocal() as db:
+        db.add(Farm(farmer_name="Maize", crop="maize", sowing_date=SOWN, district="Bhandara",
+                    lat=21.21, lon=79.71, area_acres=3, is_demo=True))
+        db.commit()
+        kb = get_kb()
+        for target, crop in (("maize_fall_armyworm", "maize"), ("cotton_american_bollworm", "cotton")):
+            office.issue(db, kb, target=target, crop=crop, districts=[], kind="advisory",
+                         level="high", note=None, officer=officer, demo=True)
+        rows = {r["target"]: r for r in office.indent(db, kb, demo=True)}
+        for target, row in rows.items():
+            for item in row["inputs"]:
+                tech = next(t for t in kb.technologies if t["id"] == item["id"])
+                verdict = labelcheck.tech_verdict(kb, tech, target)
+                assert not (verdict or {}).get("is_veto"), (target, item["short"], verdict["code"])
+        faw = rows["maize_fall_armyworm"]
+        withheld = {w["input"] for w in faw["withheld"]}
+        assert {"Bt NBAIR-BT25", "Metarhizium Ma-35", "SpfrNPV virus"} <= withheld
+        assert not {s["input"] for s in faw["suggested"]} & withheld
+        assert all("CIB&RC" in w["why"] for w in faw["withheld"])
+        # Registered on cotton bollworm, so the same Bt strain family is stocked there.
+        assert "Bt NBAIR-BTG4" in {s["input"] for s in rows["cotton_american_bollworm"]["suggested"]}
+        mr = {r["target"]: r for r in office.indent(db, kb, demo=True, lang="mr")}
+        assert mr["maize_fall_armyworm"]["withheld"][0]["why"] != faw["withheld"][0]["why"]
+
+
+def test_the_farmers_card_leaves_out_an_icar_product_the_spray_check_would_refuse():
+    from app.engine import advisory
+
+    kb = get_kb()
+    shorts = {o["short"] for o in advisory.compose(kb, "maize_fall_armyworm", "en")["icar_options"]}
+    assert not shorts & {"Bt NBAIR-BT25", "Metarhizium Ma-35", "SpfrNPV virus"}
+    assert "Faw_ipm app" in shorts  # not a pesticide: no register applies

@@ -1,5 +1,5 @@
 {
-  "_note": "Growth stages by days after sowing. Windows are typical for medium-duration kharif varieties in Maharashtra; a farm's stage is derived on read from its sowing date, never stored. Rice is the one transplanted crop here: its stages are counted from the nursery sowing date, so a farm that gave its transplanting date instead (farm.date_basis == 'transplanted') has nursery_days added back before the stage is read. Asking which date it is costs one tap at sign-up and is worth it: the two are three weeks apart, which is a whole stage, and every risk rule and spray window is keyed to the stage. nursery_days is 21 for medium-duration kharif rice in Maharashtra (ICAR guidance 21-25 days). It is regional, not universal, so nursery_days_by_state overrides it where we have been shown otherwise: 319 paddy plots in the SICKLE dataset (Cauvery delta, both sowing and transplanting dates recorded) put the nursery at a median of 31 days, quartiles 31/31/33, and that holds across all five of its seasons even though season length swings from 111 days to 158 — samba there is transplanted with older seedlings. A state not listed gets the 21-day default. Their whole seasons ran 104 to 190 days, which the maturity window here (from day 126) sits inside. season_ends_das is the day a standing crop is taken to be finished when nobody has said so: the days after sowing stop there, the risk engine stops scoring it, and the field asks to be closed. The last stage's own upper bound is an open sentinel (400) and was never a season end. Season ends, and why each is set past the usual harvest — rice 160: medium-duration kharif paddy is cut about 125-150 days from nursery sowing; 160 leaves room for a late variety; maize 140: grain maize is harvested about 110-130 DAS; 140 leaves room for a late crop; cotton 240: pickings run from boll opening into the cold weather, commonly to 210-240 DAS; soybean 130: harvested about 95-120 DAS; 130 leaves room for a late crop. gdd_base, gdd_to_harvest and gdd_cap drive the harvest prediction: a crop matures on accumulated warmth, not on a number of days, which is why the same variety is cut weeks apart in a cold year and a hot one. Degree days are summed from the sowing date the stages are counted from, by the modified method (daily mean capped at gdd_cap, floored at gdd_base). Targets are typical of the medium-duration kharif varieties these calendars describe; the prediction is clamped to the last stage's start and season_ends_das, and a farmer's own answer overrides it.",
+  "_note": "Growth stages by days after sowing. Windows are typical for medium-duration kharif varieties in Maharashtra; a farm's stage is derived on read from its sowing date, never stored. Rice is the one transplanted crop here: its stages are counted from the nursery sowing date, so a farm that gave its transplanting date instead (farm.date_basis == 'transplanted') has nursery_days added back before the stage is read. Asking which date it is costs one tap at sign-up and is worth it: the two are three weeks apart, which is a whole stage, and every risk rule and spray window is keyed to the stage. nursery_days is 21 for medium-duration kharif rice in Maharashtra (ICAR guidance 21-25 days). It is regional, not universal, so nursery_days_by_state overrides it where we have been shown otherwise: 319 paddy plots in the SICKLE dataset (Cauvery delta, both sowing and transplanting dates recorded) put the nursery at a median of 31 days, quartiles 31/31/33, and that holds across all five of its seasons even though season length swings from 111 days to 158 — samba there is transplanted with older seedlings. A state not listed gets the 21-day default. Their whole seasons ran 104 to 190 days, which the maturity window here (from day 126) sits inside. season_ends_das is the day a standing crop is taken to be finished when nobody has said so: the days after sowing stop there, the risk engine stops scoring it, and the field asks to be closed. The last stage's own upper bound is an open sentinel (400) and was never a season end. Season ends, and why each is set past the usual harvest — rice 160: medium-duration kharif paddy is cut about 125-150 days from nursery sowing; 160 leaves room for a late variety; maize 140: grain maize is harvested about 110-130 DAS; 140 leaves room for a late crop; cotton 240: pickings run from boll opening into the cold weather, commonly to 210-240 DAS; soybean 130: harvested about 95-120 DAS; 130 leaves room for a late crop. gdd_base, gdd_to_harvest and gdd_cap drive the harvest prediction: a crop matures on accumulated warmth, not on a number of days, which is why the same variety is cut weeks apart in a cold year and a hot one. Degree days are summed from the sowing date the stages are counted from, by the modified method (daily mean capped at gdd_cap, floored at gdd_base). Targets are typical of the medium-duration kharif varieties these calendars describe. Soybean has none: the 1500 °Cd it once carried was reached about 90 days after sowing in an ordinary kharif, before its own maturity window opens at day 101, so every thermal estimate was the clamp, a constant that looked like a computation. No sourced total for the Maharashtra varieties was found, so soybean's harvest is the calendar's until one is. The rice nursery stage ends on nursery_days (day 21, or that state's own figure), so a transplanted field is in tillering from the day after it is planted out, not four days later; the prediction is clamped to the last stage's start and season_ends_das, and a farmer's own answer overrides it.",
   "rice": {
     "names": {
       "en": "Rice (paddy)",
@@ -12,7 +12,7 @@
         "key": "nursery",
         "das": [
           0,
-          25
+          21
         ],
         "names": {
           "en": "Nursery",
@@ -23,7 +23,7 @@
       {
         "key": "tillering",
         "das": [
-          26,
+          22,
           55
         ],
         "names": {
@@ -92,7 +92,8 @@
     "gdd_cap": 35.0,
     "seed_kg_per_acre": {
       "amount": 8,
-      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026 (transplanted rice)"
+      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026 (transplanted rice)",
+      "basis": "No Maharashtra university rice seed rate was found on 14 Dec 2026: VNMKV Parbhani's leaflets and monthly calendars give none, PDKV Akola's site lists no package of practices, MPKV Rahuri's Krishidarshani (an 86 MB scan) is still to be read, and BSKKV Dapoli's site did not answer. Punjab's rate stands until one is found."
     }
   },
   "maize": {
@@ -182,7 +183,8 @@
     ],
     "seed_kg_per_acre": {
       "amount": 10,
-      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026"
+      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026",
+      "basis": "No Maharashtra university maize seed rate was found on 14 Dec 2026: VNMKV Parbhani's leaflets and monthly calendars give none, PDKV Akola's site lists no package of practices, MPKV Rahuri's Krishidarshani (an 86 MB scan) is still to be read, and BSKKV Dapoli's site did not answer. Punjab's rate stands until one is found."
     }
   },
   "cotton": {
@@ -280,7 +282,6 @@
     "photo_diagnosis": true,
     "season_ends_das": 130,
     "gdd_base": 10.0,
-    "gdd_to_harvest": 1500,
     "gdd_cap": 35.0,
     "stages": [
       {
@@ -358,10 +359,18 @@
     ],
     "seed_kg_per_acre": {
       "amount": [
-        25,
+        26,
         30
       ],
-      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026"
+      "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (2014), §e Seed rate and sowing: 65–75 kg a hectare",
+      "basis": "The national package's rate, for any state without a rate of its own: 65–75 kg a hectare is 26–30 kg an acre."
+    },
+    "seed_kg_per_acre_by_state": {
+      "Maharashtra": {
+        "amount": 26,
+        "source": "VNMKV Parbhani (AICRP on Soybean), krishi calendar June 2026, 'Soybean by the improved method': 65 kg of seed a hectare, 26 kg an acre, at 70% germination",
+        "url": "https://vnmkv.ac.in/static/documents/calendar/2026/Jun2026.pdf"
+      }
     }
   }
 }

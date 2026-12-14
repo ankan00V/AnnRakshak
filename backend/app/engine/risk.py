@@ -44,6 +44,16 @@ REASONS = {
         "hi": "आपके ट्रैप में लगातार {n} रात प्रति ट्रैप प्रति रात {rate} पतंगे आए — कार्रवाई सीमा {etl} से ज़्यादा।",
         "mr": "तुमच्या सापळ्यात सलग {n} रात्री प्रति सापळा प्रति रात्र {rate} पतंग आले — कृती मर्यादा {etl} पेक्षा जास्त.",
     },
+    "trap_week": {
+        "en": "Your traps caught {total} moths per trap over the last {n} nights — above the action level of {etl} a week.",
+        "hi": "आपके ट्रैप में पिछली {n} रातों में प्रति ट्रैप {total} पतंगे आए — कार्रवाई सीमा {etl} प्रति सप्ताह से ज़्यादा।",
+        "mr": "तुमच्या सापळ्यात मागील {n} रात्रींत प्रति सापळा {total} पतंग आले — कृती मर्यादा आठवड्याला {etl} पेक्षा जास्त.",
+    },
+    "trap_arrival": {
+        "en": "Your traps caught {count} moths: {name} moths have arrived. Walk the field now and look for egg masses and young larvae.",
+        "hi": "आपके ट्रैप में {count} पतंगे आए: {name} के पतंगे आ गए हैं। अभी खेत में घूमकर अंडों के गुच्छे और छोटी इल्लियाँ देखें।",
+        "mr": "तुमच्या सापळ्यात {count} पतंग आले: {name} चे पतंग आले आहेत. आत्ताच शेतात फिरून अंडीपुंज व लहान अळ्या पाहा.",
+    },
     "spread": {
         "en": "An expert confirmed {name} on a {crop} farm {km} km from you.",
         "hi": "आपसे {km} किमी दूर एक {crop} खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
@@ -274,11 +284,20 @@ def score_rule(
     return Score(target, True, level, trigger, reason_of(parts), detail)
 
 
-def score_traps(target: str, rule: dict, readings: list[dict], today: date | None = None) -> Score:
+TRAP_KINDS = ("etl_per_trap_night", "etl_per_trap_week", "arrival")
+"""A trap rule is one of these (kb/risk_rules.json): a nightly action level
+held for some nights (cotton bollworms, ICAR-CICR), a weekly one (rice stem
+borers, the national IPM package), or arrival, where any catch means the
+moths are here and the field has to be scouted (fall armyworm, FAO; tobacco
+caterpillar, the soybean IPM package). Rice, maize and soybean traps the
+advice tells farmers to set could never fire before."""
+
+
+def score_traps(target: str, rule: dict, readings: list[dict], today: date | None = None,
+                target_name: dict | None = None) -> Score:
     """readings: [{recorded_on, count, traps, nights}] for this farm+target.
 
-    Each reading covers `nights` nights ending on recorded_on. The rule fires
-    when the most recent `rule.trap.nights` nights all met the ETL."""
+    Each reading covers `nights` nights ending on recorded_on."""
     trap = rule.get("trap")
     if not trap or not readings:
         return Score(target, False, "low", "trap")
@@ -288,10 +307,14 @@ def score_traps(target: str, rule: dict, readings: list[dict], today: date | Non
         rate = r["count"] / (r["traps"] * r["nights"])
         for i in range(r["nights"]):
             nightly[r["recorded_on"] - timedelta(days=i)] = rate
-    need, etl = trap["nights"], trap["etl_per_trap_night"]
     latest = max(nightly)
     if (today - latest).days > 3:
         return Score(target, False, "low", "trap", detail={"why": "no recent readings"})
+    if trap.get("arrival"):
+        return _trap_arrival(target, readings, latest, target_name or {"en": target})
+    if "etl_per_trap_week" in trap:
+        return _trap_week(target, trap, nightly, latest)
+    need, etl = trap["nights"], trap["etl_per_trap_night"]
     streak, rates = 0, []
     d = latest
     while d in nightly and nightly[d] >= etl:
@@ -304,6 +327,31 @@ def score_traps(target: str, rule: dict, readings: list[dict], today: date | Non
     rate = round(sum(rates[:need]) / need, 1)
     reason = reason_of([{"key": "trap", "args": {"rate": rate, "n": streak, "etl": etl}}])
     return Score(target, True, "high", "trap", reason, detail | {"rate": rate})
+
+
+def _trap_week(target: str, trap: dict, nightly: dict[date, float], latest: date) -> Score:
+    """Moths per trap over the seven nights ending on the latest reading,
+    against a weekly action level. A week not yet fully read can still cross
+    it: the count only grows."""
+    etl = trap["etl_per_trap_week"]
+    week = [nightly[d] for d in (latest - timedelta(days=i) for i in range(7)) if d in nightly]
+    total = round(sum(week), 1)
+    detail = {"week_total": total, "etl_week": etl, "nights_read": len(week), "latest": latest.isoformat()}
+    if total < etl:
+        return Score(target, False, "low", "trap", detail=detail)
+    reason = reason_of([{"key": "trap_week", "args": {"total": f"{total:g}", "n": len(week), "etl": etl}}])
+    return Score(target, True, "high", "trap", reason, detail)
+
+
+def _trap_arrival(target: str, readings: list[dict], latest: date, target_name: dict) -> Score:
+    """Any moth in the latest reading: they have arrived. Not an action level
+    (the sources give none for these pests), so a watch, not a high alert."""
+    caught = sum(r["count"] for r in readings if r["recorded_on"] == latest)
+    detail = {"caught": caught, "latest": latest.isoformat(), "arrival": True}
+    if caught <= 0:
+        return Score(target, False, "low", "trap", detail=detail)
+    reason = reason_of([{"key": "trap_arrival", "args": {"count": caught, "name": target_name}}])
+    return Score(target, True, "medium", "trap", reason, detail)
 
 
 def spread_reason(target_name: dict[str, str], crop_name: dict[str, str], km: float) -> dict[str, str]:

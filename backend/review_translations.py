@@ -31,7 +31,7 @@ import json
 import sys
 from pathlib import Path
 
-from app.i18n import MACHINE, MEMORY_DIR, NATIVE_NAMES, same_placeholders
+from app.i18n import MACHINE, MEMORY_DIR, NATIVE_NAMES, is_native_review, same_placeholders
 
 ROOT = Path(__file__).resolve().parents[1]
 UI_DIR = ROOT / "frontend" / "landing" / "src" / "locales"
@@ -62,7 +62,14 @@ def export(lang: str) -> Path:
     return path
 
 
-def apply(csv_path: Path, reviewer: str = "native speaker") -> None:
+def apply(csv_path: Path, reviewer: str) -> None:
+    """Write a returned sheet's corrections into the memory files.
+
+    Only a person's review marks a line reviewed. A sheet that an AI filled in
+    (its name in --reviewer) still lands its corrections, which are usually
+    better than the raw machine line, but the lines stay unreviewed: a
+    pesticide warning keeps showing in English until a native speaker signs."""
+    native = is_native_review(reviewer)
     lang = csv_path.stem.removesuffix("_safety")
     if lang not in MACHINE:
         sys.exit(f"{csv_path}: expected a file named <lang>.csv, one of {MACHINE}")
@@ -97,11 +104,15 @@ def apply(csv_path: Path, reviewer: str = "native speaker") -> None:
                     print(f"  skipped (the English changed since the export): {key}")
                     continue
                 ui[key] = fix
-            reviewed.add(english)
-            by[english] = reviewer
+            if native:
+                reviewed.add(english)
+                by[english] = reviewer
             changed += 1
-    kb["reviewed"] = sorted(reviewed)
-    kb["reviewed_by"] = dict(sorted(by.items()))  # who approved each line, so an AI pass is never taken for a native one
+    if reviewed:
+        kb["reviewed"] = sorted(reviewed)
+        kb["reviewed_by"] = dict(sorted(by.items()))  # who approved each line: only a person counts (app.i18n.reviewed)
+    if not native:
+        print(f"  {reviewer!r} is not a person: corrections written, nothing marked reviewed")
     kb_path.write_text(json.dumps(kb, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     ui_path.write_text(json.dumps(dict(sorted(ui.items())), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{lang}: {changed} corrections applied, {refused} refused, {len(reviewed)} lines reviewed in total")
@@ -158,8 +169,9 @@ def main() -> None:
     ap.add_argument("--export", metavar="LANG", help=f"one of {', '.join(MACHINE)}")
     ap.add_argument("--import", dest="import_", metavar="CSV", help="a reviewed CSV to apply")
     ap.add_argument("--safety", metavar="LANG", help="the pesticide warnings, with back-translations")
-    ap.add_argument("--reviewer", default="native speaker",
-                    help="who approved this file, recorded per line (e.g. 'Claude, AI review — not native')")
+    ap.add_argument("--reviewer", help="the name of the native speaker who approved this file, recorded per "
+                                       "line; required with --import. An AI's name, or a role with no name "
+                                       "(\"native speaker\"), writes the corrections but marks nothing reviewed")
     args = ap.parse_args()
     if args.safety:
         if args.safety not in MACHINE:
@@ -170,6 +182,8 @@ def main() -> None:
             sys.exit(f"{args.export} is hand-authored or unknown; machine-translated: {', '.join(MACHINE)}")
         export(args.export)
     elif args.import_:
+        if not args.reviewer:
+            ap.error("--import needs --reviewer NAME: who approved these lines")
         apply(Path(args.import_), args.reviewer)
     else:
         ap.error("give --export LANG or --import CSV")
