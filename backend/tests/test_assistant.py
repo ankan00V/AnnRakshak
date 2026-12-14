@@ -270,3 +270,39 @@ def test_a_demo_officer_gets_a_greeting_from_darpan_not_district_numbers(world, 
     assert out["intent"] == "demo" and out["go"] == [{"label": "Register as an officer", "to": "/signup/expert"}]
     assert out["lines"][0].startswith("Namaste! This is a demo account")
     assert hello["greeting"].startswith("Namaste! This is a demo account") and hello["suggestions"] == []
+
+
+def test_the_assistants_spray_check_answers_as_the_spray_screen_does(world, scripted):
+    """The assistant's spray_check once resolved the name itself: "neem oil"
+    became the registered Azadirachtin EC, and soybean rust's own neem oil
+    was vetoed. For every preparation every card lists, and for the genus
+    name of every bio-agent, the lookup now returns the Spray screen's verdict."""
+    from app.engine import labelcheck
+    from app.kb import tr
+
+    replies, sent = scripted
+    crops = ("maize", "rice", "cotton", "soybean")
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        for crop in crops[1:]:
+            db.add(Farm(user_id=user.id, farmer_name="Asha", crop=crop, district="Pune", lat=18.5, lon=73.8,
+                        sowing_date=date.today() - timedelta(days=30), area_acres=1))
+        db.commit()
+        user, farms = mine(db)
+        field_of = {f.crop: i for i, f in enumerate(farms, 1)}
+        asks = [(tid, kb.homemade[h["prep"]]["aliases"][0]) for tid, adv in sorted(kb.advisories.items())
+                for h in adv.get("homemade") or []]
+        asks += [("maize_banded_leaf_sheath_blight", w) for w in ("Trichoderma", "ट्राइकोडर्मा")]
+        for tid, word in asks:
+            t = kb.targets[tid]
+            replies[:] = [{"content": "", "tool_calls": [call("spray_check", product=word, pest=tr(t["names"], "en"),
+                                                               field_no=field_of[t["crop"]])]},
+                          {"content": json.dumps({"text": "ok", "points": []})}]
+            assistant.krishi(db, kb, question=f"can i spray {word}?", lang="en", user=user, farms=farms,
+                             farm=farms[0])
+            got = json.loads(next(m for m in reversed(sent[-1]) if m["role"] == "tool")["content"])
+            screen = labelcheck.check(kb, word, t["crop"], tid, "en")
+            assert not screen["is_veto"] or screen["code"] == "SEED_ONLY", (tid, word, screen["code"])
+            assert got == {"product": screen["product"], "verdict": screen["title"], "message": screen["message"]}, \
+                (tid, word)
+

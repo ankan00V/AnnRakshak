@@ -121,8 +121,47 @@ def test_questions_about_the_app_still_get_the_apps_answers(text, topic):
 
 
 def test_neem_inside_a_preparation_name_is_not_a_product():
-    assert cropqa._product_in(kb, "neemastra for whitefly") is None
-    assert cropqa._product_in(kb, "can i use mancozeb") == kb.match_pesticide("mancozeb")
+    assert labelcheck.named(kb, cropqa.product_named(kb, "neemastra for whitefly")) == ([], "neemastra")
+    assert kb.match_pesticide(cropqa.product_named(kb, "can i use mancozeb")) == kb.match_pesticide("mancozeb")
+    # The longer name wins: "neem oil" is the preparation, not the "neem" EC in it.
+    assert labelcheck.named(kb, cropqa.product_named(kb, "can i spray neem oil"))[1] == "neem_oil"
+    assert cropqa.prep_named(kb, "निंबोळी तेल फवारू शकतो का") == "neem_oil"
+    assert cropqa.prep_named(kb, "निंबोळी अर्क कसा बनवायचा") == "nske_5"
+
+
+def _card_asks():
+    """Every home preparation every card lists, as a farmer would name it."""
+    return [(tid, h["prep"]) for tid, adv in sorted(kb.advisories.items())
+            for h in adv.get("homemade") or []]
+
+
+@pytest.mark.parametrize("tid, prep", _card_asks())
+def test_krishi_answers_a_preparation_the_card_lists_as_the_spray_screen_does(tid, prep):
+    """Krishi read "neem oil" as the registered Azadirachtin EC and told a
+    farmer not to spray it on soybean rust, whose card gives neem oil; on
+    brown planthopper it said "no objection" to the EC. Asked about any
+    preparation a card lists, Krishi now gives the Spray screen's own answer."""
+    t = kb.targets[tid]
+    word = kb.homemade[prep]["aliases"][0]
+    for lang in ("en", "mr"):
+        screen = labelcheck.check(kb, word, t["crop"], tid, lang)
+        assert screen["code"] == "HOMEMADE_LISTED" and not screen["is_veto"], (tid, prep)
+        out = cropqa.product_answer(kb, cropqa.product_named(kb, f"can i spray {word}"), tid, lang)
+        assert out["steps"] == [screen["message"]], (tid, prep, lang, out["steps"])
+        assert screen["product"] in out["text"]
+    # And from the question itself, when it names the pest.
+    q = f"can i spray {word} on {tr(t['names'], 'en')} {tr(kb.crops[t['crop']]['names'], 'en')}"
+    out = cropqa.answer(kb, q, "en")
+    assert out["topic"] == f"crop:{tid}:product", (q, out["topic"])
+    assert out["steps"] == [labelcheck.check(kb, word, t["crop"], tid, "en")["message"]], q
+
+
+def test_krishi_no_longer_vetoes_neem_oil_on_soybean_rust():
+    out = cropqa.answer(kb, "can I spray neem oil on Soybean rust", "en")
+    assert out["topic"] == "crop:soybean_rust:product"
+    assert out["steps"][0].startswith("This is made at home") and "Neem oil" in out["text"]
+    bph = cropqa.answer(kb, "can i spray neem oil on rice brown planthopper", "en")
+    assert "Azadirachtin" not in bph["text"] and bph["steps"][0].startswith("This is made at home")
 
 
 # --- Darpan -------------------------------------------------------------------

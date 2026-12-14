@@ -258,15 +258,18 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
 
     def spray_check(product: str, pest: str | None = None, field_no: int | None = None) -> dict:
         f = field(field_no)
-        ing = cropqa._product_in(kb, product) or kb.match_pesticide(product)
-        if ing is None:
+        # The name as Krishi reads it in a question, else the words as given:
+        # either way the spray check resolves it, as the Spray screen does,
+        # so kitchen neem oil is not checked as the registered neem EC.
+        named = cropqa.product_named(kb, product) or product
+        if labelcheck.product_name(kb, named, lang) is None:
             return {"error": f"'{product}' is not in the pesticide records"}
         target = None
         if pest:
             hits = cropqa.find(kb, pest, f.crop if f is not None else None) or cropqa.find(kb, pest)
             target = hits[0][0] if hits else None
         crop = kb.targets[target]["crop"] if target else (f.crop if f is not None else "rice")
-        v = labelcheck.check(kb, ing, crop, target, lang)
+        v = labelcheck.check(kb, named, crop, target, lang)
         return {"product": v["product"], "verdict": v["title"], "message": v["message"],
                 "go": [{"to": "/app/spray", "label": tr(cropqa.TEXT["go_spray"], lang)}]}
 
@@ -319,7 +322,8 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
              {"pest": {"type": "string"}, "want": {"type": "string"}, **F}, ["pest"], pest_advice),
         Tool("symptom_candidates", "Problems whose signs match a description of what the farmer sees.",
              {"description": {"type": "string"}, **F}, ["description"], symptom_candidates),
-        Tool("spray_check", "Whether a product is registered for a crop and pest (the official register).",
+        Tool("spray_check", "Whether a product is registered for a crop and pest (the official register), "
+             "or a home preparation is on that pest's advice card.",
              {"product": {"type": "string"}, "pest": {"type": "string"}, **F}, ["product"], spray_check),
         Tool("recipe", "How to make a home or natural-farming preparation (neemastra, agniastra, NSKE...).",
              {"name": {"type": "string"}}, ["name"], recipe),

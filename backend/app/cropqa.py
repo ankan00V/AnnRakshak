@@ -430,15 +430,24 @@ PREP_WORDS = {
     "khatti_lassi": ["khatti lassi", "sour buttermilk", "khatti chhach", "आंबट ताक", "खट्टी लस्सी", "खट्टी छाछ"],
     "nske_5": ["nske", "neem seed kernel", "nimboli ark", "निंबोळी अर्क", "नीम बीज", "निंबोळी"],
     "pau_neem_extract": ["pau neem", "homemade neem extract", "neem extract"],
+    "neem_oil": ["neem oil", "neem tel", "neem ka tel", "नीम तेल", "नीम का तेल", "निंबोळी तेल", "कडुनिंब तेल",
+                 "लिंबोळी तेल"],
 }
 
 
 def prep_named(kb: KB, text: str) -> str | None:
+    """The home preparation a question names. The longest word found wins:
+    "निंबोळी तेल" (neem oil) contains "निंबोळी" (the seed kernel extract)."""
     padded = f" {_norm(text)} "
+    best, best_len = None, 0
     for prep, words in PREP_WORDS.items():
-        if prep in kb.homemade and any(f" {_norm(w)} " in padded or (len(w) > 5 and _norm(w) in padded) for w in words):
-            return prep
-    return None
+        if prep not in kb.homemade:
+            continue
+        for w in words:
+            nw = _norm(w)
+            if (f" {nw} " in padded or (len(w) > 5 and nw in padded)) and len(nw) > best_len:
+                best, best_len = prep, len(nw)
+    return best
 
 
 # --------------------------------------------------------------------------
@@ -536,29 +545,39 @@ def recipe_answer(kb: KB, prep: str, lang: str, area: float | None = None) -> di
             "steps": steps, "go": _go(lang), "suggestions": []}
 
 
-def product_answer(kb: KB, ingredient: str, tid: str | None, lang: str) -> dict:
-    product = kb.pesticides[ingredient]["name"]
+def product_answer(kb: KB, product: str, tid: str | None, lang: str) -> dict:
+    """The spray check's own verdict on `product` (the name as the farmer
+    wrote it) for one target: the same question, asked the same way, as the
+    Spray screen. Krishi once resolved the name itself, read "neem oil" as the
+    registered neem EC, and told a farmer not to spray on soybean rust the neem
+    oil that rust's own card gives."""
     if tid is None:
-        return {"topic": "crop:product", "score": 1.0, "text": _t("prod_need", lang, product=product), "steps": [],
+        return {"topic": "crop:product", "score": 1.0,
+                "text": _t("prod_need", lang, product=labelcheck.product_name(kb, product, lang)), "steps": [],
                 "go": [{"to": "/app/spray", "label": _t("go_spray", lang)}], "suggestions": []}
     t = kb.targets[tid]
-    v = labelcheck.check(kb, ingredient, t["crop"], tid, lang)
+    v = labelcheck.check(kb, product, t["crop"], tid, lang)
     return {"topic": f"crop:{tid}:product", "score": 1.0,
-            "text": _t("prod_head", lang, product=product, name=tr(t["names"], lang),
+            "text": _t("prod_head", lang, product=v["product"], name=tr(t["names"], lang),
                        crop=tr(kb.crops[t["crop"]]["names"], lang)),
             "steps": [v["message"]], "go": [{"to": "/app/spray", "label": _t("go_spray", lang)}],
             "suggestions": _chips(tid, "product", lang)}
 
 
-def _product_in(kb: KB, text: str) -> str | None:
-    """A pesticide the question names as whole words ('neem' in 'neemastra' is not one)."""
+def product_named(kb: KB, text: str) -> str | None:
+    """The product or home preparation a question names, as whole words, in
+    the words we hold for it ('neem' in 'neemastra' is not one). The longest
+    name wins, so "neem oil" is the preparation and not the "neem" EC inside
+    it; the spray check is then asked about that name exactly as written."""
     padded = f" {_norm(text)} "
+    names = [n for p in kb.pesticides.values() for n in (p["name"], *p.get("aliases", []))]
+    names += [n for pid, h in kb.homemade.items() if not pid.startswith("_")
+              for n in (*(h.get("name") or {}).values(), *h.get("aliases", []))]
     best, best_len = None, 0
-    for pid, p in kb.pesticides.items():
-        for n in [p["name"], *p.get("aliases", [])]:
-            nn = _norm(n)
-            if len(nn) >= 4 and f" {nn} " in padded and len(nn) > best_len:
-                best, best_len = pid, len(nn)
+    for n in names:
+        nn = _norm(n)
+        if len(nn) >= 4 and f" {nn} " in padded and len(nn) > best_len:
+            best, best_len = n, len(nn)
     return best
 
 
@@ -602,7 +621,7 @@ def answer(kb: KB, text: str, lang: str, farm=None, app_score: float = 0.0) -> d
         # pest is still answered when that is what they named.
         own = [h for h in hits if kb.targets[h[0]]["crop"] == farm_crop]
         hits = own or hits
-    product = _product_in(kb, text) if _has(text, PRODUCT_CUES) or how == "chemical" else None
+    product = product_named(kb, text) if _has(text, PRODUCT_CUES) or how == "chemical" else None
 
     describing = app_score < 0.30 and _has(text, SYMPTOM_CUES)
     if hits and describing and not distinctive(kb, hits[0][0], text) \
