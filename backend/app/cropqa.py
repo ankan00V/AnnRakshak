@@ -783,15 +783,37 @@ def symptom_answer(kb: KB, cands: list[str], lang: str) -> dict:
 
 
 def recipe_answer(kb: KB, prep: str, lang: str, area: float | None = None) -> dict:
+    """How to make a preparation. Its quantities, its dose and the label that
+    it is not a registered pesticide are safety lines (_safety): reviewed
+    translations only in the seven machine-translated languages."""
     p = kb.homemade[prep]
-    steps = list(trl(p["recipe"], lang))
+    english = False
+    steps: list[str] = []
+    if lang in AUTHORED:
+        steps += trl(p["recipe"], lang)
+    else:
+        for en in trl(p["recipe"], "en"):
+            line, in_english = _reviewed_line(en, en, lang)
+            steps.append(line)
+            english = english or in_english
+
+    def dose_in(language: str) -> str:
+        field = advisory_engine._homemade(kb, {"prep": prep, "timing": {"en": ""}, "source": ""}, language,
+                                          area)["for_field"]
+        return tr(p["dose"], language) + (f" {field}" if field else "")
+
     if p.get("dose"):
-        field = advisory_engine._homemade(kb, {"prep": prep, "timing": {"en": ""}, "source": ""}, lang, area)["for_field"]
-        steps.append(_t("rec_dose", lang, dose=tr(p["dose"], lang) + (f" {field}" if field else "")))
+        line, in_english = _safety("rec_dose", lang, en={"dose": dose_in("en")}, dose=dose_in(lang))
+        steps.append(line)
+        english = english or in_english
     if p.get("backing") == "natural_farming":
-        steps.append(_t("rec_nf", lang))
+        line, in_english = _safety("rec_nf", lang)
+        steps.append(line)
+        english = english or in_english
     if p.get("recipe_source"):
         steps.append(_t("rec_source", lang, source=p["recipe_source"]))
+    if english:
+        steps.append(_t("s_in_english", lang))
     return {"topic": f"prep:{prep}", "score": 1.0, "text": _t("rec_head", lang, name=tr(p["name"], lang)),
             "steps": steps, "go": _go(lang), "suggestions": []}
 

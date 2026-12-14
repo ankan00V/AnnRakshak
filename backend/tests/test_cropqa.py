@@ -549,3 +549,12 @@ def test_a_product_answer_in_a_machine_language_is_not_half_tamil(monkeypatch):
     out = cropqa.answer(kb, "can I use mancozeb on whitefly", "ta", field("cotton"))
     assert out["text"].startswith("Spray check: ")
     assert out["steps"][0].isascii()
+
+
+def test_a_recipes_quantities_in_a_machine_language_are_reviewed_or_english(monkeypatch):
+    monkeypatch.setattr(cropqa, "lookup_reviewed", lambda en, lang: None)
+    out = cropqa.answer(kb, "how to make neemastra", "ta")
+    assert kb.homemade["neemastra"]["recipe"]["en"][0] in out["steps"]
+    assert out["steps"][-1] == tr(cropqa.TEXT["s_in_english"], "ta")
+    hindi = cropqa.answer(kb, "how to make neemastra", "hi")
+    assert tr(cropqa.TEXT["s_in_english"], "hi") not in hindi["steps"]  # written by hand: nothing to label
