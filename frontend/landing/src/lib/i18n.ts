@@ -602,7 +602,7 @@ const en = {
   level_medium: 'Risk',
   level_high: 'High risk',
   trapsTitle: 'Pheromone trap counts',
-  trapsSubLevel: "Enter the moths caught. Past this pest's action level, or at the first moths of a pest that has none, we alert you and your officer.",
+  trapsSubLevel: "Enter the moths caught. When a catch reaches the level shown beside the pest's name, we alert you and your officer.",
   trapPest: 'Pest',
   mothsCaught: 'Moths caught',
   trapCount: 'Traps',
