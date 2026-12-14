@@ -457,6 +457,29 @@ def crop_news(db: Session, kb: KB, farm: Farm, now: datetime) -> bool:
     return services.crop_standing(db, kb, farm, now.date())
 
 
+def told_already(db: Session, farm: Farm, n: Notice, channel: str) -> bool:
+    """Whether this same warning has already reached this person, on this
+    phone or in this inbox, for another of their fields.
+
+    The storm over a farmer's three adjacent plots is one storm: the same rule
+    running out at the same hour. Sent once per field, it was three texts and
+    three emails about it, and three of the day's three allowed texts, so a
+    confirmed outbreak next door that afternoon found nothing left to go on."""
+    if channel == "sms":
+        same = Farm.phone == farm.phone if farm.phone else None
+    else:
+        same = func.lower(Farm.email) == farm.email.lower() if farm.email else None
+    if same is None:
+        return False
+    twins = select(Notice.id).join(Farm, Farm.id == Notice.farm_id).where(
+        Notice.farm_id.in_([i for i in owner_farm_ids(db, farm) if i != farm.id]), same,
+        Notice.rule == n.rule, Notice.valid_until == n.valid_until)
+    if channel == "email":
+        return db.scalar(twins.where(Notice.emailed_at.is_not(None)).limit(1)) is not None
+    refs = [f"notice:{i}" for i in db.scalars(twins).all()]
+    return bool(refs) and db.scalar(select(SmsLog.id).where(SmsLog.dedupe_key.in_(refs)).limit(1)) is not None
+
+
 def sms_today(db: Session, farm: Farm, now: datetime) -> int:
     """Alert texts that reached this farmer today, across all their fields.
 
@@ -582,6 +605,8 @@ def sms_alerts(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
     for n in db.scalars(select(Notice).where(
             Notice.farm_id == farm.id, Notice.severity == "warning", Notice.valid_until > now,
             Notice.created_at >= now - timedelta(days=1)).order_by(Notice.id)).all():
+        if told_already(db, farm, n, "sms"):
+            continue
         v = notice_view(kb, farm, n, farm.lang, now)
         sent += text_farm(db, farm, kind="warning", ref=f"notice:{n.id}",
                           text=f"AnnRakshak: {v['title']}. {v['text']}", link=app_url("/app/weather"),
@@ -906,6 +931,7 @@ def email_alerts(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: date
     ).order_by(Notice.id)).all()
     if quiet(now):
         notices = [n for n in notices if n.severity == "warning"]
+    notices = [n for n in notices if not told_already(db, farm, n, "email")]
     # An office advisory sent after nine at night is held until six (alert_held)
     # and by then it was issued yesterday: looking at today's alerts only, the
     # morning sweep never emailed it, though the officer was told it would be.

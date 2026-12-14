@@ -337,6 +337,38 @@ def test_the_daily_cap_is_per_farmer_not_per_field(db, phone):
     assert sent == config.MAX_ALERT_SMS_PER_PERSON_PER_DAY
 
 
+def test_one_storm_over_two_plots_is_one_text_and_one_email(db, phone, mail):
+    """The same warning on a farmer's adjacent fields was texted and emailed
+    once per field, and the copies used up the day's allowance that a high
+    alert later the same day needed."""
+    from app.models import Alert
+
+    kb = get_kb()
+    farm = a_farmer(db, email="sunita@example.in", sms_pref="warnings")
+    second = Farm(user_id=farm.user_id, farmer_name="Sunita", phone=E164, email="sunita@example.in", lang="hi",
+                  crop="rice", sowing_date=date.today() - timedelta(days=40), district="Bhandara",
+                  lat=21.18, lon=79.66)
+    db.add(second)
+    db.commit()
+    for f in (farm, second):
+        a_warning(db, f, DAY)
+    assert notify.sms_alerts(db, kb, farm, DAY) + notify.sms_alerts(db, kb, second, DAY) == 1
+    assert len(phone.to(E164)) == 1
+    assert notify.email_alerts(db, kb, farm, None, DAY) in notify.WENT
+    assert notify.email_alerts(db, kb, second, None, DAY) is None and len(mail) == 1
+
+    # A different warning on the other plot is its own news, and the
+    # allowance the copy no longer takes is there for an outbreak next door.
+    gusts = {"when": (DAY + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"), "gust": 55}
+    other = Notice(farm_id=second.id, rule="strong_wind", severity="warning", category="wind",
+                   dedupe_key="strong_wind:1", values=gusts, valid_until=DAY + timedelta(hours=8), created_at=DAY)
+    db.add_all([other, Alert(farm_id=second.id, target="rice_blast", trigger="spread", level="high",
+                             reason={"en": "Blast was confirmed nearby."}, tasks={"en": ["Look at the leaves."]},
+                             issued_on=DAY.date())])
+    db.commit()
+    assert notify.sms_alerts(db, kb, second, DAY) == 2 and len(phone.to(E164)) == 3
+
+
 def test_the_experts_answer_goes_whatever_the_hour_and_once(db, phone):
     kb = get_kb()
     farm = a_farmer(db, lang="mr")
