@@ -13,6 +13,8 @@ import { useFarmer } from '../FarmerContext'
 import { PanelHead, PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import SprayTimes from '../components/SprayTimes'
+import { WeatherAge } from '../components/WeatherSource'
+import { sourceParts } from '../weatherSource'
 
 type T = ReturnType<typeof useFarmer>['t']
 
@@ -112,7 +114,8 @@ function NowPanel({ v }: { v: WeatherView }) {
                 <MapPin className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="truncate">{v.location.district}</span>
               </p>
-              <p className="mt-0.5 pl-[22px] text-[13px] opacity-90">{t('updatedAt').replace('{t}', hhmm(v.fetched_at))}</p>
+              <WeatherAge v={v} />
+              <p className="mt-0.5 pl-[22px] text-[12px] opacity-80">{sourceParts(v, t).join(' · ')}</p>
             </div>
             {speech && <ListenButton text={speech} lang={lang} label={t('listen')} stopLabel={t('stop')} tone="light" />}
           </div>
@@ -122,7 +125,8 @@ function NowPanel({ v }: { v: WeatherView }) {
                 {c.temp != null ? Math.round(c.temp) : '–'}<span className="align-top text-[28px]">°C</span>
               </p>
               <div className="pb-1">
-                <p className="font-instrument-serif text-[28px] leading-none drop-shadow-sm lg:text-[32px]">{t(wmoKey(c.code))}</p>
+                {/* An old copy has no "now": no sky is named rather than a guessed one. */}
+                {c.code != null && <p className="font-instrument-serif text-[28px] leading-none drop-shadow-sm lg:text-[32px]">{t(wmoKey(c.code))}</p>}
                 {c.feels != null && <p className="mt-1 text-[15px] drop-shadow">{t('feelsLike').replace('{v}', String(Math.round(c.feels)))}</p>}
               </div>
             </div>

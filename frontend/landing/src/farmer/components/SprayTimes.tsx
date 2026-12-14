@@ -5,6 +5,7 @@ import { bcp47 } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
 import { PANEL } from '../tokens'
 import { PanelHead } from '../ui'
+import { WeatherAge } from './WeatherSource'
 
 const SPRAY = {
   good: { bar: 'bg-[#4b8b3b]', box: 'bg-[#f1f6ec] text-[#2f5a24]', dot: 'bg-[#4b8b3b]', key: 'wxGood' },
@@ -36,6 +37,8 @@ export default function SprayTimes({ v, toCheck = true }: { v: WeatherView; toCh
   return (
     <section className={`${PANEL} p-5`}>
       <PanelHead icon={SprayCan} title={t('wxSprayTitle')} />
+      {/* An old copy's hours are an old forecast's: it says so, and "spray now?" is left out. */}
+      <WeatherAge v={v} tone="panel" />
       {now && (
         <div className={`mt-4 rounded-[20px] p-3.5 ${SPRAY[now.status].box}`}>
           <p className="flex items-center gap-2 text-[17px] font-semibold">

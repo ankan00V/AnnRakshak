@@ -929,7 +929,13 @@ export interface WeatherView {
   sat_rain?: { mm: number; hours: number; coverage: number; latest: string; source: string } | null
   fetched_at: string
   stale: boolean
-  source: { forecast: string; current: string | null; soil: string | null; et0: string }
+  /** Minutes since the server fetched this copy, and whether that is too old
+   *  to say what the weather is now (the "now" panel and "spray now?" come
+   *  back empty, and no warning was sent from it). */
+  age_minutes?: number
+  outdated?: boolean
+  /** `rain` is set when ISRO's satellite rain replaced the model's. */
+  source: { forecast: string; current: string | null; soil: string | null; et0: string; rain?: string }
   current: WeatherNow
   hourly: WeatherHour[]
   daily: WeatherDay[]

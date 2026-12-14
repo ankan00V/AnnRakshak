@@ -899,5 +899,8 @@
  "answerBy": "विशेषज्ञ जवाब देंगे",
  "dayToday": "आज",
  "dayTomorrow": "कल",
- "noExpertYet": "अभी किसी विशेषज्ञ ने नहीं लिया"
+ "noExpertYet": "अभी किसी विशेषज्ञ ने नहीं लिया",
+ "wxSavedAgo": "{when} सहेजा गया — ताज़ा नहीं",
+ "wxNowObserved": "अभी का मौसम {s} पर मापा गया",
+ "wxIsroRain": "इसरो उपग्रह से बारिश"
 }
