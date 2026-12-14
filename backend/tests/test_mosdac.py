@@ -149,7 +149,7 @@ def test_observed_rain_replaces_the_models_only_for_well_covered_past_days(db):
                        slot=datetime(2026, 9, 20, 0, 0, tzinfo=timezone.utc) + timedelta(minutes=30 * k)))
     db.commit()
     days = mosdac.observed_days(db, *BHANDARA, now=now)
-    assert days[full] == {"mm": 24.0, "coverage": 1.0}
+    assert (days[full]["mm"], days[full]["coverage"]) == (24.0, 1.0)
     assert days[thin]["coverage"] < mosdac.MIN_COVERAGE
     assert mosdac.trusted(days) == {full: 24.0}
 
@@ -165,11 +165,33 @@ def test_the_weather_bundle_carries_observed_rain_without_editing_the_cache(db, 
     monkeypatch.setattr(mosdac, "observed_days", lambda db, lat, lon: {y: {"mm": 17.0, "coverage": 0.9}})
     monkeypatch.setattr(mosdac, "last_24h", lambda db, lat, lon: {"mm": 17.0})
     out = agroweather.with_observed_rain(cached, *BHANDARA)
-    assert out["days"][0] == {"on": y.isoformat(), "rain": 17.0, "rain_src": "satellite"}
+    assert out["days"][0] == {"on": y.isoformat(), "rain": 17.0, "rain_src": "satellite", "rain_cover": 0.9}
     assert out["days"][1]["rain"] == 0.0            # today is still the forecast's
     assert cached["days"][0]["rain"] == 0.0          # the shared cached copy is untouched
     assert out["sat_rain"] == {"mm": 17.0}
 
+
+
+def test_half_a_day_of_images_is_not_stretched_over_the_whole_day(db):
+    """24 of 48 slots read, a 10 mm/h storm in 12 of them: the images saw 60 mm,
+    and the day counted 120 (mean rate x 24 h) while the 24 h figure on the
+    same screen said 60. Now the day is what was seen plus the model's rain
+    for the hours no image covered."""
+    now = datetime(2026, 9, 21, 12, 0, tzinfo=timezone.utc)
+    day = date(2026, 9, 20)
+    start = datetime(2026, 9, 19, 18, 30, tzinfo=timezone.utc)  # 00:00 IST on the 20th
+    for k in range(24):  # the first twelve hours of the day, the storm in its first six
+        db.add(SatRain(dataset=mosdac.MOSDAC_DATASET, lat=21.17, lon=79.65, mm_h=10.0 if k < 12 else 0.0,
+                       slot=start + timedelta(minutes=30 * k)))
+    db.commit()
+    days = mosdac.observed_days(db, *BHANDARA, now=now)
+    assert days[day]["mm"] == 60.0 and days[day]["coverage"] == 0.5
+    assert mosdac.trusted(days) == {day: 60.0}, "with no model to fill from, the floor"
+
+    # The model rained 1 mm in every hour; the twelve read hours keep the images'.
+    model = {(datetime(2026, 9, 20, 1) + timedelta(hours=k)).strftime("%Y-%m-%dT%H:00"): 1.0 for k in range(24)}
+    assert mosdac.trusted(days, model) == {day: 72.0}
+    assert mosdac.trusted(days, model_days={day: 30.0}) == {day: 75.0}
 
 
 def test_a_farm_added_later_gets_the_last_day_it_missed(db, monkeypatch):

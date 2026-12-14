@@ -58,7 +58,9 @@ over a few cycles instead of pulling half a gigabyte at once."""
 LOOKBACK_H = 26
 MIN_COVERAGE = 0.5
 """A day's satellite total replaces the model's only when at least half of its
-30-minute slots were read: the average rate over the slots we have, times 24 h."""
+30-minute slots were read. The total is what the images saw, never stretched:
+the hours no image was read for keep the model's rain for those hours (see
+trusted())."""
 MAX_PIXEL_DEG = 0.1
 TIMEOUT_S = 60.0
 WORK_DIR = BACKEND_DIR / ".data" / "mosdac"
@@ -352,19 +354,33 @@ async def run_forever() -> None:
 
 def observed_days(db: Session, lat: float, lon: float, days: int = 8,
                   now: datetime | None = None) -> dict[date, dict]:
-    """{IST date: {"mm", "coverage"}} for the past `days` days at this spot.
-    mm = mean rate over the slots read x 24 h; coverage = slots read / 48."""
+    """{IST date: {"mm", "coverage", "hours"}} for the past `days` days at this spot.
+
+    mm is what the images saw: each slot's rate x its 30 minutes, summed — a
+    floor, as last_24h is. It used to be the mean rate x 24 h, so a day read
+    for half its slots with one storm in them counted the storm twice, and the
+    day total disagreed with the "satellite 24 h" figure on the same screen.
+    coverage = slots read / 48. hours = {hour label: [slots read, mm seen]},
+    labelled as Open-Meteo labels an hour, by its end ("T11:00" is 10:00-11:00),
+    so the hours no image covered can be filled from the model's same hour."""
     now = now or datetime.now(timezone.utc)
     plat, plon = point_key(lat, lon)
     rows = db.execute(select(SatRain.slot, SatRain.mm_h).where(
         SatRain.dataset == MOSDAC_DATASET, SatRain.lat == plat, SatRain.lon == plon,
         SatRain.slot >= now - timedelta(days=days + 1))).all()
-    by_day: dict[date, list[float]] = {}
+    out: dict[date, dict] = {}
     for slot, rate in rows:
-        slot = slot if slot.tzinfo else slot.replace(tzinfo=timezone.utc)
-        by_day.setdefault(slot.astimezone(IST).date(), []).append(rate)
-    return {d: {"mm": round(float(np.mean(v)) * 24, 1), "coverage": round(min(1.0, len(v) / 48), 2)}
-            for d, v in by_day.items()}
+        slot = (slot if slot.tzinfo else slot.replace(tzinfo=timezone.utc)).astimezone(IST)
+        day = out.setdefault(slot.date(), {"mm": 0.0, "n": 0, "hours": {}})
+        seen = float(rate) * 0.5
+        label = (slot.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:00")
+        h = day["hours"].setdefault(label, [0, 0.0])
+        h[0] += 1
+        h[1] += seen
+        day["mm"] += seen
+        day["n"] += 1
+    return {d: {"mm": round(v["mm"], 1), "coverage": round(min(1.0, v["n"] / 48), 2), "hours": v["hours"]}
+            for d, v in out.items()}
 
 
 def last_24h(db: Session, lat: float, lon: float, now: datetime | None = None) -> dict | None:
@@ -385,6 +401,32 @@ def last_24h(db: Session, lat: float, lon: float, now: datetime | None = None) -
             "source": SOURCE}
 
 
-def trusted(days: dict[date, dict]) -> dict[date, float]:
-    return {d: v["mm"] for d, v in days.items() if v["coverage"] >= MIN_COVERAGE}
+def _hour_labels(day: date) -> list[str]:
+    """The 24 hour labels (by their end) of an IST day's half-hour slots."""
+    start = datetime(day.year, day.month, day.day, 1)
+    return [(start + timedelta(hours=k)).strftime("%Y-%m-%dT%H:00") for k in range(24)]
 
+
+def trusted(days: dict[date, dict], model_hours: dict[str, float | None] | None = None,
+            model_days: dict[date, float | None] | None = None) -> dict[date, float]:
+    """The rain to put in place of the model's, for each day the images covered
+    well enough (MIN_COVERAGE).
+
+    What the images saw, plus the model's rain for what they did not: hour by
+    hour from `model_hours` ({label: mm}) when given — a missing half hour takes
+    half the model's hour — else the model's day total (`model_days`) for the
+    share of the day not read. With neither, the floor alone. Never the mean
+    rate x 24 h: one storm in half a day of images is counted once."""
+    out = {}
+    for d, v in days.items():
+        if v["coverage"] < MIN_COVERAGE:
+            continue
+        mm = v["mm"]
+        if model_hours is not None:
+            for label in _hour_labels(d):
+                read = (v.get("hours") or {}).get(label, [0, 0.0])[0]
+                mm += (model_hours.get(label) or 0.0) * max(0, 2 - read) / 2
+        elif model_days is not None:
+            mm += (model_days.get(d) or 0.0) * (1 - v["coverage"])
+        out[d] = round(mm, 1)
+    return out

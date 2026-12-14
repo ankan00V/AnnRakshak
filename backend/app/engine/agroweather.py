@@ -384,12 +384,14 @@ def with_observed_rain(b: dict, lat: float, lon: float) -> dict:
     except Exception as e:  # noqa: BLE001 — the weather must never fail over this
         log.warning("satellite rain unavailable: %s", e)
         return b
-    trusted = {d.isoformat(): mm for d, mm in mosdac.trusted(days).items()}
+    model_hours = {h["t"]: h.get("precip") for h in b.get("hours") or [] if h.get("t")}
+    trusted = {d.isoformat(): mm for d, mm in mosdac.trusted(days, model_hours).items()}
+    cover = {d.isoformat(): v["coverage"] for d, v in days.items()}
     today = now_ist().date().isoformat()
     if not trusted and not last:
         return b
     out = dict(b)  # the cached bundle is shared: copy, never edit it
-    out["days"] = [d | {"rain": trusted[d["on"]], "rain_src": "satellite"}
+    out["days"] = [d | {"rain": trusted[d["on"]], "rain_src": "satellite", "rain_cover": cover[d["on"]]}
                    if d["on"] in trusted and d["on"] < today else d for d in b["days"]]
     out["sat_rain"] = last
     if any(d.get("rain_src") == "satellite" for d in out["days"]) or last:
