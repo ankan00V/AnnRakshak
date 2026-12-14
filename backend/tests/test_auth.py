@@ -333,6 +333,60 @@ def test_an_officer_opens_the_farm_behind_their_own_case_and_no_other(client, ma
     assert r.status_code == 403
 
 
+def test_the_office_lists_name_only_the_farmers_an_officer_may_open(client, mail):
+    """The fields that never answered the day-four question, and the texts in
+    and out, listed every farmer's name, village and messages for any verified
+    officer, who is refused each of those farms one at a time. And a farmer's
+    reply is their own words, which no list shows to anyone."""
+    from app import sms
+    from app.models import FollowUp
+
+    expert_signup(client, mail)
+    other_desk = _colleague(email="third@kvk.org.in")
+    with SessionLocal() as db:
+        me = db.scalar(select(User).where(User.email == "dr.kale@kvk.org.in"))
+        db.get(ExpertProfile, me.id).supervisor = False
+        for name, village, holder in (("Mine", "Mohadi", me.id), ("Theirs", "Sihora", other_desk)):
+            farm = Farm(farmer_name=name, village=village, crop="rice", district="Bhandara", lat=21.1,
+                        lon=79.6, sowing_date=date.today() - timedelta(days=40), is_demo=False)
+            db.add(farm)
+            db.flush()
+            p = Problem(farm_id=farm.id, status="open", target="rice_blast")
+            db.add(p)
+            db.flush()
+            db.add_all([Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", assigned_to=holder),
+                        FollowUp(problem_id=p.id, due_on=date.today() - timedelta(days=5))])
+            sms.record(db, farm_id=farm.id, number="+919800000001", direction="out", kind="warning",
+                       status="sent", body=f"AnnRakshak: blast weather at {village}")
+            sms.record(db, farm_id=farm.id, number="+919800000001", direction="in", kind="answer",
+                       status="matched", body=f"3 {name} here, my son is in hospital")
+        db.commit()
+        my_id = me.id
+
+    def lists() -> tuple[set, dict, list]:
+        o = client.get("/api/officials/followups")
+        s = client.get("/api/officials/sms")
+        assert o.status_code == 200 and s.status_code == 200, (o.text, s.text)
+        return {f["farmer"] for f in o.json()["silent"]}, o.json()["totals"], s.json()["items"]
+
+    silent, totals, texts = lists()
+    assert silent == {"Mine"} and totals["silent"] == 2       # the counts name nobody
+    assert {t["farmer"] for t in texts} == {"Mine"}
+    assert "Sihora" not in str(texts) and "Theirs" not in str(texts)
+    (reply,) = [t for t in texts if t["direction"] == "in"]
+    assert reply["body"] is None and reply["understood"] == "got_worse"
+    said = " ".join(client.post("/api/darpan/ask", json={"text": "did the advice work"}).json()["lines"])
+    assert "Theirs" not in said and "Sihora" not in said and "longest Mine in Mohadi" in said
+
+    with SessionLocal() as db:                                  # a supervisor still sees the district
+        db.get(ExpertProfile, my_id).supervisor = True
+        db.commit()
+    silent, _, texts = lists()
+    assert silent == {"Mine", "Theirs"} and {t["farmer"] for t in texts} == {"Mine", "Theirs"}
+    assert all(t["body"] is None for t in texts if t["direction"] == "in")
+    assert "hospital" not in str(texts)
+
+
 def test_demo_login_opens_the_demo_farms(client):
     me = client.post("/api/auth/demo", json={"role": "farmer"}).json()
     assert me["is_demo"] and 1 in me["farm_ids"]

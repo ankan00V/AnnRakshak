@@ -232,9 +232,16 @@ function Outcomes() {
   )
 }
 
+/** What a farmer's reply was read as. Their own words are not sent here: a
+ *  reply is free text, and what matters in it already went to the expert. */
+const READ_AS: Record<string, string> = {
+  improved: 'better', no_change: 'the same', got_worse: 'worse', off: 'stop texts', on: 'start texts',
+}
+
 /** Texts to farmers on basic phones, and their answers. With SMS in outbox
  *  mode nothing leaves the server, and this is where a warning, a verdict
- *  and a farmer's "3" can be seen to have happened. */
+ *  and a farmer's "3" can be seen to have happened. An officer sees the texts
+ *  of the farms they may open; a supervisor, the district's. */
 function Texts() {
   const s = useAsync(() => api.smsRecent(), [])
   if (!s.data) return s.error ? null : <PanelBone rows={2} />
@@ -263,6 +270,9 @@ function Texts() {
                 </span>
               </p>
               {m.body && <p className="mt-1 text-[14px] leading-snug">{m.body}</p>}
+              {m.understood && READ_AS[m.understood] && (
+                <p className="mt-1 text-[14px] font-semibold leading-snug">Read as: {READ_AS[m.understood]}</p>
+              )}
             </li>
           ))}
         </ul>

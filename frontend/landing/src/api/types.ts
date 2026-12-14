@@ -1185,5 +1185,9 @@ export interface FollowupOutcomes {
 export interface SmsRecent {
   backend: 'off' | 'outbox' | 'msg91' | 'twilio'
   items: { id: number; at: string; direction: 'in' | 'out'; kind: string; status: string; number: string;
-    farmer: string; district: string; body: string | null }[]
+    farmer: string; district: string
+    /** Only for a text we sent: what a farmer wrote is never shown. */
+    body: string | null
+    /** What a farmer's reply was read as: improved | no_change | got_worse, or on | off for a switch. */
+    understood: string | null }[]
 }

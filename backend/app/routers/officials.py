@@ -612,14 +612,17 @@ def record_inspection(alert_id: int, body: OutcomeIn, request: Request, db: Sess
 
 @router.get("/followups")
 def followups(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    """Better, the same, worse or silent at day four, by problem, and the fields to ring."""
-    return office.followup_outcomes(db, kb, demo=_demo(request, db))
+    """Better, the same, worse or silent at day four, by problem, and the fields
+    to ring: those this officer may open."""
+    return office.followup_outcomes(db, kb, demo=_demo(request, db), officer=_me(request, db))
 
 
 @router.get("/sms")
 def sms_recent(request: Request, db: Session = Depends(get_db)):
-    """The latest texts to and from farmers (masked numbers), and how SMS is set up."""
-    return {"backend": config.SMS_BACKEND, "items": office.sms_recent(db, demo=_demo(request, db))}
+    """The latest texts to and from the farmers this officer may open (masked
+    numbers, never a farmer's own words), and how SMS is set up."""
+    return {"backend": config.SMS_BACKEND,
+            "items": office.sms_recent(db, demo=_demo(request, db), officer=_me(request, db))}
 
 
 @router.get("/trends")

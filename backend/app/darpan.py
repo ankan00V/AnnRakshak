@@ -759,7 +759,7 @@ def _performance(db, kb, *, demo, args, officer, text):
 
 
 def _followups(db, kb, *, demo, args, officer, text):
-    out = office.followup_outcomes(db, kb, demo=demo)
+    out = office.followup_outcomes(db, kb, demo=demo, officer=officer)
     t = out["totals"]
     if not t["due"]:
         return {"lines": [f"No follow-up has fallen due in the last {out['days']} days."],
@@ -769,11 +769,15 @@ def _followups(db, kb, *, demo, args, officer, text):
     for r in out["by_target"][:3]:
         if r["answered"]:
             lines.append(f"· {r['name']}: {r['improved']} of {r['answered']} better.")
-    if t["silent"]:
+    if t["silent"] and out["silent"]:
         first = out["silent"][0]
         lines.append(f"{t['silent']} never answered after {out['silent_after_days']} days — "
                      f"longest {first['farmer']} in {first['village'] or first['district']}, "
                      f"{first['days_overdue']} days. Worth a call.")
+    elif t["silent"]:
+        # The list names only farms this officer may open; none of these is.
+        lines.append(f"{t['silent']} never answered after {out['silent_after_days']} days. "
+                     "None is behind a case on your desk; your supervisor has the list.")
     return {"lines": lines, "go": [_link("Did the advice work", "/officer#outcomes")]}
 
 

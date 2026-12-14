@@ -829,13 +829,20 @@ The farmer was asked in the app, by push and by SMS; three days of silence
 after that is a field somebody should ring."""
 
 
-def followup_outcomes(db: Session, kb: KB, *, demo: bool, days: int = 30, today: date | None = None) -> dict:
+def followup_outcomes(db: Session, kb: KB, *, demo: bool, officer: User | None, days: int = 30,
+                      today: date | None = None) -> dict:
     """What farmers said when asked whether the treatment worked, by problem.
 
     The only evidence that the advice this app gives does anything — "X of the
     blast advisories improved by day four" — was visible one case at a time,
     in the expert's bundle. Here it is in one table, with the fields that never
-    answered listed so an extension officer can ring them."""
+    answered listed so an extension officer can ring them.
+
+    The counts are the office's, for anyone on this side of the demo line:
+    they name nobody. The list of fields to ring names the farmer and the
+    village, so it holds only the farms `officer` may open (auth.openable_farms):
+    every one for a supervisor, the farms behind cases on their desk for
+    anyone else."""
     today = today or date.today()
     rows = db.execute(
         select(FollowUp, Problem.target, Farm)
@@ -864,6 +871,12 @@ def followup_outcomes(db: Session, kb: KB, *, demo: bool, days: int = 30, today:
                for t, c in by.items()]
     targets.sort(key=lambda r: -r["due"])
     total = sum((Counter(by[t]) for t in by), Counter())
+    if silent:
+        from app import auth  # noqa: PLC0415  (auth imports the models this module does)
+
+        may = set(db.scalars(select(Farm.id).where(Farm.id.in_({s["farm_id"] for s in silent}),
+                                                   auth.openable_farms(db, officer))).all())
+        silent = [s for s in silent if s["farm_id"] in may]
     return {"days": days, "silent_after_days": FOLLOWUP_SILENT_DAYS,
             "totals": {k: total[k] for k in ("due", "answered", "improved", "no_change", "got_worse", "silent")},
             "by_target": targets,
@@ -874,19 +887,37 @@ def followup_outcomes(db: Session, kb: KB, *, demo: bool, days: int = 30, today:
 # Texts to farmers
 # --------------------------------------------------------------------------
 
-def sms_recent(db: Session, *, demo: bool, limit: int = 20) -> list[dict]:
+def sms_recent(db: Session, *, demo: bool, officer: User | None, limit: int = 20) -> list[dict]:
     """The latest SMS in and out for this side of the demo line: what a farmer
     on a basic phone was sent, and what they answered.
 
     With SMS_BACKEND=outbox nothing leaves the server, and this is where a
     warning, a verdict and a farmer's "3" can be seen to have happened. Numbers
-    are masked in the table itself (sms.mask); a sign-in code never is stored."""
+    are masked in the table itself (sms.mask); a sign-in code never is stored.
+
+    Only the farms `officer` may open (auth.openable_farms): this was every
+    farmer's name, district and messages for any verified officer. And what a
+    farmer wrote is never shown, only what it was read as ('understood'): a
+    reply is free text, "3, my son is in hospital, the leaves are black", and
+    the words that matter already went to the expert on the case."""
+    from app import auth  # noqa: PLC0415  (auth imports the models this module does)
+    from app.sms import parse_reply  # noqa: PLC0415
+
     rows = db.execute(
         select(SmsLog, Farm.farmer_name, Farm.district)
         .join(Farm, Farm.id == SmsLog.farm_id)
-        .where(Farm.is_demo.is_(demo), SmsLog.kind != "otp")
+        .where(Farm.is_demo.is_(demo), SmsLog.kind != "otp", auth.openable_farms(db, officer))
         .order_by(SmsLog.id.desc()).limit(limit)
     ).all()
+
+    def understood(r: SmsLog) -> str | None:
+        if r.direction != "in":
+            return None
+        if r.kind == "answer":
+            return parse_reply(r.body or "")[0]
+        return r.status if r.kind == "switch" else None
+
     return [{"id": r.id, "at": r.at.isoformat(), "direction": r.direction, "kind": r.kind, "status": r.status,
-             "number": r.number, "farmer": name, "district": district, "body": r.body}
+             "number": r.number, "farmer": name, "district": district,
+             "body": r.body if r.direction == "out" else None, "understood": understood(r)}
             for r, name, district in rows]
