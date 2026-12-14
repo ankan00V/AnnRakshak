@@ -425,13 +425,13 @@ class Case(Base):
     """Set aside until a time — waiting on a lab, or on the farmer sending a
     better photo. Out of the queue, never out of the record: it comes back."""
     response_due_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
-    warned_at: Mapped[datetime | None] = mapped_column(DateTime)
-    """When the holder was told the case is about to move on, for the deadline
-    then standing; a new deadline gets a new warning."""
     """When the officer holding this has to have answered by. Past it the case
     moves to the next eligible desk on its own (services.sweep_overdue_cases):
     a farmer waiting on a photograph of their dying crop is not a queue
     position, and nobody should have to ask an office to chase it."""
+    warned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When the holder was told the case is about to move on, for the deadline
+    then standing; a new deadline gets a new warning."""
     handovers: Mapped[int] = mapped_column(Integer, default=0)
     """How many desks it has already passed. Capped, so a case that nobody is
     answering stops circulating and is put in front of a supervisor instead."""
