@@ -169,9 +169,9 @@ def main() -> None:
     ap.add_argument("--export", metavar="LANG", help=f"one of {', '.join(MACHINE)}")
     ap.add_argument("--import", dest="import_", metavar="CSV", help="a reviewed CSV to apply")
     ap.add_argument("--safety", metavar="LANG", help="the pesticide warnings, with back-translations")
-    ap.add_argument("--reviewer", help="the native speaker who approved this file, recorded per line; "
-                                       "required with --import. An AI's name writes the corrections but "
-                                       "marks nothing reviewed")
+    ap.add_argument("--reviewer", help="the name of the native speaker who approved this file, recorded per "
+                                       "line; required with --import. An AI's name, or a role with no name "
+                                       "(\"native speaker\"), writes the corrections but marks nothing reviewed")
     args = ap.parse_args()
     if args.safety:
         if args.safety not in MACHINE:

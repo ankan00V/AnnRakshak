@@ -79,8 +79,24 @@ said the opposite of the English. So its pass never unlocks a pesticide
 warning, whatever the file says."""
 
 
+ROLE_WORDS = frozenset({
+    "native", "speaker", "speakers", "reviewer", "reviewers", "review", "reviewed", "translator", "human",
+    "person", "someone", "anonymous", "unknown", "team", "expert", "language", "the", "a", "an", "of", "by",
+    "and", "na", "none", "odiya", "oriya", "bangla", *(n.lower() for n in ENGLISH_NAMES.values()),
+})
+"""Words that say what a reviewer is, not who. "native speaker" was the old
+default review_translations.py wrote on every import, whoever or whatever had
+filled the sheet in; three marks in Bengali and Punjabi carried it from an AI
+reading pass. A label made only of these words names nobody."""
+
+
 def is_native_review(reviewer: str | None) -> bool:
-    return bool(reviewer and reviewer.strip()) and not AI_REVIEWER.search(reviewer)
+    """A person approved the line: a name, not a role and not a model.
+    "S. Murugan, native Tamil speaker" counts; "native speaker" does not."""
+    if not reviewer or AI_REVIEWER.search(reviewer):
+        return False
+    words = re.findall(r"[^\W\d_]+", reviewer.lower())
+    return any(w not in ROLE_WORDS for w in words)
 
 
 @lru_cache

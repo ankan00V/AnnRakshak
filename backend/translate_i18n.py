@@ -217,7 +217,11 @@ def api_model() -> str:
     return f"bhashini:{BHASHINI_TRANSLATE_SERVICE}" if bhashini.enabled() else SARVAM_TRANSLATE_MODEL
 
 
-def write(lang: str, kb_path: Path, ui_path: Path, kb: dict, ui: dict, engine, translated: bool = True) -> None:
+def write(lang: str, kb_path: Path, ui_path: Path, kb: dict, ui: dict, engine, translated: bool = True,
+          forget: frozenset[str] = frozenset()) -> None:
+    """Save one language. `forget` is lines a prune removed: their review
+    marks go with them, or the file would claim a reviewed line it no longer
+    holds (and the "every reviewed line has its translation" test fails)."""
     old = load(kb_path)
     models = set(old.get("models") or ([old["model"]] if old.get("model") else []))
     if translated:  # a prune translates nothing, so it names no engine
@@ -228,11 +232,23 @@ def write(lang: str, kb_path: Path, ui_path: Path, kb: dict, ui: dict, engine, t
     # A native speaker's marks are carried over exactly as review_translations.py
     # wrote them. This job never adds one: what it writes is a machine's line,
     # and a machine line is never "reviewed" (app.i18n.reviewed).
-    for key in ("reviewed", "reviewed_by"):
-        if old.get(key):
-            out[key] = old[key]
+    reviewed = [x for x in old.get("reviewed") or [] if x not in forget]
+    by = {x: who for x, who in (old.get("reviewed_by") or {}).items() if x not in forget}
+    if reviewed:
+        out["reviewed"] = reviewed
+    if by:
+        out["reviewed_by"] = by
     _save(kb_path, json.dumps(out, ensure_ascii=False, indent=1) + "\n")
     _save(ui_path, json.dumps(dict(sorted(ui.items())), ensure_ascii=False, indent=1) + "\n")
+
+
+def prune(lang: str, kb_path: Path, ui_path: Path, kb_src: list[str]) -> int:
+    """Drop the memory lines the app no longer shows, and their review marks."""
+    have = load(kb_path).get("strings", {})
+    gone = stale(have, kb_src)
+    write(lang, kb_path, ui_path, {k: v for k, v in have.items() if k not in gone}, load(ui_path), None,
+          translated=False, forget=frozenset(gone))
+    return len(gone)
 
 
 def main() -> None:
@@ -264,10 +280,7 @@ def main() -> None:
         kb_have = load(kb_path).get("strings", {})
         ui_have = load(ui_path)
         if args.prune:
-            gone = stale(kb_have, kb_src)
-            kb_have = {k: v for k, v in kb_have.items() if k not in gone}
-            write(lang, kb_path, ui_path, kb_have, ui_have, None, translated=False)
-            print(f"{lang}: {len(gone)} lines the app no longer shows, removed")
+            print(f"{lang}: {prune(lang, kb_path, ui_path, kb_src)} lines the app no longer shows, removed")
             continue
         kb_todo = to_translate(kb_src, kb_have)
         ui_todo = {k: v for k, v in ui_src.items() if k not in ui_have}

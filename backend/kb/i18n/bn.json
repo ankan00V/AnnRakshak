@@ -1383,13 +1383,5 @@
   "{officer} of the district agriculture office reports {name} building in {district}. Check your field.": "জেলা কৃষি অফিসের {officer} রিপোর্ট {name} বিল্ডিং {district}। আপনার ক্ষেত্র পরীক্ষা করুন।",
   "{reason}. Spray that drifts away or washes off is money that never reaches the pest.": "{reason} যে স্প্রে দূরে সরে যায় বা ধুয়ে যায় তা এমন টাকা যা কখনই কীটপতঙ্গের কাছে পৌঁছায় না।",
   "{why} Very hot days also dry the soil fast.": "{why} খুব গরম দিনগুলি মাটি দ্রুত শুষ্ক করে দেয়।"
- },
- "reviewed": [
-  "Spray Pseudomonas fluorescens 1% WP at 10 g per litre at first symptoms.",
-  "Spray Pseudomonas fluorescens 1% WP at 10 g per litre to slow the spread."
- ],
- "reviewed_by": {
-  "Spray Pseudomonas fluorescens 1% WP at 10 g per litre at first symptoms.": "native speaker",
-  "Spray Pseudomonas fluorescens 1% WP at 10 g per litre to slow the spread.": "native speaker"
  }
 }

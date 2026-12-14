@@ -85,7 +85,7 @@ def test_a_pesticide_verdict_stays_english_until_a_native_speaker_reviews_it():
 def test_no_memory_file_marks_a_line_reviewed_without_a_person_behind_it():
     import json
 
-    from app.i18n import AI_REVIEWER, MACHINE, MEMORY_DIR
+    from app.i18n import MACHINE, MEMORY_DIR, is_native_review
 
     for lang in (*MACHINE, "od"):
         path = MEMORY_DIR / f"{lang}.json"
@@ -94,7 +94,23 @@ def test_no_memory_file_marks_a_line_reviewed_without_a_person_behind_it():
         memory = json.loads(path.read_text(encoding="utf-8"))
         by = memory.get("reviewed_by") or {}
         for line in memory.get("reviewed") or []:
-            assert by.get(line) and not AI_REVIEWER.search(by[line]), (lang, line, by.get(line))
+            assert is_native_review(by.get(line)), (lang, line, by.get(line))
+        # A mark for a line the file no longer holds is a claim about nothing.
+        assert set(by) <= set(memory.get("reviewed") or []), lang
+
+
+@pytest.mark.parametrize("by, counts", [
+    ("native speaker", False), ("Native Bengali speaker", False), ("reviewer", False), ("  ", False),
+    ("Claude (AI review with back-translation)", False), ("GPT-4 machine check", False),
+    ("S. Murugan, native Tamil speaker, KVK Madurai", True), ("ਹਰਪ੍ਰੀਤ ਕੌਰ", True), ("Meena Patil", True),
+])
+def test_a_review_counts_only_when_it_names_a_person(by, counts):
+    """"native speaker" was the old default written on every import, whoever
+    filled the sheet in; three Bengali and Punjabi marks carried it from an AI
+    reading pass. A role is not a name."""
+    from app.i18n import is_native_review
+
+    assert is_native_review(by) is counts
 
 
 def test_an_ai_review_never_unlocks_a_translated_warning(tmp_path, monkeypatch):
@@ -136,6 +152,9 @@ def test_importing_an_ai_filled_sheet_marks_nothing_reviewed(tmp_path, monkeypat
     rt.apply(sheet, "Claude, AI review")
     out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
     assert out["strings"][line] == "இதை தெளிக்க வேண்டாம்" and not out.get("reviewed")
+    rt.apply(sheet, "native speaker")
+    out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
+    assert not out.get("reviewed")
     rt.apply(sheet, "S. Murugan")
     out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
     assert out["reviewed"] == [line] and out["reviewed_by"] == {line: "S. Murugan"}
@@ -155,6 +174,24 @@ def test_the_translation_job_writes_no_review_marks(tmp_path, monkeypatch):
     job.write("ta", kb_path, ui_path, {"Do not spray this": "x", "New line": "y"}, {}, None)
     out = json.loads(kb_path.read_text(encoding="utf-8"))
     assert {k: out[k] for k in native} == native  # carried over exactly, nothing added
+
+
+def test_a_prune_takes_the_review_marks_of_the_lines_it_removes(tmp_path):
+    """A prune once dropped a line and carried its "reviewed" mark forward, so
+    the file claimed a review of a line it no longer held."""
+    import json
+
+    import translate_i18n as job
+
+    kept, gone = labelcheck.TITLES["stop"]["en"], "A sentence the app no longer says."
+    kb_path, ui_path = tmp_path / "ta.json", tmp_path / "ui.json"
+    kb_path.write_text(json.dumps({"strings": {kept: "இதை தெளிக்க வேண்டாம்", gone: "x"},
+                                   "reviewed": [kept, gone],
+                                   "reviewed_by": {kept: "S. Murugan", gone: "S. Murugan"}}), encoding="utf-8")
+    assert job.prune("ta", kb_path, ui_path, [kept]) == 1
+    out = json.loads(kb_path.read_text(encoding="utf-8"))
+    assert out["strings"] == {kept: "இதை தெளிக்க வேண்டாம்"}
+    assert out["reviewed"] == [kept] and out["reviewed_by"] == {kept: "S. Murugan"}
 
 
 def test_a_prune_keeps_the_spray_verdicts():
