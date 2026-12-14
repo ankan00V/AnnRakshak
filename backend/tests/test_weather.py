@@ -752,3 +752,119 @@ def test_one_stream_hears_every_field_and_a_reconnect_gets_what_it_missed():
     missed = notify.broker.missed([71, 72], ev["seq"])
     assert [(e["farm"], e["id"]) for e in missed] == [(71, 6)]
     assert notify.broker.missed([71, 72], missed[-1]["seq"]) == []
+
+
+# --- one weather pipeline per farm, and nothing warned from old weather --------
+
+def test_the_risk_window_is_read_off_the_same_bundle_the_screen_shows(monkeypatch):
+    """Two Open-Meteo requests per farm, cached for different times, let the
+    humidity on the screen and the 'watch for' list come from different model
+    runs. The window is now the bundle's days, with each day's highest hourly
+    humidity, and no daily request is made at all."""
+    from app.engine import weather
+
+    humid_day = NOW.date() - timedelta(days=2)
+    b = bundle(hour=lambda t, row: row.update(rh=97) if t.date() == humid_day and t.hour == 5 else None,
+               day=lambda d, row: row.update(rain=12.0, rain_src="satellite") if d == humid_day else None)
+    monkeypatch.setattr(agroweather, "bundle", lambda lat, lon, client=None: b)
+
+    class NoCalls:
+        def get(self, *a, **k):
+            raise AssertionError("a second request for the same weather")
+
+        def close(self):
+            pass
+
+    w = weather.fetch_window(21.17, 79.65, client=NoCalls())
+    assert w.source == "live" and len(w.days) == 14
+    day = next(d for d in w.days if d.on == humid_day)
+    assert day.rh_max == 97 and day.rain_mm == 12.0 and day.t_max == 31.0
+    assert next(d for d in w.days if d.on == NOW.date()).rh_max == 65
+
+
+def test_a_window_saved_weeks_ago_warns_nobody():
+    """After an outage the last saved window was scored as today's weather:
+    a window from sixty days ago fired rice blast today."""
+    from datetime import UTC
+
+    from app.engine.weather import too_old
+
+    today = date.today()
+    days = [Day(today - timedelta(days=6 - i), 95, 22, 29, 4.0) for i in range(10)]
+    fresh = Window(days, "live", datetime.now(UTC))
+    assert not too_old(fresh, today)
+    assert too_old(Window(days, "cache", datetime.now(UTC) - timedelta(days=60)), today)
+    ended = Window([d for d in days if d.on < today], "cache", datetime.now(UTC))
+    assert too_old(ended, today), "a window that stops before today says nothing about today"
+
+    with SessionLocal() as db:
+        Base.metadata.create_all(bind=engine)
+        farm = Farm(farmer_name="x", crop="rice", sowing_date=today - timedelta(days=45), district="Bhandara",
+                    lat=21.17, lon=79.65, area_acres=1)
+        db.add(farm)
+        db.flush()
+        fired = services.risk_scores(db, kb, farm, today, fresh)
+        old = services.risk_scores(db, kb, farm, today, Window(days, "cache", datetime.now(UTC) - timedelta(days=60)))
+        db.rollback()
+    assert any(s.trigger == "weather" for s in fired), "the fresh humid week fires a weather rule"
+    assert not [s for s in old if s.trigger == "weather"]
+
+
+def test_an_old_forecast_says_when_it_was_saved_and_sends_nothing():
+    """A three-day-old bundle served after an outage said 'Updated 14:05' and
+    showed its 'now' as now; its thunderstorm went out as a push."""
+    storm_at = NOW.replace(hour=17)
+    b = bundle(hour=lambda t, row: row.update(code=95, prob=80) if t == storm_at else None,
+               now=NOW - timedelta(days=3))
+    b["stale"] = True
+    later = NOW - timedelta(hours=2)  # the storm hour is still ahead of this
+    v = agromet.view(b, AM, "rice", "tillering", later, "en")
+    assert v["outdated"] and v["age_minutes"] > 60 * 24
+    assert v["current"]["temp"] is None and v["spray"]["now"] is None
+    fresh = agromet.view(bundle(now=later), AM, "rice", "tillering", later, "en")
+    assert not fresh["outdated"] and fresh["current"]["temp"] == 27.5
+
+    with SessionLocal() as db:
+        Base.metadata.create_all(bind=engine)
+        farm = Farm(farmer_name="x", crop="rice", sowing_date=later.date() - timedelta(days=45),
+                    district="Bhandara", lat=21.17, lon=79.65, area_acres=1)
+        db.add(farm)
+        db.flush()
+        assert watch.issue_notices(db, kb, farm, b, later) == []
+        db.rollback()
+
+
+def test_the_sky_now_is_asked_once_per_place_whatever_the_language(monkeypatch):
+    """The live walk's current weather was cached per (place, language): the
+    same field read in Marathi and then in Hindi spent a second call."""
+    from app.engine import fieldnow
+
+    monkeypatch.setattr(fieldnow, "OPENWEATHER_API_KEY", "")
+    fieldnow._now_cache.clear()
+    calls = []
+
+    class OM:
+        def get(self, url, params=None):
+            calls.append(url)
+
+            class R:
+                status_code = 200
+
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {"current": {"temperature_2m": 29.0, "relative_humidity_2m": 70, "precipitation": 0,
+                                        "wind_speed_10m": 6, "weather_code": 63, "time": "2026-12-14T10:00"},
+                            "hourly": {"time": [], "soil_moisture_0_to_1cm": []}}
+            return R()
+
+        def close(self):
+            pass
+
+    mr = fieldnow.conditions_now(20.5, 78.9, "mr", client=OM())
+    hi = fieldnow.conditions_now(20.5, 78.9, "hi", client=OM())
+    en = fieldnow.conditions_now(20.5, 78.9, "en", client=OM())
+    assert len(calls) == 1
+    assert (mr["weather"]["text"], hi["weather"]["text"], en["weather"]["text"]) == ("पाऊस", "बारिश", "rain")
+    fieldnow._now_cache.clear()

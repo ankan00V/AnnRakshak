@@ -39,7 +39,8 @@ from app.engine import advisory as advisory_engine
 from app.engine import assign, doubt, gate, prior, risk, vision
 from app.engine import phenology
 from app.engine.agroweather import now_ist
-from app.engine.weather import WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor
+from app.engine.weather import (WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor,
+                                too_old)
 from app.kb import KB, tr, trl
 from app.models import (
     FIELD_NOTE_LEN,
@@ -1723,6 +1724,11 @@ def risk_scores(db: Session, kb: KB, farm: Farm, today: date, window,
                                      Problem.season_no == farm.season_no, Problem.target.is_not(None))
     ).all())
 
+    # Weather saved weeks ago is not today's weather. A window too old, or one
+    # that stops before today, scores no weather rule: the traps below still
+    # count, because a farmer counted those moths this week.
+    if window is not None and too_old(window, today):
+        window = None
     scores: list[risk.Score] = []
     for target, rule in kb.rules.items():
         if kb.targets[target]["crop"] != farm.crop:

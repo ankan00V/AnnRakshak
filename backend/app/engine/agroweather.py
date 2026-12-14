@@ -33,6 +33,8 @@ from app.config import (
     OPEN_METEO_URL,
     OPENWEATHER_API_KEY,
     WEATHER_CACHE_DIR,
+    WEATHER_FORECAST_DAYS,
+    WEATHER_PAST_DAYS,
     WEATHER_TIMEOUT_S,
 )
 
@@ -71,6 +73,27 @@ class AgroWeatherUnavailable(RuntimeError):
 
 def now_ist() -> datetime:
     return datetime.now(IST).replace(tzinfo=None, second=0, microsecond=0)
+
+
+NOW_MAX_AGE_MIN = 180
+"""How old a bundle may be and still say what the weather is *now*, or be
+the reason for a notification. Past it the screen says when the copy was
+saved and leaves "now" blank, and no warning goes out from it: a stale bundle
+served after an outage would otherwise announce a thunderstorm "tomorrow
+15:00" from a three-day-old forecast, and say "Updated 14:05" over it."""
+
+
+def age_minutes(b: dict, now: datetime) -> int:
+    """Minutes since this bundle was fetched (`now` IST, naive)."""
+    try:
+        fetched = datetime.fromisoformat(b["fetched_at"])
+    except (KeyError, TypeError, ValueError):
+        return 10 ** 6
+    return max(0, int((now - fetched).total_seconds() // 60))
+
+
+def outdated(b: dict, now: datetime) -> bool:
+    return age_minutes(b, now) > NOW_MAX_AGE_MIN
 
 
 def _key(lat: float, lon: float) -> tuple[float, float]:
@@ -123,7 +146,7 @@ def _cached(k) -> dict | None:
 def _om_params(lats: list[float], lons: list[float]) -> dict:
     return {
         "latitude": ",".join(f"{x:.2f}" for x in lats), "longitude": ",".join(f"{x:.2f}" for x in lons),
-        "timezone": "Asia/Kolkata", "past_days": 7, "forecast_days": 7,
+        "timezone": "Asia/Kolkata", "past_days": WEATHER_PAST_DAYS, "forecast_days": WEATHER_FORECAST_DAYS,
         "hourly": ",".join(HOURLY), "daily": ",".join(DAILY), "current": ",".join(CURRENT),
     }
 
@@ -369,6 +392,10 @@ def with_observed_rain(b: dict, lat: float, lon: float) -> dict:
     out["days"] = [d | {"rain": trusted[d["on"]], "rain_src": "satellite"}
                    if d["on"] in trusted and d["on"] < today else d for d in b["days"]]
     out["sat_rain"] = last
+    if any(d.get("rain_src") == "satellite" for d in out["days"]) or last:
+        # Named on the screen: a judge and a farmer can both see that ISRO's
+        # observations, not only a model, went into the rain figures.
+        out["source"] = dict(b.get("source") or {}) | {"rain": "ISRO INSAT-3DS (MOSDAC)"}
     return out
 
 

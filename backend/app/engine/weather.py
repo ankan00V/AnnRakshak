@@ -1,12 +1,24 @@
 """Daily weather window for a location: the trailing week plus the forecast.
 
 Source chain, first that answers wins, and the answer always says which:
-  1. Open-Meteo forecast (past 7 days + next 7)         source="live"
+  1. the farm's agro-weather bundle (app.engine.agroweather): Open-Meteo's
+     past 7 days + next 7, the same request and the same model run the
+     weather screen shows                                source="live"
   2. Open-Meteo archive (last 14 days, no forecast)      source="archive"
-  3. last cached window for this location, any age      source="cache"
+  3. the last saved window or bundle for this location  source="cache"
 An outage raises WeatherUnavailable rather than returning an empty window: an
 empty window scores as "not favourable" everywhere, which would silently turn
 a failed API call into a calm day.
+
+The window was its own daily Open-Meteo request, cached for twelve hours,
+next to the bundle's hourly one cached for thirty minutes: two calls per farm
+against a rate-limited quota, and a weather screen whose humidity and whose
+"watch for" list could come from different model runs. Now it is read off
+the bundle; the archive is only asked when the bundle cannot be had fresh.
+
+A saved window is a record, not a forecast. One older than ALERT_MAX_AGE_H,
+or one that stops before today, scores nothing (too_old): a fungal warning
+issued today from weather saved weeks ago would be dated today and wrong.
 """
 
 from __future__ import annotations
@@ -14,20 +26,23 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from app.config import (
-    OPEN_METEO_URL,
     WEATHER_CACHE_DIR,
     WEATHER_CACHE_MAX_AGE_H,
-    WEATHER_FORECAST_DAYS,
-    WEATHER_PAST_DAYS,
     WEATHER_TIMEOUT_S,
 )
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+ALERT_MAX_AGE_H = 36
+"""How old a window may be and still be scored for warnings."""
 DAILY = "temperature_2m_max,temperature_2m_min,relative_humidity_2m_max,precipitation_sum"
+
+
+IST = ZoneInfo("Asia/Kolkata")
 
 
 class WeatherUnavailable(RuntimeError):
@@ -102,63 +117,92 @@ def _write_cache(lat: float, lon: float, w: Window) -> None:
     _cache_path(lat, lon).write_text(json.dumps(w.to_json()))
 
 
+def window_from_bundle(b: dict) -> Window:
+    """The daily window, read off an agro-weather bundle.
+
+    The bundle's days carry temperature and rain (rain already replaced by
+    the satellite's where it observed enough of the day); the day's highest
+    humidity is the highest of its hours. A day with no humidity hours keeps
+    rh_max None, which breaks a run rather than joining one across it."""
+    rh: dict[str, float] = {}
+    for h in b.get("hours") or []:
+        if h.get("rh") is not None and h.get("t"):
+            day = h["t"][:10]
+            rh[day] = max(rh.get(day, h["rh"]), h["rh"])
+    days = [Day(date.fromisoformat(d["on"]), rh.get(d["on"]), d.get("tmin"), d.get("tmax"), d.get("rain"))
+            for d in b.get("days") or [] if d.get("on")]
+    fetched = datetime.fromisoformat(b["fetched_at"])
+    if fetched.tzinfo is None:  # the bundle keeps IST, naive
+        fetched = fetched.replace(tzinfo=IST)
+    return Window(days, "cache" if b.get("stale") else "live", fetched.astimezone(UTC))
+
+
+def too_old(window: Window | None, today: date, now: datetime | None = None) -> bool:
+    """Whether a window is too old to warn anybody from."""
+    if window is None or not window.days:
+        return True
+    now = now or datetime.now(UTC)
+    fetched = window.fetched_at
+    if fetched is not None:
+        if fetched.tzinfo is None:
+            fetched = fetched.replace(tzinfo=UTC)
+        if now - fetched > timedelta(hours=ALERT_MAX_AGE_H):
+            return True
+    return max(d.on for d in window.days) < today
+
+
 def fetch_window(lat: float, lon: float, *, client: httpx.Client | None = None) -> Window:
+    from app.engine import agroweather  # noqa: PLC0415  agroweather's satellite rain reaches the database
+
     lat, lon = round(lat, 2), round(lon, 2)
     cached = _read_cache(lat, lon)
     now = datetime.now(UTC)
-    if cached and now - cached.fetched_at < timedelta(hours=WEATHER_CACHE_MAX_AGE_H):
-        return cached
+    saved = None
+    try:
+        b = agroweather.bundle(lat, lon, client=client)
+        w = window_from_bundle(b)
+        if any(d.rh_max is not None for d in w.days):
+            if not b.get("stale"):
+                _write_cache(lat, lon, w)
+                return w
+            saved = w
+    except (agroweather.AgroWeatherUnavailable, KeyError, ValueError, TypeError):
+        pass
 
     own = client is None
     client = client or httpx.Client(timeout=WEATHER_TIMEOUT_S)
     try:
-        attempts = [
-            (
-                "live",
-                OPEN_METEO_URL,
-                {"past_days": WEATHER_PAST_DAYS, "forecast_days": WEATHER_FORECAST_DAYS},
-            ),
-            (
-                "archive",
+        try:
+            r = client.get(
                 ARCHIVE_URL,
-                {
+                params={
+                    "latitude": lat,
+                    "longitude": lon,
+                    "daily": DAILY,
+                    "timezone": "Asia/Kolkata",
                     "start_date": (date.today() - timedelta(days=13)).isoformat(),
                     "end_date": date.today().isoformat(),
                 },
-            ),
-        ]
-        for source, url, extra in attempts:
-            try:
-                r = client.get(
-                    url,
-                    params={
-                        "latitude": lat,
-                        "longitude": lon,
-                        "daily": DAILY,
-                        "timezone": "Asia/Kolkata",
-                        **extra,
-                    },
-                )
-                payload = r.json()
-                if r.status_code != 200 or payload.get("error"):
-                    continue
+            )
+            payload = r.json()
+            if r.status_code == 200 and not payload.get("error"):
                 # A day the model has no humidity for stays in the window, as a
                 # gap: dropped, its neighbours became list neighbours and a run
                 # of favourable days was joined straight across the hole.
                 days = _parse(payload)
-                if not any(d.rh_max is not None for d in days):
-                    continue
-                w = Window(days, source, now)
-                _write_cache(lat, lon, w)
-                return w
-            except (httpx.HTTPError, ValueError, KeyError):
-                continue
+                if any(d.rh_max is not None for d in days):
+                    w = Window(days, "archive", now)
+                    _write_cache(lat, lon, w)
+                    return w
+        except (httpx.HTTPError, ValueError, KeyError):
+            pass
     finally:
         if own:
             client.close()
 
-    if cached:
-        return Window(cached.days, "cache", cached.fetched_at)
+    newest = max((x for x in (saved, cached) if x is not None), key=lambda x: x.fetched_at, default=None)
+    if newest:
+        return Window(newest.days, "cache", newest.fetched_at)
     raise WeatherUnavailable(f"no weather for {lat},{lon}: live, archive and cache all failed")
 
 

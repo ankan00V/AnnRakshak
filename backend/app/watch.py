@@ -47,6 +47,11 @@ def issue_notices(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: dat
     what is about the people and the produce on it — lightning, a cloudburst,
     a heat that fells a man at noon — never about a crop that is not there."""
     stage, _ = kb.stage_of(farm, now.date())
+    # No warning from a forecast saved hours ago: after an outage the bundle
+    # is the last one that answered, and "thunderstorm tomorrow 15:00" from a
+    # three-day-old run is a warning about a day that has already happened.
+    if bundle and agroweather.outdated(bundle, now):
+        bundle = None
     advs = agromet.evaluate(bundle, kb.agromet, farm.crop, stage, now,
                             sprays=notify.recent_sprays(db, farm, now),
                             needs_spray=notify.needs_spray(db, farm),

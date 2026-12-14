@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+from app.engine import agroweather
 from app.kb import tr, trl
 
 NO_CROP_RULES = frozenset({"thunderstorm", "heavy_rain", "heat_people"})
@@ -417,13 +418,18 @@ def render(adv: dict, am: dict, lang: str, crop: str, now: datetime) -> dict:
 def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
          sprays: list[dict] | None = None, needs_spray: bool = True, irrigation: str | None = None) -> dict:
     cur = b["current"]
+    # A copy saved hours or days ago says nothing about now: the "now" panel
+    # and "spray now?" are left blank and the screen says when it was saved.
+    old = agroweather.outdated(b, now)
+    if old:
+        cur = {k: None for k in cur} | {"station": cur.get("station")}
     hours = upcoming(b, now, 48)
     day_ago = [h for h in b["hours"] if _t(h["t"]) == _hour_floor(now) - timedelta(hours=24)]
     pressure_trend = None
     if cur.get("pressure") is not None and day_ago and day_ago[0].get("pressure") is not None:
         pressure_trend = round(cur["pressure"] - day_ago[0]["pressure"], 1)
-    next3h = upcoming(b, now, 3)
-    now_row = hours[0] if hours else {}
+    next3h = [] if old else upcoming(b, now, 3)
+    now_row = hours[0] if hours and not old else {}
     sp = am["spray"]
     scored = spray_hours(b, now, sp, horizon=48)
     windows = spray_windows(scored, sp["min_window_hours"])
@@ -435,6 +441,7 @@ def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
                                     irrigation=irrigation)]
     return {
         "fetched_at": b["fetched_at"], "stale": b.get("stale", False), "source": b["source"],
+        "age_minutes": agroweather.age_minutes(b, now), "outdated": old,
         "current": {
             "time": cur.get("time"), "temp": _r(cur.get("temp"), 1), "feels": _r(cur.get("feels"), 1),
             "rh": _r(cur.get("rh")), "dew": _r(now_row.get("dew"), 1), "precip": _r(cur.get("precip"), 1),
@@ -468,7 +475,8 @@ def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
                          for d, k in (("0–1 cm", "sm0"), ("1–3 cm", "sm1"), ("3–9 cm", "sm3"), ("9–27 cm", "sm9"))],
         },
         "water": water_balance(b, now.date(), kc, am["thresholds"], crop, stop, irrigation),
-        "spray": {"now": scored[0] if scored else None, "windows": windows[:4],
-                  "reasons_text": reason_text(scored[0]["reasons"], am["words"], lang) if scored and scored[0]["reasons"] else None},
+        "spray": {"now": scored[0] if scored and not old else None, "windows": windows[:4],
+                  "reasons_text": reason_text(scored[0]["reasons"], am["words"], lang)
+                  if scored and scored[0]["reasons"] and not old else None},
         "advisories": advisories,
     }
