@@ -200,9 +200,12 @@ def route(text: str, db: Session) -> tuple[str, dict]:
             return best, args
 
     # Nothing obvious: let the model name one of the intents, and check its reply
-    # against the closed list before trusting it.
+    # against the closed list before trusting it. It needs the intent, not who:
+    # every farmer's and officer's name and every village goes as a marker
+    # ("find Sunitaa Patil in Wadgaon", misspelt, reached the model as typed).
     if llm.enabled():
-        picked = llm.route(text, [(k, v["label"]) for k, v in INTENTS.items()])
+        asked = assistant.people(db).mask_near(text)
+        picked = llm.route(asked, [(k, v["label"]) for k, v in INTENTS.items()])
         if picked in INTENTS:
             return picked, args
     return ("district" if args.get("district") else "unknown"), args

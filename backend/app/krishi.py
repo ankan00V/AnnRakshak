@@ -482,7 +482,18 @@ def answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: 
            prev_text: str | None = None, prev_topic: str | None = None) -> dict:
     """Answer in the language and letters the farmer used: a Tamil question gets
     Tamil, English gets English, and "aj ka weather kya h" gets Hindi in English
-    letters. `speak` keeps the proper-script text for the voice."""
+    letters. `speak` keeps the proper-script text for the voice.
+
+    Nothing the model is sent while answering carries the farmer's name,
+    phone, email or village, whoever typed it (assistant.own)."""
+    with llm.withholding(assistant.own(db, user, farms).mask):
+        return _answer_in_their_words(db, kb, text=text, topic=topic, screen=screen, lang=lang, farm=farm,
+                                      user=user, farms=farms, prev_text=prev_text, prev_topic=prev_topic)
+
+
+def _answer_in_their_words(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: str | None,
+                           lang: str, farm: Farm | None, user, farms: list[Farm] | None,
+                           prev_text: str | None, prev_topic: str | None) -> dict:
     said, roman = register(text, lang)
     before = None
     if prev_text or prev_topic:  # the chat so far, for a follow-up ("no, it's not that")

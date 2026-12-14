@@ -454,3 +454,50 @@ def test_darpan_sends_the_model_no_farmers_name_or_village(world, scripted, monk
     assert "Asha" not in to_model and "Wadgaon" not in to_model
     assert looked_up == ["Asha"]
     assert out["lines"] == ["Asha grows maize at Wadgaon, Pune."]
+
+
+def test_darpan_routes_by_the_intent_alone_with_no_name_or_village_even_misspelt(world, monkeypatch):
+    """When no keyword matched, Darpan sent the officer's question to the
+    model as typed, a farmer's name and village in it included."""
+    with SessionLocal() as db:
+        farm = db.query(Farm).filter_by(farmer_name="Asha").one()
+        farm.village = "Wadgaon"
+        db.commit()
+    seen: list[str] = []
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "route", lambda q, topics, before=None: seen.append(q) or None)
+    with SessionLocal() as db:
+        darpan.route("zxq Asha from Wadgoan, kuch batao", db)
+    assert seen and "Asha" not in seen[0] and "Wadgoan" not in seen[0] and "Wadgaon" not in seen[0], seen
+    assert "<<" in seen[0]
+
+
+def test_nothing_krishi_sends_the_model_carries_the_farmers_details_their_question_included(world, monkeypatch):
+    """The field sheet and the assistant were masked; the question itself
+    went to route, restyle and the pest picker as typed."""
+    with SessionLocal() as db:
+        farm = db.query(Farm).filter_by(farmer_name="Asha").one()
+        farm.village = "Wadgaon"
+        db.commit()
+    sent: list[list[dict]] = []
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "GROQ_API_KEYS", ["k1"])
+    monkeypatch.setattr(llm, "_benched", {})
+
+    class Busy:
+        status_code = 503  # every key busy: each caller falls back, after sending
+
+    def post(url, *, headers, json, timeout):
+        sent.append(json["messages"])
+        return Busy()
+
+    monkeypatch.setattr(llm.httpx, "post", post)
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        krishi.answer(db, kb, text="main Asha, Wadgaon se, phone 9800000001, mera khet ajeeb lag raha hai yaar",
+                      topic=None, screen="home", lang="hi", farm=farms[0], user=user, farms=farms)
+    to_model = json.dumps(sent, ensure_ascii=False)
+    assert sent
+    assert "Asha" not in to_model and "Wadgaon" not in to_model and "9800000001" not in to_model
+    # Outside an answer nothing is withheld: the translation jobs send their text as it is.
+    assert llm._withheld_from([{"role": "user", "content": "Asha"}])[0]["content"] == "Asha"

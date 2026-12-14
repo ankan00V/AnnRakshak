@@ -25,6 +25,9 @@ to invent a pesticide dose, so every job it has here is fenced in code:
   suggest(product, ...)     what an unrecognised product is, explanation only;
                             labelcheck.safe_suggestion vets it.
 
+While Krishi answers a farmer, every message goes out with their name, phone,
+email and villages swapped for markers (`withholding`), the question included.
+
 The keys are optional. Without them, and on any timeout, error or odd reply,
 these return None and every caller falls back to its own fixed answer — which
 is why nothing here raises.
@@ -39,6 +42,9 @@ import logging
 import re
 import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx
 
@@ -124,6 +130,31 @@ def _bench(slot: str, started: float, timeout: float | None) -> None:
     log.warning("a Groq key sits out %ss", BENCH_S if slow else BLIP_S)
 
 
+_withheld: ContextVar[Callable[[str], str] | None] = ContextVar("withheld", default=None)
+
+
+@contextmanager
+def withholding(mask: Callable[[str], str]) -> Iterator[None]:
+    """While open, every message sent to the model goes through `mask` first
+    (assistant.Private.mask: the farmer's name, phone, email and villages to
+    markers). Krishi's assistant and its field sheet were masked, but the
+    farmer's own question went out as typed to route, restyle and the pest
+    picker — a name or village typed in it included. This covers every call
+    made while answering, the ones added later too."""
+    token = _withheld.set(mask)
+    try:
+        yield
+    finally:
+        _withheld.reset(token)
+
+
+def _withheld_from(messages: list[dict]) -> list[dict]:
+    mask = _withheld.get()
+    if mask is None:
+        return messages
+    return [{**m, "content": mask(m["content"])} if isinstance(m.get("content"), str) else m for m in messages]
+
+
 def _chat(messages: list[dict], *, max_tokens: int, temperature: float, timeout: float | None = None) -> str | None:
     """Groq keys take turns, so each key's free-tier limit shares the load: each
     call starts one key further on and walks the rest if one is limited. All
@@ -132,6 +163,7 @@ def _chat(messages: list[dict], *, max_tokens: int, temperature: float, timeout:
     none of them."""
     if not GROQ_API_KEYS:
         return None
+    messages = _withheld_from(messages)
     start = next(_turn) % len(GROQ_API_KEYS)
     for k in GROQ_API_KEYS[start:] + GROQ_API_KEYS[:start]:
         slot = hashlib.sha1(k.encode()).hexdigest()[:8]  # never hold a raw key
@@ -155,6 +187,7 @@ def chat_tools(messages: list[dict], tools: list[dict], *, max_tokens: int = 140
     key failed, and the caller falls back to its fixed answers."""
     if not GROQ_API_KEYS:
         return None
+    messages = _withheld_from(messages)
     start = next(_turn) % len(GROQ_API_KEYS)
     malformed = 0
     for k in GROQ_API_KEYS[start:] + GROQ_API_KEYS[:start]:

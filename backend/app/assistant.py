@@ -32,6 +32,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Callable
 
 from app import clock, grounding, llm
@@ -74,6 +75,9 @@ def grounded(kb: KB, answer: str, evidence: str, question: str = "") -> bool:
     return why is None
 
 
+NEAR_NAME = 0.8
+"""How alike a typed word and a name's word must be to be the name."""
+
 PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
@@ -99,6 +103,24 @@ class Private:
         # Any phone or email left over (one a lookup printed): nobody's to send.
         return EMAIL.sub("<<email hidden>>", PHONE.sub("<<phone hidden>>", text))
 
+    def mask_near(self, text: str) -> str:
+        """`mask`, and a word spelt nearly as a held name's or village's word
+        ("Sunitaa" for Sunita) as its marker too: an officer's typed
+        question is not spelt as the records are."""
+        text = self.mask(text)
+        held = [(w, marker) for marker, value in self.values.items() for w in value.lower().split() if len(w) >= 5]
+
+        def near(m: re.Match) -> str:
+            word = m.group(0).lower()
+            if len(word) < 5:
+                return m.group(0)
+            for w, marker in held:
+                if abs(len(w) - len(word)) <= 2 and SequenceMatcher(None, word, w).ratio() >= NEAR_NAME:
+                    return marker
+            return m.group(0)
+
+        return re.sub(r"(?<![<\w])\w+(?![\w>])", near, text)
+
     def fill(self, text: str) -> str:
         for marker, value in self.values.items():
             text = text.replace(marker, value)
@@ -106,6 +128,24 @@ class Private:
 
 
 NO_PRIVATE = Private({})
+
+
+def own(db, user, farms) -> Private:
+    """The signed-in farmer's own name, sign-in email, phone and villages, as
+    markers, for everything Krishi sends the model while answering them
+    (llm.withholding) — their question included, which may name them."""
+    if user is None:
+        return NO_PRIVATE
+    from app.models import FarmerProfile  # noqa: PLC0415
+    values = {"<<name>>": user.name or "", "<<email>>": user.email or "", "<<phone>>": user.phone or ""}
+    prof = db.get(FarmerProfile, user.id) if db is not None else None
+    villages = [prof.village if prof else None, *(f.village for f in farms or [])]
+    for i, v in enumerate(dict.fromkeys(v for v in villages if v), 1):
+        values[f"<<village {i}>>"] = v
+    names = {f.farmer_name for f in farms or [] if f.farmer_name and f.farmer_name != user.name}
+    for i, n in enumerate(sorted(names), 1):
+        values[f"<<field owner {i}>>"] = n
+    return Private({k: v for k, v in values.items() if v})
 
 
 def people(db) -> Private:
