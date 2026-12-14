@@ -780,6 +780,62 @@ def test_one_stream_hears_every_field_and_a_reconnect_gets_what_it_missed():
     assert notify.broker.missed([71, 72], missed[-1]["seq"]) == []
 
 
+def test_the_stream_carries_a_farmers_other_fields_only_for_that_farmer(monkeypatch):
+    """Widened to every field of the owner for whoever opened it, an officer
+    holding a case on one field heard live warnings for the farmer's fields in
+    districts the officer may not open. The stream also names the fields it
+    covers as it opens, so the app can tell its service worker at once."""
+    import json as _json
+
+    from fastapi import Response
+
+    from app import auth, config
+    from app.models import Case, ExpertProfile, User
+    from app.routers import weather as weather_router
+
+    monkeypatch.setattr(config, "AUTH_ENFORCE", True)
+    monkeypatch.setattr(weather_router, "SSE_MAX_SECONDS", 0)  # open, say what it covers, close
+    Base.metadata.drop_all(bind=engine)
+    with TestClient(app) as c:
+        with SessionLocal() as db:
+            farmer = User(role="farmer", name="Sunita", phone="+919876500001")
+            officer = User(role="expert", name="Dr. Kale", email="kale@kvk.test")
+            db.add_all([farmer, officer])
+            db.flush()
+            db.add(ExpertProfile(user_id=officer.id, designation="kvk_scientist", organisation="KVK",
+                                 employee_id="E1", qualification="msc_agri", experience_years=5,
+                                 districts=["Bhandara"], crops=["rice"], specialities=["plant_pathology"],
+                                 languages=["en"], verified=True))
+            here, there = (Farm(user_id=farmer.id, farmer_name="Sunita", crop="rice", district=d,
+                                sowing_date=NOW.date() - timedelta(days=40), lat=21.17, lon=79.65)
+                           for d in ("Bhandara", "Gondia"))
+            db.add_all([here, there])
+            db.flush()
+            problem = Problem(farm_id=here.id, status="open")
+            db.add(problem)
+            db.flush()
+            db.add(Case(problem_id=problem.id, reason="UNSURE", assigned_to=officer.id))
+            db.commit()
+            ids = {"farmer": farmer.id, "officer": officer.id, "here": here.id, "there": there.id}
+
+        def fields(who: str, farm: int) -> list[int]:
+            c.cookies.clear()
+            with SessionLocal() as db:
+                r = Response()
+                auth.start_session(db, db.get(User, ids[who]), r, "test")
+                db.commit()
+            name, value = r.headers["set-cookie"].split(";")[0].split("=", 1)
+            c.cookies.set(name, value)
+            res = c.get(f"/api/farms/{farm}/events")
+            assert res.status_code == 200, res.text
+            data = res.text.split("event: fields\ndata: ", 1)[1].split("\n", 1)[0]
+            return sorted(_json.loads(data)["farms"])
+
+        assert fields("farmer", ids["here"]) == sorted([ids["here"], ids["there"]])
+        assert fields("officer", ids["here"]) == [ids["here"]]
+        assert c.get(f"/api/farms/{ids['there']}/events").status_code == 403
+
+
 # --- one weather pipeline per farm, and nothing warned from old weather --------
 
 def test_the_risk_window_is_read_off_the_same_bundle_the_screen_shows(monkeypatch):

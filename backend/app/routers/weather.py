@@ -168,6 +168,20 @@ def mark_read(farm_id: int, body: ReadIn, db: Session = Depends(get_db)):
     return {"marked": len(rows)}
 
 
+def streamed_fields(db: Session, farm: Farm, user: User | None) -> list[int]:
+    """The fields one event stream carries.
+
+    Every field of the farmer, but only for the farmer. The router lets in
+    anyone who may open this one field — an officer holding a case on it, a
+    demo visitor on another visitor's demo field — and widening the stream
+    to the owner's other fields handed them live warnings for fields they
+    may not open, in districts that are not theirs. With sign-in off every
+    field is open anyway."""
+    if not config.AUTH_ENFORCE or (user is not None and farm.user_id == user.id):
+        return notify.owner_farm_ids(db, farm)
+    return [farm.id]
+
+
 @router.get("/farms/{farm_id}/events")
 async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
     """Every field of this farmer, on one stream, from where the tab left off.
@@ -177,9 +191,12 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
     (no stream) nor a phone notification (the service worker stays quiet
     while the app is open). Each event says which field it is about. And
     each carries an id, so a tab whose connection dropped is sent what it
-    missed when EventSource reconnects with Last-Event-ID."""
+    missed when EventSource reconnects with Last-Event-ID.
+
+    The stream opens by naming the fields it covers, so the app can tell its
+    service worker at once which phone notifications are already toasts."""
     farm = _farm(db, farm_id)
-    farms = notify.owner_farm_ids(db, farm)
+    farms = streamed_fields(db, farm, auth.current_user(request, db) if config.AUTH_ENFORCE else None)
     try:
         after = int(request.headers.get("last-event-id") or 0)
     except ValueError:
@@ -199,6 +216,8 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
         pending_get: asyncio.Future | None = None
         try:
             yield "retry: 5000\n\n"
+            # No id: this is not an event a reconnect should resume after.
+            yield f"event: fields\ndata: {json.dumps({'farms': farms})}\n\n"
             seen = after
             if after:
                 for ev in notify.broker.missed(farms, after):

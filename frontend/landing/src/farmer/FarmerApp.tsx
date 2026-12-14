@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/client'
 import type { Farm, Lang, LiveEvent } from '../api/types'
 import { useWide } from '../lib/hooks'
 import { registerWorker } from '../lib/push'
+import { streamTeller } from '../lib/streaming'
 import { EVENT as OUTBOX_EVENT, startOutbox, type OutboxChange } from '../lib/outbox'
 import { FarmerProvider, useFarmer } from './FarmerContext'
 import { TourProvider, useTour } from './tour/Tour'
@@ -163,37 +164,40 @@ function Shell() {
   // One stream carries every field of this farmer, each event naming its
   // field; EventSource resends the last id it saw when it reconnects, and the
   // server replays what was missed. The service worker is told which fields
-  // this window is hearing, so it stays quiet only for those (sw.js 'push').
+  // this window is hearing, so it stays quiet only for those (sw.js 'push';
+  // lib/streaming says when).
   useEffect(() => {
     if (farmId == null) return
     api.notices(farmId, langRef.current).then((n) => setUnread(n.unread)).catch(() => undefined)
     const es = new EventSource(`/api/farms/${farmId}/events`)
-    const heard = new Set<number>([farmId])
-    const tellWorker = (farms: number[]) =>
-      navigator.serviceWorker?.controller?.postMessage({ type: 'streaming', farms })
+    const worker = streamTeller(navigator.serviceWorker, farmId)
     const on = (ev: MessageEvent) => {
       try {
         const e = JSON.parse(ev.data) as LiveEvent
         setToast(e)
         if (e.type === 'notice' && (e.farm ?? farmId) === farmId) setUnread((n) => n + 1)
-        if (e.farm != null && !heard.has(e.farm)) {
-          heard.add(e.farm)
-          tellWorker([...heard])
-        }
+        if (e.farm != null) worker.heard(e.farm)
       } catch {
         /* ignore a malformed event */
       }
     }
-    es.onopen = () => tellWorker([...heard])
+    es.onopen = worker.up
     // While the stream is down the phone's own notifications must still come.
-    es.onerror = () => tellWorker([])
+    es.onerror = worker.down
+    es.addEventListener('fields', (ev: MessageEvent) => {
+      try {
+        worker.covers((JSON.parse(ev.data) as { farms: number[] }).farms)
+      } catch {
+        /* ignore a malformed frame */
+      }
+    })
     es.addEventListener('notice', on)
     es.addEventListener('alert', on)
     es.addEventListener('verdict', on)   // an expert answered a case this farm sent
     es.addEventListener('followup', on)  // the day-4 check on a treatment is due
     return () => {
       es.close()
-      tellWorker([])
+      worker.close()
     }
   }, [farmId, setUnread, setToast])
 
