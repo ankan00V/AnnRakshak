@@ -18,13 +18,20 @@ This reads them. Four kinds of question:
     a photo to tell them apart. It never names one: many look alike, and
     Krishi has always said it cannot diagnose from words (topic
     `diagnose_problem`). This lists; the photo decides.
-  * A product for a problem ("can I use mancozeb on blast"): the spray check's
-    own verdict, from the CIB&RC register (engine.labelcheck).
+  * A product for a problem ("can I use mancozeb on blast", "is monocrotophos
+    ok for whitefly"): the spray check's own verdict, from the CIB&RC register
+    (engine.labelcheck), for any product named — one with no record included.
   * How to make a home or natural-farming preparation ("how to make neemastra"):
     its recipe, strength and source.
 
+A pest of another crop than the one asked about is never answered with that
+crop's chemicals and this field's amounts: Krishi says whose pest it is and
+asks for a photo. A name shared by crops, with no crop known, asks which.
+
 Every sentence is the knowledge base's own words in the farmer's language,
-placed in a template. The language model, when there is one, only ever picks
+placed in a template; in the seven machine-translated languages a line about a
+pesticide, a dose or what not to spray is a reviewed translation or English
+(_safety). The language model, when there is one, only ever picks
 an id from a closed list — which pest a messy question names, which of a few
 candidates a description fits best — and its pick is checked against that
 list. It writes nothing the farmer reads.
