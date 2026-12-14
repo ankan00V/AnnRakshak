@@ -233,11 +233,16 @@ def note_canopy_collapse(db: Session, kb: KB, farm: Farm) -> date | None:
     except satellite.SatelliteUnavailable:
         return None
     sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, farm.state)
-    seen = phenology._senesced([{"on": r["on"], "mean": r.get("mean")} for r in series], sown)
-    if seen:
+    # Stored for good, so never a date before the crop could have been ready:
+    # an early dip (emergence, a flooded paddy) would otherwise be kept as the
+    # harvest and the real collapse never looked for again.
+    earliest = phenology.earliest_harvest(kb.crops[farm.crop], sown)
+    seen = phenology._senesced([{"on": r["on"], "mean": r.get("mean")} for r in series], sown, earliest)
+    if seen and seen >= earliest:
         farm.harvest_seen_on = seen
         db.commit()
-    return seen
+        return seen
+    return None
 
 
 def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) -> bool:
