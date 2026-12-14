@@ -779,12 +779,16 @@ NEIGHBOUR = "+919812345678"
 
 def test_an_outbreak_confirmed_next_door_reaches_the_neighbour_at_once_by_every_channel(db, phone, monkeypatch):
     """A verdict on one field used to leave the farms around it a row in a
-    table until the watcher came by: no event in the open app, no SMS ever."""
+    table until the watcher came by: no event in the open app, no SMS ever.
+    And it is sent off the expert's request: pushing, texting and emailing
+    every farm in a dense village held the expert's "confirm" for minutes."""
     from app import services
     from app.models import Alert, Case, PushSubscription
 
     kb = get_kb()
     monkeypatch.setattr(notify.agroweather, "now_ist", lambda: DAY)
+    handed: list[list[int]] = []
+    monkeypatch.setattr(notify, "_spawn", handed.append)
     events, pushes = [], []
     monkeypatch.setattr(notify.broker, "publish", lambda fid, ev: events.append((fid, ev)) or 1)
     monkeypatch.setattr(notify, "webpush", lambda sub, data, **kw: pushes.append(kw["headers"]))
@@ -802,6 +806,13 @@ def test_an_outbreak_confirmed_next_door_reaches_the_neighbour_at_once_by_every_
     services.resolve_case(db, kb, case, verdict="confirmed", final_label="rice_blast", expert_name="Dr. Kale",
                           notes=None, referred_to_lab=False)
     alert = db.query(Alert).filter(Alert.farm_id == near.id, Alert.trigger == "spread").one()
+    assert handed == [[alert.id]], "handed to a thread of its own"
+    assert not pushes and not phone.to(NEIGHBOUR) and (near.id, "alert") not in {
+        (fid, ev["type"]) for fid, ev in events}, "nothing sent on the expert's request"
+
+    notify.deliver_in_background(handed[0])
+    db.expire_all()
+    alert = db.get(Alert, alert.id)
     assert (near.id, "alert") in {(fid, ev["type"]) for fid, ev in events}
     assert {"Urgency": "high"} in pushes and alert.notified_at is not None
     (text,) = [m for m in phone.to(NEIGHBOUR) if m["kind"] == "warning"]

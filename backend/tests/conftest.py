@@ -78,3 +78,12 @@ def _desk_news_in_line(monkeypatch):
     from app import desk
 
     monkeypatch.setattr(desk, "_spawn", desk.deliver)
+
+
+@pytest.fixture(autouse=True)
+def _alert_delivery_in_line(monkeypatch):
+    """The same for the outbreak alerts an expert's verdict raises next door
+    (notify.deliver_after_commit): in line, so no thread outlives its test."""
+    from app import notify
+
+    monkeypatch.setattr(notify, "_spawn", notify.deliver_in_background)

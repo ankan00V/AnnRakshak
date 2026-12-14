@@ -1568,11 +1568,12 @@ def resolve_case(
         log.exception("verdict notification failed for farm %s", farm.id)
     # And the farms around it hear now, not at the watcher's next pass: an
     # outbreak an expert just confirmed 3 km away is the most real-time thing
-    # this app has to say.
+    # this app has to say. Now, but not on this request: there may be dozens
+    # of them, and the expert is waiting for "saved".
     if spread:
         try:
             from app import notify
-            notify.deliver_now(db, kb, list(db.scalars(select(Alert.id).where(
+            notify.deliver_after_commit(list(db.scalars(select(Alert.id).where(
                 Alert.source_case_id == case.id, Alert.trigger == "spread")).all()))
         except Exception:  # noqa: BLE001  the verdict stands whatever the push service says
             log.exception("outbreak alerts after case %s", case.id)

@@ -719,9 +719,34 @@ def deliver_now(db: Session, kb: KB, alert_ids: list[int], now: datetime | None 
 
 def deliver_in_background(alert_ids: list[int]) -> dict:
     """deliver_now with its own session, for a request that has already
-    answered (an officer's advisory reaches thousands of farms)."""
-    with SessionLocal() as db:
-        return deliver_now(db, get_kb(), alert_ids)
+    answered (an officer's advisory reaches thousands of farms). Never
+    raises: whatever runs it — a background task, a thread — has nobody to
+    raise to, and the morning sweep picks up whatever did not go."""
+    try:
+        with SessionLocal() as db:
+            return deliver_now(db, get_kb(), alert_ids)
+    except Exception:  # noqa: BLE001
+        log.exception("delivering %d alerts", len(alert_ids))
+        return {}
+
+
+def deliver_after_commit(alert_ids: list[int]) -> None:
+    """Deliver these alerts on a thread of their own, for a request that must
+    not wait on them.
+
+    An expert confirming a case warns every growing farm within the spread
+    radius, and each one is a push with a ten-second timeout per phone, an
+    SMS provider call and an SMTP send that can take twenty seconds to fail.
+    Done on the verdict's own request, a dense village or a dead relay held
+    the expert's "confirm" for minutes, or timed it out after the verdict was
+    already saved. The alerts are committed before this is called, so the
+    thread's own session sees them."""
+    if alert_ids:
+        _spawn(list(alert_ids))
+
+
+def _spawn(alert_ids: list[int]) -> None:
+    threading.Thread(target=deliver_in_background, args=(alert_ids,), name="alert-delivery", daemon=True).start()
 
 
 def alert_held(a: Alert, now: datetime) -> bool:
