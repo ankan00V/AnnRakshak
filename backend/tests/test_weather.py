@@ -894,3 +894,59 @@ def test_the_sky_now_is_asked_once_per_place_whatever_the_language(monkeypatch):
     assert len(calls) == 1
     assert (mr["weather"]["text"], hi["weather"]["text"], en["weather"]["text"]) == ("पाऊस", "बारिश", "rain")
     fieldnow._now_cache.clear()
+
+
+def test_soil_map_clay_is_read_in_per_cent_once(monkeypatch, tmp_path):
+    """SoilGrids gives clay in g/kg with a factor of 10 to per cent; the code
+    divided by ten a second time, so a Nagpur vertisol read 3.9% clay."""
+    import json as _json
+
+    from app.engine import fieldnow
+
+    monkeypatch.setattr(fieldnow, "SOIL_CACHE", tmp_path)
+
+    def layer(name, mean, factor):
+        return {"name": name, "unit_measure": {"d_factor": factor}, "depths": [{"values": {"mean": mean}}]}
+
+    class Soil:
+        def get(self, url, params=None):
+            class R:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {"properties": {"layers": [layer("phh2o", 78, 10), layer("soc", 90, 10),
+                                                      layer("clay", 390, 10), layer("nitrogen", 120, 100)]}}
+            return R()
+
+        def close(self):
+            pass
+
+    assert fieldnow.soilgrids(21.19, 79.67, client=Soil())["clay_pct"] == 39.0
+    # A copy saved before the fix is put right when it is read.
+    old = tmp_path / "21.20_79.70.json"
+    old.write_text(_json.dumps({"ok": True, "value": {"ph": 7.8, "clay_pct": 3.9}}))
+    assert fieldnow.soilgrids(21.20, 79.70)["clay_pct"] == 39.0
+    assert fieldnow.soilgrids(21.20, 79.70)["clay_pct"] == 39.0, "and only once"
+
+
+def test_downloads_left_by_a_killed_cycle_are_swept(monkeypatch, tmp_path):
+    """TemporaryDirectory cleans up only when the cycle ends: a process killed
+    mid-download left 10 MB images behind every time."""
+    import os
+    import time as _time
+
+    from app import mosdac
+
+    monkeypatch.setattr(mosdac, "WORK_DIR", tmp_path)
+    stale = _time.time() - 2 * mosdac.LEFTOVER_AGE_S
+    (tmp_path / "tmpabc").mkdir()
+    (tmp_path / "tmpabc" / "x.h5").write_bytes(b"0" * 10)
+    (tmp_path / "y.part").write_bytes(b"0")
+    for p in (tmp_path / "tmpabc", tmp_path / "y.part"):
+        os.utime(p, (stale, stale))
+    (tmp_path / "tmpnow").mkdir()  # a cycle running right now keeps its folder
+    (tmp_path / "keep.txt").write_text("not ours")
+    os.utime(tmp_path / "keep.txt", (stale, stale))
+    assert mosdac.sweep_leftovers() == 2
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.txt", "tmpnow"]

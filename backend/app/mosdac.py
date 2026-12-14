@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import shutil
 import tempfile
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -258,6 +259,37 @@ _tried: set[tuple[tuple[float, float], datetime]] = set()
 (off the disc, no data): never fetched again for it."""
 
 
+LEFTOVER_AGE_S = 3600
+"""A download left in WORK_DIR this long belongs to no running cycle."""
+
+
+def sweep_leftovers(now_s: float | None = None) -> int:
+    """Delete what killed cycles left behind; returns how many went.
+
+    TemporaryDirectory cleans up only when the cycle ends normally. A
+    process killed mid-download (a laptop shut, a container restarted) leaves
+    its tmp* folder of 10 MB images, and a node that runs for weeks fills its
+    disk with them. Only entries older than LEFTOVER_AGE_S go: a cycle still
+    running keeps its files."""
+    now_s = now_s or time.time()
+    gone = 0
+    if not WORK_DIR.exists():
+        return 0
+    for p in WORK_DIR.iterdir():
+        leftover = (p.is_dir() and p.name.startswith("tmp")) or p.suffix in (".part", ".h5")
+        try:
+            if not leftover or now_s - p.stat().st_mtime < LEFTOVER_AGE_S:
+                continue
+            if p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                p.unlink(missing_ok=True)
+            gone += 1
+        except OSError:
+            continue
+    return gone
+
+
 def ingest(db: Session, now: datetime | None = None, *, client: httpx.Client | None = None) -> dict:
     """One cycle. New images from the last day are read at every farm spot;
     then a spot that is behind — a farm added since those images came — has
@@ -271,6 +303,7 @@ def ingest(db: Session, now: datetime | None = None, *, client: httpx.Client | N
     own = client is None
     client = client or httpx.Client(timeout=TIMEOUT_S, follow_redirects=True)
     WORK_DIR.mkdir(parents=True, exist_ok=True)
+    sweep_leftovers()
     stored = 0
     try:
         entries = [e for e in search((since - timedelta(days=1)).date(), now.date() + timedelta(days=1), client=client)

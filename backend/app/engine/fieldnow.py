@@ -25,6 +25,7 @@ SOILGRIDS_WCS = "https://maps.isric.org/mapserv"  # same maps via OGC WCS; up wh
 NOW_TTL = 600            # s — current weather is cached 10 minutes per location, any language
 SOIL_FAIL_TTL = 3600     # s — after a SoilGrids timeout, don't try again for an hour
 SOIL_CACHE = DATA_DIR / "soil_cache"
+SOIL_CACHE_V = 2         # 2: clay_pct in per cent (version 1 held a tenth of it)
 
 _now_cache: dict[tuple, tuple[float, dict]] = {}
 
@@ -179,7 +180,13 @@ def soilgrids(lat: float, lon: float, *, timeout: float = 6.0, client: httpx.Cli
     if f.exists():
         d = json.loads(f.read_text())
         if d.get("ok"):
-            return d["value"]
+            value = d["value"]
+            if d.get("v") != SOIL_CACHE_V and value and value.get("clay_pct") is not None:
+                # Saved before clay was read right: divided by ten once more
+                # than SoilGrids' own factor (3.9% for a 39% vertisol).
+                value = value | {"clay_pct": round(value["clay_pct"] * 10, 1)}
+                f.write_text(json.dumps({"ok": True, "v": SOIL_CACHE_V, "value": value}))
+            return value
         if time.time() - d.get("failed_at", 0) < SOIL_FAIL_TTL:
             return None
     own = client is None
@@ -198,18 +205,19 @@ def soilgrids(lat: float, lon: float, *, timeout: float = 6.0, client: httpx.Cli
             v = lay["depths"][0]["values"].get("mean")
             return None if v is None else v / lay["unit_measure"]["d_factor"]
 
-        value = {"ph": val("phh2o"), "soc_g_per_kg": val("soc"), "clay_pct": (val("clay") or 0) / 10 or None,
+        value = {"ph": val("phh2o"), "soc_g_per_kg": val("soc"), "clay_pct": val("clay"),
                  "nitrogen_g_per_kg": val("nitrogen"),
                  "source": "ISRIC SoilGrids 2.0 (250 m map estimate, 0-5 cm)"}
         if value["ph"] is None:
             raise ValueError("no pH in response")
         SOIL_CACHE.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"ok": True, "value": value}))
+        f.write_text(json.dumps({"ok": True, "v": SOIL_CACHE_V, "value": value}))
         return value
     except (httpx.HTTPError, KeyError, ValueError, IndexError):
         value = _soilgrids_wcs(lat, lon, client)
         SOIL_CACHE.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"ok": True, "value": value} if value else {"ok": False, "failed_at": time.time()}))
+        f.write_text(json.dumps({"ok": True, "v": SOIL_CACHE_V, "value": value} if value
+                                else {"ok": False, "failed_at": time.time()}))
         return value
     finally:
         if own:
