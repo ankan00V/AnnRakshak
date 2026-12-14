@@ -175,81 +175,106 @@ def caution_for(kb: KB, ingredient: str, target: str) -> dict | None:
     return None
 
 
-def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
-    ingredient, matched = kb.pesticide_match(query)
+SUPPORT = ("CAUTION", "NO_OBJECTION_FOUND", "SEED_ONLY", "NOT_FOR_TARGET", "WRONG_CROP")
+"""How well the register supports a product here, best first. When the
+farmer's words could mean several products ("Trichoderma"), the check answers
+for the best supported one and names it. A use the card warns about comes
+before a plain "no objection", so that a warning is never hidden behind a
+sibling formulation."""
+
+
+def named(kb: KB, query: str) -> tuple[list[str], str | None]:
+    """The registered products the farmer's words could mean, or the home
+    preparation they name. "neem oil" is a preparation made at home; "neem oil
+    1500 ppm" is the registered EC. Whichever names more of what was typed
+    wins, and every screen that checks a product asks this one question."""
+    candidates, matched = kb.pesticide_candidates(query)
     prep, home_matched = kb.homemade_match(query)
-    # "neem oil" is a preparation made at home; "neem oil 1500 ppm" is the
-    # registered EC. Whichever names more of what the farmer typed wins.
     if prep and home_matched > matched:
-        ingredient = None
-    else:
-        prep = None
+        return [], prep
+    return candidates, None
 
-    def verdict(code: str, **fmt) -> dict:
-        # Reviewed translations only: an unchecked machine translation of a
-        # pesticide warning is worse than the English (app.i18n.lookup_reviewed).
-        raw = tr_reviewed(VERDICTS[code], lang)
-        text = raw.format(**fmt) if fmt else raw
-        tone = TONES.get(code, "stop")
-        return {
-            "code": code,
-            "title": tr_reviewed(TITLES[tone], lang),
-            "message": text,
-            "ingredient": ingredient,
-            "product": kb.pesticides[ingredient]["name"] if ingredient
-            else tr(kb.homemade[prep]["name"], lang) if prep else None,
-            "homemade": prep,
-            "is_veto": code not in NOT_VETO,
-            # Three different things, and a farmer should be able to tell them
-            # apart at a glance. "stop" is a product we know is wrong here — a
-            # herbicide on a disease, a fungicide on an insect. "unknown" is a
-            # word we simply do not hold a record for, which is not the same
-            # accusation: typing "water" and being told "DO NOT SPRAY THIS" in
-            # red reads as if water were dangerous. Both still refuse to endorse,
-            # and is_veto stays true for both so nothing downstream treats an
-            # unrecognised input as approved.
-            "tone": tone,
-            # The warning is still the English, in a language a native speaker
-            # has not yet checked it in. Said, so the screen can tell the
-            # farmer why, rather than look like a missed translation.
-            "in_english": lang not in AUTHORED and raw == VERDICTS[code]["en"],
-        }
 
-    if prep is not None:
-        if target is None:
-            return verdict("NO_DIAGNOSIS")
-        listed = any(h["prep"] == prep for h in kb.advisories[target].get("homemade", []))
-        return verdict("HOMEMADE_LISTED" if listed else "HOMEMADE_NOT_LISTED")
-    if ingredient is None:
-        return verdict("NOT_IN_RECORDS")
+def product_name(kb: KB, query: str, lang: str) -> str | None:
+    """What the farmer's words name, for a question that has no problem yet
+    to check it against ("which pest is it for?")."""
+    candidates, prep = named(kb, query)
+    if candidates:
+        return kb.pesticides[candidates[0]]["name"]
+    return tr(kb.homemade[prep]["name"], lang) if prep else None
 
-    pest = kb.pesticides[ingredient]
-    cls = pest["class"]
-    crop_name = tr(kb.crops[crop]["names"], lang)
 
+def _judge(kb: KB, ingredient: str, crop: str, target: str | None) -> tuple[str, dict]:
+    """One product's verdict code, and the words its message is filled with
+    (each a function of the language, so the choice between candidates is
+    made once, before anything is translated)."""
+    cls = kb.pesticides[ingredient]["class"]
     if cls == "herbicide":
-        return verdict("HERBICIDE")
+        return "HERBICIDE", {}
     if target is None:
-        return verdict("NO_DIAGNOSIS")
-
+        return "NO_DIAGNOSIS", {}
     kind = kb.targets[target]["kind"]
     if cls not in CLASS_FITS[kind]:
-        return verdict(
-            "WRONG_CLASS",
-            cls=tr_reviewed(CLASS_WORDS[cls], lang),
-            problem_kind=tr_reviewed(PROBLEM_KIND[kind], lang),
-        )
-
+        return "WRONG_CLASS", {"cls": lambda lang: tr_reviewed(CLASS_WORDS[cls], lang),
+                               "problem_kind": lambda lang: tr_reviewed(PROBLEM_KIND[kind], lang)}
     if (crop, target) in kb.registered_uses(ingredient):
         warning = caution_for(kb, ingredient, target)
         if warning:
-            return verdict("CAUTION", warning=tr_reviewed(warning, lang))
-        return verdict("NO_OBJECTION_FOUND")
+            return "CAUTION", {"warning": lambda lang: tr_reviewed(warning, lang)}
+        return "NO_OBJECTION_FOUND", {}
     if (crop, target) in kb.seed_uses(ingredient):
-        return verdict("SEED_ONLY")
+        return "SEED_ONLY", {}
     if crop not in kb.registered_crops(ingredient):
-        return verdict("WRONG_CROP", crop=crop_name)
-    return verdict("NOT_FOR_TARGET", target=tr(kb.targets[target]["names"], lang))
+        return "WRONG_CROP", {"crop": lambda lang: tr(kb.crops[crop]["names"], lang)}
+    return "NOT_FOR_TARGET", {"target": lambda lang: tr(kb.targets[target]["names"], lang)}
+
+
+def _support(code: str) -> int:
+    return SUPPORT.index(code) if code in SUPPORT else len(SUPPORT)
+
+
+def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
+    candidates, prep = named(kb, query)
+    ingredient, code, fmt = None, "NOT_IN_RECORDS", {}
+    if prep is not None:
+        if target is None:
+            code = "NO_DIAGNOSIS"
+        else:
+            listed = any(h["prep"] == prep for h in kb.advisories[target].get("homemade", []))
+            code = "HOMEMADE_LISTED" if listed else "HOMEMADE_NOT_LISTED"
+    elif candidates:
+        # min() keeps the first of equals: file order, then the best match.
+        ingredient, (code, fmt) = min(((c, _judge(kb, c, crop, target)) for c in candidates),
+                                      key=lambda cj: _support(cj[1][0]))
+
+    # Reviewed translations only: an unchecked machine translation of a
+    # pesticide warning is worse than the English (app.i18n.lookup_reviewed).
+    raw = tr_reviewed(VERDICTS[code], lang)
+    text = raw.format(**{k: f(lang) for k, f in fmt.items()}) if fmt else raw
+    tone = TONES.get(code, "stop")
+    return {
+        "code": code,
+        "title": tr_reviewed(TITLES[tone], lang),
+        "message": text,
+        "ingredient": ingredient,
+        "product": kb.pesticides[ingredient]["name"] if ingredient
+        else tr(kb.homemade[prep]["name"], lang) if prep else None,
+        "homemade": prep,
+        "is_veto": code not in NOT_VETO,
+        # Three different things, and a farmer should be able to tell them
+        # apart at a glance. "stop" is a product we know is wrong here — a
+        # herbicide on a disease, a fungicide on an insect. "unknown" is a
+        # word we simply do not hold a record for, which is not the same
+        # accusation: typing "water" and being told "DO NOT SPRAY THIS" in
+        # red reads as if water were dangerous. Both still refuse to endorse,
+        # and is_veto stays true for both so nothing downstream treats an
+        # unrecognised input as approved.
+        "tone": tone,
+        # The warning is still the English, in a language a native speaker
+        # has not yet checked it in. Said, so the screen can tell the
+        # farmer why, rather than look like a missed translation.
+        "in_english": lang not in AUTHORED and raw == VERDICTS[code]["en"],
+    }
 
 
 def tech_verdict(kb: KB, tech: dict, target: str) -> dict | None:

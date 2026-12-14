@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
@@ -201,6 +202,44 @@ class KB:
         return _best_match(query, {pid: [p["name"], *p.get("aliases", [])] for pid, p in self.pesticides.items()},
                            ids=True)
 
+    def pesticide_candidates(self, query: str) -> tuple[list[str], int]:
+        """Every product the farmer's words could mean, the best match first,
+        and how much of what they typed was matched (as pesticide_match).
+
+        A farmer types the name they remember from the packet: "Trichoderma",
+        not "Trichoderma harzianum 2% WP". That word is an alias of the viride
+        1% WP and the start of the harzianum 2% WP's name; the first in file
+        order won, and the check told a farmer whose card says to coat maize
+        seed with harzianum not to use Trichoderma on maize at all. When what
+        they typed is a name we hold for one product and also the start of
+        others' names, every product of the same class whose name begins with
+        those words is a candidate, and the check answers for the one the
+        register supports best here, naming it.
+
+        Never a candidate: a mixture ("A + B"), since typing one of its actives
+        does not mean the other; a product of another class; and anything for
+        a word that is no product's name at all. "Copper" is the start of
+        copper oxychloride and of copper hydroxide, two different chemicals,
+        and "ha" is inside "Acephate": neither names a product, so neither
+        picks one for the farmer."""
+        best, matched = self.pesticide_match(query)
+        if best is None:
+            return [], 0
+        q = " ".join(query.strip().lower().split())
+
+        def names(pid: str) -> list[str]:
+            return [self.pesticides[pid]["name"], *self.pesticides[pid].get("aliases", [])]
+
+        out = [best]
+        if matched == len(query.strip()) and q not in self.pesticides \
+                and any(" ".join(n.lower().split()) == q for n in names(best)):
+            cls = self.pesticides[best]["class"]
+            for pid, p in self.pesticides.items():
+                if pid not in out and not pid.startswith("_") and "+" not in p["name"] \
+                        and p["class"] == cls and any(_begins_with(n, q) for n in names(pid)):
+                    out.append(pid)
+        return out, matched
+
     def homemade_match(self, query: str) -> tuple[str | None, int]:
         """A preparation made at home that the farmer named ("neem oil",
         "निंबोळी अर्क"), scored as pesticide_match is. Neem oil from the
@@ -310,6 +349,18 @@ def _trap_view(trap: dict | None) -> dict | None:
 SEED_USES = ("seed", "root_dip")
 """Uses that happen before the crop is in the field: coating the seed, dipping
 the seedlings' roots. Not sprays."""
+
+
+def _begins_with(name: str, words: str) -> bool:
+    """`name` starts with the whole words `words`: "trichoderma" begins
+    "Trichoderma harzianum 2% WP", not "Trichodermax"."""
+    n = " ".join(name.lower().split())
+    if not n.startswith(words):
+        return False
+    rest = n[len(words):]
+    # A Devanagari vowel sign is a mark, not a letter, but it is still inside
+    # the word: "ट्राइकोडर्मा" is not a whole word of "ट्राइकोडर्माx" either.
+    return not rest or unicodedata.category(rest[0])[0] not in "LMN"
 
 
 def _best_match(query: str, names_by_id: dict[str, list[str]], ids: bool = False) -> tuple[str | None, int]:

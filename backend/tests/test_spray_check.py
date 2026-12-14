@@ -198,14 +198,60 @@ def test_the_spray_check_never_refuses_what_the_card_itself_advises(target):
             want = ("SEED_ONLY", "NO_OBJECTION_FOUND", "CAUTION") if r.get("use") == "seed" else NOT_VETOED
             assert code(name) in want, (target, name, code(name))
         for ing in r.get("ingredients") or []:
-            name = kb.pesticides[ing]["name"]
-            assert code(name) in ("SEED_ONLY", *NOT_VETOED), (target, name, code(name))
+            for name in as_typed(ing):
+                assert code(name) in ("SEED_ONLY", *NOT_VETOED), (target, name, code(name))
     for o in adv.get("organic") or []:
-        name = kb.pesticides[o["ingredient"]]["name"]
         want = ("SEED_ONLY", *NOT_VETOED) if o["use"] in ("seed", "root_dip") else NOT_VETOED
-        assert code(name) in want, (target, name, code(name))
+        for name in as_typed(o["ingredient"]):
+            assert code(name) in want, (target, name, code(name))
     for h in adv.get("homemade") or []:
-        assert code(kb.homemade[h["prep"]]["name"]["en"]) == "HOMEMADE_LISTED", (target, h["prep"])
+        prep = kb.homemade[h["prep"]]
+        for name in (*prep["name"].values(), *prep["aliases"]):
+            assert code(name) == "HOMEMADE_LISTED", (target, h["prep"], name)
+
+
+def as_typed(ing: str) -> list[str]:
+    """A product as the card prints it, and as a farmer types a bio-agent:
+    its genus alone ("Trichoderma", "ट्राइकोडर्मा"), when that is a name we
+    hold. "Bacillus" is not: it is Bt, an insecticide, and B. subtilis, a
+    fungicide, and the check does not pick one for the farmer."""
+    p = kb.pesticides[ing]
+    out = [p["name"]]
+    if p.get("kind") == "bio-agent":
+        for n in (p["name"], *p.get("aliases", [])):
+            genus = n.split()[0]
+            if genus not in out and kb.pesticide_match(genus)[1] == len(genus):
+                out.append(genus)
+    return out
+
+
+@pytest.mark.parametrize("genus", ["Trichoderma", "Pseudomonas", "Beauveria", "Metarhizium", "ट्राइकोडर्मा"])
+def test_a_genus_alone_is_checked_as_the_product_the_register_supports_here(genus):
+    """'Trichoderma' was the viride 1% WP's alias, so on maize banded leaf and
+    sheath blight, whose card says to coat the seed with T. harzianum, the
+    check said "not listed for Maize, do not use it". The answer is now for
+    the product of that name the register supports best, and names it."""
+    v = labelcheck.check(kb, genus, "maize", "maize_banded_leaf_sheath_blight", "en")
+    if genus in ("Trichoderma", "ट्राइकोडर्मा"):
+        assert v["code"] == "SEED_ONLY" and v["ingredient"] == "trichoderma_harzianum_2wp", v
+        assert v["product"] == "Trichoderma harzianum 2% WP"
+    for target in sorted(kb.advisories):
+        crop = kb.targets[target]["crop"]
+        candidates = kb.pesticide_candidates(genus)[0]
+        best = labelcheck.check(kb, genus, crop, target, "en")
+        each = {c: labelcheck.check(kb, kb.pesticides[c]["name"], crop, target, "en")["code"] for c in candidates}
+        # Never a worse answer than the best of the products it could mean.
+        assert best["ingredient"] in candidates and each[best["ingredient"]] == best["code"], (genus, target)
+        assert labelcheck._support(best["code"]) == min(labelcheck._support(c) for c in each.values()), (genus, target)
+
+
+def test_a_word_that_names_no_product_does_not_pick_one():
+    """'Copper' begins copper oxychloride and copper hydroxide, two different
+    chemicals; a mixture is never a stand-in for one of its actives."""
+    assert kb.pesticide_candidates("copper")[0] == ["copper_oxychloride_50wp"]
+    assert kb.pesticide_candidates("bacillus")[0] == [kb.match_pesticide("bacillus")]
+    assert kb.pesticide_candidates("pyriproxyfen")[0] == ["pyriproxyfen_10ec"]
+    assert kb.pesticide_candidates("trichoderma harzianum")[0] == ["trichoderma_harzianum_2wp"]
 
 
 def test_kitchen_neem_oil_is_not_checked_as_the_registered_neem_ec():
