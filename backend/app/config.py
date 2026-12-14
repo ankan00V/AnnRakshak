@@ -355,9 +355,20 @@ QUIET_HOURS = (21, 6)
 """Local hours [start, end) when only warnings are delivered; the rest wait for morning."""
 MAX_PUSH_PER_FARM_PER_DAY = 4
 """Non-warning phone notifications per farm per day. Warnings are never held back."""
-MAX_ALERT_EMAILS_PER_FARM_PER_DAY = 3
+MAX_ALERT_EMAILS_PER_PERSON_PER_DAY = 3
+"""Alert emails that reach one inbox in a day, across all of that person's
+fields. Counted per field, a farmer with three plots could be sent nine."""
+EMAIL_FAILURES_BEFORE_PAUSE = 3
+"""Failed sends in a row to one inbox before the watcher stops asking the
+relay every half hour and tries once every EMAIL_PAUSE_MINUTES instead. A
+failure never uses up the allowance above — a relay that is down for the
+morning must not cost the afternoon's storm warning — and the watcher never
+gives up for the day either; it only asks less often."""
+EMAIL_PAUSE_MINUTES = 60
 DIGEST_HOUR = 6
-"""Local hour after which the daily farm summary email goes out."""
+"""Local hour after which the daily farm summary email goes out. It stops at
+the start of the quiet hours: a summary of "your crop today" that could not go
+by then waits for tomorrow's, rather than arriving at 10 pm."""
 PUBLIC_APP_URL = os.environ.get("ANNRAKSHAK_PUBLIC_URL", "http://localhost:5173").rstrip("/")
 
 # Secrets and delivery settings (from .env; see .env.example)
@@ -448,9 +459,11 @@ every other limit: whatever goes wrong upstream — a loop, a retry storm, a
 stranger texting the inbound number over and over — one phone is never
 flooded and the bill never runs away."""
 
-MAX_ALERT_SMS_PER_FARM_PER_DAY = 3
-"""Alert messages (warnings, verdicts, follow-up questions) to one field in a
-day. Each costs money and each interrupts somebody; three is a bad day."""
+MAX_ALERT_SMS_PER_PERSON_PER_DAY = 3
+"""Alert messages (warnings, verdicts, follow-up questions) to one farmer in a
+day, across all their fields. Each costs money and each interrupts somebody;
+three is a bad day, and a farmer with three plots does not have three times
+the patience."""
 
 SMS_RETRIES = 3
 """Failed attempts at one message before it is given up on. A provider that is

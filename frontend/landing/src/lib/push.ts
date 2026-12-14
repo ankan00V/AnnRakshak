@@ -23,12 +23,20 @@ function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {
   return out
 }
 
-export async function pushState(): Promise<PushState> {
+/** Whether this phone's notifications reach this field.
+ *
+ *  The browser only knows that it holds a subscription, not which field the
+ *  server sends it for; taken at its word, a field the phone never hears
+ *  about said "on". So the server is asked. If it cannot be asked (offline),
+ *  "off" is the honest answer: turning it on again is harmless. */
+export async function pushState(farmId: number): Promise<PushState> {
   if (!pushSupported()) return 'unsupported'
   if (Notification.permission === 'denied') return 'blocked'
   const reg = await navigator.serviceWorker.getRegistration('/')
   const sub = await reg?.pushManager.getSubscription()
-  return sub ? 'on' : 'off'
+  if (!sub) return 'off'
+  const { on } = await api.pushStatus(farmId, sub.endpoint).catch(() => ({ on: false }))
+  return on ? 'on' : 'off'
 }
 
 /** Ask permission, subscribe this browser, and register it for the farm. */

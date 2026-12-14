@@ -99,6 +99,11 @@ T = {
     "soil_line": {"en": "Soil pH {ph}, {band}", "hi": "मिट्टी: pH (सामू) {ph}, {band}",
                   "mr": "माती: सामू (pH) {ph}, {band}"},
     "moisture": {"en": "moisture {pct}%", "hi": "नमी {pct}%", "mr": "ओलावा {pct}%"},
+    # A map or a model is not a measurement, and the email says which it is:
+    # the pH of a 250 m soil map and a modelled 0-1 cm moisture read like a
+    # reading taken on the farmer's own field without it.
+    "estimate": {"en": "estimate", "hi": "अनुमान", "mr": "अंदाज"},
+    "other_fields": {"en": "Your other fields", "hi": "आपके दूसरे खेत", "mr": "तुमची इतर शेते"},
     "open_field": {"en": "Open my field", "hi": "मेरा खेत खोलें", "mr": "माझे शेत उघडा"},
     "sources": {"en": "Live weather from {source}. Advice from ICAR and IMD. For any product, its label decides.",
                 "hi": "ताज़ा मौसम {source} से। सलाह ICAR और IMD से। किसी भी दवा के लिए उसका लेबल ही मान्य है।",
@@ -289,6 +294,27 @@ def lights(d: dict, lang: str) -> list[tuple[str, str, str, str]]:
     return rows
 
 
+def _estimate(how: str | None, lang: str) -> str:
+    """' (estimate)' unless the value was measured on the field or read off
+    the farmer's own Soil Health Card."""
+    return "" if how in ("measured", "card") else f' ({t("estimate", lang)})'
+
+
+def _others(others: list[dict], lang: str) -> str:
+    """The farmer's other standing fields, one line each: a dot and the most
+    urgent thing about it. One email in the morning, not one per field."""
+    if not others:
+        return ""
+    rows = "".join(
+        f'<tr><td width="20" valign="top" style="padding:7px 0 0 4px"><div style="width:10px;height:10px;'
+        f'border-radius:5px;background:{o["color"]}"></div></td>'
+        f'<td style="padding:4px 0;font-size:14px;line-height:1.4;color:{INK}"><b>{_e(o["label"])}</b><br>'
+        f'<span style="color:{MUTED}">{_e(o["verdict"])}</span></td></tr>' for o in others)
+    return (f'<tr><td style="padding:12px 22px 0"><div style="font-size:11px;font-weight:700;color:#8a7d6e">'
+            f'{_e(t("other_fields", lang))}</div><table role="presentation" cellpadding="0" cellspacing="0" '
+            f'style="margin-top:4px">{rows}</table></td></tr>')
+
+
 def digest(d: dict, lang: str) -> tuple[str, str, str]:
     """(subject, text, html) for the morning summary. `d` from notify.digest_data()."""
     f, w = d["farm"], d["weather"]
@@ -304,16 +330,20 @@ def digest(d: dict, lang: str) -> tuple[str, str, str]:
     now_line = t("now_line", lang, temp=_n(cur.get("temp")), rh=_n(cur.get("rh")), wind=_n(cur.get("wind")))
     soil = []
     if d.get("ph"):
-        soil.append(t("soil_line", lang, ph=d["ph"]["value"], band=d["ph"]["band"]))
+        soil.append(t("soil_line", lang, ph=d["ph"]["value"], band=d["ph"]["band"])
+                    + _estimate(d["ph"].get("how"), lang))
     if d.get("moisture_pct") is not None:
-        soil.append(t("moisture", lang, pct=_n(d["moisture_pct"])))
+        soil.append(t("moisture", lang, pct=_n(d["moisture_pct"])) + _estimate(d.get("moisture_how"), lang))
     soil_line = " · ".join(soil)
+    others = d.get("others") or []
 
-    body = (_title(greet, where) + _rows(rows, lang)
+    body = (_title(greet, where) + _rows(rows, lang) + _others(others, lang)
             + _days(d["days3"]) + _small([now_line, soil_line]) + _button(d["app_url"], t("open_field", lang)))
     text = [greet, where, ""]
     for _, label, verdict, why in rows:
         text += [f"{label}: {verdict}"] + [f"  {x}" for x in why.split("\n") if x]
+    if others:
+        text += ["", t("other_fields", lang)] + [f"  {o['label']}: {o['verdict']}" for o in others]
     text += ["", "  ".join(f"{x['label']} {_n(x.get('tmax'))}°/{_n(x.get('tmin'))}° {_n(x.get('rain'), 1)} mm"
                            for x in d["days3"][:3]), now_line, soil_line, "",
              f"{t('open_field', lang)}: {d['app_url']}", "", f"{t('unsubscribe', lang)}: {d['unsubscribe_url']}"]
@@ -346,8 +376,11 @@ def alert(d: dict, advs: list[dict], lang: str) -> tuple[str, str, str]:
                f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:4px">{do}</table>' if do else "")
             + '</div></td></tr>')
         text += [a["title"], a["text"]] + [f"-> {x}" for x in a["do"][:3]] + [""]
-    cur = d["weather"]["current"]
-    now_line = t("now_line", lang, temp=_n(cur.get("temp")), rh=_n(cur.get("rh")), wind=_n(cur.get("wind")))
+    # The weather line only when there is weather: an officer's advisory or a
+    # high-risk alert still goes when the weather service is down.
+    cur = (d.get("weather") or {}).get("current")
+    now_line = t("now_line", lang, temp=_n(cur.get("temp")), rh=_n(cur.get("rh")),
+                 wind=_n(cur.get("wind"))) if cur else ""
     body = _title(greet) + "".join(cards) + _small([now_line]) + _button(d["app_url"], t("open_field", lang))
     text += [now_line, "", f"{t('open_field', lang)}: {d['app_url']}", "", f"{t('unsubscribe', lang)}: {d['unsubscribe_url']}"]
     return subject, _plain(text), _shell(subject, body, _footer(d, lang), advs[0]["text"], lang)

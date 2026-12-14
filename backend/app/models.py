@@ -649,12 +649,17 @@ class Notice(Base):
 
 
 class PushSubscription(Base):
-    """A browser's Web Push endpoint for one farm (the PWA on the farmer's phone)."""
+    """A browser's Web Push endpoint (the PWA on the farmer's phone)."""
 
     __tablename__ = "push_subscription"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"))
+    """The field it was turned on from. Hears about that field only when
+    there is no account behind it (a field from before sign-in)."""
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"), index=True)
+    """The farmer whose phone it is. Set, the phone hears about every field
+    they own: one phone, one farmer, every plot (notify.subscriptions)."""
     endpoint: Mapped[str] = mapped_column(Text, unique=True)
     p256dh: Mapped[str] = mapped_column(String(200))
     auth: Mapped[str] = mapped_column(String(100))

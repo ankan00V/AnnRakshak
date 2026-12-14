@@ -313,13 +313,28 @@ def test_a_demo_field_is_never_texted(db, phone):
 def test_alert_sms_stop_at_the_daily_cap_but_the_verdict_still_goes(db, phone, monkeypatch):
     kb = get_kb()
     farm = a_farmer(db)
-    for i in range(config.MAX_ALERT_SMS_PER_FARM_PER_DAY + 2):
+    for i in range(config.MAX_ALERT_SMS_PER_PERSON_PER_DAY + 2):
         a_warning(db, farm, DAY, key=f"thunderstorm:{i}")
-    assert notify.sms_alerts(db, kb, farm, DAY) == config.MAX_ALERT_SMS_PER_FARM_PER_DAY
+    assert notify.sms_alerts(db, kb, farm, DAY) == config.MAX_ALERT_SMS_PER_PERSON_PER_DAY
     db.commit()
     fu = a_question(db, farm)
     out = notify.verdict_reached(db, kb, farm, fu.problem_id, "rice_blast")
     assert out["sms"] == "outbox" and phone.sent[-1]["kind"] == "verdict"
+
+
+def test_the_daily_cap_is_per_farmer_not_per_field(db, phone):
+    """One phone in one pocket: a farmer with two plots is not texted twice as often."""
+    kb = get_kb()
+    farm = a_farmer(db)
+    second = Farm(user_id=farm.user_id, farmer_name="Sunita", phone=E164, lang="hi", crop="cotton",
+                  sowing_date=date.today() - timedelta(days=40), district="Bhandara", lat=21.18, lon=79.66)
+    db.add(second)
+    db.commit()
+    for f in (farm, second):
+        for i in range(config.MAX_ALERT_SMS_PER_PERSON_PER_DAY):
+            a_warning(db, f, DAY, key=f"thunderstorm:{f.id}:{i}")
+    sent = notify.sms_alerts(db, kb, farm, DAY) + notify.sms_alerts(db, kb, second, DAY)
+    assert sent == config.MAX_ALERT_SMS_PER_PERSON_PER_DAY
 
 
 def test_the_experts_answer_goes_whatever_the_hour_and_once(db, phone):

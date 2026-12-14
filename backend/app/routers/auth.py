@@ -745,10 +745,12 @@ class ProfileIn(BaseModel):
     # code proves it, and that belongs to the sign-in screen.
     name: str | None = Field(default=None, min_length=2, max_length=120)
     lang: str | None = None
-    email_pref: Literal["off", "warnings", "all"] | None = None
+    email_pref: Literal["off", "warnings", "all", "digest"] | None = None
     """One switch for every field this person owns. Deliberately on the
     account: a per-field setting means saying "stop emailing me" once per
-    field and still hearing from the rest."""
+    field and still hearing from the rest. The same four choices as the
+    Alerts screen, which writes this same switch: offered in one place and
+    not the other, 'only the summary' set there was quietly undone here."""
     sms_pref: Literal["off", "warnings"] | None = None
     """A farmer's SMS alerts: warnings, the expert's answer and the follow-up
     question ('warnings'), or none ('off'). On the account for the same reason

@@ -1348,6 +1348,9 @@ function SummaryView({ s, onAgain, onDone }: {
               {moist && (
                 <p className="mt-1.5 text-[13px] text-soil-dark/75">
                   <Droplets className="-mt-0.5 mr-1 inline h-3.5 w-3.5" />{t('liveMoisture')} {moist.value_pct}%
+                  {/* A weather model's 0-1 cm figure is not a reading from this
+                      field, and the tile says which one it is. */}
+                  {' · '}{t(moist.how === 'measured' ? 'how_measured' : 'how_modelled')}
                 </p>
               )}
             </div>

@@ -62,7 +62,7 @@ export function NotifySettings() {
   const [pref, setPref] = useState<EmailPref>('warnings')
 
   useEffect(() => {
-    pushState().then(setPush).catch(() => setPush('unsupported'))
+    pushState(farmId!).then(setPush).catch(() => setPush('unsupported'))
     api.contact(farmId!).then((c) => {
       setContact(c)
       setEmail(c.email ?? '')
@@ -88,6 +88,9 @@ export function NotifySettings() {
   const save = () => run('save', async () => {
     const c = await api.saveContact(farmId!, email.trim() || null, pref)
     setContact(c)
+    // What the server will actually do, not what was picked: the two once
+    // differed, and the screen said "Saved" over a choice that did nothing.
+    setPref(c.email_pref)
     setMsg(t('saved'))
   })
   const sent = (status: string) => setMsg(status === 'sent' ? t('emailSentLive') : t('emailSentOutbox'))

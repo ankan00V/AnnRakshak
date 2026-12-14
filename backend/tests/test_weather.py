@@ -530,3 +530,207 @@ def test_a_subscription_may_only_point_at_a_push_service(world):
                       json={"endpoint": good, "keys": keys}).status_code == 201
     with SessionLocal() as db:
         assert db.query(PushSubscription).count() == 3
+
+
+# --- reaching the person, not the plot ------------------------------------------
+
+from app.models import Alert, User  # noqa: E402
+
+SUB = {"endpoint": "https://fcm.googleapis.com/fcm/send/one-phone", "keys": {"p256dh": "B" * 60, "auth": "a" * 16}}
+
+
+def summary_body() -> str:
+    """The plain text of the one morning summary in the outbox."""
+    msgs = [email.message_from_bytes(f.read_bytes(), policy=email.policy.default) for f in mailer.OUTBOX.glob("*.eml")]
+    (m,) = [m for m in msgs if "आज तुमचे पीक" in m["Subject"]]
+    return m.get_body(("plain",)).get_content()
+
+
+def empty_outbox() -> None:
+    for f in mailer.OUTBOX.glob("*.eml"):
+        f.unlink()
+
+
+def two_fields(email: str | None = "sunita@example.in", second_crop="cotton") -> tuple[int, int]:
+    """The world's field 1 and a second one, both Sunita's, on one account."""
+    with SessionLocal() as db:
+        u = User(role="farmer", name="Sunita", email=email, lang="mr")
+        db.add(u)
+        db.flush()
+        f1 = db.get(Farm, 1)
+        f1.user_id, f1.email = u.id, email
+        f2 = Farm(user_id=u.id, farmer_name="Sunita", crop=second_crop, email=email,
+                  sowing_date=NOW.date() - timedelta(days=60), district="Bhandara", village="Mohadi",
+                  lat=21.18, lon=79.66, area_acres=1, lang="mr")
+        db.add(f2)
+        db.commit()
+        return f1.id, f2.id
+
+
+def test_one_phone_hears_about_every_field_of_its_farmer(world):
+    """Stored against one field, turning notifications on for the cotton moved
+    the phone off the rice, and the rice went silent while both screens said on."""
+    c, sent = world
+    rice, cotton = two_fields()
+    assert c.post(f"/api/farms/{rice}/push/subscribe", json=SUB).status_code == 201
+    assert c.post(f"/api/farms/{cotton}/push/subscribe", json=SUB).status_code == 201
+    for f in (rice, cotton):
+        assert c.post(f"/api/farms/{f}/push/status", json={"endpoint": SUB["endpoint"]}).json() == {"on": True}
+    run(bundle(hour=storm))
+    farms_told = {__import__("json").loads(d)["farm"] for _, d in sent}
+    assert farms_told == {rice, cotton}
+
+
+def test_push_status_is_the_servers_answer_not_the_browsers(world):
+    c, _ = world
+    with SessionLocal() as db:
+        db.add(Farm(farmer_name="Ravi", crop="maize", sowing_date=NOW.date() - timedelta(days=30),
+                    district="Pune", lat=18.5, lon=73.8, area_acres=1, lang="en"))
+        db.commit()
+    c.post("/api/farms/1/push/subscribe", json=SUB)
+    assert c.post("/api/farms/2/push/status", json={"endpoint": SUB["endpoint"]}).json() == {"on": False}
+
+
+def test_a_failed_push_is_tried_again_and_a_warning_asks_to_wake_the_phone(world, monkeypatch):
+    c, _ = world
+    c.post("/api/farms/1/push/subscribe", json=SUB)
+    calls = []
+
+    def flaky(sub, data, **kw):
+        calls.append(kw.get("headers"))
+        if len(calls) == 1:
+            raise TimeoutError("push service did not answer")
+
+    monkeypatch.setattr(notify, "webpush", flaky)
+    b = bundle(hour=storm)
+    run(b)
+    with SessionLocal() as db:
+        n = db.query(Notice).filter(Notice.rule == "thunderstorm").one()
+        assert n.pushed_at is None, "a push that failed was marked as sent"
+    run(b)
+    with SessionLocal() as db:
+        assert db.query(Notice).filter(Notice.rule == "thunderstorm").one().pushed_at is not None
+    assert calls[-1] == {"Urgency": "high"}
+
+
+def test_a_phone_that_never_answers_is_dropped_in_the_end(world, monkeypatch):
+    c, _ = world
+    c.post("/api/farms/1/push/subscribe", json=SUB)
+
+    def dead(sub, data, **kw):
+        raise TimeoutError
+
+    monkeypatch.setattr(notify, "webpush", dead)
+    for _ in range(notify.PUSH_FAILURES_BEFORE_DROP):
+        c.post("/api/farms/1/push/test")
+    with SessionLocal() as db:
+        assert db.query(PushSubscription).count() == 0
+
+
+def test_the_email_choice_saved_on_alerts_is_the_one_that_applies(world):
+    """The account's older choice (here an unsubscribe) used to win over the
+    Alerts screen, which said Saved over a setting that did nothing."""
+    c, _ = world
+    two_fields()
+    with SessionLocal() as db:
+        db.query(User).one().email_pref = "off"
+        db.commit()
+    r = c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "all"}).json()
+    assert r["email_pref"] == "all"
+    with SessionLocal() as db:
+        assert notify.email_pref_for(db, db.get(Farm, 2)) == "all"  # one choice, every field
+    # And what the screen shows is what applies, whichever screen set it.
+    with SessionLocal() as db:
+        db.query(User).one().email_pref = "digest"
+        db.commit()
+    assert c.get("/api/farms/1/contact").json()["email_pref"] == "digest"
+
+
+def test_one_morning_summary_per_inbox_with_every_standing_field_in_it(world):
+    c, _ = world
+    two_fields()
+    empty_outbox()
+    stats = run(bundle())
+    assert stats["digests"] == 1
+    assert run(bundle()).get("digests", 0) == 0
+    body = summary_body()
+    assert "तुमची इतर शेते" in body and "Mohadi" in body  # the cotton field rides in the rice email
+
+
+def test_alert_emails_are_capped_per_inbox_not_per_field(world):
+    c, _ = world
+    rice, cotton = two_fields()
+    with SessionLocal() as db:
+        for fid in (rice, cotton):
+            for k in range(3):
+                db.add(Notice(farm_id=fid, rule="thunderstorm", severity="warning", category="safety",
+                              dedupe_key=f"thunderstorm:x{k}", values={"when": NOW.replace(hour=17).isoformat()},
+                              valid_until=NOW + timedelta(hours=8), created_at=NOW))
+                db.commit()
+                with SessionLocal() as s2:
+                    notify.email_alerts(s2, kb, s2.get(Farm, fid), None, NOW + timedelta(minutes=k))
+                    s2.commit()
+    with SessionLocal() as db:
+        sent = db.query(EmailLog).filter(EmailLog.kind == "alert").count()
+    assert sent == notify.MAX_ALERT_EMAILS_PER_PERSON_PER_DAY
+
+
+def test_a_relay_outage_does_not_use_up_the_days_warning_emails(world, monkeypatch):
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "warnings"})
+    down = {"on": True}
+    real = mailer.send
+    monkeypatch.setattr(mailer, "send", lambda *a, **k: ("failed", "relay down") if down["on"] else real(*a, **k))
+    b = bundle(hour=storm)
+    for m in range(4):
+        watch.cycle(now=NOW + timedelta(minutes=30 * m), fetch=lambda lat, lon: b)
+    down["on"] = False
+    stats = watch.cycle(now=NOW + timedelta(hours=3), fetch=lambda lat, lon: b)
+    assert stats["alert_emails"] == 1 and stats["digests"] == 1  # the warning and the summary both went
+
+
+def test_no_summary_into_the_night_and_a_failed_one_is_tried_again(world, monkeypatch):
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "digest"})
+    assert run(bundle(now=NOW.replace(hour=22)), now=NOW.replace(hour=22)).get("digests", 0) == 0
+    monkeypatch.setattr(mailer, "send", lambda *a, **k: ("failed", "relay down"))
+    assert run(bundle()).get("digests", 0) == 0
+    monkeypatch.undo()
+    monkeypatch.setattr(notify.live, "soil_ph_for", lambda db, farm, lat, lon, lang: None)
+    monkeypatch.setattr(services, "fetch_window", lambda lat, lon: None)
+    assert run(bundle(), now=NOW + timedelta(minutes=30)).get("digests", 0) == 1
+
+
+def test_the_summary_says_which_soil_values_are_estimates(world):
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "digest"})
+    empty_outbox()
+    run(bundle())
+    body = summary_body()
+    assert "सामू (pH) 7.4" in body and body.count("(अंदाज)") == 2  # a soil map's pH and a model's moisture
+
+
+def test_a_harvested_field_hears_about_lightning_but_not_about_its_crop(world):
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "all"})
+    with SessionLocal() as db:
+        f = db.get(Farm, 1)
+        f.status, f.harvested_on = "fallow", NOW.date() - timedelta(days=10)
+        db.commit()
+    dry = bundle(hour=lambda t, row: (storm(t, row), humid(t, row)),
+                 day=lambda d, row: row.update(et0=7.0))
+    stats = run(dry)
+    with SessionLocal() as db:
+        rules_ = {n.rule for n in db.query(Notice).all()}
+    assert rules_ == {"thunderstorm"}
+    assert stats.get("digests", 0) == 0
+
+
+def test_an_officers_advisory_waits_for_morning_whatever_its_level(world):
+    night = NOW.replace(hour=23)
+    a = Alert(farm_id=1, target="rice_blast", trigger="advisory", level="high", reason={}, tasks={},
+              issued_on=night.date(), advisory_id=1)
+    field = Alert(farm_id=1, target="rice_blast", trigger="weather", level="high", reason={}, tasks={},
+                  issued_on=night.date())
+    assert notify.alert_held(a, night) and not notify.alert_held(field, night)
+    assert not notify.alert_held(a, NOW)

@@ -7,12 +7,12 @@ Delivery policy, in one place:
   and stop at MAX_PUSH_PER_FARM_PER_DAY. A notice past its validity is never sent late.
 - Email: per the farmer's choice — warnings and new high-risk alerts for their
   crop right away ('warnings', the default), every advisory ('all'), or only the
-  6 am summary ('digest'). At most MAX_ALERT_EMAILS_PER_FARM_PER_DAY alert emails.
+  6 am summary ('digest'). At most MAX_ALERT_EMAILS_PER_PERSON_PER_DAY alert emails to one inbox.
 - SMS: for a farmer who has said yes (sms_pref 'warnings' — the default for a
   farmer with no email), three moments: a warning-severity weather notice and
   the day-four follow-up question, both waiting out the quiet hours, and the
   expert's verdict, which does not. Once per field and moment (sms_log), at
-  most MAX_ALERT_SMS_PER_FARM_PER_DAY a day, never to a demo field.
+  most MAX_ALERT_SMS_PER_PERSON_PER_DAY a day to one farmer, never to a demo field.
 """
 
 from __future__ import annotations
@@ -29,13 +29,16 @@ from functools import lru_cache
 from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid02
 from pywebpush import WebPushException, webpush
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import cache, config, live, mailer, services, sms
 from app.config import (
     DATA_DIR,
-    MAX_ALERT_EMAILS_PER_FARM_PER_DAY,
+    DIGEST_HOUR,
+    EMAIL_FAILURES_BEFORE_PAUSE,
+    EMAIL_PAUSE_MINUTES,
+    MAX_ALERT_EMAILS_PER_PERSON_PER_DAY,
     MAX_PUSH_PER_FARM_PER_DAY,
     PUBLIC_APP_URL,
     QUIET_HOURS,
@@ -129,15 +132,54 @@ def vapid_public_key() -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def push(db: Session, farm_id: int, payload: dict) -> dict:
-    """Send to every subscribed browser of this farm. Gone endpoints (404/410) are
-    removed; one that keeps failing is dropped after 5 tries."""
+PUSH_FAILURES_BEFORE_DROP = 5
+
+
+def subscriptions(db: Session, farm_id: int) -> list[PushSubscription]:
+    """Every phone that should hear about this field.
+
+    A phone belongs to the farmer, not to one plot. Stored against a single
+    field, a farmer who turned notifications on for their rice and then for
+    their cotton moved the phone to the cotton, and the rice went silent while
+    both screens said "on". So a subscription made by a signed-in farmer
+    carries their account, and hears about every field they own; one made on
+    a field with no account behind it hears about that field alone."""
+    farm = db.get(Farm, farm_id)
+    where = PushSubscription.farm_id == farm_id
+    if farm is not None and farm.user_id:
+        where = or_(where, PushSubscription.user_id == farm.user_id)
+    return list(db.scalars(select(PushSubscription).where(where).order_by(PushSubscription.id)).all())
+
+
+def _push_failed(db: Session, s: PushSubscription, out: dict) -> None:
+    """One more failure for this phone; dropped once it has failed too often.
+
+    Both kinds of failure count — the push service refusing, and the push
+    service not answering at all. Only the first used to: a phone behind an
+    endpoint that timed out for ever stayed on the list for ever."""
+    s.failures = (s.failures or 0) + 1
+    out["failed"] += 1
+    if s.failures >= PUSH_FAILURES_BEFORE_DROP:
+        db.delete(s)
+        out["removed"] += 1
+
+
+def push(db: Session, farm_id: int, payload: dict, *, urgent: bool = False) -> dict:
+    """Send to every phone that hears about this farm. Gone endpoints (404/410)
+    are removed; one that keeps failing is dropped after a few tries.
+
+    `urgent` asks the push service to wake the phone now (the Urgency header).
+    Without it a warning travels as an ordinary message, which Android's
+    battery saver may hold until the phone is next picked up — after the
+    storm the warning was about."""
     out = {"sent": 0, "removed": 0, "failed": 0}
-    for s in db.scalars(select(PushSubscription).where(PushSubscription.farm_id == farm_id)).all():
+    body = json.dumps(payload | {"farm": farm_id}, ensure_ascii=False)
+    headers = {"Urgency": "high" if urgent else "normal"}
+    for s in subscriptions(db, farm_id):
         try:
             webpush({"endpoint": s.endpoint, "keys": {"p256dh": s.p256dh, "auth": s.auth}},
-                    json.dumps(payload, ensure_ascii=False), vapid_private_key=vapid(),
-                    vapid_claims={"sub": VAPID_SUBJECT}, ttl=6 * 3600, timeout=10)
+                    body, vapid_private_key=vapid(), vapid_claims={"sub": VAPID_SUBJECT},
+                    ttl=6 * 3600, timeout=10, headers=headers)
             s.last_ok_at, s.failures = datetime.now(), 0
             out["sent"] += 1
         except WebPushException as e:
@@ -146,15 +188,18 @@ def push(db: Session, farm_id: int, payload: dict) -> dict:
                 db.delete(s)
                 out["removed"] += 1
             else:
-                s.failures += 1
-                if s.failures >= 5:
-                    db.delete(s)
-                    out["removed"] += 1
-                out["failed"] += 1
+                _push_failed(db, s, out)
         except Exception:  # noqa: BLE001  a broken push service must not stop the watcher
-            s.failures += 1
-            out["failed"] += 1
+            _push_failed(db, s, out)
     return out
+
+
+def delivered(out: dict) -> bool:
+    """Whether a push got through, or there was nobody to send it to.
+
+    Either way the message is done with on this channel. A push to phones
+    that all failed is not: it is tried again on the next sweep."""
+    return out["sent"] > 0 or (out["failed"] == 0)
 
 
 # --------------------------------------------------------------------------
@@ -352,6 +397,25 @@ def _may_text(db: Session, farm: Farm, kind: str) -> bool:
                 and sms_pref_for(db, farm) == "warnings")
 
 
+def owner_farm_ids(db: Session, farm: Farm) -> list[int]:
+    """Every field of the person behind this one (just this one without an account)."""
+    if not farm.user_id:
+        return [farm.id]
+    return list(db.scalars(select(Farm.id).where(Farm.user_id == farm.user_id)).all()) or [farm.id]
+
+
+def sms_today(db: Session, farm: Farm, now: datetime) -> int:
+    """Alert texts that reached this farmer today, across all their fields.
+
+    Counted per person: one phone in one pocket, however many plots it is
+    written on. Per field, a farmer with three plots could be texted nine
+    times on a bad day."""
+    return db.scalar(select(func.count(SmsLog.id)).where(
+        SmsLog.farm_id.in_(owner_farm_ids(db, farm)), SmsLog.direction == "out",
+        SmsLog.kind.in_(sms.ALERT_KINDS), SmsLog.status.in_(("sent", "outbox")),
+        SmsLog.at >= _midnight(now))) or 0
+
+
 def text_farm(db: Session, farm: Farm, *, kind: str, ref: str, text: str, link: str | None,
               now: datetime) -> str | None:
     """One alert SMS to a field's phone, at most once per `ref`.
@@ -373,11 +437,7 @@ def text_farm(db: Session, farm: Farm, *, kind: str, ref: str, text: str, link: 
         SmsLog.farm_id == farm.id, SmsLog.ref == ref, SmsLog.status == "failed")) or 0
     if tries >= config.SMS_RETRIES:
         return None
-    today = datetime.combine(now.date(), datetime.min.time())
-    sent_today = db.scalar(select(func.count(SmsLog.id)).where(
-        SmsLog.farm_id == farm.id, SmsLog.direction == "out", SmsLog.kind.in_(sms.ALERT_KINDS),
-        SmsLog.status.in_(("sent", "outbox")), SmsLog.at >= today)) or 0
-    if sent_today >= config.MAX_ALERT_SMS_PER_FARM_PER_DAY and kind != "verdict":
+    if sms_today(db, farm, now) >= config.MAX_ALERT_SMS_PER_PERSON_PER_DAY and kind != "verdict":
         return None
     words, whole = sms.fit(text, link)
     status, err = sms.send(farm.phone, whole, kind=kind, variables={"text": words, "link": link or ""})
@@ -426,7 +486,12 @@ def sms_alerts(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
 
 
 def deliver_push(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
-    """Phone notifications for notices and alerts not yet handled on this channel."""
+    """Phone notifications for notices and alerts not yet handled on this channel.
+
+    A message is marked as pushed only once it went, or once there is no
+    phone to send it to. It used to be marked whatever happened, so a push
+    service that failed during the storm sweep lost that warning for good;
+    now the next sweep tries again, while the warning is still valid."""
     today = now.date()
     pending = db.scalars(select(Notice).where(
         Notice.farm_id == farm.id, Notice.pushed_at.is_(None), Notice.valid_until > now,
@@ -436,7 +501,7 @@ def deliver_push(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
         Alert.farm_id == farm.id, Alert.notified_at.is_(None), Alert.issued_on >= today - timedelta(days=1),
         Alert.outcome.is_(None),
     )).all()
-    has_subs = db.scalar(select(func.count(PushSubscription.id)).where(PushSubscription.farm_id == farm.id)) or 0
+    phones = bool(subscriptions(db, farm.id))
     sent_today = db.scalar(select(func.count(Notice.id)).where(
         Notice.farm_id == farm.id, Notice.pushed_at >= datetime.combine(today, datetime.min.time()),
         Notice.severity != "warning")) or 0
@@ -445,21 +510,37 @@ def deliver_push(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
         urgent = n.severity == "warning"
         if not urgent and (quiet(now) or sent_today >= MAX_PUSH_PER_FARM_PER_DAY):
             continue  # waits for morning, or for tomorrow's allowance
-        if has_subs:
+        if phones:
             v = notice_view(kb, farm, n, farm.lang, now)
-            push(db, farm.id, _payload(v["title"], v["text"], "/app/weather", n.dedupe_key, n.severity))
+            out = push(db, farm.id, _payload(v["title"], v["text"], "/app/weather", n.dedupe_key, n.severity),
+                       urgent=urgent)
+            if not delivered(out):
+                continue
             sent += 1
         n.pushed_at = now
         sent_today += not urgent
     for a in alerts:
-        if a.level != "high" and quiet(now):
+        if alert_held(a, now):
             continue
-        if has_subs:
+        if phones:
             c = alert_card(kb, a, farm.lang)
-            push(db, farm.id, _payload(c["title"], c["text"], "/app/alerts", f"alert:{a.id}", c["severity"]))
+            out = push(db, farm.id, _payload(c["title"], c["text"], "/app/alerts", f"alert:{a.id}", c["severity"]),
+                       urgent=a.level == "high")
+            if not delivered(out):
+                continue
             sent += 1
-        a.notified_at = datetime.now()
+        a.notified_at = now
     return sent
+
+
+def alert_held(a: Alert, now: datetime) -> bool:
+    """Whether a field alert waits for morning. A high one goes at night: it is
+    the same kind of thing as a storm warning. An officer's advisory always
+    waits — it is a message from an office, and an office does not wake a
+    village at 22:00 whatever level it was sent at."""
+    if not quiet(now):
+        return False
+    return a.advisory_id is not None or a.level != "high"
 
 
 def app_url(path: str = "/app/weather") -> str:
@@ -494,6 +575,9 @@ def digest_data(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime) ->
     sensor_m = live.soil_moisture_for(db, farm, None)
     moist = sensor_m["value_pct"] if sensor_m else next(
         (m["pct"] for m in (view["soil"] or {}).get("moisture", []) if m["depth"].startswith("9") and m["pct"] is not None), None)
+    # A sensor's reading is measured; the weather model's is an estimate, and
+    # the email says so (mailer._estimate).
+    moist_how = sensor_m["how"] if sensor_m else "estimated"
     risks = []
     window = services.weather_for(db, farm)
     for s in services.risk_scores(db, kb, farm, now.date(), window)[:3]:
@@ -506,14 +590,18 @@ def digest_data(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime) ->
                  "district": farm.district, "sowing": farm.sowing_date.strftime("%d-%m-%Y"),
                  "stage_name": kb.stage_name(farm.crop, stage, lang), "das": das},
         "weather": view, "days3": days3, "spray_label": spray_label, "ph": ph, "moisture_pct": moist,
+        "moisture_how": moist_how,
         "risks": risks, "source": bundle["source"]["forecast"], "date_label": now.strftime("%d-%m-%Y"),
         "app_url": app_url(), "unsubscribe_url": unsubscribe_url(farm),
     }
 
 
-def _log(db: Session, farm: Farm, kind: str, key: str, subject: str, status: str, error: str | None) -> EmailLog:
+def _log(db: Session, farm: Farm, kind: str, key: str, subject: str, status: str, error: str | None,
+         now: datetime) -> EmailLog:
+    """One row in email_log, stamped with the sweep's own clock (IST), the
+    same one the day's allowance and the relay pause are counted on."""
     row = EmailLog(farm_id=farm.id, kind=kind, dedupe_key=key, to_addr=farm.email, subject=subject[:300],
-                   status=status, error=error, sent_at=datetime.now())
+                   status=status, error=error, sent_at=now)
     db.add(row)
     db.flush()
     return row
@@ -535,52 +623,142 @@ def email_pref_for(db: Session, farm: Farm) -> str:
     return farm.email_pref or "warnings"
 
 
-def email_alerts(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime) -> str | None:
-    """One email with every warning (and new high-risk alert) not yet emailed."""
+def _midnight(now: datetime) -> datetime:
+    return datetime.combine(now.date(), datetime.min.time())
+
+
+def _to_address(farm: Farm):
+    """The SQL condition for 'sent to this field's inbox', whichever field."""
+    return func.lower(EmailLog.to_addr) == (farm.email or "").strip().lower()
+
+
+def emails_today(db: Session, farm: Farm, kind: str, now: datetime) -> int:
+    """Emails of this kind that reached this inbox today, across every field
+    that writes to it.
+
+    Counted per inbox, not per field: a farmer with three plots is one
+    person with one inbox. And only messages that went count against the
+    allowance: a failed send used it up as well, so a relay down for the
+    morning left the afternoon's storm warning nothing to go out on."""
+    return db.scalar(select(func.count(EmailLog.id)).where(
+        _to_address(farm), EmailLog.kind == kind, EmailLog.status.in_(("sent", "outbox")),
+        EmailLog.sent_at >= _midnight(now))) or 0
+
+
+def _inbox_resting(db: Session, farm: Farm, now: datetime) -> bool:
+    """Whether this inbox's relay is being left alone for a while.
+
+    After a few failures in a row, one try an hour rather than one every
+    sweep: a relay that refuses every message is not hammered all day, and
+    one that comes back is used again within the hour, never the next day."""
+    last = db.scalars(select(EmailLog).where(_to_address(farm), EmailLog.kind.in_(("alert", "digest")))
+                      .order_by(EmailLog.id.desc()).limit(EMAIL_FAILURES_BEFORE_PAUSE)).all()
+    if len(last) < EMAIL_FAILURES_BEFORE_PAUSE or any(x.status != "failed" for x in last):
+        return False
+    return now - last[0].sent_at < timedelta(minutes=EMAIL_PAUSE_MINUTES)
+
+
+def email_alerts(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: datetime) -> str | None:
+    """One email with every warning (and new high-risk alert) not yet emailed.
+
+    `bundle` is the field's weather, for the 'now' line; an alert or an
+    officer's advisory goes without it when the weather service is down."""
     pref = email_pref_for(db, farm)
     if not farm.email or pref not in ("warnings", "all"):
         return None
     levels = ("warning", "advice") if pref == "all" else ("warning",)
     notices = db.scalars(select(Notice).where(
         Notice.farm_id == farm.id, Notice.emailed_at.is_(None), Notice.valid_until > now,
-        Notice.severity.in_(levels), Notice.created_at >= datetime.combine(now.date(), datetime.min.time()),
+        Notice.severity.in_(levels), Notice.created_at >= _midnight(now),
     ).order_by(Notice.id)).all()
     if quiet(now):
         notices = [n for n in notices if n.severity == "warning"]
-    alerts = db.scalars(select(Alert).where(
+    alerts = [a for a in db.scalars(select(Alert).where(
         Alert.farm_id == farm.id, Alert.level == "high", Alert.issued_on == now.date(), Alert.outcome.is_(None),
         Alert.emailed_at.is_(None),
-    )).all()
+    )).all() if not alert_held(a, now)]
     if not notices and not alerts:
         return None
-    sent_today = db.scalar(select(func.count(EmailLog.id)).where(
-        EmailLog.farm_id == farm.id, EmailLog.kind == "alert",
-        EmailLog.sent_at >= datetime.combine(now.date(), datetime.min.time()))) or 0
-    if sent_today >= MAX_ALERT_EMAILS_PER_FARM_PER_DAY:
+    if (emails_today(db, farm, "alert", now) >= MAX_ALERT_EMAILS_PER_PERSON_PER_DAY
+            or _inbox_resting(db, farm, now)):
         return None
-    d = digest_data(db, kb, farm, bundle, now)
+    d = digest_data(db, kb, farm, bundle, now) if bundle else bare_data(kb, farm)
     advs = [notice_view(kb, farm, n, farm.lang, now) for n in notices] + [alert_card(kb, a, farm.lang) for a in alerts]
     subject, text, html = mailer.alert(d, advs, farm.lang)
     status, err = mailer.send(farm.email, subject, text, html, unsubscribe_url=d["unsubscribe_url"])
     ids = ",".join([f"n{n.id}" for n in notices] + [f"a{a.id}" for a in alerts])
-    _log(db, farm, "alert", f"alert:{now:%Y%m%d%H%M%S}:{ids}"[:80], subject, status, err)
+    _log(db, farm, "alert", f"alert:{now:%Y%m%d%H%M%S}:{ids}"[:80], subject, status, err, now)
     if status != "failed":
         for x in [*notices, *alerts]:
             x.emailed_at = now
     return status
 
 
-def email_digest(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime, *, manual: bool = False) -> str | None:
+def bare_data(kb: KB, farm: Farm) -> dict:
+    """What an alert email needs when there is no weather to put in it."""
+    ensure_token(farm)
+    return {"farm": {"name": farm.farmer_name, "crop_name": tr(kb.crops[farm.crop]["names"], farm.lang),
+                     "district": farm.district},
+            "weather": None, "source": "IMD / ICAR", "app_url": app_url(), "unsubscribe_url": unsubscribe_url(farm)}
+
+
+def digest_due(now: datetime) -> bool:
+    """The morning summary goes from DIGEST_HOUR until the quiet hours begin.
+    A first sweep at 22:00 used to send "your crop today" into the night."""
+    return DIGEST_HOUR <= now.hour < QUIET_HOURS[0]
+
+
+def digest_lead(db: Session, kb: KB, farm: Farm, today: date) -> list[Farm] | None:
+    """The fields one morning summary covers, if this field is the one that sends it.
+
+    One summary per inbox, not per field: a farmer with three plots got three
+    emails at six. The lowest-numbered standing field with this address sends
+    it, and the farmer's other standing fields ride in it. None when another
+    field is the lead, or when this one has no crop in the ground."""
+    if not farm.email or not services.crop_standing(db, kb, farm, today):
+        return None
+    addr = farm.email.strip().lower()
+    owner = Farm.user_id == farm.user_id if farm.user_id else Farm.id == farm.id
+    same = [f for f in db.scalars(select(Farm).where(owner, func.lower(Farm.email) == addr).order_by(Farm.id)).all()
+            if services.crop_standing(db, kb, f, today)]
+    if not same or same[0].id != farm.id:
+        return None
+    return same[1:]
+
+
+def email_digest(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime, *, manual: bool = False,
+                 others: list[tuple[Farm, dict]] | None = None) -> str | None:
+    """The morning summary. `others` are the farmer's other standing fields
+    with their weather: they ride in the same email, one line each.
+
+    The day's key is written only on a summary that went. Written on a
+    failure too, one relay hiccup at six cost the farmer the whole day's
+    summary; now a later sweep tries again (_inbox_resting says how soon)."""
     if not farm.email or (email_pref_for(db, farm) == "off" and not manual):
         return None
     key = f"digest:{now.date()}" if not manual else f"digest-manual:{now:%Y%m%d%H%M%S}"
-    if not manual and db.scalar(select(EmailLog.id).where(EmailLog.farm_id == farm.id, EmailLog.dedupe_key == key)):
+    if not manual and (db.scalar(select(EmailLog.id).where(_to_address(farm), EmailLog.dedupe_key == key))
+                       or _inbox_resting(db, farm, now)):
         return None
     d = digest_data(db, kb, farm, bundle, now)
+    d["others"] = [other_field(db, kb, f, b, now) for f, b in (others or [])]
     subject, text, html = mailer.digest(d, farm.lang)
     status, err = mailer.send(farm.email, subject, text, html, unsubscribe_url=d["unsubscribe_url"])
-    _log(db, farm, "digest", key, subject, status, err)
+    _log(db, farm, "digest", key if status != "failed" else f"digest-failed:{now:%Y%m%d%H%M%S%f}"[:80],
+         subject, status, err, now)
     return status
+
+
+def other_field(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime) -> dict:
+    """One line about another of the farmer's fields, for the shared summary:
+    which field, and the most urgent of its rows."""
+    d = digest_data(db, kb, farm, bundle, now)
+    lang = farm.lang
+    rows = mailer.lights(d, lang)
+    urgent = next((r for r in rows if r[0] in (mailer.RED, mailer.AMBER)), None)
+    place = farm.village or farm.district
+    return {"label": f'{d["farm"]["crop_name"]} · {place}', "color": urgent[0] if urgent else mailer.GREEN,
+            "verdict": f"{urgent[1]}: {urgent[2]}" if urgent else mailer.t("all_ok", lang)}
 
 
 def email_test(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: datetime) -> tuple[str, str | None]:
@@ -590,7 +768,7 @@ def email_test(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: dateti
          "source": (bundle or {}).get("source", {}).get("forecast", "Open-Meteo")}
     subject, text, html = mailer.test_message(d, farm.lang)
     status, err = mailer.send(farm.email, subject, text, html, unsubscribe_url=d["unsubscribe_url"])
-    _log(db, farm, "test", f"test:{now:%Y%m%d%H%M%S}", subject, status, err)
+    _log(db, farm, "test", f"test:{now:%Y%m%d%H%M%S}", subject, status, err, now)
     return status, err
 
 

@@ -16,6 +16,11 @@ from datetime import date, datetime, timedelta
 
 from app.kb import tr, trl
 
+NO_CROP_RULES = frozenset({"thunderstorm", "heavy_rain", "heat_people"})
+"""What a field with no crop in it is still told: lightning over open ground,
+a cloudburst on produce drying in the yard, midday heat on whoever is working
+there. Everything else speaks of a crop — its water, its spray, its stage."""
+
 UV_BANDS = [(3, "low"), (6, "moderate"), (8, "high"), (11, "very_high"), (99, "extreme")]
 SEVERITY_ORDER = {"warning": 0, "advice": 1, "info": 2}
 

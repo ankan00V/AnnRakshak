@@ -5,6 +5,7 @@
   GET  /api/farms/{id}/events                  Server-Sent Events: new notices/alerts while the app is open
   GET  /api/push/key                           VAPID public key for the browser
   POST /api/farms/{id}/push/subscribe          register this phone;  POST /api/push/unsubscribe
+  POST /api/farms/{id}/push/status             does this phone hear about this field (the server's answer)
   POST /api/farms/{id}/push/test               a test notification to this farm's phones
   POST /api/farms/{id}/sprays                  "I'm spraying now" -> is it a good time, and watch for rain after
   GET|PUT /api/farms/{id}/contact              email address and which emails
@@ -250,18 +251,33 @@ def subscribe(farm_id: int, body: SubscriptionIn, request: Request, db: Session 
         s = PushSubscription(endpoint=body.endpoint, farm_id=farm.id, p256dh=body.keys.p256dh, auth=body.keys.auth)
         db.add(s)
     else:
-        # The same phone, maybe switched farm — or someone else's phone, whose
-        # endpoint this caller somehow holds. Moving a subscription means the
-        # alerts that phone gets change, so it is only moved by someone who
-        # could already open the farm it is on.
+        # The same phone, maybe from another of the farmer's fields — or
+        # someone else's phone, whose endpoint this caller somehow holds.
+        # Changing a subscription changes the alerts that phone gets, so it is
+        # only changed by someone who could already open the farm it is on.
         _mine(db, s, auth.signed_in(request, db) if config.AUTH_ENFORCE else None)
         s.farm_id, s.p256dh, s.auth, s.failures = farm.id, body.keys.p256dh, body.keys.auth, 0
+    # The farmer's phone, for all of the farmer's fields (notify.subscriptions).
+    s.user_id = farm.user_id
     db.commit()
     return {"subscribed": True}
 
 
 class EndpointIn(BaseModel):
     endpoint: str = Field(min_length=10, max_length=2000)
+
+
+@router.post("/farms/{farm_id}/push/status")
+def push_status(farm_id: int, body: EndpointIn, request: Request, db: Session = Depends(get_db)):
+    """Whether this browser's phone notifications reach this field.
+
+    The browser can only say that it holds a subscription — not which field
+    the server sends it for. Taken at its word, the screen said "on" for a
+    field the phone did not hear about. The endpoint travels in the body, not
+    the URL, so it is not written into access logs."""
+    farm = _farm(db, farm_id)
+    on = any(s.endpoint == body.endpoint for s in notify.subscriptions(db, farm.id))
+    return {"on": on}
 
 
 def _mine(db: Session, sub: PushSubscription, me) -> PushSubscription:
@@ -343,8 +359,12 @@ class ContactIn(BaseModel):
 
 
 def _contact(db: Session, farm: Farm) -> dict:
-    phones = db.scalar(select(func.count(PushSubscription.id)).where(PushSubscription.farm_id == farm.id)) or 0
-    return {"email": farm.email, "email_pref": farm.email_pref or "warnings", "phones": phones,
+    phones = len(notify.subscriptions(db, farm.id))
+    # The preference that will actually be applied, not the one this screen
+    # last sent: they differed once a farmer had an account-wide choice (an
+    # unsubscribe link, the profile), and the screen said "Saved" over a
+    # setting that did nothing.
+    return {"email": farm.email, "email_pref": notify.email_pref_for(db, farm), "phones": phones,
             "email_delivery": "live" if EMAIL_BACKEND == "smtp" else "outbox"}
 
 
@@ -364,6 +384,14 @@ def put_contact(farm_id: int, body: ContactIn, request: Request, db: Session = D
     if email != farm.email:
         farm.email_token = None  # a new address gets a new unsubscribe secret
     farm.email, farm.email_pref = email, body.email_pref
+    # Which emails is a choice the person makes once, for all their fields
+    # (notify.email_pref_for reads the account first). Written to the field
+    # only, it was overruled by the account's older choice — an unsubscribe,
+    # or the profile — while this screen said it was saved.
+    if farm.user_id:
+        user = db.get(User, farm.user_id)
+        if user is not None:
+            user.email_pref = body.email_pref
     notify.ensure_token(farm)
     db.commit()
     return _contact(db, farm)

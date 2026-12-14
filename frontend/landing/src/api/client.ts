@@ -336,6 +336,8 @@ export const api = {
   pushKey: () => req<{ public_key: string }>('/api/push/key'),
   pushSubscribe: (farmId: number, sub: PushSubscriptionJSON) =>
     req<{ subscribed: boolean }>(`/api/farms/${farmId}/push/subscribe`, json(sub)),
+  pushStatus: (farmId: number, endpoint: string) =>
+    req<{ on: boolean }>(`/api/farms/${farmId}/push/status`, json({ endpoint })),
   pushUnsubscribe: (endpoint: string) => req<{ subscribed: boolean }>('/api/push/unsubscribe', json({ endpoint })),
   pushTest: (farmId: number, lang: Lang) =>
     req<{ sent: number; removed: number; failed: number }>(`/api/farms/${farmId}/push/test?lang=${lang}`, { method: 'POST' }),

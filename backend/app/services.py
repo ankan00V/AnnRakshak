@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 
 from PIL import Image
-from sqlalchemy import delete as sql_delete, func, or_, select
+from sqlalchemy import delete as sql_delete, func, or_, select, update as sql_update
 from sqlalchemy.orm import Session
 
 from app.i18n import month_name as i18n_month
@@ -251,6 +251,18 @@ def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) ->
         return False
     farm.status = "dormant"
     return True
+
+
+def crop_standing(db: Session, kb: KB, farm: Farm, today: date | None = None) -> bool:
+    """Whether there is a crop in this field to talk about today.
+
+    Settles the season first, so a field past its predicted harvest counts as
+    bare the day it is bare. Everything that speaks about the crop — its stage,
+    irrigating it, spraying it, its greenness from space, the 6 am summary —
+    asks this first: 'irrigate your rice' on a field cut a month ago teaches a
+    farmer to ignore the next warning, which may be a real one."""
+    settle_season(db, kb, farm, today)
+    return farm.status == "growing"
 
 
 def settle_seasons(db: Session, kb: KB, farms: list[Farm], today: date | None = None) -> int:
@@ -490,6 +502,15 @@ def delete_farm(db: Session, farm: Farm) -> None:
             db.execute(sql_delete(model).where(model.problem_id.in_(pids)))
         db.execute(sql_delete(Case).where(Case.problem_id.in_(pids)))
     db.execute(sql_delete(Problem).where(Problem.farm_id == farm.id))
+    # A farmer's phone hears about all their fields, so removing the field it
+    # was turned on from must not switch it off for the others: it moves to
+    # one of them, and goes only with the farmer's last field.
+    other = db.scalar(select(Farm.id).where(Farm.user_id == farm.user_id, Farm.id != farm.id)
+                      .order_by(Farm.id)) if farm.user_id else None
+    if other is not None:
+        db.execute(sql_update(PushSubscription).where(
+            PushSubscription.farm_id == farm.id, PushSubscription.user_id == farm.user_id)
+            .values(farm_id=other))
     for model in (Season, TrapReading, SensorReading, LiveScan, Notice,
                   PushSubscription, SprayLog, EmailLog):
         db.execute(sql_delete(model).where(model.farm_id == farm.id))
