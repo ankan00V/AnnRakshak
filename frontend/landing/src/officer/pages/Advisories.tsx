@@ -126,7 +126,7 @@ export default function Advisories() {
       <div ref={formRef} className={`scroll-mt-24 ${MAIN}`}>
       <Card className="p-5 lg:p-6">
         <CardHead icon={Megaphone} title="Issue an advisory"
-          sub="Every farm of this crop in the districts you pick gets it, in their own language, with the inspection tasks this problem carries." />
+          sub="Every field still growing this crop in the districts you pick gets it, in their own language, with the inspection tasks this problem carries." />
 
         <div className="mt-4 grid sm:grid-cols-2 gap-3">
           <label className="block text-[13px] font-semibold text-soil-dark/80">
@@ -202,7 +202,7 @@ export default function Advisories() {
               ['alerted', 'Already alerted', 'farms the risk engine has flagged for this problem'],
               ['nearby', 'Near a confirmed case', 'within the 5 km spread radius'],
               ['stage', 'At a susceptible stage', 'the crop is at the stage this attacks'],
-              ['all', 'Every farm of this crop', 'the blunt instrument'],
+              ['all', 'Every field of this crop', 'still growing; the blunt instrument'],
             ] as const).map(([k, label, why]) => (
               <button key={k} type="button" onClick={() => setAudience(k)}
                 aria-pressed={audience === k}
@@ -249,7 +249,7 @@ export default function Advisories() {
             </p>
             <p className="mt-1 text-[13px] text-soil-dark/70">
               {sent.night
-                ? 'It is in the app for anyone who has it open. Phones and texts wait for 6 am, like everything the office sends at night.'
+                ? 'It is in the app for anyone who has it open. Phones, texts and email wait for 6 am, like everything the office sends at night.'
                 : 'In the app and on phones now; a high level is also texted and emailed.'}
             </p>
             {sent.capped > 0 && (

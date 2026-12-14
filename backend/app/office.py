@@ -92,7 +92,7 @@ texts every farmer and lands in their inbox."""
 AUDIENCES = ("all", "alerted", "nearby", "stage")
 """Who an advisory goes to:
 
-  all      every farm of this crop in the chosen districts;
+  all      every field still growing this crop in the chosen districts;
   alerted  only farms already carrying an open alert for this problem — the
            ones the risk engine has picked out, so the message lands where
            something is actually happening;
