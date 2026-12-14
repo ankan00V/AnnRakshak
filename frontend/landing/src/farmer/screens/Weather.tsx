@@ -426,6 +426,13 @@ function SatellitePanel() {
             </svg>
           )}
           <p className="text-[14px] text-soil-dark/75">{t('satLastClear').replace('{date}', date(d.latest.on))}</p>
+          {/* Which satellite, and how coarse: a small field is a handful of
+              Landsat's 30 m squares, some of them the neighbours'. */}
+          {d.sensor && d.pixel_m && (
+            <p className="text-[13px] text-soil-dark/65">
+              {t('satSeenBy').replace('{sat}', d.sensor).replace('{m}', String(d.pixel_m)).replace('{ha}', String(d.polygon_ha ?? ''))}
+            </p>
+          )}
           {d.drop && <p className="rounded-[20px] bg-[#fdf0ed] p-3.5 text-[15px] font-medium text-[#9a2f17]">{t('satDrop')}</p>}
           {(d.age_days ?? 0) > 20 && <p className="rounded-[20px] bg-sky-50 p-3.5 text-[14px] text-sky-950/80">{t('satCloudy')}</p>}
         </div>

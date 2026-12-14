@@ -9,8 +9,10 @@ NDVI is the cloud's, not the crop's.
 The early-warning signal is a DROP in the field's mean NDVI between two clear
 scenes close in time, while the crop should be green or greening — pests,
 disease, water stress and lodging all show up this way before a farmer walks
-past the spot. Early growth and ripening are excluded: NDVI is naturally low
-or falling then.
+past the spot. Early growth, grain or pod filling and ripening are excluded:
+NDVI is naturally low, or falls as the leaves age, then. Two scenes are only
+compared when the same satellite took both: Sentinel-2 reads a field in 10 m
+squares and Landsat 8 in 30 m ones, and the same crop reads differently on each.
 
 The provider's image URLs carry our API key, so only numbers ever leave the
 server. Cached (Redis/disk) because scenes arrive every few days, not minutes.
@@ -30,17 +32,20 @@ from app.config import AGRO_API_KEY, DATA_DIR
 
 BASE = "https://api.agromonitoring.com/agro/1.0"
 MIN_HA = 1.2
-MAX_CLOUD = 30
+MAX_CLOUD = 10
+"""Cloud over the scene, %. A field is a few pixels: at 30% a cloud over the
+field itself passed as a fall in greenness."""
 MIN_COVERAGE = 70
 DROP = 0.10           # a fall in mean NDVI this large between two clear scenes...
 DROP_WITHIN_DAYS = 20  # ...no more than this far apart is worth a walk
 HISTORY_DAYS = 90
 NDVI_TTL_S = 12 * 3600
 SOIL_TTL_S = 3 * 3600
-QUIET_STAGES = {  # NDVI is naturally low (emerging) or falling (ripening) here
-    "rice": {"nursery", "maturity"}, "maize": {"seedling", "maturity"},
-    "cotton": {"emergence", "boll_opening"}, "soybean": {"emergence", "maturity"},
+QUIET_STAGES = {  # NDVI is naturally low (emerging) or falling (filling, ripening) here
+    "rice": {"nursery", "grain_filling", "maturity"}, "maize": {"seedling", "grain_filling", "maturity"},
+    "cotton": {"emergence", "boll_opening"}, "soybean": {"emergence", "pod_filling", "maturity"},
 }
+PIXEL_M = {"Sentinel-2": 10, "Landsat 8": 30}
 BANDS = [(0.2, "sparse"), (0.4, "low"), (0.6, "moderate"), (9, "dense")]
 _FILE_CACHE = DATA_DIR / "satellite"
 
@@ -161,7 +166,9 @@ def summarize(series: list[dict], crop: str, stage: str, today: date | None = No
     if not series:
         return {"available": False}
     last = series[-1]
-    prev = series[-2] if len(series) > 1 else None
+    # The scene before, from the same satellite: a Landsat field after a
+    # Sentinel one is a change of instrument, not of crop.
+    prev = next((r for r in reversed(series[:-1]) if r.get("source") == last.get("source")), None)
     change = round(last["mean"] - prev["mean"], 3) if prev else None
     gap = (date.fromisoformat(last["on"]) - date.fromisoformat(prev["on"])).days if prev else None
     quiet = stage in QUIET_STAGES.get(crop, set())
@@ -170,6 +177,7 @@ def summarize(series: list[dict], crop: str, stage: str, today: date | None = No
     age = ((today or date.today()) - date.fromisoformat(last["on"])).days
     return {"available": True, "latest": last, "previous": prev, "change": change, "days_between": gap,
             "band": band(last["mean"]), "drop": drop, "quiet_stage": quiet, "age_days": age,
+            "sensor": last.get("source"), "pixel_m": PIXEL_M.get(last.get("source")),
             "series": series[-12:]}
 
 

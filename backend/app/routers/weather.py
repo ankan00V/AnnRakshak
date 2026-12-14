@@ -128,8 +128,12 @@ def satellite_view(farm_id: int, db: Session = Depends(get_db), kb: KB = Depends
         soil = satellite.soil(farm.agro_polygon_id) if farm.agro_polygon_id else None
     except satellite.SatelliteUnavailable:
         raise HTTPException(503, "satellite data unavailable right now") from None
+    # The satellite that took the scene on screen, not every one that might
+    # have: a judge reading "Sentinel-2" over a field seen only by Landsat's
+    # 30 m pixels would credit it with ten times the detail it has.
+    seen_by = s.get("sensor") or "Sentinel-2 / Landsat 8"
     return s | {"soil": soil, "polygon_ha": round(max(farm.area_acres * 0.4047, satellite.MIN_HA), 2),
-                "source": "AgroMonitoring — Sentinel-2 / Landsat 8"}
+                "source": f"AgroMonitoring — {seen_by}"}
 
 
 # --------------------------------------------------------------------------

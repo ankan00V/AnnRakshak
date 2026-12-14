@@ -1040,6 +1040,9 @@ export interface SatelliteView {
   band?: 'sparse' | 'low' | 'moderate' | 'dense'
   drop?: boolean
   age_days?: number
+  /** The satellite that took the latest scene, and the size of its pixels. */
+  sensor?: string | null
+  pixel_m?: number | null
   series?: NdviScene[]
   soil?: { moisture_pct: number; t0_c: number; t10_c: number; observed_at: string } | null
   polygon_ha?: number

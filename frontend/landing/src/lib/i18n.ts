@@ -216,6 +216,7 @@ const en = {
   ndvi_moderate: 'Moderate',
   ndvi_dense: 'Dense and green',
   satLastClear: 'Last clear image {date}',
+  satSeenBy: '{sat} · {m} m pixels · {ha} ha read',
   satCloudy: 'Clouds have hidden your field since then — common in the monsoon. The next clear image will update this.',
   satChange: 'Change since {date}: {v}',
   satDrop: 'Greenness fell — walk the field this week',

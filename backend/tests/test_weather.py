@@ -484,6 +484,32 @@ def test_a_greenness_drop_is_a_notice_but_not_while_ripening():
     assert satellite.evaluate(satellite.summarize(series[:1], "rice", "flowering"), NOW) is None
 
 
+def test_a_crop_filling_its_grain_or_a_change_of_satellite_is_not_a_drop():
+    """NDVI falls as grain and pods fill: a 0.80 to 0.66 fall at rice grain
+    filling or soybean pod filling raised a 'walk your field' notice and lifted
+    every fired blast or rust warning to high, just before harvest. And a
+    Landsat scene after a Sentinel one compared two instruments."""
+    from app.engine import satellite
+    today = date.today()
+
+    def scene(days_ago, mean, src="Landsat 8"):
+        return {"on": (today - timedelta(days=days_ago)).isoformat(), "mean": mean, "p25": mean, "p75": mean,
+                "source": src, "cloud": 3}
+
+    falling = [scene(12, 0.80), scene(2, 0.66)]
+    assert satellite.summarize(falling, "rice", "flowering", today)["drop"]
+    for crop, stage in (("rice", "grain_filling"), ("maize", "grain_filling"), ("soybean", "pod_filling")):
+        assert not satellite.summarize(falling, crop, stage, today)["drop"], (crop, stage)
+
+    mixed = [scene(14, 0.70, "Landsat 8"), scene(10, 0.81, "Sentinel-2"), scene(2, 0.68, "Landsat 8")]
+    s = satellite.summarize(mixed, "rice", "flowering", today)
+    assert s["previous"]["source"] == "Landsat 8" and s["change"] == -0.02 and not s["drop"]
+    assert (s["sensor"], s["pixel_m"]) == ("Landsat 8", 30)
+
+    cloudy = [_scene("2026-09-01", 0.70, cloud=25)]
+    assert satellite.parse_history(cloudy) == [], "a quarter of the scene under cloud is not a clear view"
+
+
 def test_field_polygon_is_the_farm_area_but_never_below_the_minimum():
     import math
 
