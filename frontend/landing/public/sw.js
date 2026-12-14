@@ -95,8 +95,17 @@ self.addEventListener('activate', (event) => {
  * worker existed, so the worker never saw them: the farmer's language table
  * and script font above all. main.tsx sends their addresses once the worker is
  * ready, and they are kept like anything else fetched through it. */
+/* Which fields each open window is hearing live (FarmerApp's event stream),
+ * by window id. A push for one of those is already a toast on screen; a push
+ * for any other field, or while that window's stream is down, is shown. */
+const streaming = new Map()
+
 self.addEventListener('message', (event) => {
   const msg = event.data
+  if (msg && msg.type === 'streaming' && Array.isArray(msg.farms) && event.source) {
+    streaming.set(event.source.id, new Set(msg.farms))
+    return
+  }
   if (!msg || msg.type !== 'precache' || !Array.isArray(msg.urls)) return
   const urls = msg.urls
     .map((u) => { try { return new URL(u, self.location.origin) } catch { return null } })
@@ -173,8 +182,12 @@ self.addEventListener('push', (event) => {
   }
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-    const visible = wins.some((w) => w.visibilityState === 'visible')
-    if (visible && data.tag !== 'test') return
+    // Quiet only when a visible window is already showing this field's toast.
+    // "Any window visible" hid a warning for the farmer's other field, which
+    // that window never heard about.
+    const heard = wins.some((w) => w.visibilityState === 'visible'
+      && data.farm != null && streaming.get(w.id)?.has(data.farm))
+    if (heard && data.tag !== 'test') return
     await self.registration.showNotification(data.title || 'AnnRakshak', {
       body: data.body || '',
       icon: '/icon-192.png',

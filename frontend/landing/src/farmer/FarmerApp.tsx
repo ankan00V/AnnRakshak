@@ -160,24 +160,41 @@ function Shell() {
   // Real-time: new weather notices and field alerts while the app is open.
   // The stream is the same in every language, so a language change does not
   // reconnect it; only the count is read, in whatever language is current.
+  // One stream carries every field of this farmer, each event naming its
+  // field; EventSource resends the last id it saw when it reconnects, and the
+  // server replays what was missed. The service worker is told which fields
+  // this window is hearing, so it stays quiet only for those (sw.js 'push').
   useEffect(() => {
     if (farmId == null) return
     api.notices(farmId, langRef.current).then((n) => setUnread(n.unread)).catch(() => undefined)
     const es = new EventSource(`/api/farms/${farmId}/events`)
+    const heard = new Set<number>([farmId])
+    const tellWorker = (farms: number[]) =>
+      navigator.serviceWorker?.controller?.postMessage({ type: 'streaming', farms })
     const on = (ev: MessageEvent) => {
       try {
         const e = JSON.parse(ev.data) as LiveEvent
         setToast(e)
-        if (e.type === 'notice') setUnread((n) => n + 1)
+        if (e.type === 'notice' && (e.farm ?? farmId) === farmId) setUnread((n) => n + 1)
+        if (e.farm != null && !heard.has(e.farm)) {
+          heard.add(e.farm)
+          tellWorker([...heard])
+        }
       } catch {
         /* ignore a malformed event */
       }
     }
+    es.onopen = () => tellWorker([...heard])
+    // While the stream is down the phone's own notifications must still come.
+    es.onerror = () => tellWorker([])
     es.addEventListener('notice', on)
     es.addEventListener('alert', on)
     es.addEventListener('verdict', on)   // an expert answered a case this farm sent
     es.addEventListener('followup', on)  // the day-4 check on a treatment is due
-    return () => es.close()
+    return () => {
+      es.close()
+      tellWorker([])
+    }
   }, [farmId, setUnread, setToast])
 
   const active = pathname === '/app/fields'
@@ -401,7 +418,7 @@ function Shell() {
 
 /** A new notice or alert, the moment it is issued. */
 function Toast() {
-  const { toast, setToast, t } = useFarmer()
+  const { toast, setToast, t, farmId, setFarmId } = useFarmer()
   const navigate = useNavigate()
   useEffect(() => {
     if (!toast) return
@@ -414,7 +431,12 @@ function Toast() {
     <div className="fixed top-16 inset-x-0 z-40 px-3 animate-fadein">
       <div role="alert" className={`max-w-md mx-auto rounded-2xl shadow-xl p-3 flex gap-3 items-start ${warn ? 'bg-ember text-cream' : 'bg-white border border-ochre/40'}`}>
         <AlertTriangle className={`w-5 h-5 shrink-0 mt-0.5 ${warn ? '' : 'text-ochre'}`} aria-hidden />
-        <button className="flex-1 text-left" onClick={() => { setToast(null); navigate(toast.url) }}>
+        <button className="flex-1 text-left" onClick={() => {
+          setToast(null)
+          // A toast about the farmer's other field opens that field.
+          if (toast.farm != null && toast.farm !== farmId) setFarmId(toast.farm)
+          navigate(toast.url)
+        }}>
           <span className="block text-sm font-semibold leading-snug">{toast.title}</span>
           <span className={`block text-xs mt-0.5 line-clamp-2 ${warn ? 'text-cream/85' : 'text-soil-dark/70'}`}>{toast.body}</span>
           <span className={`block text-[13px] mt-1 font-medium ${warn ? 'text-cream' : 'text-leaf-deep'}`}>{t('openLabel')} →</span>

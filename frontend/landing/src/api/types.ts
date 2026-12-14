@@ -1010,6 +1010,8 @@ export interface LiveEvent {
   title: string
   body: string
   url: string
+  /** The field it is about: one stream carries every field of the farmer. */
+  farm?: number
 }
 
 export type EmailPref = 'warnings' | 'all' | 'digest' | 'off'
