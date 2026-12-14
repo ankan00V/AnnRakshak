@@ -966,7 +966,6 @@ def test_the_picker_reads_the_alerts_once_however_many_fields(client):
 def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
     """The district promises a farmer 24 hours; one desk gets eight of them.
     Past that the case moves without anyone having to chase it."""
-    from datetime import datetime as dt
 
     from app.config import CASE_RESPONSE_HOURS, MAX_CASE_HANDOVERS
     from app.kb import get_kb
@@ -981,7 +980,7 @@ def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
         # Nothing is due yet, so nothing moves.
         assert services.sweep_overdue_cases(db, kb=get_kb())["moved"] == 0
 
-        case.response_due_at = dt.now() - timedelta(minutes=1)
+        case.response_due_at = services.office_now() - timedelta(minutes=1)
         db.commit()
         assert services.sweep_overdue_cases(db, kb=get_kb())["moved"] == 1
 
@@ -989,7 +988,7 @@ def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
         case = db.get(Case, case_id)
         assert case.assigned_to != first, "it must not go back to the desk that let it lapse"
         assert case.handovers == 1 and first in (case.passed_over or [])
-        assert case.response_due_at > dt.now()          # the new desk gets its own clock
+        assert case.response_due_at > services.office_now()  # the new desk gets its own clock
         moved = db.scalar(select(OfficerAction).where(OfficerAction.action == "auto_handover"))
         assert moved is not None and moved.detail["from_user_id"] == first
 
@@ -997,7 +996,6 @@ def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
 def test_a_case_stops_circulating_once_everyone_has_had_it(client):
     """A case nobody will answer is a staffing problem. Passing it round for
     ever is how that stays invisible, so the passing stops and it waits."""
-    from datetime import datetime as dt
 
     from app.config import MAX_CASE_HANDOVERS
     from app.kb import get_kb
@@ -1007,7 +1005,7 @@ def test_a_case_stops_circulating_once_everyone_has_had_it(client):
     for _ in range(MAX_CASE_HANDOVERS + 2):
         with SessionLocal() as db:
             case = db.get(Case, case_id)
-            case.response_due_at = dt.now() - timedelta(minutes=1)
+            case.response_due_at = services.office_now() - timedelta(minutes=1)
             db.commit()
             services.sweep_overdue_cases(db, kb=get_kb())
     with SessionLocal() as db:

@@ -425,6 +425,9 @@ class Case(Base):
     """Set aside until a time — waiting on a lab, or on the farmer sending a
     better photo. Out of the queue, never out of the record: it comes back."""
     response_due_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    warned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When the holder was told the case is about to move on, for the deadline
+    then standing; a new deadline gets a new warning."""
     """When the officer holding this has to have answered by. Past it the case
     moves to the next eligible desk on its own (services.sweep_overdue_cases):
     a farmer waiting on a photograph of their dying crop is not a queue
@@ -646,6 +649,22 @@ class Notice(Base):
         UniqueConstraint("farm_id", "dedupe_key", name="uq_notice_key"),
         CheckConstraint("severity IN ('warning', 'advice', 'info')", name="ck_notice_severity"),
     )
+
+
+class OfficerPushSubscription(Base):
+    """A browser's Web Push endpoint for an officer: a case has landed on their
+    desk, or is about to leave it. Separate from the farmers' table, whose
+    rows belong to a field."""
+
+    __tablename__ = "officer_push_subscription"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class PushSubscription(Base):

@@ -499,10 +499,20 @@ CASE_ETA_MINUTES_PER_POSITION = 20
 # --- How long one officer may hold a case ---------------------------------
 
 CASE_RESPONSE_HOURS = 8
-"""The clock on one desk. The district's promise to the farmer is 24 hours
+"""The clock on one desk, in office hours (OFFICE_HOURS): about one working
+day. The district's promise to the farmer is 24 hours
 (office.SLA_HOURS); this is the share of it any one officer gets before the
 case moves on by itself. Three desks still fit inside the promise, which is
 where MAX_CASE_HANDOVERS comes from."""
+
+OFFICE_HOURS = (9, 18)
+"""The hours [start, end) of an office day, IST, that a desk's clock runs in.
+On a wall clock a case escalated at 6 pm moved on at 2 am, and the officer it
+left was recorded as having let it lapse while asleep."""
+OFFICE_DAYS_OFF = (6,)
+"""Weekdays (Monday 0) the clock does not run: Sunday."""
+HANDOVER_WARNING_MINUTES = 60
+"""How long before a case moves on that its holder is told it is about to."""
 
 MAX_CASE_HANDOVERS = 3
 """After this many desks have let the clock run out, the case stops being

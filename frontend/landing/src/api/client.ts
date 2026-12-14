@@ -345,6 +345,14 @@ export const api = {
   pushUnsubscribe: (endpoint: string) => req<{ subscribed: boolean }>('/api/push/unsubscribe', json({ endpoint })),
   pushTest: (farmId: number, lang: Lang) =>
     req<{ sent: number; removed: number; failed: number }>(`/api/farms/${farmId}/push/test?lang=${lang}`, { method: 'POST' }),
+  // An officer's browser: told when a case lands on their desk.
+  officerPushSubscribe: (sub: PushSubscriptionJSON) =>
+    req<{ subscribed: boolean }>('/api/cases/push/subscribe', json(sub)),
+  officerPushStatus: (endpoint: string) => req<{ on: boolean }>('/api/cases/push/status', json({ endpoint })),
+  officerPushUnsubscribe: (endpoint: string) =>
+    req<{ subscribed: boolean }>('/api/cases/push/unsubscribe', json({ endpoint })),
+  officerPushTest: () =>
+    req<{ sent: number; removed: number; failed: number }>('/api/cases/push/test', { method: 'POST' }),
   contact: (farmId: number) => req<Contact>(`/api/farms/${farmId}/contact`),
   saveContact: (farmId: number, email: string | null, email_pref: EmailPref) =>
     req<Contact>(`/api/farms/${farmId}/contact`, { ...json({ email, email_pref }), method: 'PUT' }),

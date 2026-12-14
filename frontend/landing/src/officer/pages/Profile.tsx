@@ -1,8 +1,9 @@
-import { useState } from 'react'
-import { ShieldCheck } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { BellRing, ShieldCheck } from 'lucide-react'
 import { api } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { useAsync } from '../../lib/hooks'
+import { disableOfficerPush, enableOfficerPush, officerPushState, type PushState } from '../../lib/push'
 import { Card, Pill } from '../../ui/kit'
 import { Field, Fixed, ProfileCard, SaveBar, input, useProfileSave } from '../../ui/ProfileForm'
 import { MAIN, SIDE, SPLIT } from '../../ui/layout'
@@ -125,6 +126,7 @@ export default function Profile() {
         </div>
 
         <aside className={`${SIDE} space-y-5`}>
+          <CaseAlerts />
           <Card className="p-5 lg:p-6 space-y-2">
             <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight">
               <ShieldCheck className="w-4 h-4 text-leaf" /> Checked by the office
@@ -149,5 +151,56 @@ export default function Profile() {
         </aside>
       </div>
     </>
+  )
+}
+
+/** Whether this browser is told when a case reaches the officer's desk. Email
+ *  goes whatever this says; this is the phone or desktop notification, which
+ *  is the one that is seen while the queue is closed. */
+function CaseAlerts() {
+  const [state, setState] = useState<PushState | 'busy'>('busy')
+  const [tested, setTested] = useState<string | null>(null)
+  useEffect(() => { void officerPushState().then(setState) }, [])
+
+  const flip = async () => {
+    const was = state
+    setState('busy')
+    setState(await (was === 'on' ? disableOfficerPush() : enableOfficerPush()).catch(() => was))
+  }
+  const test = async () => {
+    const r = await api.officerPushTest().catch(() => null)
+    setTested(r && r.sent > 0 ? 'Sent. It should show on this screen now.' : 'Could not reach this browser. Turn it off and on again.')
+  }
+
+  const line = {
+    on: 'On in this browser. A new case, one that moved to you, and one about to leave you show here in office hours.',
+    off: 'Off in this browser. You still get an email for each case.',
+    blocked: 'Blocked in this browser\'s settings. Allow notifications for this site, then turn it on.',
+    unsupported: 'This browser cannot show notifications. You still get an email for each case.',
+    busy: '…',
+  }[state]
+
+  return (
+    <Card className="p-5 lg:p-6 space-y-2">
+      <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight">
+        <BellRing className="w-4 h-4 text-leaf" /> Case alerts
+      </h2>
+      <p className="text-[13px] text-soil-dark/70">{line}</p>
+      <div className="flex flex-wrap gap-2 pt-1">
+        {(state === 'on' || state === 'off') && (
+          <button type="button" onClick={() => void flip()}
+            className="rounded-full bg-[#1d4a2c] px-4 py-2 text-[13px] font-semibold text-white">
+            {state === 'on' ? 'Turn off here' : 'Turn on here'}
+          </button>
+        )}
+        {state === 'on' && (
+          <button type="button" onClick={() => void test()}
+            className="rounded-full border border-soil-dark/15 bg-white px-4 py-2 text-[13px] font-medium">
+            Send a test
+          </button>
+        )}
+      </div>
+      {tested && <p className="text-[12px] text-soil-dark/70">{tested}</p>}
+    </Card>
   )
 }

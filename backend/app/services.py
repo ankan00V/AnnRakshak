@@ -26,7 +26,10 @@ from app.config import (
     CASE_ETA_MINUTES_PER_POSITION,
     CASE_RESPONSE_HOURS,
     FOLLOWUP_DUE_DAYS,
+    HANDOVER_WARNING_MINUTES,
     MAX_CASE_HANDOVERS,
+    OFFICE_DAYS_OFF,
+    OFFICE_HOURS,
     KB_DIR,
     MAX_RISK_ALERTS_PER_FARM_PER_DAY,
     SATELLITE_MAX_AGE_DAYS,
@@ -36,6 +39,7 @@ from app.config import (
 from app.engine import advisory as advisory_engine
 from app.engine import assign, doubt, gate, prior, risk, vision
 from app.engine import phenology
+from app.engine.agroweather import now_ist
 from app.engine.weather import WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor
 from app.kb import KB, tr, trl
 from app.models import (
@@ -843,8 +847,10 @@ def reassign_case(db: Session, case: Case, to_user_id: int | None) -> int | None
         officer = db.get(User, to_user_id)
         if officer is None or officer.role != "expert":
             raise ValueError("not an officer")
-        case.assigned_to = to_user_id
-        case.assigned_at = datetime.now()
+        # A desk handed a case by name gets the same clock, and the same
+        # message, as one the router picked: it used to keep the last
+        # holder's deadline and find out from the queue, if it looked.
+        _give(db, case, to_user_id, "assigned")
         db.flush()
         return to_user_id
     problem = db.get(Problem, case.problem_id)
@@ -857,13 +863,94 @@ def reassign_case(db: Session, case: Case, to_user_id: int | None) -> int | None
     return picked if picked is not None else assign_case(db, case, problem.farm)
 
 
+# --- The office clock ------------------------------------------------------
+#
+# A desk's clock runs in office hours. On the wall clock a case escalated at
+# 6 pm moved on at 2 am and again at 10 am, and both officers were recorded as
+# having let it lapse — one of them asleep, neither ever told it existed.
+
+def office_now() -> datetime:
+    """Now, on the office's clock (IST, naive like the rest of the case times).
+
+    The server's own clock is UTC in a container, and the watcher sweeps in
+    IST. Stamping deadlines in one and checking them in the other moved every
+    case five and a half hours early or late."""
+    return now_ist()
+
+
+def _office_day(d: date) -> bool:
+    return d.weekday() not in OFFICE_DAYS_OFF
+
+
+def _day_bounds(t: datetime) -> tuple[datetime, datetime]:
+    start, end = OFFICE_HOURS
+    day = t.replace(hour=0, minute=0, second=0, microsecond=0)
+    return day + timedelta(hours=start), day + timedelta(hours=end)
+
+
+def office_open(t: datetime) -> bool:
+    """Whether `t` is inside an office day."""
+    opens, closes = _day_bounds(t)
+    return _office_day(t.date()) and opens <= t < closes
+
+
+def office_deadline(start: datetime, hours: float) -> datetime:
+    """`hours` of office time after `start`.
+
+    Eight hours from 5 pm on a Saturday is 4 pm on Monday: one hour on
+    Saturday, none on Sunday, seven on Monday."""
+    left = timedelta(hours=hours)
+    t = start
+    while True:
+        opens, closes = _day_bounds(t)
+        if not _office_day(t.date()) or t >= closes:
+            t = opens + timedelta(days=1)
+            continue
+        t = max(t, opens)
+        if left <= closes - t:
+            return t + left
+        left -= closes - t
+        t = opens + timedelta(days=1)
+
+
+def office_time_between(start: datetime, end: datetime) -> timedelta:
+    """How much office time lies between two moments (none if end is first)."""
+    total = timedelta()
+    t = start
+    while t < end:
+        opens, closes = _day_bounds(t)
+        if _office_day(t.date()):
+            lo, hi = max(t, opens), min(end, closes)
+            if hi > lo:
+                total += hi - lo
+        t = opens + timedelta(days=1)
+    return total
+
+
+def _give(db: Session, case: Case, officer_id: int, why: str, now: datetime | None = None) -> None:
+    """Put a case on a desk: the holder, a fresh clock, and a message.
+
+    `why` is "assigned" (a new case, or one handed over by a person) or
+    "handed" (the last desk let the clock run out). The message goes once the
+    assignment is committed (app.desk), so a rolled-back escalation never
+    tells anybody about a case that does not exist."""
+    from app import desk  # noqa: PLC0415  desk sends email and push, and those import this module
+
+    now = now or office_now()
+    case.assigned_to = officer_id
+    case.assigned_at = now
+    case.response_due_at = office_deadline(now, CASE_RESPONSE_HOURS)
+    case.warned_at = None
+    desk.tell(db, case, officer_id, why, now)
+
+
 def assign_case(db: Session, case: Case, farm: Farm, exclude: set[int] | None = None,
-                kb: KB | None = None) -> int | None:
+                kb: KB | None = None, why: str = "assigned", now: datetime | None = None) -> int | None:
     """Route a case to the officer who should answer it (app.engine.assign).
 
-    Also starts the clock: the officer it lands on has CASE_RESPONSE_HOURS to
-    answer, and after that sweep_overdue_cases moves it on without anybody
-    having to notice."""
+    Also starts the clock: the officer it lands on has CASE_RESPONSE_HOURS of
+    office time to answer and is told the case is theirs; after that
+    sweep_overdue_cases moves it on without anybody having to notice."""
     problem = db.get(Problem, case.problem_id)
     target = problem.target if problem else None
     kind = None
@@ -872,32 +959,31 @@ def assign_case(db: Session, case: Case, farm: Farm, exclude: set[int] | None = 
     candidates = officers_for(db, farm.district, demo=farm.is_demo, crop=farm.crop, kind=kind)
     skip = set(exclude or set()) | set(case.passed_over or [])
     picked = assign.pick(candidates, exclude=skip)
-    if picked is not None:
-        case.assigned_to = picked
-        case.assigned_at = datetime.now()
-        case.response_due_at = case.assigned_at + timedelta(hours=CASE_RESPONSE_HOURS)
+    if picked is not None and picked != case.assigned_to:
+        _give(db, case, picked, why, now)
         db.flush()
     return picked
 
 
 def sweep_overdue_cases(db: Session, demo: bool = False, kb: KB | None = None,
                         now: datetime | None = None) -> dict:
-    """Move every case whose holder let the clock run out.
+    """Move every case whose holder let the clock run out, and warn the
+    holders whose clock is about to.
 
-    The district promises a farmer 24 hours. One desk gets eight of them; past
-    that the case goes to the next eligible officer, and the desk that did not
-    answer is recorded and passed over while anyone else is eligible. After
-    MAX_CASE_HANDOVERS the passing stops: a case nobody answers is a staffing
-    problem, and circulating it forever is how that stays invisible."""
-    now = now or datetime.now()
-    overdue = db.scalars(
-        select(Case).join(Problem, Problem.id == Case.problem_id)
-        .join(Farm, Farm.id == Problem.farm_id)
-        .where(Case.status == "open", Case.assigned_to.is_not(None),
-               Case.response_due_at.is_not(None), Case.response_due_at < now,
-               Case.handovers < MAX_CASE_HANDOVERS, Farm.is_demo.is_(demo),
-               or_(Case.snoozed_until.is_(None), Case.snoozed_until <= now))
-    ).all()
+    The district promises a farmer 24 hours. One desk gets eight office hours
+    of them; past that the case goes to the next eligible officer, and the
+    desk that did not answer is recorded and passed over while anyone else is
+    eligible. After MAX_CASE_HANDOVERS the passing stops: a case nobody
+    answers is a staffing problem, and circulating it forever is how that
+    stays invisible."""
+    now = now or office_now()
+    on_side = (select(Case).join(Problem, Problem.id == Case.problem_id)
+               .join(Farm, Farm.id == Problem.farm_id)
+               .where(Case.status == "open", Case.assigned_to.is_not(None),
+                      Case.response_due_at.is_not(None), Case.handovers < MAX_CASE_HANDOVERS,
+                      Farm.is_demo.is_(demo),
+                      or_(Case.snoozed_until.is_(None), Case.snoozed_until <= now)))
+    overdue = db.scalars(on_side.where(Case.response_due_at < now)).all()
     moved, stuck = 0, 0
     for case in overdue:
         problem = db.get(Problem, case.problem_id)
@@ -905,12 +991,13 @@ def sweep_overdue_cases(db: Session, demo: bool = False, kb: KB | None = None,
             continue
         held = case.assigned_to
         case.passed_over = [*(case.passed_over or []), held] if held else (case.passed_over or [])
-        picked = assign_case(db, case, problem.farm, kb=kb)
+        picked = assign_case(db, case, problem.farm, kb=kb, why="handed", now=now)
         if picked is None or picked == held:
             # Nobody else is eligible. Leave it where it is, give the desk a
             # fresh clock so it is not swept every half hour, and let the
             # overdue count in front of a supervisor say what is happening.
-            case.response_due_at = now + timedelta(hours=CASE_RESPONSE_HOURS)
+            case.response_due_at = office_deadline(now, CASE_RESPONSE_HOURS)
+            case.warned_at = None
             stuck += 1
             continue
         case.handovers = (case.handovers or 0) + 1
@@ -919,8 +1006,30 @@ def sweep_overdue_cases(db: Session, demo: bool = False, kb: KB | None = None,
         db.add(OfficerAction(actor_id=None, actor_name="AnnRakshak", action="auto_handover",
                              subject="case", subject_id=case.id, detail=office_log,
                              is_demo=demo))
+    warned = warn_before_handover(db, on_side.where(Case.response_due_at >= now), now)
     db.commit()
-    return {"considered": len(overdue), "moved": moved, "stayed": stuck}
+    return {"considered": len(overdue), "moved": moved, "stayed": stuck, "warned": warned}
+
+
+def warn_before_handover(db: Session, cases, now: datetime) -> int:
+    """Tell each holder whose case moves on within the hour that it is about to.
+
+    Only in office hours, and once per deadline. The last office hour before
+    a 10 am deadline is partly the evening before: that warning waits for the
+    morning rather than reaching an officer at home."""
+    if not office_open(now):
+        return 0
+    soon = timedelta(minutes=HANDOVER_WARNING_MINUTES)
+    from app import desk  # noqa: PLC0415  desk sends email and push, and those import this module
+
+    n = 0
+    for case in db.scalars(cases.where(Case.warned_at.is_(None))).all():
+        if office_time_between(now, case.response_due_at) > soon:
+            continue
+        case.warned_at = now
+        desk.tell(db, case, case.assigned_to, "warning", now)
+        n += 1
+    return n
 
 
 def escalate(db: Session, problem: Problem, reason: str) -> Case:

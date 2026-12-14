@@ -66,3 +66,15 @@ if _requested:
 else:
     os.environ["ANNRAKSHAK_DB_URL"] = f"sqlite:///{Path(_tmp) / 'test.db'}"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pytest  # noqa: E402  after the environment above, which app.config reads on import
+
+
+@pytest.fixture(autouse=True)
+def _desk_news_in_line(monkeypatch):
+    """An officer is told about a case on a thread of its own once the
+    assignment commits (app.desk). In tests it is sent in line, so nothing is
+    still writing when the next test drops the tables."""
+    from app import desk
+
+    monkeypatch.setattr(desk, "_spawn", desk.deliver)
