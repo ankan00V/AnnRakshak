@@ -106,11 +106,22 @@ send to two hundred farms than to four thousand."""
 def farms_matching(db: Session, *, crop: str, districts: list[str], demo: bool,
                    audience: str = "all", target: str | None = None, kb: KB | None = None) -> list[Farm]:
     """Every farm the advisory would reach. Demo and real never mix, here least
-    of all: this sends a message to a person."""
-    q = select(Farm).where(Farm.crop == crop, Farm.is_demo.is_(demo))
+    of all: this sends a message to a person.
+
+    Only a crop still in the ground, whatever the audience. "Every rice farm
+    in Bhandara" used to mean every rice field ever registered there, so a
+    farmer whose rice came off a month ago was texted "check your field for
+    blast today" — and learns to ignore the next one, which may be real. A
+    field past its season is settled first (services.crop_standing), so one
+    nobody has marked harvested is not counted as standing either."""
+    q = select(Farm).where(Farm.crop == crop, Farm.is_demo.is_(demo), Farm.status == "growing")
     if districts:
         q = q.where(Farm.district.in_(districts))
     farms = list(db.scalars(q).all())
+    if kb is not None:
+        from app import services  # noqa: PLC0415
+
+        farms = [f for f in farms if services.crop_standing(db, kb, f)]
     if audience == "all" or not target:
         return farms
 

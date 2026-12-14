@@ -446,6 +446,17 @@ def owner_farm_ids(db: Session, farm: Farm) -> list[int]:
     return list(db.scalars(select(Farm.id).where(Farm.user_id == farm.user_id)).all()) or [farm.id]
 
 
+def crop_news(db: Session, kb: KB, farm: Farm, now: datetime) -> bool:
+    """Whether field alerts may go to this field at all.
+
+    Every alert is about the crop: blast building, an outbreak next door, the
+    office asking for a look. A field whose crop is off has nothing to look
+    at, and an alert made before the harvest was marked, or one that reached
+    it some other way, must not text the farmer about a crop they no longer
+    have. Storm and heat notices are not alerts and still go."""
+    return services.crop_standing(db, kb, farm, now.date())
+
+
 def sms_today(db: Session, farm: Farm, now: datetime) -> int:
     """Alert texts that reached this farmer today, across all their fields.
 
@@ -576,7 +587,7 @@ def sms_alerts(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
     high = sorted(db.scalars(select(Alert).where(
         Alert.farm_id == farm.id, Alert.level == "high", Alert.outcome.is_(None),
         Alert.issued_on >= now.date() - timedelta(days=1))).all(),
-        key=lambda a: (ALERT_SMS_ORDER.get(a.trigger, 2), a.id))
+        key=lambda a: (ALERT_SMS_ORDER.get(a.trigger, 2), a.id)) if crop_news(db, kb, farm, now) else []
     for a in high:
         text, slots = _alert_sms(kb, farm, a)
         sent += text_farm(db, farm, kind="warning", ref=f"alert:{a.id}", text=text,
@@ -647,7 +658,7 @@ def deliver_push(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
     alerts = db.scalars(select(Alert).where(
         Alert.farm_id == farm.id, Alert.notified_at.is_(None), Alert.issued_on >= today - timedelta(days=1),
         Alert.outcome.is_(None),
-    )).all()
+    )).all() if crop_news(db, kb, farm, now) else []
     phones = bool(subscriptions(db, farm.id))
     sent_today = db.scalar(select(func.count(Notice.id)).where(
         Notice.farm_id == farm.id, Notice.pushed_at >= datetime.combine(today, datetime.min.time()),
@@ -889,10 +900,19 @@ def email_alerts(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: date
     ).order_by(Notice.id)).all()
     if quiet(now):
         notices = [n for n in notices if n.severity == "warning"]
+    # An office advisory sent after nine at night is held until six (alert_held)
+    # and by then it was issued yesterday: looking at today's alerts only, the
+    # morning sweep never emailed it, though the officer was told it would be.
+    # So yesterday's office advisories are read too, being the only alerts held
+    # overnight; anything else from yesterday had its chance then.
+    yesterday = now.date() - timedelta(days=1)
     alerts = [a for a in db.scalars(select(Alert).where(
-        Alert.farm_id == farm.id, Alert.level == "high", Alert.issued_on == now.date(), Alert.outcome.is_(None),
+        Alert.farm_id == farm.id, Alert.level == "high", Alert.issued_on >= yesterday, Alert.outcome.is_(None),
         Alert.emailed_at.is_(None),
-    )).all() if not alert_held(a, now)]
+    ).order_by(Alert.id)).all()
+        if (a.issued_on == now.date() or a.advisory_id is not None) and not alert_held(a, now)]
+    if alerts and not crop_news(db, kb, farm, now):
+        alerts = []
     if not notices and not alerts:
         return None
     if (emails_today(db, farm, "alert", now) >= MAX_ALERT_EMAILS_PER_PERSON_PER_DAY

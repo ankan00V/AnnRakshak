@@ -834,6 +834,61 @@ def test_a_high_office_advisory_is_texted_and_a_medium_one_is_not(db, phone):
     assert notify.sms_alerts(db, kb, farm, NIGHT) == 0
 
 
+def an_officer(db) -> User:
+    officer = User(role="expert", name="Dr. Kale", email="kale@kvk.test")
+    db.add(officer)
+    db.commit()
+    return officer
+
+
+def test_a_high_advisory_sent_at_night_is_emailed_in_the_morning(db, phone, mail):
+    """Held overnight as promised, and then never emailed: by six it was
+    yesterday's alert, and the email sweep read only today's. The officer's
+    preview said 'emailed … held until 6 am'."""
+    from app import office
+
+    kb = get_kb()
+    farm = a_farmer(db, email="sunita@example.in")
+    out = office.issue(db, kb, target="rice_blast", crop="rice", districts=["Bhandara"], kind="advisory",
+                       level="high", note=None, officer=an_officer(db), demo=False, today=NIGHT.date())
+    assert out["sent"] == 1
+    assert notify.deliver_now(db, kb, out["alert_ids"], now=NIGHT)["emails"] == 0
+    assert mail == [], "an office does not write at 22:00"
+    morning = NIGHT.replace(hour=6, minute=5) + timedelta(days=1)
+    assert notify.email_alerts(db, kb, farm, None, morning) in notify.WENT
+    (sent,) = mail
+    assert sent["to"] == "sunita@example.in"
+    assert notify.email_alerts(db, kb, farm, None, morning + timedelta(minutes=30)) is None  # once
+
+
+def test_a_high_advisory_to_every_farm_does_not_text_a_harvested_field(db, phone):
+    """'Every rice farm in Bhandara' reached fields whose rice came off a
+    month ago, and a high one went to their phones as 'check your field for
+    blast today'."""
+    from app import office
+    from app.models import Alert
+
+    kb = get_kb()
+    growing = a_farmer(db)
+    cut = a_farmer(db, number=NEIGHBOUR)
+    cut.status, cut.harvested_on = "fallow", DAY.date() - timedelta(days=30)
+    db.commit()
+    out = office.issue(db, kb, target="rice_blast", crop="rice", districts=["Bhandara"], kind="advisory",
+                       level="high", note=None, officer=an_officer(db), demo=False, today=DAY.date())
+    assert out["sent"] == 1
+    assert {a.farm_id for a in db.query(Alert).all()} == {growing.id}
+    notify.deliver_now(db, kb, out["alert_ids"], now=DAY)
+    assert phone.to(E164) and not phone.to(NEIGHBOUR)
+
+    # And an alert made before the harvest was marked does not reach it either.
+    db.add(Alert(farm_id=cut.id, target="rice_blast", trigger="spread", level="high",
+                 reason={"en": "Blast was confirmed nearby."}, tasks={"en": ["Look at the leaves."]},
+                 issued_on=DAY.date()))
+    db.commit()
+    assert notify.sms_alerts(db, kb, cut, DAY) == 0
+    assert notify.deliver_push(db, kb, cut, DAY) == 0 and not phone.to(NEIGHBOUR)
+
+
 def test_the_verdict_sms_says_what_to_do_and_a_failed_one_is_sent_again(db, phone, monkeypatch):
     """'Open it to see what to do' with a link a basic phone cannot open told
     the farmer the disease and nothing they could do; and one provider error
