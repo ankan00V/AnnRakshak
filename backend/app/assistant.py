@@ -266,6 +266,12 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
         hits = cropqa.find(kb, pest, crop) or cropqa.find(kb, pest)
         if not hits:
             return {"error": f"no pest or disease called '{pest}' in the app's knowledge"}
+        if f is not None and not cropqa.crop_named(pest) and kb.targets[hits[0][0]]["crop"] != f.crop:
+            # Another crop's pest, asked on this field: whose it is and a
+            # photo, never that crop's chemicals (cropqa.other_crop_answer).
+            out = cropqa.other_crop_answer(kb, hits, f.crop, lang)
+            return {"pest": tr(kb.targets[hits[0][0]]["names"], lang), "text": out["text"], "lines": out["steps"],
+                    "go": out["go"]}
         how = want if want in ("control", "organic", "chemical", "identify") else "control"
         area = f.area_acres if f is not None and kb.targets[hits[0][0]]["crop"] == f.crop else None
         out = cropqa.pest_answer(kb, hits[0][0], how, lang, area, state=f.state if area else None)
@@ -278,7 +284,8 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
         if crop is None:
             return {"error": "which crop is it on?"}
         cands = [t for t, _ in cropqa.symptoms(kb, description, crop)[:3]]
-        if not cands:
+        if len(cands) < 2:
+            # One name alone reads as a diagnosis from words: a photo decides.
             return {"error": "no sign in the app's knowledge matches that description; ask for a photo",
                     "go": [{"to": "/app/scan", "label": tr(cropqa.TEXT["go_scan"], lang)}]}
         return {"crop": crop, "could_be": [{"name": tr(kb.targets[c]["names"], lang),
@@ -291,16 +298,17 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
         # The name as Krishi reads it in a question, else the words as given:
         # either way the spray check resolves it, as the Spray screen does,
         # so kitchen neem oil is not checked as the registered neem EC.
+        # A product with no record (a banned one, a brand) gets the spray
+        # check's own "I do not have a record of this product", as on the
+        # Spray screen and in Krishi's fixed answer.
         named = cropqa.product_named(kb, product) or product
-        if labelcheck.product_name(kb, named, lang) is None:
-            return {"error": f"'{product}' is not in the pesticide records"}
         target = None
         if pest:
             hits = cropqa.find(kb, pest, f.crop if f is not None else None) or cropqa.find(kb, pest)
             target = hits[0][0] if hits else None
         crop = kb.targets[target]["crop"] if target else (f.crop if f is not None else "rice")
         v = labelcheck.check(kb, named, crop, target, lang)
-        return {"product": v["product"], "verdict": v["title"], "message": v["message"],
+        return {"product": v["product"] or product, "verdict": v["title"], "message": v["message"],
                 "go": [{"to": "/app/spray", "label": tr(cropqa.TEXT["go_spray"], lang)}]}
 
     def recipe(name: str) -> dict:

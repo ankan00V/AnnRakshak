@@ -57,11 +57,14 @@ def test_an_organic_answer_names_no_chemical_and_shows_every_level():
 
 
 def test_what_to_do_puts_the_chemical_last_with_the_spray_check():
+    """"What can I spray" asks what to do, not for the chemical alone: the
+    field and biological steps come first, the chemical last."""
     out = ask("what can I spray on cotton whitefly")
     steps = out["steps"]
     chem = next(i for i, s in enumerate(steps) if s.startswith("Chemical"))
     assert any("Spray check" in s for s in steps[chem:])
-    assert out["text"].startswith("The chemical for Whitefly")
+    assert out["text"].startswith("What to do about Whitefly")
+    assert steps[0].startswith("In the field") and chem > 0
 
 
 def test_a_description_lists_candidates_and_never_diagnoses():
@@ -293,9 +296,12 @@ def test_a_question_in_another_language_is_answered_in_it(monkeypatch, lang, tex
     monkeypatch.setattr(krishi.voice, "translate", lambda t, s, d: english)
     out = ask(text, lang)
     assert out["topic"].startswith("crop:") and out["lang"] == lang
-    said = " ".join([out["text"], *out["steps"]])
-    letters = [c for c in said if c.isalpha()]
-    assert sum(not c.isascii() for c in letters) / len(letters) > 0.6  # in the farmer's script, not English
+    # The heading is in the farmer's script, and so is the field step's own
+    # label; the pesticide lines follow the reviewed-only rule
+    # (test_pesticide_lines_in_a_machine_language_are_reviewed_or_english).
+    letters = [c for c in out["text"] if c.isalpha()]
+    assert sum(not c.isascii() for c in letters) / len(letters) > 0.6, out["text"]
+    assert not out["steps"][0][0].isascii(), out["steps"][0]
 
 
 @pytest.mark.parametrize("lang", ["bn", "ta", "te", "kn", "ml", "gu", "pa", "od"])
@@ -305,3 +311,241 @@ def test_a_dose_unit_reads_in_order_in_every_language(lang):
     for unit in ("g", "ml"):
         frag = tr(advisory.UNIT_WORDS[unit], lang)
         assert frag != advisory.UNIT_WORDS[unit]["en"] and not any(c.isascii() and c.isalpha() for c in frag)
+
+
+# --- the way farmers really ask (the gap review's reproductions) ----------------
+
+def field(crop: str, acres: float = 2.5) -> Farm:
+    return Farm(farmer_name="x", crop=crop, sowing_date=date.today() - timedelta(days=40), district="Pune",
+                lat=18.5, lon=73.8, area_acres=acres, state="Maharashtra")
+
+
+CHEMICAL_WORDS = ("Chemical", "रसायन")
+
+
+@pytest.mark.parametrize("crop, lang, text, target", [
+    ("rice", "hi", "blast ki dawa kya hai", "rice_blast"),
+    ("rice", "mr", "करपा साठी औषध काय आहे", "rice_blast"),
+    ("rice", "mr", "करपा वर उपाय काय आहे", "rice_blast"),
+    ("cotton", "hi", "गुलाबी सुंडी का उपाय क्या है", "cotton_pink_bollworm"),
+    ("cotton", "en", "what is the best spray for pink bollworm", "cotton_pink_bollworm"),
+    ("cotton", "en", "what is the medicine for whitefly", "cotton_whitefly"),
+])
+def test_asking_for_the_remedy_gets_what_to_do_not_what_it_looks_like(crop, lang, text, target):
+    """"Dawa kya hai" / "उपाय काय आहे" is the commonest way to ask what to do.
+    It used to get the symptoms (the identify answer) and no remedy at all."""
+    out = ask(text, lang, farm=field(crop))
+    assert out["topic"] == f"crop:{target}:control", (text, out["topic"])
+    assert any(s.startswith(CHEMICAL_WORDS) for s in out["steps"])
+
+
+@pytest.mark.parametrize("text, how", [
+    ("what is the chemical for blast", "chemical"),
+    ("what is the organic treatment for blast", "organic"),
+    ("what is rice blast", "identify"),
+    ("blast ke lakshan kya hai", "identify"),
+])
+def test_what_is_still_means_identify_when_nothing_asks_for_a_remedy(text, how):
+    assert ask(text, farm=field("rice"))["topic"] == f"crop:rice_blast:{how}"
+
+
+@pytest.mark.parametrize("crop, lang, text, target", [
+    ("cotton", "mr", "गुलाबी बोंडअळीसाठी फवारणी कोणती", "cotton_pink_bollworm"),
+    ("cotton", "hi", "सफेद मक्खी के लिए कौन सी दवा", "cotton_whitefly"),
+    ("cotton", "en", "which spray for whitefly", "cotton_whitefly"),
+    ("cotton", "mr", "पांढऱ्या माशीवर काय फवारावे", "cotton_whitefly"),
+])
+def test_a_spray_or_medicine_question_still_gets_the_ipm_ladder_in_order(crop, lang, text, target):
+    """"Spray", "दवा" and "फवारणी" ask what to do: the cultural and biological
+    steps first, the chemical last, as PS 26131 asks. Only "chemical" /
+    "रासायनिक" asks for the chemical alone."""
+    out = ask(text, lang, farm=field(crop))
+    assert out["topic"] == f"crop:{target}:control", out["topic"]
+    chem = next(i for i, s in enumerate(out["steps"]) if s.startswith(CHEMICAL_WORDS))
+    assert chem >= 2  # a field step and an organic step come before it
+
+
+@pytest.mark.parametrize("crop, lang, text, theirs", [
+    ("soybean", "en", "whitefly", "cotton_whitefly"),
+    ("soybean", "mr", "पांढरी माशी", "cotton_whitefly"),
+    ("soybean", "en", "tudtude", "rice_brown_planthopper"),
+    ("soybean", "en", "mahu", "maize_aphid"),
+    ("rice", "en", "what to do for pink bollworm", "cotton_pink_bollworm"),
+    ("maize", "en", "black arm on stem", "cotton_bacterial_blight"),
+    ("cotton", "en", "downy mildew", "maize_downy_mildew"),
+])
+def test_another_crops_pest_is_never_answered_with_its_chemicals_for_this_field(crop, lang, text, theirs):
+    """A soybean farmer typing "whitefly" was told how many ml of a cotton
+    insecticide to buy for their own acreage, which the Spray check then
+    vetoed on soybean. Now: whose pest it is, and a photo."""
+    out = ask(text, lang, farm=field(crop))
+    assert out["topic"].endswith(":other_crop"), (text, out["topic"])
+    said = " ".join([out["text"], *out["steps"]])
+    assert not any(w in said for w in CHEMICAL_WORDS) and "2.5" not in said
+    assert any(c["id"] == f"crop:{theirs}:control" for c in out["suggestions"])
+    # The chip opens that crop's advice, without this field's amounts.
+    opened = ask("", lang, farm=field(crop), topic=f"crop:{theirs}:control")
+    assert opened["steps"] and not any("For your" in s or "आपके" in s or "तुमच्या" in s for s in opened["steps"])
+
+
+def test_a_crop_named_in_the_question_with_another_crops_pest_says_whose_it_is():
+    assert ask("whiteflies on soybean")["topic"] == "crop:cotton_whitefly:other_crop"
+
+
+def test_wilting_is_a_description_not_cottons_wilt():
+    out = ask("my plants are wilting", farm=field("rice"))
+    assert not (out.get("topic") or "").startswith("crop:cotton_wilt")
+
+
+@pytest.mark.parametrize("crop, text, target", [
+    ("cotton", "karpa", "cotton_bacterial_blight"),
+    ("maize", "makyavar karpa", "maize_turcicum_leaf_blight"),
+    ("rice", "kapsavar karpa", "cotton_bacterial_blight"),
+    (None, "karpa", "rice_blast"),
+    (None, "करपा", "rice_blast"),
+])
+def test_karpa_is_the_blight_of_the_crop_it_is_on(crop, text, target):
+    """करपा (blight) is in a name on every crop; in Latin letters it used to be
+    rice blast whatever the crop."""
+    out = ask(text, "mr", farm=field(crop) if crop else None)
+    assert out["topic"].startswith(f"crop:{target}:"), (text, out["topic"])
+
+
+@pytest.mark.parametrize("crop, lang, text, targets", [
+    ("maize", "en", "armyworm", {"maize_fall_armyworm"}),
+    ("maize", "en", "how to control armyworm", {"maize_fall_armyworm"}),
+    ("cotton", "en", "bollworm", {"cotton_pink_bollworm", "cotton_american_bollworm"}),
+    ("cotton", "en", "how to control bollworm", {"cotton_pink_bollworm", "cotton_american_bollworm"}),
+    ("cotton", "en", "aphid", {"cotton_aphid"}),
+    (None, "en", "aphids on maize", {"maize_aphid"}),
+    ("rice", "en", "planthopper", {"rice_brown_planthopper"}),
+    ("rice", "en", "BPH", {"rice_brown_planthopper"}),
+    ("rice", "en", "hopper burn", {"rice_brown_planthopper"}),
+    ("rice", "en", "smut", {"rice_false_smut"}),
+    ("soybean", "en", "semilooper", {"soybean_tobacco_caterpillar"}),
+    ("soybean", "en", "tobacco caterpillar", {"soybean_tobacco_caterpillar"}),
+    ("cotton", "mr", "बोंडअळी", {"cotton_pink_bollworm", "cotton_american_bollworm"}),
+    ("cotton", "hi", "सुंडी", {"cotton_pink_bollworm", "cotton_american_bollworm"}),
+    ("rice", "mr", "खोडकिड्यासाठी काय करावे", {"rice_yellow_stem_borer", "rice_white_stem_borer"}),
+    ("rice", "mr", "खोडकिडा", {"rice_yellow_stem_borer", "rice_white_stem_borer"}),
+    ("rice", "mr", "तुडतुडे", {"rice_brown_planthopper"}),
+    ("cotton", "mr", "पांढऱ्या माशीवर काय फवारावे", {"cotton_whitefly"}),
+    ("cotton", "hi", "सफेद मक्खियों का इलाज", {"cotton_whitefly"}),
+])
+def test_everyday_english_names_and_inflected_marathi_are_understood_offline(crop, lang, text, targets):
+    """With no language model these all got "Sorry, I didn't understand"."""
+    out = ask(text, lang, farm=field(crop) if crop else None)
+    assert out["topic"] and out["topic"].split(":")[1] in targets, (text, out["topic"])
+
+
+def test_american_bollworm_is_not_also_the_pink_one():
+    assert cropqa.find(kb, "American bollworm", "cotton") == [("cotton_american_bollworm", 1.0)]
+
+
+@pytest.mark.parametrize("crop, text", [
+    ("cotton", "leaves twisted after weedicide spray"),
+    ("soybean", "tiny white insects on leaves"),
+    ("rice", "red leaves"),
+    ("soybean", "sesame seed spots on leaves"),
+    ("maize", "black spots on stem"),
+    ("rice", "brown spots on rice leaves"),
+    ("cotton", "leaves turning red"),
+    ("rice", "leaves drying from the tip"),
+    ("soybean", "yellow patches on leaves"),
+    ("cotton", "sticky leaves with black coating"),
+    ("rice", "dead heart in the plants"),
+    ("maize", "holes in the leaves and sawdust in the whorl"),
+])
+def test_a_description_never_names_exactly_one_problem(crop, text):
+    """One name under "many look alike" reads as a diagnosis from words. A
+    description gets two or more candidates, or none and a photo."""
+    out = ask(text, farm=field(crop))
+    topic = out.get("topic") or ""
+    if topic.endswith(":symptoms"):
+        names = [s for s in out["steps"][:-1]]
+        assert len(names) >= 2, (text, names)
+        assert len(out["suggestions"]) >= 2
+    elif topic == "crop:need_photo":
+        assert not out["suggestions"] and "photo" in out["text"].lower()
+
+
+def test_a_lone_candidate_is_not_named():
+    out = cropqa._symptoms_or_photo(kb, "x", ["cotton_leaf_reddening"], "en")
+    assert out["topic"] == "crop:need_photo" and "Leaf reddening" not in out["text"]
+
+
+@pytest.mark.parametrize("text, code", [
+    ("can I use monocrotophos on whitefly", "NOT_IN_RECORDS"),   # banned, and not in the KB
+    ("can I use Confidor on whitefly", "NOT_IN_RECORDS"),         # a trade name
+    ("can I use Xyzgold on whitefly", "NOT_IN_RECORDS"),          # a word nobody knows
+    ("is mancozeb good for whitefly", "WRONG_CLASS"),             # no cue word, a fungicide on an insect
+    ("which spray for whitefly, can I use acetamiprid", None),
+    ("can I use mancozeb on leaf reddening", "WRONG_CLASS"),      # a disorder: crashed before
+])
+def test_a_product_question_gets_the_spray_checks_verdict_whatever_the_product(text, code):
+    """"Can I use X on Y" once dropped an unknown product, or one asked without
+    a cue word, and printed the full ladder with a different chemical — read
+    as a yes. Krishi and the Spray check now give the same answer."""
+    out = ask(text, farm=field("cotton"))
+    tid = out["topic"].split(":")[1]
+    assert out["topic"].endswith(":product"), (text, out["topic"])
+    asked = cropqa.product_asked(kb, text)
+    screen = labelcheck.check(kb, asked, "cotton", tid, "en")
+    assert out["steps"][0] == screen["message"]
+    assert code is None or screen["code"] == code, screen["code"]
+    assert not any(s.startswith("Chemical") for s in out["steps"])
+
+
+def test_an_unknown_product_keeps_the_farmers_spelling():
+    out = ask("can I use 2,4-D on whitefly", farm=field("cotton"))
+    assert "2,4-D" in out["text"]
+
+
+@pytest.mark.parametrize("text", ["can i spray now", "can i use it on whitefly", "can I spray today on cotton",
+                                  "पांढऱ्या माशीवर काय फवारू शकतो"])
+def test_a_question_with_no_product_is_not_a_product_question(text):
+    out = cropqa.answer(kb, text, "en", field("cotton")) or {}
+    assert not (out.get("topic") or "").endswith(":product") and out.get("topic") != "crop:product"
+
+
+@pytest.mark.parametrize("text", ["downy mildew", "bacterial blight", "aphid", "sheath blight"])
+def test_a_name_shared_by_crops_asks_which_crop(text):
+    assert ask(text)["topic"] == "crop:need_crop", text
+
+
+def test_hindi_doses_end_once():
+    out = ask("blast ki dawa kya hai", "hi", farm=field("rice"))
+    assert not any("।." in s for s in out["steps"])
+
+
+# --- pesticide lines in the machine-translated languages ------------------------
+
+def test_pesticide_lines_in_a_machine_language_are_reviewed_or_english(monkeypatch):
+    """No native speaker has approved the Tamil of these lines: they reach a
+    Tamil farmer in English, with one line saying why — never the machine's
+    "spray cheque" or "neem-leaf root juice"."""
+    from app import i18n
+    monkeypatch.setattr(cropqa, "lookup_reviewed", lambda en, lang: None)
+    out = cropqa.answer(kb, "what to do for whitefly", "ta", field("cotton"))
+    en = cropqa.answer(kb, "what to do for whitefly", "en", field("cotton"))
+    for line in en["steps"]:
+        if line.startswith(("Chemical", "Registered organic", "Made at home", "Natural farming", "Before buying",
+                            "Do not:")):
+            assert line in out["steps"], line
+    assert out["steps"][-1] == tr(cropqa.TEXT["s_in_english"], "ta")
+    assert "காசோலை" not in " ".join(out["steps"])
+    assert i18n.lookup("Before buying, check the bottle in Spray check.", "ta")  # there is a machine one, unused
+
+
+def test_a_reviewed_translation_is_used_once_approved(monkeypatch):
+    monkeypatch.setattr(cropqa, "lookup_reviewed", lambda en, lang: f"«{en}»")
+    out = cropqa.answer(kb, "what to do for whitefly", "ta", field("cotton"))
+    assert any(s.startswith("«Chemical, last:") for s in out["steps"])
+    assert tr(cropqa.TEXT["s_in_english"], "ta") not in out["steps"]
+
+
+def test_a_product_answer_in_a_machine_language_is_not_half_tamil(monkeypatch):
+    monkeypatch.setattr(cropqa, "lookup_reviewed", lambda en, lang: None)
+    out = cropqa.answer(kb, "can I use mancozeb on whitefly", "ta", field("cotton"))
+    assert out["text"].startswith("Spray check: ")
+    assert out["steps"][0].isascii()

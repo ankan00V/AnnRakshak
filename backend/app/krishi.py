@@ -581,7 +581,7 @@ def _answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen:
     area = getattr(farm, "area_acres", None)
     # A tapped follow-up about a pest ("Organic options only") or a recipe.
     if topic and (topic.startswith("crop:") or topic.startswith("prep:")):
-        out = cropqa.from_topic(kb, topic, lang, area, getattr(farm, "state", None))
+        out = cropqa.from_topic(kb, topic, lang, area, getattr(farm, "state", None), getattr(farm, "crop", None))
         if out is not None:
             return out
         topic = None

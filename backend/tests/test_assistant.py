@@ -362,3 +362,48 @@ def test_the_assistants_spray_check_answers_as_the_spray_screen_does(world, scri
             assert got == {"product": screen["product"], "verdict": screen["title"], "message": screen["message"]}, \
                 (tid, word)
 
+
+
+def _tool_result(sent: list) -> dict:
+    return json.loads(next(m for m in reversed(sent[-1]) if m["role"] == "tool")["content"])
+
+
+def test_the_assistants_pest_lookup_never_gives_another_crops_chemicals_for_this_field(world, scripted):
+    """Asked about whitefly on a maize field, the lookup says whose pest it is
+    and asks for a photo, as the fixed answer does — not cotton's insecticide."""
+    replies, sent = scripted
+    replies += [{"content": "", "tool_calls": [call("pest_advice", pest="whitefly")]},
+                {"content": json.dumps({"text": "ok", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        assistant.krishi(db, kb, question="whitefly what to do", lang="en", user=user, farms=farms, farm=farms[0])
+    got = _tool_result(sent)
+    said = " ".join([got["text"], *got["lines"]])
+    assert "listed for Cotton" in got["text"] and "Chemical" not in said and "acre" not in said
+
+
+def test_the_assistants_symptom_lookup_never_offers_one_name(world, scripted, monkeypatch):
+    from app import cropqa
+    replies, sent = scripted
+    monkeypatch.setattr(cropqa, "symptoms", lambda kb, text, crop: [("maize_aphid", 0.3)])
+    replies += [{"content": "", "tool_calls": [call("symptom_candidates", description="black insects on leaves")]},
+                {"content": json.dumps({"text": "ok", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        assistant.krishi(db, kb, question="black insects on leaves", lang="en", user=user, farms=farms, farm=farms[0])
+    got = _tool_result(sent)
+    assert "error" in got and "could_be" not in got
+
+
+def test_the_assistants_spray_check_answers_an_unknown_product_as_the_spray_screen_does(world, scripted):
+    from app.engine import labelcheck
+    replies, sent = scripted
+    replies += [{"content": "", "tool_calls": [call("spray_check", product="monocrotophos", pest="fall armyworm")]},
+                {"content": json.dumps({"text": "ok", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        assistant.krishi(db, kb, question="can i use monocrotophos on fall armyworm", lang="en", user=user,
+                         farms=farms, farm=farms[0])
+    got = _tool_result(sent)
+    screen = labelcheck.check(kb, "monocrotophos", "maize", "maize_fall_armyworm", "en")
+    assert screen["code"] == "NOT_IN_RECORDS"
