@@ -464,9 +464,11 @@ def _with_field(item: dict) -> str:
     return f"{dose}. {item['for_field']}" if item.get("for_field") else dose
 
 
-def pest_answer(kb: KB, tid: str, how: str, lang: str, area: float | None, also: list[str] | None = None) -> dict:
-    """What to do about one named target, from its advisory, in `lang`."""
-    adv = advisory_engine.compose(kb, tid, lang, area)
+def pest_answer(kb: KB, tid: str, how: str, lang: str, area: float | None, also: list[str] | None = None,
+                state: str | None = None) -> dict:
+    """What to do about one named target, from its advisory, in `lang`. `area`
+    and `state` are the farmer's own field's, for the amounts it needs."""
+    adv = advisory_engine.compose(kb, tid, lang, area, state)
     t = kb.targets[tid]
     name, crop = adv["name"], tr(kb.crops[t["crop"]]["names"], lang)
     steps: list[str] = []
@@ -560,14 +562,14 @@ def _product_in(kb: KB, text: str) -> str | None:
     return best
 
 
-def from_topic(kb: KB, topic: str, lang: str, area: float | None) -> dict | None:
+def from_topic(kb: KB, topic: str, lang: str, area: float | None, state: str | None = None) -> dict | None:
     """A tapped chip: 'crop:<target>:<how>' or 'prep:<prep>'."""
     parts = topic.split(":")
     if parts[0] == "prep" and len(parts) == 2 and parts[1] in kb.homemade:
         return recipe_answer(kb, parts[1], lang, area)
     if parts[0] == "crop" and len(parts) == 3 and parts[1] in kb.targets and parts[2] in (
             "control", "organic", "identify", "chemical"):
-        return pest_answer(kb, parts[1], parts[2], lang, area)
+        return pest_answer(kb, parts[1], parts[2], lang, area, state=state)
     return None
 
 
@@ -582,7 +584,9 @@ def answer(kb: KB, text: str, lang: str, farm=None, app_score: float = 0.0) -> d
     farm_crop = getattr(farm, "crop", None)
     named_crop = crop_named(text)
     crop = named_crop or farm_crop
-    area = getattr(farm, "area_acres", None) if farm is not None and (not named_crop or named_crop == farm_crop) else None
+    own = farm is not None and (not named_crop or named_crop == farm_crop)  # the question is about this field
+    area = getattr(farm, "area_acres", None) if own else None
+    state = getattr(farm, "state", None) if own else None
     how = kind(text)
 
     # A preparation by name: its recipe.
@@ -636,7 +640,7 @@ def answer(kb: KB, text: str, lang: str, farm=None, app_score: float = 0.0) -> d
         if product and _has(text, PRODUCT_CUES):
             return product_answer(kb, product, tid, lang)
         also = [b for b in best[1:3] if kb.targets[b]["crop"] == kb.targets[tid]["crop"]]
-        return pest_answer(kb, tid, how, lang, area, also)
+        return pest_answer(kb, tid, how, lang, area, also, state)
 
     if product and _has(text, PRODUCT_CUES):
         return product_answer(kb, product, None, lang)

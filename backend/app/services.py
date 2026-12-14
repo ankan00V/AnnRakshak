@@ -940,7 +940,7 @@ def _advise(db: Session, kb: KB, problem: Problem, target: str, source: str, lan
     db.add(Advisory(problem_id=problem.id, target=target, source=source))
     fu = _schedule_followup(db, problem)
     return {
-        "advisory": advisory_engine.compose(kb, target, lang, farm.area_acres),
+        "advisory": advisory_engine.compose(kb, target, lang, farm.area_acres, farm.state),
         "followup": {"id": fu.id, "due_on": fu.due_on.isoformat()},
     }
 
@@ -1068,7 +1068,8 @@ def result_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     elif advisory is not None:
         fu = db.scalars(select(FollowUp).where(FollowUp.problem_id == problem.id).order_by(FollowUp.id.desc())).first()
         out["gate"]["outcome"] = "advise"
-        out |= {"advisory": advisory_engine.compose(kb, advisory.target, lang, problem.farm.area_acres),
+        out |= {"advisory": advisory_engine.compose(kb, advisory.target, lang, problem.farm.area_acres,
+                                                    problem.farm.state),
                 "followup": {"id": fu.id, "due_on": fu.due_on.isoformat()} if fu else None}
         if advisory.source == "doubt_doctor":
             out["resolved_target"] = advisory.target
@@ -1165,7 +1166,8 @@ def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, a
         "confidence": last_diag.confidence if last_diag else None,
         "is_stub": last_diag.is_stub if last_diag else None,
         "advisory_source": advisory_row.source if advisory_row else None,
-        "advisory": advisory_engine.compose(kb, advisory_row.target, lang, problem.farm.area_acres)
+        "advisory": advisory_engine.compose(kb, advisory_row.target, lang, problem.farm.area_acres,
+                                            problem.farm.state)
         if advisory_row else None,
         "case": case_brief(db, case) if case else None,
         "expert": {

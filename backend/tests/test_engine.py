@@ -1326,3 +1326,68 @@ def test_maharashtras_other_major_pests_and_diseases_are_covered():
     # The spray check knows the products the new cards name.
     assert labelcheck.check(kb, "sulfoxaflor", "cotton", "cotton_mealybug", "en")["code"] == "NO_OBJECTION_FOUND"
     assert labelcheck.check(kb, "tebuconazole", "soybean", "soybean_anthracnose", "en")["code"] == "NO_OBJECTION_FOUND"
+
+
+def test_a_maharashtra_field_is_dosed_at_maharashtras_own_seed_rate():
+    """Every seed rate was Punjab's (PAU). Soybean's whole-field seed treatment
+    now follows VNMKV Parbhani's 65 kg a hectare in Maharashtra, and the
+    national IPM package's 65-75 kg elsewhere; rice and maize keep PAU's rate
+    only with a basis saying what Maharashtra source was looked for."""
+    def field(state):
+        a = advisory.compose(kb, "soybean_stem_fly", "en", 2.0, state)
+        return next(r["for_field"] for r in a["ladder"] if r.get("use") == "seed")
+    assert "52 kg of seed" in field("Maharashtra") and "at 26 kg of seed an acre" in field("Maharashtra")
+    assert "52–60 kg of seed" in field("Karnataka") and field(None) == field("Karnataka")
+    assert kb.seed_rate("soybean", "Maharashtra")["source"].startswith("VNMKV Parbhani")
+    assert "PAU" not in kb.seed_rate("soybean")["source"]
+    for crop in ("rice", "maize"):
+        assert "Maharashtra" in kb.seed_rate(crop, "Maharashtra")["basis"], crop
+    bad = copy.deepcopy(kb)
+    del bad.crops["rice"]["seed_kg_per_acre"]["basis"]
+    assert any("rice: the default seed rate does not say why" in e for e in validate(bad))
+    bad.crops["soybean"]["seed_kg_per_acre_by_state"]["Maharashtra"]["source"] = ""
+    assert any("soybean: the Maharashtra seed rate has no amount or no source" in e for e in validate(bad))
+
+
+def test_the_farmers_state_reaches_the_seed_rate_from_every_door():
+    """The card a farmer gets for their own field, the Krishi answer and the
+    tapped chip all pass the field's state, so a Maharashtra farmer is never
+    dosed at another state's rate."""
+    from types import SimpleNamespace
+
+    from app import cropqa
+    farm = SimpleNamespace(crop="soybean", area_acres=2.0, state="Maharashtra")
+    said = cropqa.answer(kb, "chemical for soybean stem fly", "en", farm)
+    tapped = cropqa.from_topic(kb, "crop:soybean_stem_fly:chemical", "en", 2.0, "Maharashtra")
+    for out in (said, tapped):
+        assert out and "26 kg of seed an acre" in " ".join(out["steps"]), out
+
+
+def test_every_citation_points_at_its_document():
+    """86 of 96 citations were bare homepages. Each now links the document it
+    cites (the IPM package PDF, the IRRI or TNAU fact sheet, the DPPQS
+    advisory) or says why it cannot yet: the site did not answer."""
+    bare = 0
+    for tid, adv in kb.advisories.items():
+        for c in adv["citations"]:
+            if not c["url"].split("://", 1)[-1].partition("/")[2].strip("/"):
+                assert "did not answer" in c["link_note"], (tid, c)
+                bare += 1
+    assert bare <= 44
+    rice = [c["url"] for c in kb.advisories["rice_blast"]["citations"]]
+    assert "https://niphm.gov.in/IPMPackages/Rice.pdf" in rice
+    assert not any("AESA-based" in c["title"] for a in kb.advisories.values() for c in a["citations"])
+    bad = copy.deepcopy(kb)
+    bad.advisories["rice_blast"]["citations"][0]["url"] = "https://niphm.gov.in/"
+    assert any("links a homepage, not the document" in e for e in validate(bad))
+
+
+def test_maharashtra_sources_set_the_trap_counts_they_give():
+    """VNMKV Parbhani's leaflets say 5 pheromone traps a hectare to watch for
+    fall armyworm and soybean caterpillars; the cards said 5 an acre, two and a
+    half times as many, with no source."""
+    for target in ("maize_fall_armyworm", "soybean_tobacco_caterpillar"):
+        a = advisory.compose(kb, target, "mr", 1.0)
+        trap = next(r for r in a["ladder"] if "कामगंध" in r["action"])
+        assert "हेक्टरी 5" in trap["action"] and trap["source"].startswith("VNMKV Parbhani"), target
+        assert any("vnmkv.ac.in" in c["url"] for c in a["citations"]), target

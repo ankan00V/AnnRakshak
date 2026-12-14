@@ -562,6 +562,13 @@ study that first used them split them roughly 1,028 with lesions to 768
 without. Without the annotations, labelling the set as blight would be wrong
 for about 4 photos in 10.
 
+## 14. Maharashtra's own sources, and citations that open the document (14 Dec 2026)
+
+- **Seed rates are per state.** `crops.json` keeps a default `seed_kg_per_acre` and a `seed_kg_per_acre_by_state`; `KB.seed_rate` picks the farmer's state, and a whole-field seed treatment uses it. Soybean in Maharashtra: VNMKV Parbhani (AICRP on Soybean), krishi calendar June 2026 (`vnmkv.ac.in/static/documents/calendar/2026/Jun2026.pdf`), 65 kg a hectare = 26 kg an acre. Soybean elsewhere: the national IPM package's 65–75 kg a hectare (§e). Rice and maize still use PAU's rate: no Maharashtra university rate was found (VNMKV's leaflets and calendars give none, PDKV Akola lists no package of practices, MPKV Rahuri's 86 MB Krishidarshani scan is still to be read, BSKKV Dapoli's site did not answer). `kb.validate()` refuses a default rate without a `basis` saying this.
+- **VNMKV extension leaflets** (scanned Marathi, read page by page): *Fall armyworm, a new pest of maize* (43/2021, KVK Khamgaon) and *Soybean production technology* (16/2020, KVK Badnapur). Both say 5 pheromone traps a hectare; the cards said 5 an acre, unsourced, and now follow the leaflets. The soybean leaflet's girdle beetle and tobacco caterpillar doses (chlorantraniliprole 3 ml, thiacloprid 15 ml, spinetoram 9 ml per 10 litres) agree with the register rows the cards rest on, and it is cited on both. The FAW leaflet's thresholds (5–10% damaged plants at seedling to early whorl, 10–20% later) are the card's.
+- **DPPQS fall armyworm advisory to Maharashtra's Director of Agriculture** (12 July 2024, `ppqs.gov.in/sites/default/files/faw_advisory.pdf`) replaces the bare `ppqs.gov.in` citation.
+- **Citations open their document.** 86 of 96 citations were homepages. "AESA-based IPM Package: <crop>" is the NCIPM & DPPQS package NIPHM lists on its IPM Packages page (`niphm.gov.in/IPMPackages/<Crop>.pdf`, the raw copies in `data/raw/ipm/`), and is cited as that; IRRI's fact sheets and TNAU's cotton disease pages are linked page by page. CICR, IIMR, IISR, RKMP and Maize Doctor did not answer on 14 Dec 2026, so their 44 citations keep the publisher's address with a `link_note` saying so; `kb.validate()` refuses a homepage without one.
+
 ## Evaluated and turned down
 
 - **Paddy Field Pest Image Dataset** (Mendeley `y5hwbhrn5m`, 833 originals):

@@ -238,7 +238,7 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
             return {"error": f"no pest or disease called '{pest}' in the app's knowledge"}
         how = want if want in ("control", "organic", "chemical", "identify") else "control"
         area = f.area_acres if f is not None and kb.targets[hits[0][0]]["crop"] == f.crop else None
-        out = cropqa.pest_answer(kb, hits[0][0], how, lang, area)
+        out = cropqa.pest_answer(kb, hits[0][0], how, lang, area, state=f.state if area else None)
         return {"pest": tr(kb.targets[hits[0][0]]["names"], lang), "text": out["text"], "lines": out["steps"],
                 "go": out["go"]}
 

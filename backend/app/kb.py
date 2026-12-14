@@ -104,6 +104,17 @@ class KB:
         c = self.crops[crop]
         return int((c.get("nursery_days_by_state") or {}).get(state or "", c.get("nursery_days", 0)))
 
+    def seed_rate(self, crop: str, state: str | None = None) -> dict | None:
+        """The seed an acre is sown with, for working out a whole field's seed
+        treatment: {"amount", "source"}.
+
+        Regional, like the nursery. A state's own university rate wins (VNMKV
+        Parbhani's 65 kg a hectare of soybean, for Maharashtra); a state we hold
+        no rate for gets the default, whose `basis` says where it comes from and
+        why it stands in."""
+        c = self.crops.get(crop) or {}
+        return (c.get("seed_kg_per_acre_by_state") or {}).get(state or "") or c.get("seed_kg_per_acre")
+
     def sown_on(self, crop: str, given: date, date_basis: str | None = None,
                 state: str | None = None) -> date:
         """The date the growth clock starts from.
@@ -355,6 +366,43 @@ def _biological_errors(kb: KB, tid: str, adv: dict, r: dict) -> list[str]:
     return errors
 
 
+def _seed_rate_errors(cid: str, c: dict) -> list[str]:
+    """Every seed rate says where it comes from, and the default says why it
+    stands for the states that have none of their own.
+
+    All three rates were Punjab's (PAU) while the app is Maharashtra's: a
+    state's own rate goes under seed_kg_per_acre_by_state, and the default
+    carries a `basis` naming what was looked for and not found."""
+    errors = []
+    default = c.get("seed_kg_per_acre")
+    for where, rate in [("default", default), *(c.get("seed_kg_per_acre_by_state") or {}).items()]:
+        if rate is None:
+            continue
+        if not rate.get("amount") or not rate.get("source"):
+            errors.append(f"crop {cid}: the {where} seed rate has no amount or no source")
+    if default and not default.get("basis"):
+        errors.append(f"crop {cid}: the default seed rate does not say why it stands for every other state")
+    return errors
+
+
+def _citation_errors(tid: str, adv: dict) -> list[str]:
+    """A citation points at the document it cites, not the institute's front page.
+
+    86 of 96 citations were bare homepages (niphm.gov.in, cicr.org.in), which
+    show no dose, threshold or practice. A homepage is allowed only with a
+    `link_note` saying why: the site would not answer when the document's own
+    address was looked for, so the reader knows it is still to be found."""
+    errors = []
+    for c in adv.get("citations") or []:
+        if not (c.get("title") and c.get("publisher") and c.get("url")):
+            errors.append(f"advisory {tid}: a citation lacks a title, publisher or url")
+            continue
+        path = c["url"].split("://", 1)[-1].partition("/")[2]
+        if not path.strip("/") and not c.get("link_note"):
+            errors.append(f"advisory {tid}: citation '{c['title']}' links a homepage, not the document")
+    return errors
+
+
 def _load(name: str, kb_dir: Path):
     return json.loads((kb_dir / name).read_text(encoding="utf-8"))
 
@@ -370,6 +418,7 @@ def validate(kb: KB) -> list[str]:
     for cid, c in crops.items():
         if c.get("nursery_days") and c["stages"][0]["das"][1] != c["nursery_days"]:
             errors.append(f"crop {cid}: the nursery stage does not end on nursery_days")
+        errors += _seed_rate_errors(cid, c)
 
     for tid, t in kb.targets.items():
         if t["crop"] not in crops:
@@ -446,6 +495,7 @@ def validate(kb: KB) -> list[str]:
                 errors.append(f"advisory {tid}: a spray caution does not quote one of its what_to_avoid lines")
         if not adv.get("citations"):
             errors.append(f"advisory {tid}: no citation")
+        errors += _citation_errors(tid, adv)
         if not adv.get("what_to_avoid"):
             errors.append(f"advisory {tid}: no what_to_avoid")
 

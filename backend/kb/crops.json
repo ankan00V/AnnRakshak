@@ -92,7 +92,8 @@
     "gdd_cap": 35.0,
     "seed_kg_per_acre": {
       "amount": 8,
-      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026 (transplanted rice)"
+      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026 (transplanted rice)",
+      "basis": "No Maharashtra university rice seed rate was found on 14 Dec 2026: VNMKV Parbhani's leaflets and monthly calendars give none, PDKV Akola's site lists no package of practices, MPKV Rahuri's Krishidarshani (an 86 MB scan) is still to be read, and BSKKV Dapoli's site did not answer. Punjab's rate stands until one is found."
     }
   },
   "maize": {
@@ -182,7 +183,8 @@
     ],
     "seed_kg_per_acre": {
       "amount": 10,
-      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026"
+      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026",
+      "basis": "No Maharashtra university maize seed rate was found on 14 Dec 2026: VNMKV Parbhani's leaflets and monthly calendars give none, PDKV Akola's site lists no package of practices, MPKV Rahuri's Krishidarshani (an 86 MB scan) is still to be read, and BSKKV Dapoli's site did not answer. Punjab's rate stands until one is found."
     }
   },
   "cotton": {
@@ -357,10 +359,18 @@
     ],
     "seed_kg_per_acre": {
       "amount": [
-        25,
+        26,
         30
       ],
-      "source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026"
+      "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (2014), §e Seed rate and sowing: 65–75 kg a hectare",
+      "basis": "The national package's rate, for any state without a rate of its own: 65–75 kg a hectare is 26–30 kg an acre."
+    },
+    "seed_kg_per_acre_by_state": {
+      "Maharashtra": {
+        "amount": 26,
+        "source": "VNMKV Parbhani (AICRP on Soybean), krishi calendar June 2026, 'Soybean by the improved method': 65 kg of seed a hectare, 26 kg an acre, at 70% germination",
+        "url": "https://vnmkv.ac.in/static/documents/calendar/2026/Jun2026.pdf"
+      }
     }
   }
 }

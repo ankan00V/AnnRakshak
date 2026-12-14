@@ -163,10 +163,12 @@ def _num(x: float) -> str:
     return f"{x:.0f}" if x >= 100 or float(x).is_integer() else f"{x:.1f}".rstrip("0").rstrip(".")
 
 
-def _seed_field(kb: KB, crop: str, per_kg: dict, lang: str, area: float | None) -> dict:
-    """A seed treatment for the farmer's whole sowing, at PAU's seed rate. Cotton has
-    no single rate (a hybrid pouch to 4 kg), so it stays per kg."""
-    rate = (kb.crops.get(crop) or {}).get("seed_kg_per_acre")
+def _seed_field(kb: KB, crop: str, per_kg: dict, lang: str, area: float | None,
+                state: str | None = None) -> dict:
+    """A seed treatment for the farmer's whole sowing, at the seed rate of the
+    farmer's own state where we hold one (kb.seed_rate). Cotton has no single
+    rate (a hybrid pouch to 4 kg), so it stays per kg."""
+    rate = kb.seed_rate(crop, state)
     if not area or not rate:
         return {}
     r = rate["amount"]
@@ -194,7 +196,11 @@ def _big(qty: float, unit: str) -> tuple[float, str]:
     return qty, unit
 
 
-def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> dict:
+def compose(kb: KB, target: str, lang: str, area_acres: float | None = None,
+            state: str | None = None) -> dict:
+    """The farmer's card for `target`. `area_acres` turns every dose into the
+    amount for their field; `state` picks that state's own seed rate for a
+    seed treatment."""
     adv = kb.advisories[target]
     ladder_out = []
     for rung in adv["ladder"]:
@@ -229,7 +235,7 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> 
                 water = tr(SEED_WATER, lang).format(ml=_fmt(sd["water_ml"])) if sd.get("water_ml") else ""
                 item["dose"] = tr(SEED_TREATMENT, lang).format(
                     n=_fmt(sd["amount"]), unit=tr(UNIT_SHORT[sd["unit"]], lang), water=water)
-                item |= _seed_field(kb, kb.targets[target]["crop"], sd, lang, area_acres)
+                item |= _seed_field(kb, kb.targets[target]["crop"], sd, lang, area_acres, state)
             elif rung.get("dose_per_litre") is not None and rung.get("dose_unit"):
                 item |= _spray_dose(rung, lang, area_acres)
             else:
@@ -242,7 +248,7 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> 
     ladder_out = _less_hazardous_first(ladder_out)
 
     order = [TIER_ORDER[r["tier"]] for r in ladder_out]
-    organic = [_organic(kb, o, lang, area_acres, kb.targets[target]["crop"]) for o in adv.get("organic", [])]
+    organic = [_organic(kb, o, lang, area_acres, kb.targets[target]["crop"], state) for o in adv.get("organic", [])]
     # A per-litre home spray is scaled at the water this advisory's own
     # registered sprays use for an acre, and says so.
     water = next((r.get("water_l_per_acre") for r in [*adv.get("organic", []), *adv["ladder"]]
@@ -304,7 +310,8 @@ def _spray_dose(rung: dict, lang: str, area_acres: float | None) -> dict:
     return out
 
 
-def _organic(kb: KB, o: dict, lang: str, area_acres: float | None, crop: str | None = None) -> dict:
+def _organic(kb: KB, o: dict, lang: str, area_acres: float | None, crop: str | None = None,
+             state: str | None = None) -> dict:
     prod = kb.pesticides[o["ingredient"]]
     reg = o.get("registration") or {}
     item: dict = {
@@ -326,7 +333,7 @@ def _organic(kb: KB, o: dict, lang: str, area_acres: float | None, crop: str | N
         s = o["per_kg_seed"]
         item["dose"] = tr(PER_KG_SEED, lang).format(n=_fmt(s["amount"]), unit=tr(UNIT_SHORT[s["unit"]], lang))
         if crop:
-            item |= _seed_field(kb, crop, s, lang, area_acres)
+            item |= _seed_field(kb, crop, s, lang, area_acres, state)
     elif o.get("per_acre"):
         a = o["per_acre"]
         unit = tr(UNIT_SHORT[a["unit"]], lang)
