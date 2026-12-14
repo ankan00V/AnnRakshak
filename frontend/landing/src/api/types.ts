@@ -183,12 +183,12 @@ export interface CaseBrief {
   status: string
   reason: string
   queue_position: number
-  eta_minutes: number
   /** The officer this case was routed to; null when no officer covers the district yet. */
   assigned_to: number | null
   assigned_name: string | null
-  /** When this desk has to have answered by. Past it the case moves to the next
-   *  eligible officer on its own. */
+  /** When this desk has to have answered by (office hours, IST). Past it the
+   *  case moves to the next eligible officer on its own. It is also what the
+   *  farmer is told, in place of a made-up number of minutes. */
   respond_by: string | null
   /** How many desks have already let that clock run out. */
   handovers: number

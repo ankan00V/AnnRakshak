@@ -494,7 +494,6 @@ down for an hour should not lose a warning; one that refuses a message for
 good should not be asked every half hour for ever."""
 
 FOLLOWUP_DUE_DAYS = 4
-CASE_ETA_MINUTES_PER_POSITION = 20
 
 # --- How long one officer may hold a case ---------------------------------
 

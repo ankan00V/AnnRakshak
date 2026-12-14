@@ -27,7 +27,7 @@ from functools import lru_cache
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import assistant, cache, cropqa, llm, services, voice
+from app import assistant, cache, cropqa, desk, llm, services, voice
 from app.i18n import local_date
 from app.config import KB_DIR
 from app.engine import agromet, agroweather
@@ -167,9 +167,12 @@ TEXT = {
                    "hi": "आपने इस खेत पर अभी कोई समस्या दर्ज नहीं की है। शुरू करने के लिए बीमार पौधे की फोटो लें।",
                    "mr": "तुम्ही या शेतावर अद्याप कोणतीही समस्या नोंदवली नाही. सुरुवात करण्यासाठी आजारी रोपाचा फोटो घ्या."},
     "cases_intro": {"en": "Your latest problems:", "hi": "आपकी हाल की समस्याएँ:", "mr": "तुमच्या अलीकडील समस्या:"},
-    "case_waiting": {"en": "{name}: waiting for an expert — number {pos} in the queue, about {eta} min.",
-                     "hi": "{name}: विशेषज्ञ का इंतज़ार — कतार में {pos}वाँ, लगभग {eta} मिनट।",
-                     "mr": "{name}: तज्ज्ञांची प्रतीक्षा — रांगेत {pos} वा, सुमारे {eta} मिनिटे."},
+    "case_waiting": {"en": "{name}: with an expert, who answers by {when}.",
+                     "hi": "{name}: विशेषज्ञ के पास है, जवाब {when}।",
+                     "mr": "{name}: तज्ज्ञांकडे आहे, उत्तर {when}."},
+    "case_unplaced": {"en": "{name}: waiting for an expert to take it — number {pos} in the queue.",
+                      "hi": "{name}: किसी विशेषज्ञ के लेने का इंतज़ार — कतार में {pos}वाँ।",
+                      "mr": "{name}: तज्ज्ञ घेण्याची प्रतीक्षा — रांगेत {pos} वा."},
     "case_confirmed": {"en": "{name}: confirmed by {expert}.", "hi": "{name}: {expert} ने पुष्टि की।",
                        "mr": "{name}: {expert} यांनी खात्री केली."},
     "case_corrected": {"en": "{name}: corrected by {expert}.", "hi": "{name}: {expert} ने सुधारा।",
@@ -797,6 +800,16 @@ def _risks(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
     return {"text": _t("risks_intro", lang), "steps": steps, "go": _go([GO["alerts"], GO["weather"]], lang)}
 
 
+def _case_waiting(case: dict, name: str, lang: str) -> str:
+    """When the expert answers by: the desk's own deadline, in office hours.
+    Never a number of minutes nobody is holding to (it said "about 20 min"
+    at 11 pm). A case no expert has taken yet says so."""
+    if not case.get("respond_by"):
+        return _t("case_unplaced", lang, name=name, pos=case["queue_position"])
+    due = datetime.fromisoformat(case["respond_by"])
+    return _t("case_waiting", lang, name=name, when=desk.when_words(due, services.office_now(), lang))
+
+
 def _cases(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
     problems = db.scalars(select(Problem).where(Problem.farm_id == farm.id).order_by(Problem.id.desc())).all()[:3]
     if not problems:
@@ -809,7 +822,7 @@ def _cases(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
             if p["expert"].get("notes"):
                 line += " " + _t("case_note", lang, note=p["expert"]["notes"])
         elif p["case"] and p["case"]["status"] == "open":
-            line = _t("case_waiting", lang, name=name, pos=p["case"]["queue_position"], eta=p["case"]["eta_minutes"])
+            line = _case_waiting(p["case"], name, lang)
         elif p["status"] == "resolved":
             line = _t("case_resolved", lang, name=name)
         elif p["advisory"]:

@@ -23,7 +23,6 @@ from sqlalchemy.orm import Session
 from app.i18n import month_name as i18n_month
 from app import config
 from app.config import (
-    CASE_ETA_MINUTES_PER_POSITION,
     CASE_RESPONSE_HOURS,
     FOLLOWUP_DUE_DAYS,
     HANDOVER_WARNING_MINUTES,
@@ -668,10 +667,13 @@ def case_briefs(db: Session, cases: list[Case]) -> dict[int, dict]:
         pos = position.get(c.id, 0) if c.status == "open" else 0
         out[c.id] = {
             "id": c.id, "status": c.status, "reason": c.reason,
-            "queue_position": pos, "eta_minutes": pos * CASE_ETA_MINUTES_PER_POSITION,
+            "queue_position": pos,
             "assigned_to": c.assigned_to, "assigned_name": names.get(c.assigned_to),
             # The clock the case moves on by. An officer should be able to see
-            # what they are being held to, not discover it when the case leaves.
+            # what they are being held to, not discover it when the case leaves;
+            # and it is what the farmer is told, in place of "about 20 minutes"
+            # (queue position times twenty), a promise nothing in the system
+            # kept — the desk has eight office hours, and none at 11 pm.
             "respond_by": c.response_due_at.isoformat() if c.response_due_at else None,
             "handovers": c.handovers or 0,
         }
@@ -686,7 +688,6 @@ def case_brief(db: Session, case: Case) -> dict:
         "status": case.status,
         "reason": case.reason,
         "queue_position": pos,
-        "eta_minutes": pos * CASE_ETA_MINUTES_PER_POSITION,
         "assigned_to": case.assigned_to,
         "assigned_name": officer.name if officer else None,
         "respond_by": case.response_due_at.isoformat() if case.response_due_at else None,

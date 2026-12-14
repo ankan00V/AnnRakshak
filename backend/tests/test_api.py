@@ -353,8 +353,28 @@ def test_the_wait_a_farmer_is_quoted_is_their_own_queue(client):
 
     assert mine["queue_position"] == 1, (
         "a farmer was told to wait behind cases in another district, or across the demo line")
-    from app.services import CASE_ETA_MINUTES_PER_POSITION
-    assert mine["eta_minutes"] == CASE_ETA_MINUTES_PER_POSITION
+
+
+def test_the_farmer_is_told_the_desks_deadline_not_a_number_of_minutes(client, monkeypatch):
+    """It said "about 20 minutes" — queue position times twenty — at any hour,
+    while the desk had eight office hours. The farmer is told when the expert
+    has to answer by, and a case nobody has taken says so."""
+    from app.engine.agroweather import now_ist
+
+    _officers(1)
+    case = diagnose(client, 1, "unsure")["case"]
+    assert "eta_minutes" not in case
+    due = datetime.fromisoformat(case["respond_by"])
+    expected = services.office_deadline(services.office_now(), config.CASE_RESPONSE_HOURS)
+    assert abs(expected - due) <= timedelta(minutes=1)
+    assert due > now_ist()
+
+    from app import krishi
+    brief = {"respond_by": "2026-12-15T10:00:00", "queue_position": 1}
+    monkeypatch.setattr(services, "office_now", lambda: datetime(2026, 12, 14, 17, 0))
+    assert krishi._case_waiting(brief, "Blast", "en") == "Blast: with an expert, who answers by tomorrow 10:00."
+    assert "उद्या 10:00" in krishi._case_waiting(brief, "करपा", "mr")
+    assert "number 1 in the queue" in krishi._case_waiting(brief | {"respond_by": None}, "Blast", "en")
 
 
 def test_a_spread_warning_does_not_cross_the_demo_line_or_reach_a_cleared_field(client):

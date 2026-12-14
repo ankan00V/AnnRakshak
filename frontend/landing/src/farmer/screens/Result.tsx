@@ -9,6 +9,7 @@ import { useAsync } from '../../lib/hooks'
 import { ConfidenceMeter, ErrorBox, GradCamOverlay, ListenButton } from '../../ui/kit'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
+import { AnswerByTile } from '../components/AnswerBy'
 import { useFarmer } from '../FarmerContext'
 import { bcp47 } from '../../lib/i18n'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
@@ -326,10 +327,7 @@ function Escalated({ message, kase, alternatives }: { message: string; kase?: Ca
               <p className="text-[13px] text-soil-dark/75">{t('queuePosition')}</p>
               <p className="mt-1 text-[26px] font-semibold tabular-nums">{kase.queue_position}</p>
             </div>
-            <div className="rounded-[20px] bg-[#f5f7f1] p-4">
-              <p className="text-[13px] text-soil-dark/75">{t('eta')}</p>
-              <p className="mt-1 text-[26px] font-semibold tabular-nums">{kase.eta_minutes} <span className="text-[15px] font-normal">{t('minutes')}</span></p>
-            </div>
+            <AnswerByTile kase={kase} />
           </div>
         )}
         <a href="tel:18001801551" className={`${SECONDARY} mt-4 w-full`}>
