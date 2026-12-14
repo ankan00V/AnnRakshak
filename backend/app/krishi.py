@@ -1,12 +1,20 @@
 """Krishi, the in-app helper.
 
 Krishi answers questions about the app itself — how to check a plant, what a
-screen or an alert means — and a few about the farmer's own field right now
-(can I spray, will it rain, should I water, what did the expert say). It is
-grounded, not generative: every answer is either an authored topic from
-kb/krishi.json or a sentence built from the same data the screens show. When a
-question matches nothing well enough it says so and offers the Kisan Call
-Centre, rather than inventing an answer. It never names a pesticide.
+screen or an alert means — about the farmer's own field right now (can I
+spray, will it rain, should I water, what did the expert say), and about a pest,
+a disease, a product or a home preparation (app.cropqa). Without a language
+model every answer is an authored topic from kb/krishi.json, a sentence built
+from the same data the screens show, or the advisory's own words in a template.
+
+With one, it is grounded generation, not a free chatbot: the model reads the
+question and phrases what the app's own lookups returned (app.assistant), and
+the answer is checked in code before the farmer sees it (app.grounding) —
+any number, amount, pesticide or trade name, or pest or disease name no lookup
+gave sends it back for the fixed answer. A pesticide reaches the farmer only
+from the advisory's ladder (CIB&RC-checked, chemical last) or the spray check's
+verdict. When a question matches nothing well enough Krishi says so and offers
+the Kisan Call Centre, rather than inventing an answer.
 
 Matching is TF-IDF over word and character-trigram features of each topic's
 example questions and keywords in every language (so "spray kab karu" and
