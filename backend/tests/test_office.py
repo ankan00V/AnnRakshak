@@ -354,3 +354,46 @@ def test_a_problem_with_nothing_to_stock_says_nothing_rather_than_guessing(clien
         row = next(r for r in office.indent(db, kb, demo=True)
                    if r["target"] == "cotton_herbicide_damage")
         assert not row["suggested"] and row["biological"] is None
+
+
+def test_an_advisory_reaches_the_open_app_and_the_phone_as_it_is_sent(client, monkeypatch):
+    """'Sent to N farms' used to mean N rows in a table: no event for an open
+    app, a push at the watcher's next pass, and nothing at all with it off."""
+    from app import notify
+    from app.routers import officials as o
+
+    officer = _officer()
+    monkeypatch.setattr(o, "_me", lambda request, db: db.get(User, officer.id))
+    monkeypatch.setattr(o, "_within_reach", lambda request, db, asked: asked)
+    morning = datetime.combine(date.today(), datetime.min.time()).replace(hour=10)
+    monkeypatch.setattr(notify.agroweather, "now_ist", lambda: morning)
+    told = []
+    monkeypatch.setattr(notify.broker, "publish", lambda fid, ev: told.append((fid, ev["type"])) or 1)
+    r = client.post("/api/officials/advisories",
+                    json={"target": "rice_brown_spot", "crop": "rice", "districts": ["Bhandara"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["sent"] == 3 and r.json()["held_until_morning"] is False
+    with SessionLocal() as db:
+        alerts = db.scalars(select(Alert)).all()
+        assert {a.level for a in alerts} == {"medium"}  # not high unless the officer says so
+        assert all(a.notified_at is not None for a in alerts)  # handled on the phone channel now
+        assert sorted(told) == sorted((a.farm_id, "alert") for a in alerts)
+
+
+def test_a_farm_hears_from_the_office_at_most_twice_a_day(client):
+    officer = _officer()
+    with SessionLocal() as db:
+        kb = get_kb()
+        sent = [office.issue(db, kb, target=t, crop="rice", districts=["Bhandara"], kind="advisory",
+                             level="medium", note=None, officer=officer, demo=True)
+                for t in ("rice_brown_spot", "rice_blast", "rice_sheath_blight")]
+        assert [s["sent"] for s in sent] == [3, 3, 0] and sent[2]["capped"] == 3
+        assert office.MAX_OFFICE_ALERTS_PER_FARM_PER_DAY == 2
+
+
+def test_the_preview_says_what_each_level_does(client):
+    officer = _officer()
+    with SessionLocal() as db:
+        view = office.preview(db, get_kb(), target="rice_brown_spot", crop="rice", districts=["Bhandara"],
+                              kind="advisory", note=None, officer=officer.name, demo=True)
+        assert "texted" in view["level_effects"]["high"] and "Not texted" in view["level_effects"]["medium"]

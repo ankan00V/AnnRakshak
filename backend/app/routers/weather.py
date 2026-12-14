@@ -166,11 +166,27 @@ def mark_read(farm_id: int, body: ReadIn, db: Session = Depends(get_db)):
 
 @router.get("/farms/{farm_id}/events")
 async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
-    _farm(db, farm_id)
+    """Every field of this farmer, on one stream, from where the tab left off.
+
+    One stream per farmer, not per field: opened for the field on screen
+    only, a storm warning for the farmer's other field showed neither a toast
+    (no stream) nor a phone notification (the service worker stays quiet
+    while the app is open). Each event says which field it is about. And
+    each carries an id, so a tab whose connection dropped is sent what it
+    missed when EventSource reconnects with Last-Event-ID."""
+    farm = _farm(db, farm_id)
+    farms = notify.owner_farm_ids(db, farm)
+    try:
+        after = int(request.headers.get("last-event-id") or 0)
+    except ValueError:
+        after = 0
     db.close()  # the stream can stay open for hours; don't hold a connection
 
+    def frame(ev: dict) -> str:
+        return f"id: {ev['seq']}\nevent: {ev['type']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+
     async def stream():
-        q = notify.broker.subscribe(farm_id)
+        q = notify.broker.subscribe(farms)
         ends = asyncio.get_running_loop().time() + SSE_MAX_SECONDS
         # Set the moment the process starts shutting down. Waiting on it
         # alongside the queue is what lets a restart finish now instead of
@@ -179,6 +195,11 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
         pending_get: asyncio.Future | None = None
         try:
             yield "retry: 5000\n\n"
+            seen = after
+            if after:
+                for ev in notify.broker.missed(farms, after):
+                    seen = ev["seq"]
+                    yield frame(ev)
             # Bounded lifetime: EventSource reconnects by itself, and a server
             # restart or deploy never waits on a stream that is open for hours.
             while not await request.is_disconnected() and asyncio.get_running_loop().time() < ends:
@@ -194,7 +215,8 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
                 if pending_get in done:
                     ev = pending_get.result()
                     pending_get = None
-                    yield f"event: {ev['type']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    if ev.get("seq", 0) > seen:  # not one the replay already sent
+                        yield frame(ev)
                 else:
                     yield ": keep-alive\n\n"  # proxies close silent connections
         finally:
@@ -203,7 +225,7 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
             if pending_get is not None:
                 pending_get.cancel()
             stopping.cancel()
-            notify.broker.unsubscribe(farm_id, q)
+            notify.broker.unsubscribe(farms, q)
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

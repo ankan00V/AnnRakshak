@@ -7,6 +7,7 @@ file is a bug.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -420,14 +421,36 @@ MSG91_TEMPLATES = {
     "followup": os.environ.get("MSG91_TEMPLATE_FOLLOWUP", "").strip(),
     "reply": os.environ.get("MSG91_TEMPLATE_REPLY", "").strip(),
 }
-"""One MSG91 Flow template per kind of message, each tied to a DLT template.
+"""The older setup: one MSG91 Flow template per kind of message. Still read,
+as the English template for the two messages with a single shape — a code
+and a weather warning — so a deployment registered that way keeps working.
+Everything else goes through MSG91_DLT_TEMPLATES below: a DLT template is
+fixed wording with short slots, and one template per kind cannot be both a
+verdict that found a disease and one that found nothing, or Marathi and
+English. Missing templates are found at start-up (sms_problems), not by a
+farmer who never got a code."""
 
-The message is written here, in the farmer's language, and handed to the
-template as variables: `text` (the whole message), `link` (the app link, when
-there is one) and, for the code, `otp` and `mins`. The template registered on
-DLT decides which of them it shows. A message that does not match its
-registered template is dropped by the operator, not by us, so these are
-checked at start-up rather than discovered by a farmer who never got a code."""
+
+def _dlt_templates() -> dict[str, str]:
+    raw = os.environ.get("MSG91_DLT_TEMPLATES", "").strip()
+    try:
+        found = json.loads(raw) if raw else {}
+    except ValueError:
+        found = {}
+    return {str(k): str(v).strip() for k, v in found.items() if str(v).strip()} if isinstance(found, dict) else {}
+
+
+MSG91_DLT_TEMPLATES = _dlt_templates()
+"""One MSG91 Flow template per message and language, as JSON:
+{"warning:mr": "<id>", "verdict:hi": "<id>", ...}. The names and their fixed
+wording are in sms.DLT — register exactly that wording on DLT, with each
+{slot} as a {#var#}. Per language, because a DLT template is fixed text: one
+template cannot be English for one farmer and Marathi for the next."""
+
+MSG91_DLR_SECRET = os.environ.get("MSG91_DLR_SECRET", "").strip()
+"""The last segment of the delivery-report URL registered with MSG91
+(/api/sms/report/<secret>). Without it MSG91 still sends, but 'sent' means
+only that MSG91 took the message, not that a phone got it."""
 
 TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
@@ -531,6 +554,18 @@ def start_checks() -> list[str]:
     return problems
 
 
+def start_notes() -> list[str]:
+    """Choices worth saying out loud at start-up that are not wrong in
+    themselves, so production starts anyway."""
+    notes = []
+    if SMS_BACKEND == "off":
+        notes.append("SMS_BACKEND is 'off': a farmer with no smartphone and no email gets no warning, no "
+                     "expert answer and no follow-up question, and signs in by email only. For a demo set "
+                     "SMS_BACKEND=outbox (messages are written to DATA_DIR/sms-outbox and shown on the "
+                     "officer's Today page); for farmers, msg91 with DLT templates (see .env.example)")
+    return notes
+
+
 def sms_problems() -> list[str]:
     """What is wrong with the SMS settings, if anything.
 
@@ -550,7 +585,8 @@ def sms_problems() -> list[str]:
             missing.append("MSG91_AUTH_KEY")
         if not SMS_SENDER_ID:
             missing.append("SMS_SENDER_ID")
-        missing += [f"MSG91_TEMPLATE_{kind.upper()}" for kind, tid in MSG91_TEMPLATES.items() if not tid]
+        from app import sms  # the message names live with their wording; sms reads this module first
+        missing += [f"MSG91_DLT_TEMPLATES[{name}:en]" for name in sms.DLT if not sms.template_id(name, "en")]
     elif SMS_BACKEND == "twilio":
         missing += [name for name, value in (("TWILIO_ACCOUNT_SID", TWILIO_ACCOUNT_SID),
                                              ("TWILIO_AUTH_TOKEN", TWILIO_AUTH_TOKEN),

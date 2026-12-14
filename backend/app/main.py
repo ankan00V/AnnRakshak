@@ -78,6 +78,8 @@ async def lifespan(_: FastAPI):
         raise RuntimeError("refusing to start in production:\n  - " + "\n  - ".join(problems))
     for p in problems:
         log.warning("not production-ready: %s", p)
+    for note in config.start_notes():
+        log.warning("%s", note)
 
     get_kb()  # refuse to start on a broken knowledge base
     krishi_kb.index()  # ... or a broken Krishi help base

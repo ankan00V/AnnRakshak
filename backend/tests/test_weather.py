@@ -734,3 +734,21 @@ def test_an_officers_advisory_waits_for_morning_whatever_its_level(world):
                   issued_on=night.date())
     assert notify.alert_held(a, night) and not notify.alert_held(field, night)
     assert not notify.alert_held(a, NOW)
+
+
+def test_one_stream_hears_every_field_and_a_reconnect_gets_what_it_missed():
+    """Opened for the field on screen only, a warning for the farmer's other
+    field reached neither a toast nor the phone. And a tab that dropped off
+    on 2G got nothing of what happened while it was away."""
+    async def main():
+        q = notify.broker.subscribe([71, 72])
+        notify.broker.publish(72, {"type": "alert", "id": 5})
+        ev = await asyncio.wait_for(q.get(), 1)
+        notify.broker.unsubscribe([71, 72], q)
+        return ev
+    ev = asyncio.run(main())
+    assert ev["farm"] == 72 and ev["seq"] > 0
+    notify.broker.publish(71, {"type": "notice", "id": 6})  # while nobody was listening
+    missed = notify.broker.missed([71, 72], ev["seq"])
+    assert [(e["farm"], e["id"]) for e in missed] == [(71, 6)]
+    assert notify.broker.missed([71, 72], missed[-1]["seq"]) == []

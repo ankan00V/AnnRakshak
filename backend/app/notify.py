@@ -23,6 +23,9 @@ import json
 import logging
 import os
 import secrets
+import threading
+import time
+from collections import deque
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
@@ -45,8 +48,9 @@ from app.config import (
     VAPID_PRIVATE_KEY,
     VAPID_SUBJECT,
 )
-from app.engine import agromet, risk
-from app.kb import KB, tr, trl
+from app.db import SessionLocal
+from app.engine import agromet, agroweather, risk
+from app.kb import KB, get_kb, tr, trl
 from app.models import (Alert, EmailLog, Farm, FollowUp, Notice, Problem, PushSubscription, SmsLog, SprayLog,
                         User)
 
@@ -67,29 +71,65 @@ ALERT_TITLE = {"en": "Field check: {name} — {level}", "hi": "खेत जा�
 
 class Broker:
     """Per-farm fan-out to open app tabs. publish() is safe from worker threads
-    (the watcher and sync endpoints run in the threadpool)."""
+    (the watcher and sync endpoints run in the threadpool).
+
+    Every event carries the field it is about and an id. The id is what lets
+    a tab that lost its connection — a 2G drop, a lift, the phone asleep for
+    a minute — ask for what it missed: EventSource sends the last id it saw
+    when it reconnects, and the events after it are replayed from a short
+    memory per field. The id is stamped by whoever publishes, before Redis, so
+    every instance agrees on it."""
+
+    REPLAY = 30
+    """Events kept per field for a reconnecting tab. Enough for a bad half hour."""
+    REPLAY_SECONDS = 3600
+    """And no older than this: an hour-old toast is history, and the inbox has it."""
 
     def __init__(self) -> None:
         self._subs: dict[int, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue]]] = {}
+        self._recent: dict[int, deque[dict]] = {}
+        self._lock = threading.Lock()
+        self._last = 0
 
-    def subscribe(self, farm_id: int) -> asyncio.Queue:
+    def subscribe(self, farm_ids: int | list[int]) -> asyncio.Queue:
+        """One queue that hears about every one of these fields."""
         q: asyncio.Queue = asyncio.Queue(maxsize=50)
-        self._subs.setdefault(farm_id, set()).add((asyncio.get_running_loop(), q))
+        loop = asyncio.get_running_loop()
+        for fid in ([farm_ids] if isinstance(farm_ids, int) else farm_ids):
+            self._subs.setdefault(fid, set()).add((loop, q))
         return q
 
-    def unsubscribe(self, farm_id: int, q: asyncio.Queue) -> None:
-        self._subs[farm_id] = {(lp, x) for lp, x in self._subs.get(farm_id, set()) if x is not q}
+    def unsubscribe(self, farm_ids: int | list[int], q: asyncio.Queue) -> None:
+        for fid in ([farm_ids] if isinstance(farm_ids, int) else farm_ids):
+            self._subs[fid] = {(lp, x) for lp, x in self._subs.get(fid, set()) if x is not q}
 
     def listeners(self, farm_id: int) -> int:
         return len(self._subs.get(farm_id, ()))
 
+    def _seq(self) -> int:
+        """A time-based id that only goes up, so ids from several instances sort."""
+        with self._lock:
+            self._last = max(self._last + 1, time.time_ns() // 1000)
+            return self._last
+
     def publish(self, farm_id: int, event: dict) -> int:
         """To every instance's tabs via Redis when it is up; else to this instance's."""
+        event = event | {"farm": farm_id, "seq": self._seq()}
         if cache.publish(farm_id, event):
             return -1  # relayed; each instance's listener delivers locally
         return self.deliver_local(farm_id, event)
 
+    def missed(self, farm_ids: list[int], after: int) -> list[dict]:
+        """What these fields published after the event a tab last saw, oldest first."""
+        floor = (time.time() - self.REPLAY_SECONDS) * 1_000_000
+        with self._lock:
+            out = [e for fid in farm_ids for e in self._recent.get(fid, ())
+                   if e.get("seq", 0) > after and e.get("seq", 0) >= floor]
+        return sorted(out, key=lambda e: e["seq"])
+
     def deliver_local(self, farm_id: int, event: dict) -> int:
+        with self._lock:
+            self._recent.setdefault(farm_id, deque(maxlen=self.REPLAY)).append(event)
         n = 0
         for loop, q in list(self._subs.get(farm_id, ())):
             def put(q=q):
@@ -298,8 +338,10 @@ def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: st
     # And by SMS, for the farmer who sent a photo from a borrowed smartphone or
     # whose own has no data left: push reaches neither. The key carries the
     # label, so a corrected verdict is news and the same one sent twice is not.
+    text, template, slots = verdict_sms(kb, farm, target)
     out["sms"] = text_farm(db, farm, kind="verdict", ref=f"verdict:{problem_id}:{target or 'none'}",
-                           text=f"AnnRakshak: {title}. {body}", link=app_url(url), now=datetime.now())
+                           text=text, link=app_url(url), now=agroweather.now_ist(), template=template,
+                           slots=slots)
     db.commit()  # the verdict itself is already committed; this keeps the push and SMS records
     return out
 
@@ -417,13 +459,17 @@ def sms_today(db: Session, farm: Farm, now: datetime) -> int:
 
 
 def text_farm(db: Session, farm: Farm, *, kind: str, ref: str, text: str, link: str | None,
-              now: datetime) -> str | None:
+              now: datetime, template: str | None = None, slots=None) -> str | None:
     """One alert SMS to a field's phone, at most once per `ref`.
 
     Returns the send status, or None when nothing was attempted: the farmer
-    said no, it already went, it has failed SMS_RETRIES times, or the field's
-    allowance for today is spent. A failure is recorded without the dedupe
-    key, so the next sweep tries again.
+    said no, it already went, it has failed SMS_RETRIES times, or the
+    farmer's allowance for today is spent. A failure is recorded without the
+    dedupe key, so the next sweep tries again.
+
+    `text` is the message where no operator holds it to a template. On MSG91
+    it is `template` (a name in sms.DLT) instead, its short slots filled by
+    `slots(lang)` in the language the template goes out in.
 
     The expert's verdict counts against the day's allowance but is never
     stopped by it, the same exception push makes: it is the answer to a
@@ -439,10 +485,19 @@ def text_farm(db: Session, farm: Farm, *, kind: str, ref: str, text: str, link: 
         return None
     if sms_today(db, farm, now) >= config.MAX_ALERT_SMS_PER_PERSON_PER_DAY and kind != "verdict":
         return None
-    words, whole = sms.fit(text, link)
-    status, err = sms.send(farm.phone, whole, kind=kind, variables={"text": words, "link": link or ""})
+    lang = sms.template_lang(template, farm.lang) if template else farm.lang
+    # The expert's answer may take one segment more than a forecast: it comes
+    # once per question, and it carries a step to take, not just a name.
+    words, whole = sms.fit(text, link, config.SMS_MAX_PARTS + (kind == "verdict"))
+    variables = {"text": words, "link": link or ""}
+    if template and config.SMS_BACKEND == "msg91":
+        whole, variables = sms.message(text, template, lang, (slots(lang) if slots else {}) | {"link": link or ""})
+    receipt: dict = {}
+    status, err = sms.send(farm.phone, whole, kind=kind, variables=variables, template=template, lang=lang,
+                           receipt=receipt)
     sms.record(db, farm_id=farm.id, number=farm.phone, direction="out", kind=kind, status=status, ref=ref,
-               delivered=status in ("sent", "outbox"), body=whole, error=err)
+               delivered=status in ("sent", "outbox"), body=whole, error=err,
+               provider_ref=receipt.get("provider_ref"))
     return status
 
 
@@ -451,38 +506,130 @@ FOLLOWUP_SMS_DAYS = 2
 a window, switching SMS on would text every farmer every question they never
 answered in the app, months late."""
 
+VERDICT_SMS_DAYS = 2
+"""How long a verdict that failed to go by SMS is tried again. The answer to
+a question is still news two days later; a week later it is not."""
+
+KCC_TEXT = {"en": "Free help: Kisan Call Centre 1800-180-1551.",
+            "hi": "मुफ़्त मदद: किसान कॉल सेंटर 1800-180-1551।",
+            "mr": "मोफत मदत: किसान कॉल सेंटर 1800-180-1551."}
+FIRST_STEP = {"en": "First step: {step}", "hi": "पहला कदम: {step}", "mr": "पहिले पाऊल: {step}"}
+
+
+def verdict_sms(kb: KB, farm: Farm, target: str | None) -> tuple[str, str, object]:
+    """(the free text, the DLT template, its slots) of the expert's answer by SMS.
+
+    On a basic phone a link opens nothing, so "Open it to see what to do"
+    told the farmer the name of the disease and nothing they could do about
+    it. Now the first non-chemical step goes with the name, and the Kisan Call
+    Centre number, which any phone can ring. The number comes before the step,
+    so trimming to two segments cuts the step's end and never the number."""
+    lang = farm.lang or "en"
+    if not target or target not in kb.targets:
+        return f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}. {tr(VERDICT_TEXT['none'], lang)}", "verdict_none", None
+    name = tr(kb.targets[target]["names"], lang)
+    steps = live.prevention_for(kb, target, lang)["do"] if target in kb.advisories else []
+    step = tr(FIRST_STEP, lang).format(step=steps[0]) if steps else ""
+    text = f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}: {name}. {tr(KCC_TEXT, lang)} {step}".strip()
+    return text, "verdict", lambda lg: {"what": tr(kb.targets[target]["names"], lg)}
+
+
+def _alert_sms(kb: KB, farm: Farm, a: Alert) -> tuple[str, object]:
+    """(the free text, its slots) of a high field alert by SMS."""
+    c = alert_card(kb, a, farm.lang)
+    do = f" {c['do'][0]}" if c["do"] else ""
+    return (f"AnnRakshak: {c['title']}. {c['text']}{do}",
+            lambda lg: {"what": tr(kb.targets[a.target]["names"], lg)})
+
+
+ALERT_SMS_ORDER = {"spread": 0, "officer": 1, "inspection": 1}
+"""Which high alerts go first when the day's allowance is short: a disease an
+expert confirmed next door, then the office, then the weather's forecast."""
+
 
 def sms_alerts(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
-    """Warnings and follow-up questions by SMS, for the farmer without the app.
+    """Warnings, high field alerts, follow-up questions and unsent verdicts by
+    SMS, for the farmer without the app.
 
     A sweep rather than a step inside the push or reminder code, so a message
     that failed is tried again on the next pass and one that went is never
-    sent twice (the sms_log key). Both wait out the quiet hours: a question
-    about a crop can wait for morning, and so, by the farmer's own rule, can a
-    forecast — a warning that expires overnight is never sent late."""
-    if quiet(now) or not (_may_text(db, farm, "warning") or _may_text(db, farm, "followup")):
+    sent twice (the sms_log key). All but the verdict wait out the quiet
+    hours: a question about a crop can wait for morning, and so, by the
+    farmer's own rule, can a forecast — a warning that expires overnight is
+    never sent late. The verdict is the answer to their own question."""
+    if not any(_may_text(db, farm, k) for k in ("warning", "followup", "verdict")):
         return 0
-    sent = 0
+    sent = retry_verdicts(db, kb, farm, now)
+    if quiet(now):
+        return sent
     for n in db.scalars(select(Notice).where(
             Notice.farm_id == farm.id, Notice.severity == "warning", Notice.valid_until > now,
             Notice.created_at >= now - timedelta(days=1)).order_by(Notice.id)).all():
         v = notice_view(kb, farm, n, farm.lang, now)
         sent += text_farm(db, farm, kind="warning", ref=f"notice:{n.id}",
                           text=f"AnnRakshak: {v['title']}. {v['text']}", link=app_url("/app/weather"),
-                          now=now) in ("sent", "outbox")
+                          now=now, template="warning",
+                          slots=lambda lg, n=n: {"what": notice_view(kb, farm, n, lg, now)["title"]}) in WENT
+    # A high alert — an outbreak an expert confirmed nearby, the office's own
+    # advisory, a disease the weather favours — reached a basic phone by no
+    # channel at all: SMS carried only the weather.
+    high = sorted(db.scalars(select(Alert).where(
+        Alert.farm_id == farm.id, Alert.level == "high", Alert.outcome.is_(None),
+        Alert.issued_on >= now.date() - timedelta(days=1))).all(),
+        key=lambda a: (ALERT_SMS_ORDER.get(a.trigger, 2), a.id))
+    for a in high:
+        text, slots = _alert_sms(kb, farm, a)
+        sent += text_farm(db, farm, kind="warning", ref=f"alert:{a.id}", text=text,
+                          link=app_url("/app/alerts"), now=now, template="alert", slots=slots) in WENT
     for fu in db.scalars(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
             Problem.farm_id == farm.id, FollowUp.response.is_(None), FollowUp.due_on <= now.date(),
             FollowUp.due_on >= now.date() - timedelta(days=FOLLOWUP_SMS_DAYS))).all():
         problem = db.get(Problem, fu.problem_id)
         target = problem.target if problem else None
-        name = tr(kb.targets[target]["names"], farm.lang) if target and target in kb.targets else ""
-        ask = tr(FOLLOWUP_TEXT["title"], farm.lang) + (f" ({name})" if name else "")
+
+        def named(lg: str, target=target) -> str:
+            return tr((kb.targets[target] if target in kb.targets else kb.crops[farm.crop])["names"], lg)
+
+        ask = tr(FOLLOWUP_TEXT["title"], farm.lang) + (f" ({named(farm.lang)})" if target else "")
         # Invite a reply only where one will be read; otherwise the app link
         # is the answer, and the message says so.
-        how = sms.say("options", farm.lang) if sms.inbound_ready() else sms.say("in_app", farm.lang)
+        reply = sms.inbound_ready()
+        how = sms.say("options", farm.lang) if reply else sms.say("in_app", farm.lang)
         sent += text_farm(db, farm, kind="followup", ref=f"followup:{fu.id}", text=f"AnnRakshak: {ask} {how}",
-                          link=app_url(f"/app/history/{fu.problem_id}"), now=now) in ("sent", "outbox")
+                          link=app_url(f"/app/history/{fu.problem_id}"), now=now,
+                          template="followup" if reply else "followup_app",
+                          slots=lambda lg, named=named: {"what": named(lg)}) in WENT
     return sent
+
+
+def retry_verdicts(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
+    """Verdict texts that failed, tried again.
+
+    text_farm records a failure without its key so that "the next sweep
+    tries again" — but the sweep only ever looked at notices and follow-ups,
+    so one provider error lost the message that answered the farmer's
+    question. The ref carries the problem and the label it was sent for."""
+    refs = set(db.scalars(select(SmsLog.ref).where(
+        SmsLog.farm_id == farm.id, SmsLog.kind == "verdict", SmsLog.status == "failed",
+        SmsLog.at >= now - timedelta(days=VERDICT_SMS_DAYS))).all())
+    sent = 0
+    for ref in sorted(r for r in refs if r):
+        try:
+            _, problem_id, label = ref.split(":", 2)
+            problem = db.get(Problem, int(problem_id))
+        except ValueError:
+            continue
+        if problem is None or problem.farm_id != farm.id:
+            continue
+        target = None if label == "none" else label
+        text, template, slots = verdict_sms(kb, farm, target)
+        sent += text_farm(db, farm, kind="verdict", ref=ref, text=text,
+                          link=app_url(f"/app/history/{problem.id}"), now=now, template=template,
+                          slots=slots) in WENT
+    return sent
+
+
+WENT = ("sent", "outbox")
 
 
 def deliver_push(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
@@ -531,6 +678,50 @@ def deliver_push(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
             sent += 1
         a.notified_at = now
     return sent
+
+
+def deliver_now(db: Session, kb: KB, alert_ids: list[int], now: datetime | None = None) -> dict:
+    """Alerts made outside the half-hourly sweep, delivered as they are made.
+
+    An outbreak warning to the farms around a confirmed case, and an
+    officer's advisory, were rows in a table until the watcher next came by —
+    up to half an hour, never as an in-app event (the sweep publishes only
+    what its own risk run made), never by SMS, and never at all with the
+    watcher off. Now the open app hears at once, the phone is pushed, a high
+    alert is texted, and email goes — each channel by its own rules: quiet
+    hours hold what may wait, the daily caps still count, and whatever is held
+    is picked up by the sweep in the morning."""
+    now = now or agroweather.now_ist()
+    out = {"farms": 0, "in_app": 0, "pushed": 0, "sms": 0, "emails": 0, "held": 0}
+    alerts = db.scalars(select(Alert).where(Alert.id.in_(alert_ids)).order_by(Alert.id)).all() if alert_ids else []
+    by_farm: dict[int, list[Alert]] = {}
+    for a in alerts:
+        by_farm.setdefault(a.farm_id, []).append(a)
+    for farm_id, mine in by_farm.items():
+        farm = db.get(Farm, farm_id)
+        if farm is None:
+            continue
+        out["farms"] += 1
+        try:
+            publish_new(kb, farm, [], mine, now)
+            out["in_app"] += len(mine)
+            out["pushed"] += deliver_push(db, kb, farm, now)
+            out["sms"] += sms_alerts(db, kb, farm, now)
+            if farm.email and email_alerts(db, kb, farm, None, now) in WENT:
+                out["emails"] += 1
+            out["held"] += sum(a.notified_at is None for a in mine)
+            db.commit()
+        except Exception:  # noqa: BLE001  one farm's dead endpoint must not stop the rest
+            db.rollback()
+            log.exception("delivering alerts to farm %s", farm_id)
+    return out
+
+
+def deliver_in_background(alert_ids: list[int]) -> dict:
+    """deliver_now with its own session, for a request that has already
+    answered (an officer's advisory reaches thousands of farms)."""
+    with SessionLocal() as db:
+        return deliver_now(db, get_kb(), alert_ids)
 
 
 def alert_held(a: Alert, now: datetime) -> bool:

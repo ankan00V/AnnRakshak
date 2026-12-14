@@ -324,8 +324,10 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
     ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, lang=lang)
     auth.hold_otp(ch, response, holder)
     if channel == "sms":
-        status, err = sms.send(dest, sms.otp_text(code, config.OTP_TTL_MINUTES, lang), kind="otp",
-                               variables={"otp": code, "mins": config.OTP_TTL_MINUTES})
+        sms_lang = sms.template_lang("otp", lang)
+        text, variables = sms.message(sms.otp_text(code, config.OTP_TTL_MINUTES, sms_lang), "otp", sms_lang,
+                                      {"otp": code, "mins": config.OTP_TTL_MINUTES})
+        status, err = sms.send(dest, text, kind="otp", variables=variables, template="otp", lang=sms_lang)
     else:
         subject, text, html = mailer.otp_message(code, purpose, config.OTP_TTL_MINUTES, lang)
         status, err = mailer.send(dest, subject, text, html)

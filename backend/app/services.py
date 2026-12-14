@@ -1430,6 +1430,16 @@ def resolve_case(
         notify.verdict_reached(db, kb, farm, problem.id, None if special else final_label)
     except Exception:  # noqa: BLE001  a dead push endpoint is not a failed verdict
         log.exception("verdict notification failed for farm %s", farm.id)
+    # And the farms around it hear now, not at the watcher's next pass: an
+    # outbreak an expert just confirmed 3 km away is the most real-time thing
+    # this app has to say.
+    if spread:
+        try:
+            from app import notify
+            notify.deliver_now(db, kb, list(db.scalars(select(Alert.id).where(
+                Alert.source_case_id == case.id, Alert.trigger == "spread")).all()))
+        except Exception:  # noqa: BLE001  the verdict stands whatever the push service says
+            log.exception("outbreak alerts after case %s", case.id)
     return {
         "confirmation_id": conf.id, "verdict": verdict, "final_label": final_label,
         "model_label": model_label, "spread_alerts": spread, "followup": advice["followup"],

@@ -241,12 +241,18 @@ export interface AdvisoryPreview {
   reason: Record<string, string>
   tasks: Record<string, string[]>
   by_district: Record<string, number>
+  /** What each level does (texted, emailed, held at night), said before sending. */
+  level_effects?: Record<'low' | 'medium' | 'high', string>
 }
 
 export interface AdvisoryIssued {
   id: number
   sent: number
   skipped: number
+  /** Farms that already heard from the office twice today and were not sent a third. */
+  capped?: number
+  /** Sent at night: phones and texts wait for 6 am; an open app has it now. */
+  held_until_morning?: boolean
   districts: string[]
   target: string
   kind: string

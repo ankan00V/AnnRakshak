@@ -280,7 +280,8 @@ def test_the_verdict_reaches_the_farmer_who_asked_for_it(client, monkeypatch):
 
     sent, pushed = [], []
     monkeypatch.setattr(notify.broker, "publish", lambda fid, ev: sent.append((fid, ev)) or 1)
-    monkeypatch.setattr(notify, "push", lambda db, fid, payload: pushed.append((fid, payload)) or {})
+    monkeypatch.setattr(notify, "push", lambda db, fid, payload, **kw: pushed.append((fid, payload)) or {
+        "sent": 1, "removed": 0, "failed": 0})
 
     _officers(2)
     case_id = diagnose(client, 1, "unsure")["case"]["id"]
@@ -288,11 +289,13 @@ def test_the_verdict_reaches_the_farmer_who_asked_for_it(client, monkeypatch):
         "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "Dr. Kale"})
 
     assert sent, "no open tab was told the expert had answered"
-    farm_id, event = sent[-1]
-    assert farm_id == 1 and event["type"] == "verdict"
+    # The neighbours' outbreak alerts follow it now (services.resolve_case),
+    # so the verdict is looked for rather than taken as the last event.
+    farm_id, event = next((f, e) for f, e in sent if e["type"] == "verdict")
+    assert farm_id == 1
     assert event["url"].startswith("/app/history/"), "the farmer must land on the verdict itself"
     assert event["title"] and event["body"]
-    assert pushed and pushed[-1][0] == 1, "no phone notification for the farmer who asked"
+    assert any(fid == 1 for fid, _ in pushed), "no phone notification for the farmer who asked"
 
 
 def test_a_verdict_of_nothing_found_still_reaches_the_farmer(client, monkeypatch):
@@ -300,7 +303,7 @@ def test_a_verdict_of_nothing_found_still_reaches_the_farmer(client, monkeypatch
 
     sent = []
     monkeypatch.setattr(notify.broker, "publish", lambda fid, ev: sent.append(ev) or 1)
-    monkeypatch.setattr(notify, "push", lambda db, fid, payload: {})
+    monkeypatch.setattr(notify, "push", lambda db, fid, payload, **kw: {"sent": 0, "removed": 0, "failed": 0})
     _officers(2)
     case_id = diagnose(client, 1, "unsure")["case"]["id"]
     client.post(f"/api/cases/{case_id}/resolve", json={

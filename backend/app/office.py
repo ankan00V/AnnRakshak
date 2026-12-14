@@ -71,6 +71,22 @@ from app.i18n import LANGS  # noqa: E402
 MAX_FARMS_PER_ISSUE = 5000
 """A single advisory cannot quietly become a state-wide broadcast."""
 
+MAX_OFFICE_ALERTS_PER_FARM_PER_DAY = 2
+"""Advisories and inspection requests one farm hears from the office in a
+day, across every desk and every problem. More than that and the farmer stops
+reading them; a farm that has had its two is counted, not sent a third."""
+
+LEVEL_EFFECT = {
+    "high": "Pushed to phones and texted at once, emailed, and shown as high risk. Held until 6 am if sent "
+            "after 9 pm.",
+    "medium": "Pushed to phones at once and shown in the app. Not texted or emailed. Held until 6 am if sent "
+              "after 9 pm.",
+    "low": "Shown in the app and pushed to phones; not texted or emailed. Held until 6 am if sent after 9 pm.",
+}
+"""What each level does, said in the preview before the officer sends it. The
+level used to default to high without saying so, and high is the one that
+texts every farmer and lands in their inbox."""
+
 AUDIENCES = ("all", "alerted", "nearby", "stage")
 """Who an advisory goes to:
 
@@ -208,6 +224,7 @@ def preview(db: Session, kb: KB, *, target: str, crop: str, districts: list[str]
         # speaks three.
         "tasks": {lang: trl(rule.get("tasks"), lang) for lang in LANGS},
         "by_district": dict(sorted(_count_by_district(farms).items())),
+        "level_effects": LEVEL_EFFECT,
     }
 
 
@@ -258,20 +275,34 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
     db.add(row)
     db.flush()
 
-    sent = 0
+    # Several desks cover one district, and each may send a dozen advisories
+    # an hour on different problems. Per target per day stops a double click;
+    # this stops one farmer hearing from the office five times before lunch.
+    busy = {
+        fid for fid, n in db.execute(
+            select(Alert.farm_id, func.count(Alert.id)).where(
+                Alert.advisory_id.is_not(None), Alert.issued_on == today,
+                Alert.farm_id.in_([f.id for f in farms]))
+            .group_by(Alert.farm_id)).all()
+        if n >= MAX_OFFICE_ALERTS_PER_FARM_PER_DAY
+    }
+    made: list[Alert] = []
     for farm in farms:
-        if farm.id in already:
+        if farm.id in already or farm.id in busy:
             continue
-        db.add(Alert(farm_id=farm.id, target=target, trigger=trigger, level=level,
-                     reason=view["reason"], tasks=rule["tasks"], issued_on=today,
-                     advisory_id=row.id))
-        sent += 1
+        a = Alert(farm_id=farm.id, target=target, trigger=trigger, level=level,
+                  reason=view["reason"], tasks=rule["tasks"], issued_on=today,
+                  advisory_id=row.id)
+        db.add(a)
+        made.append(a)
+    sent = len(made)
     row.farms = sent
     db.flush()
     record(db, actor=officer, action=f"issue_{kind}", subject="advisory", subject_id=row.id,
            detail={"target": target, "districts": districts, "farms": sent})
     db.commit()
-    return {"id": row.id, "sent": sent, "skipped": len(farms) - sent,
+    return {"id": row.id, "sent": sent, "skipped": len(already & {f.id for f in farms}),
+            "capped": len(busy - already), "alert_ids": [a.id for a in made],
             "districts": districts, "target": target, "kind": kind}
 
 

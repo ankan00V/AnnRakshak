@@ -605,11 +605,16 @@ def test_production_refuses_msg91_without_its_key_or_a_dlt_template(safe):
     safe.setattr(config, "SMS_BACKEND", "msg91")
     safe.setattr(config, "MSG91_AUTH_KEY", "key")
     safe.setattr(config, "SMS_SENDER_ID", "ANRKSK")
-    safe.setattr(config, "MSG91_TEMPLATES", {k: f"tpl-{k}" for k in sms.KINDS})
+    every = {f"{name}:en": f"tpl-{name}" for name in sms.DLT}
+    safe.setattr(config, "MSG91_DLT_TEMPLATES", every)
     assert config.start_checks() == []
-    safe.setattr(config, "MSG91_TEMPLATES", {k: f"tpl-{k}" for k in sms.KINDS} | {"verdict": ""})
+    safe.setattr(config, "MSG91_DLT_TEMPLATES", {k: v for k, v in every.items() if k != "verdict:en"})
     (problem,) = config.start_checks()
-    assert "MSG91_TEMPLATE_VERDICT" in problem
+    assert "MSG91_DLT_TEMPLATES[verdict:en]" in problem
+    # One template per kind, the older setup, cannot stand in for a verdict:
+    # a DLT template is fixed wording, and a verdict has two.
+    safe.setattr(config, "MSG91_TEMPLATES", {k: f"tpl-{k}" for k in sms.KINDS})
+    assert "verdict:en" in config.start_checks()[0]
     safe.setattr(config, "MSG91_AUTH_KEY", "")
     assert "MSG91_AUTH_KEY" in config.start_checks()[0]
 
@@ -698,3 +703,138 @@ def test_the_farmer_proves_the_email_with_a_code_sent_there(client, phone, mail)
     with SessionLocal() as s:
         assert all(f.email == "mine@example.com"
                    for f in s.scalars(select(Farm).where(Farm.user_id == me["id"])).all())
+
+
+# --------------------------------------------------------------------------
+# DLT: fixed wording, short slots, one template per language
+# --------------------------------------------------------------------------
+
+def msg91_on(monkeypatch, templates: dict[str, str]):
+    monkeypatch.setattr(config, "SMS_BACKEND", "msg91")
+    monkeypatch.setattr(config, "MSG91_AUTH_KEY", "key")
+    monkeypatch.setattr(config, "SMS_SENDER_ID", "ANRKSK")
+    monkeypatch.setattr(config, "MSG91_DLT_TEMPLATES", templates)
+    cache._counts.clear()
+    calls = []
+
+    def fake_post(url, **kw):
+        calls.append(kw["json"])
+        return httpx.Response(200, json={"type": "success", "message": f"req-{len(calls)}"})
+
+    monkeypatch.setattr(sms.httpx, "post", fake_post)
+    return calls
+
+
+def test_a_warning_goes_to_msg91_as_its_marathi_template_with_short_slots(db, monkeypatch):
+    """The whole Marathi warning as one variable is what DLT scrubbing drops
+    while MSG91 says 'sent'. Each slot is short, the wording is the template's."""
+    calls = msg91_on(monkeypatch, {f"{n}:en": f"en-{n}" for n in sms.DLT} | {"warning:mr": "mr-warning"})
+    kb = get_kb()
+    farm = a_farmer(db, lang="mr")
+    a_warning(db, farm, DAY)
+    assert notify.sms_alerts(db, kb, farm, DAY) == 1
+    (body,) = calls
+    assert body["template_id"] == "mr-warning"
+    (rcpt,) = body["recipients"]
+    assert "text" not in rcpt and set(rcpt) == {"mobiles", "what", "link"}
+    assert len(rcpt["what"]) <= sms.DLT_VAR_MAX and rcpt["link"].startswith("http")
+    row = db.query(SmsLog).filter(SmsLog.kind == "warning").one()
+    assert row.body.startswith("AnnRakshak: तुमच्या शेतासाठी इशारा:") and row.provider_ref == "req-1"
+
+
+def test_a_language_without_its_template_goes_in_english_not_half_and_half(db, monkeypatch):
+    calls = msg91_on(monkeypatch, {f"{n}:en": f"en-{n}" for n in sms.DLT})
+    kb = get_kb()
+    farm = a_farmer(db, lang="mr")
+    fu = a_question(db, farm)
+    notify.verdict_reached(db, kb, farm, fu.problem_id, "rice_blast")
+    body = calls[-1]
+    assert body["template_id"] == "en-verdict"
+    assert body["recipients"][0]["what"] == "Rice blast"
+
+
+def test_the_delivery_report_turns_a_dropped_message_into_a_retry(db, monkeypatch, client):
+    calls = msg91_on(monkeypatch, {f"{n}:en": f"en-{n}" for n in sms.DLT})
+    monkeypatch.setattr(config, "MSG91_DLR_SECRET", "dlr-secret")
+    kb = get_kb()
+    farm = a_farmer(db)
+    a_warning(db, farm, DAY)
+    assert notify.sms_alerts(db, kb, farm, DAY) == 1
+    db.commit()
+    report = {"data": [{"requestId": "req-1", "report": [{"status": "2", "desc": "FAILED"}]}]}
+    assert client.post("/api/sms/report/wrong", json=report).status_code == 403
+    assert client.post("/api/sms/report/dlr-secret", json=report).json() == {"updated": 1}
+    db.expire_all()
+    assert db.query(SmsLog).filter(SmsLog.kind == "warning").one().status == "failed"
+    assert notify.sms_alerts(db, kb, farm, DAY + timedelta(minutes=30)) == 1  # tried again
+    assert len(calls) == 2
+
+
+# --------------------------------------------------------------------------
+# Outbreaks, office advisories and the expert's answer, by SMS
+# --------------------------------------------------------------------------
+
+NEIGHBOUR = "+919812345678"
+
+
+def test_an_outbreak_confirmed_next_door_reaches_the_neighbour_at_once_by_every_channel(db, phone, monkeypatch):
+    """A verdict on one field used to leave the farms around it a row in a
+    table until the watcher came by: no event in the open app, no SMS ever."""
+    from app import services
+    from app.models import Alert, Case, PushSubscription
+
+    kb = get_kb()
+    monkeypatch.setattr(notify.agroweather, "now_ist", lambda: DAY)
+    events, pushes = [], []
+    monkeypatch.setattr(notify.broker, "publish", lambda fid, ev: events.append((fid, ev)) or 1)
+    monkeypatch.setattr(notify, "webpush", lambda sub, data, **kw: pushes.append(kw["headers"]))
+    origin = a_farmer(db)
+    near = a_farmer(db, number=NEIGHBOUR, lang="mr")
+    near.lat, near.lon = origin.lat + 0.01, origin.lon
+    db.add(PushSubscription(farm_id=near.id, user_id=near.user_id, endpoint="https://fcm.googleapis.com/x",
+                            p256dh="B" * 60, auth="a" * 16))
+    problem = Problem(farm_id=origin.id, status="open")
+    db.add(problem)
+    db.flush()
+    case = Case(problem_id=problem.id, reason="UNSURE")
+    db.add(case)
+    db.commit()
+    services.resolve_case(db, kb, case, verdict="confirmed", final_label="rice_blast", expert_name="Dr. Kale",
+                          notes=None, referred_to_lab=False)
+    alert = db.query(Alert).filter(Alert.farm_id == near.id, Alert.trigger == "spread").one()
+    assert (near.id, "alert") in {(fid, ev["type"]) for fid, ev in events}
+    assert {"Urgency": "high"} in pushes and alert.notified_at is not None
+    (text,) = [m for m in phone.to(NEIGHBOUR) if m["kind"] == "warning"]
+    assert "करपा" in text["text"] or "blast" in text["text"].lower()
+
+
+def test_a_high_office_advisory_is_texted_and_a_medium_one_is_not(db, phone):
+    from app.models import Alert
+
+    kb = get_kb()
+    farm = a_farmer(db)
+    for level, target in (("medium", "rice_brown_spot"), ("high", "rice_blast")):
+        db.add(Alert(farm_id=farm.id, target=target, trigger="officer", level=level,
+                     reason={"en": "The district office warns of blast."}, tasks={"en": ["Look at the leaves."]},
+                     issued_on=DAY.date()))
+    db.commit()
+    assert notify.sms_alerts(db, kb, farm, DAY) == 1
+    assert notify.sms_alerts(db, kb, farm, DAY + timedelta(minutes=30)) == 0  # once
+    assert notify.sms_alerts(db, kb, farm, NIGHT) == 0
+
+
+def test_the_verdict_sms_says_what_to_do_and_a_failed_one_is_sent_again(db, phone, monkeypatch):
+    """'Open it to see what to do' with a link a basic phone cannot open told
+    the farmer the disease and nothing they could do; and one provider error
+    lost the message for good, because no sweep ever looked at verdicts."""
+    monkeypatch.setattr(notify, "push", lambda *a, **k: {"sent": 0, "removed": 0, "failed": 0})
+    kb = get_kb()
+    farm = a_farmer(db, lang="mr")
+    fu = a_question(db, farm)
+    phone.fail = True
+    assert notify.verdict_reached(db, kb, farm, fu.problem_id, "rice_blast")["sms"] == "failed"
+    phone.fail = False
+    assert notify.sms_alerts(db, kb, farm, NIGHT) == 1  # the answer does not wait for morning
+    text = phone.sent[-1]["text"]
+    assert "1800-180-1551" in text and "पहिले पाऊल" in text
+    assert notify.sms_alerts(db, kb, farm, NIGHT + timedelta(minutes=30)) == 0

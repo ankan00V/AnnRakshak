@@ -89,6 +89,7 @@ ADDED_COLUMNS = {
     "sensor_reading": {"season_no": "INTEGER DEFAULT 1", "soil_ph": "FLOAT", "soil_moisture_pct": "FLOAT"},
     "otp_challenge": {"holder_hash": "VARCHAR(64)"},
     "push_subscription": {"user_id": "INTEGER REFERENCES app_user(id)"},
+    "sms_log": {"provider_ref": "VARCHAR(60)"},
 }
 
 
@@ -108,6 +109,7 @@ ADDED_INDEXES = {
     "ix_farm_user_id": ("farm", "user_id"),
     "ix_diagnosis_image_path": ("diagnosis", "image_path"),
     "ix_push_subscription_user_id": ("push_subscription", "user_id"),
+    "ix_sms_log_provider_ref": ("sms_log", "provider_ref"),
 }
 
 WIDENED_COLUMNS = {

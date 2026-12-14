@@ -739,6 +739,10 @@ class SmsLog(Base):
     status: Mapped[str] = mapped_column(String(10))
     """sent | outbox | failed | limited, or for a reply in: matched | unknown | unparsed."""
     error: Mapped[str | None] = mapped_column(String(200))
+    provider_ref: Mapped[str | None] = mapped_column(String(60), index=True)
+    """The provider's own id for the message (MSG91's request id). Its delivery
+    report names it, and a message the operator dropped is then 'failed' and
+    tried again, instead of 'sent' for ever."""
     at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
     __table_args__ = (UniqueConstraint("farm_id", "dedupe_key", name="uq_sms_key"),)
