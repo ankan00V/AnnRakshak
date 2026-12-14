@@ -117,6 +117,21 @@ def test_an_answer_adding_a_pesticide_brand_amount_or_disease_of_its_own_is_refu
     assert not assistant.grounded(kb, said, evidence)
 
 
+@pytest.mark.parametrize("said", [
+    "There are 37 open cases in <<village 12>>.",
+    "<<person 37>> has 12 fields.",
+    "You have 1 field at <<place of field 1>>.",
+])
+def test_a_number_only_inside_a_marker_grounds_nothing(said):
+    """Darpan's lookups carry markers such as "<<person 37>>"; their digits
+    once counted as evidence, so a lookup listing a few farmers made any
+    number in an answer pass."""
+    evidence = "Open cases: <<person 37>>, <<village 12>>, <<place of field 1>>; maize, Pune."
+    assert not assistant.grounded(kb, said, evidence)
+    # A marker in the answer is still fine where the number is the lookup's own.
+    assert assistant.grounded(kb, "<<person 37>> has 2 open cases.", "<<person 37>>: 2 open cases.")
+
+
 def test_the_farmers_question_is_not_evidence_for_a_dose_or_a_pesticide(world, scripted):
     """'can I mix 5 ml chlorpyrifos per litre?' answered 'Yes, mix 5 ml
     chlorpyrifos per litre' passed, because the question counted as evidence."""

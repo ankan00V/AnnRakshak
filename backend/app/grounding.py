@@ -14,6 +14,7 @@ chlorpyrifos back as if the app had said them.
   * Numbers. Every number in the answer is one the evidence holds. A number the
     farmer typed may be repeated ("in the next 3 days"), but never a dose: an
     amount with a unit ("5 ml", "2 g", "10%") counts only when a lookup gave it.
+    The digits inside a marker ("<<person 37>>") count for neither side.
   * Amounts in words. "five ml per litre" has no digit to check, so any amount
     written in words is refused unless the evidence says it in the same words.
   * Pesticides, by ingredient and by trade name. Every one India has a record
@@ -82,14 +83,28 @@ def numbers(text: str) -> set[float]:
     return out
 
 
+# A stand-in for a name, a village or the farmer's own detail ("<<person 37>>",
+# "<<place of field 1>>"): the model is sent these instead of the values
+# (app.assistant.Private). Its digits only tell markers apart.
+MARKER = re.compile(r"<<[^<>]*>>")
+
+
+def unmarked(text: str) -> str:
+    """`text` without its markers. "<<person 37>>" in a Darpan lookup once
+    made "There are 37 open cases" grounded: people() numbers every user and
+    village, so a lookup listing a few farmers made any number pass."""
+    return MARKER.sub(" ", text or "")
+
+
 def numbers_grounded(answer: str, evidence: str, question: str = "") -> bool:
     """Every number in `answer` is in the evidence, or is one the farmer typed
-    that is not an amount."""
-    have = numbers(evidence) | numbers(DOSE.sub(" ", question or ""))
-    return numbers(answer) <= have
+    that is not an amount. A marker's number is neither."""
+    have = numbers(unmarked(evidence)) | numbers(DOSE.sub(" ", unmarked(question)))
+    return numbers(unmarked(answer)) <= have
 
 
 def worded_amounts_grounded(answer: str, evidence: str) -> bool:
+    answer, evidence = unmarked(answer), unmarked(evidence)
     low_evidence = " ".join((evidence or "").lower().split())
     return all(" ".join(m.group(0).lower().split()) in low_evidence for m in WORDED_DOSE.finditer(answer or ""))
 
@@ -223,7 +238,9 @@ def targets_grounded(kb: KB, answer: str, evidence: str) -> bool:
 
 def why_not(kb: KB, answer: str, evidence: str, question: str = "") -> str | None:
     """None when `answer` says nothing the evidence does not; otherwise what it
-    added, for the log."""
+    added, for the log. Markers are taken out of all three first: they stand
+    for names, and are filled in only after this check."""
+    answer, evidence, question = unmarked(answer), unmarked(evidence), unmarked(question)
     if not numbers_grounded(answer, evidence, question):
         return "a number no lookup gave"
     if not worded_amounts_grounded(answer, evidence):
