@@ -818,7 +818,14 @@ def test_the_stream_carries_a_farmers_other_fields_only_for_that_farmer(monkeypa
             db.commit()
             ids = {"farmer": farmer.id, "officer": officer.id, "here": here.id, "there": there.id}
 
-        def fields(who: str, farm: int) -> list[int]:
+        # A warning on each field, published before the tab (re)connects, so
+        # the stream replays whatever it carries for them.
+        before = notify.broker._seq()
+        for fid in (ids["here"], ids["there"]):
+            notify.broker.publish(fid, {"type": "notice", "severity": "warning", "title": f"storm {fid}"})
+
+        def fields(who: str, farm: int) -> tuple[list[int], list[int]]:
+            """The fields the stream says it covers, and the fields of the events it sent."""
             c.cookies.clear()
             with SessionLocal() as db:
                 r = Response()
@@ -826,13 +833,16 @@ def test_the_stream_carries_a_farmers_other_fields_only_for_that_farmer(monkeypa
                 db.commit()
             name, value = r.headers["set-cookie"].split(";")[0].split("=", 1)
             c.cookies.set(name, value)
-            res = c.get(f"/api/farms/{farm}/events")
+            res = c.get(f"/api/farms/{farm}/events", headers={"Last-Event-ID": str(before)})
             assert res.status_code == 200, res.text
             data = res.text.split("event: fields\ndata: ", 1)[1].split("\n", 1)[0]
-            return sorted(_json.loads(data)["farms"])
+            heard = [_json.loads(chunk.split("data: ", 1)[1])["farm"]
+                     for chunk in res.text.split("\n\n") if chunk.startswith("id: ")]
+            return sorted(_json.loads(data)["farms"]), sorted(heard)
 
-        assert fields("farmer", ids["here"]) == sorted([ids["here"], ids["there"]])
-        assert fields("officer", ids["here"]) == [ids["here"]]
+        both = sorted([ids["here"], ids["there"]])
+        assert fields("farmer", ids["here"]) == (both, both)
+        assert fields("officer", ids["here"]) == ([ids["here"]], [ids["here"]]), "no event for the other field"
         assert c.get(f"/api/farms/{ids['there']}/events").status_code == 403
 
 
