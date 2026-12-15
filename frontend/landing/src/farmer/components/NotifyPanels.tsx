@@ -66,6 +66,9 @@ export function NotifySettings() {
   // typed here it was the one address nobody had to prove, and a typo had the
   // farmer's crop and village mailed to a stranger.
   const proved = me?.email ?? null
+  // The field carries no address (or an older one): nothing is mailed for it,
+  // whatever the choices below would say, so it reads as off until turned on.
+  const mailOn = contact !== null && contact.email !== null && contact.email === proved
 
   useEffect(() => {
     pushState().then(setPush).catch(() => setPush('unsupported'))
@@ -94,6 +97,14 @@ export function NotifySettings() {
     const c = await api.saveContact(farmId!, proved, pref)
     setContact(c)
     setMsg(t('saved'))
+  })
+  // One press puts the field back on the account's address. A field whose
+  // choice was "no emails" is turned on to the default, or the press would do
+  // nothing the farmer could see.
+  const turnOn = () => run('save', async () => {
+    const c = await api.saveContact(farmId!, proved, pref === 'off' ? 'warnings' : pref)
+    setContact(c)
+    setPref(c.email_pref)
   })
   const sent = (status: string) => setMsg(status === 'sent' ? t('emailSentLive') : t('emailSentOutbox'))
 
@@ -130,29 +141,39 @@ export function NotifySettings() {
             <Mail className="h-5 w-5 shrink-0 text-leaf-deep" aria-label={t('emailLabel')} />
             <span className="min-w-0 break-all font-semibold">{proved}</span>
           </p>
-          <div className="grid gap-2">
-            {PREFS.map((p) => (
-              <label key={p} className={`flex min-h-[48px] cursor-pointer items-center gap-3 rounded-2xl px-4 text-[15px] ring-1 transition-colors ${
-                pref === p ? 'bg-[#e3efd9] font-medium text-leaf-deep ring-[#4b8b3b]/40' : 'bg-white ring-soil-dark/10 hover:bg-[#f5f7f1]'}`}>
-                <input type="radio" name="email-pref" checked={pref === p} onChange={() => setPref(p)} className="h-4 w-4 accent-[#2f6a39]" />
-                {t(`emailPref_${p}`)}
-              </label>
-            ))}
-          </div>
-          <button onClick={save} disabled={busy !== null} className={PRIMARY}>
-            {busy === 'save' ? <Loader2 className="h-5 w-5 animate-spin" /> : t('saveBtn')}
-          </button>
-          {contact?.email && contact.email === proved && (
-            <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => run('etest', async () => sent((await api.emailTest(farmId!)).status))} disabled={busy !== null}
-                className={`${SECONDARY} px-3 text-[14px]`}>
-                {busy === 'etest' ? '…' : t('emailTestBtn')}
-              </button>
-              <button onClick={() => run('esum', async () => sent((await api.emailSummary(farmId!)).status))} disabled={busy !== null}
-                className={`${SECONDARY} px-3 text-[14px]`}>
-                {busy === 'esum' ? '…' : t('emailSummaryBtn')}
+          {contact !== null && !mailOn ? (
+            <div className="flex items-center gap-3 rounded-[20px] bg-[#fbf1e4] p-3.5">
+              <p className="min-w-0 flex-1 text-[15px] font-semibold text-soil-dark">{t('emailFieldOff')}</p>
+              <button onClick={turnOn} disabled={busy !== null}
+                className="min-h-[44px] shrink-0 rounded-full bg-[#2f6a39] px-4 text-[14px] font-semibold text-white">
+                {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : t('phoneTurnOn')}
               </button>
             </div>
+          ) : mailOn && (
+            <>
+              <div className="grid gap-2">
+                {PREFS.map((p) => (
+                  <label key={p} className={`flex min-h-[48px] cursor-pointer items-center gap-3 rounded-2xl px-4 text-[15px] ring-1 transition-colors ${
+                    pref === p ? 'bg-[#e3efd9] font-medium text-leaf-deep ring-[#4b8b3b]/40' : 'bg-white ring-soil-dark/10 hover:bg-[#f5f7f1]'}`}>
+                    <input type="radio" name="email-pref" checked={pref === p} onChange={() => setPref(p)} className="h-4 w-4 accent-[#2f6a39]" />
+                    {t(`emailPref_${p}`)}
+                  </label>
+                ))}
+              </div>
+              <button onClick={save} disabled={busy !== null} className={PRIMARY}>
+                {busy === 'save' ? <Loader2 className="h-5 w-5 animate-spin" /> : t('saveBtn')}
+              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => run('etest', async () => sent((await api.emailTest(farmId!)).status))} disabled={busy !== null}
+                  className={`${SECONDARY} px-3 text-[14px]`}>
+                  {busy === 'etest' ? '…' : t('emailTestBtn')}
+                </button>
+                <button onClick={() => run('esum', async () => sent((await api.emailSummary(farmId!)).status))} disabled={busy !== null}
+                  className={`${SECONDARY} px-3 text-[14px]`}>
+                  {busy === 'esum' ? '…' : t('emailSummaryBtn')}
+                </button>
+              </div>
+            </>
           )}
         </div>
       ) : !me?.is_demo && (
