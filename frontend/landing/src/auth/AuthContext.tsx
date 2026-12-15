@@ -131,6 +131,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    // An expired session takes the screens' data, but not the lock-screen
+    // alerts or the photographs waiting for signal: a farmer's warnings must
+    // not stop because a cookie ran out, nor their photos be lost with it.
+    // Those wait for the next sign-in, which keeps them if it is the same
+    // farmer and drops them if it is not (leaveOnly). Only a log-out ends
+    // them at once.
     const expired = () => {
       setMe(null)
       remember(null)
