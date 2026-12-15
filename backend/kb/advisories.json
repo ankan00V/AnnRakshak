@@ -5541,6 +5541,11 @@
     "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
    }
   ],
+  "sms_step": {
+   "en": "Clear grassy weeds off bunds",
+   "hi": "मेड़ों से घास-खरपतवार हटाएँ",
+   "mr": "बांधावरील गवताळ तण काढा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5649,6 +5654,11 @@
     "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
    }
   ],
+  "sms_step": {
+   "en": "Keep field and bunds weed-free",
+   "hi": "खेत व मेड़ खरपतवार-मुक्त रखें",
+   "mr": "शेत व बांध तणमुक्त ठेवा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5784,6 +5794,11 @@
     "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
    }
   ],
+  "sms_step": {
+   "en": "Uproot host weeds on borders",
+   "hi": "मेड़ के खरपतवार उखाड़कर गाड़ें",
+   "mr": "बांधावरील तण उपटून गाडा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5880,6 +5895,11 @@
     "url": "https://ppqs.gov.in/sites/default/files/Fungicide%20MUP%20%20as%20on%2030.09.2026.pdf"
    }
   ],
+  "sms_step": {
+   "en": "Bury residue after picking",
+   "hi": "चुनाई बाद अवशेष दबाएँ",
+   "mr": "वेचणीनंतर अवशेष गाडा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5976,6 +5996,11 @@
     "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
    }
   ],
+  "sms_step": {
+   "en": "Clear stubble after harvest",
+   "hi": "कटाई बाद ठूँठ साफ़ करें",
+   "mr": "काढणीनंतर खुंट साफ करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -6076,6 +6101,11 @@
     "url": "https://ppqs.gov.in/sites/default/files/Fungicide%20MUP%20%20as%20on%2030.09.2026.pdf"
    }
   ],
+  "sms_step": {
+   "en": "Pull out badly infected plants",
+   "hi": "ज़्यादा रोगी पौधे उखाड़ें",
+   "mr": "जास्त रोगट झाडे उपटा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -6167,6 +6197,11 @@
     "url": "https://ppqs.gov.in/sites/default/files/MUP%20%28insecticide%29%20%2030.09.2026.pdf"
    }
   ],
+  "sms_step": {
+   "en": "Clear stubble after harvest",
+   "hi": "कटाई बाद ठूँठ साफ़ करें",
+   "mr": "काढणीनंतर खुंट साफ करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
