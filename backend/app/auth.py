@@ -314,6 +314,17 @@ def current_user(request: HTTPConnection, db: Session) -> User | None:
     return cached
 
 
+def session_key(request: HTTPConnection) -> str | None:
+    """Which sign-in a request belongs to, as the hash the sessions table keeps
+    (never the token itself, which may end up in a shared cache's key).
+
+    Every "Try the demo" visitor is the same user, so a limit counted per user
+    is one allowance shared by everybody at the stall. Counted per session,
+    each visitor has their own."""
+    token = request.cookies.get(COOKIE)
+    return _token_hash(token) if token else None
+
+
 def ws_user(ws: WebSocket, db: Session) -> User | None:
     return user_from_token(db, ws.cookies.get(COOKIE))
 
