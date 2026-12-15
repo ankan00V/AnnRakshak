@@ -1050,6 +1050,21 @@ def test_a_mistyped_district_costs_none_of_the_days_fields(client, mail, monkeyp
     assert client.post("/api/farms", json=field | {"district": "Bhandara"}).status_code == 201
 
 
+def test_a_test_email_is_counted_per_account_not_only_per_field(client, mail, monkeypatch):
+    """Counted per field alone, twenty fields were twenty allowances of mail."""
+    from app import cache
+
+    monkeypatch.setattr(cache, "_counts", {})
+    assert farmer_signup(client, mail).status_code == 201
+    field = {"farmer_name": "R", "crop": "rice", "sowing_date": SOWN.isoformat(), "district": "Bhandara",
+             "lat": 21.2, "lon": 79.7, "area_acres": 1}
+    ids = [client.post("/api/farms", json=field).json()["id"] for _ in range(4)]
+    for fid in ids:
+        assert client.put(f"/api/farms/{fid}/contact", json={"email": "ramesh@example.com"}).status_code == 200
+    codes = [client.post(f"/api/farms/{fid}/email/test").status_code for fid in ids for _ in range(3)]
+    assert codes[:10] == [200] * 10 and set(codes[10:]) == {429}    # ten an hour for the account, not 4 x 5
+
+
 # --------------------------------------------------------------------------
 # F171: a pin the viewer may not open is placed only roughly
 # --------------------------------------------------------------------------

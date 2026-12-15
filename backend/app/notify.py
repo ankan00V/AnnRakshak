@@ -589,7 +589,10 @@ def email_test(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: dateti
          "source": (bundle or {}).get("source", {}).get("forecast", "Open-Meteo")}
     subject, text, html = mailer.test_message(d, farm.lang)
     status, err = mailer.send(farm.email, subject, text, html, unsubscribe_url=d["unsubscribe_url"])
-    _log(db, farm, "test", f"test:{now:%Y%m%d%H%M%S}", subject, status, err)
+    # A test is never a duplicate of another. Keyed by the time alone (the
+    # caller's clock, which is to the minute), a second "send a test" within the
+    # minute sent its email and then failed on the log's unique key.
+    _log(db, farm, "test", f"test:{now:%Y%m%d%H%M}:{secrets.token_hex(6)}", subject, status, err)
     return status, err
 
 
