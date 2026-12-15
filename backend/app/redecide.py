@@ -75,11 +75,12 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from time import monotonic
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import office, services
+from app import cache, office, services
 from app.config import UPLOAD_DIR
 from app.db import SessionLocal
 from app.engine import gate, prior, vision
@@ -186,25 +187,41 @@ def _verdict(readings: list[tuple[gate.TopK, gate.GateDecision]]) -> tuple[str, 
     return NOW_CONFIDENT, NOW_CONFIDENT_REASON, *best
 
 
-def _read_with(case: Case, diag: Diagnosis) -> str:
+def _read_with(case: Case, opened_by: str | None) -> str | None:
     """The model that last read this case's photo: an earlier pass of this
-    module, if there was one, else the reading that opened it."""
-    return (case.model_note or {}).get("model_version") or diag.model_version
+    module, if there was one, else the one whose reading opened it
+    (`opened_by`, the newest diagnosis's model_version)."""
+    return (case.model_note or {}).get("model_version") or opened_by
+
+
+def _newest_version():
+    """The model_version of a case's newest diagnosis, as a column of the
+    query that lists the cases: one round trip for the whole queue instead of
+    one per case, which against a remote database is most of the cost."""
+    return (select(Diagnosis.model_version).where(Diagnosis.problem_id == Case.problem_id)
+            .order_by(Diagnosis.id.desc()).limit(1).correlate(Case).scalar_subquery())
 
 
 def stale(db: Session, model_version: str, *, demo: bool | None = None) -> list[Case]:
-    """Open cases a model opened, whose photo was last read by another model."""
-    q = (select(Case).join(Problem, Problem.id == Case.problem_id)
+    """Open cases a model opened, whose photo was last read by another model.
+
+    The supervisor's workload panel counts these on every load."""
+    q = (select(Case, _newest_version()).join(Problem, Problem.id == Case.problem_id)
          .join(Farm, Farm.id == Problem.farm_id)
          .where(Case.status == "open", Case.reason.in_(MODEL_REASONS)).order_by(Case.id))
     if demo is not None:
         q = q.where(Farm.is_demo.is_(demo))
-    out = []
-    for case in db.scalars(q).all():
-        diag = _newest_diagnosis(db, case.problem_id)
-        if diag is not None and _read_with(case, diag) != model_version:
-            out.append(case)
-    return out
+    return [case for case, opened_by in db.execute(q).all()
+            if opened_by is not None and _read_with(case, opened_by) != model_version]
+
+
+def _still_stale(db: Session, case: Case, model_version: str) -> bool:
+    """The case as it is now, not as the list read it: an officer may have
+    answered it, or another pass re-read it, since."""
+    db.refresh(case)
+    diag = _newest_diagnosis(db, case.problem_id)
+    return (case.status == "open" and case.reason in MODEL_REASONS and diag is not None
+            and _read_with(case, diag.model_version) != model_version)
 
 
 def _mark_skipped(db: Session, case: Case, farm: Farm, why: str, *, live: str, opened: str,
@@ -232,76 +249,110 @@ def _mark_skipped(db: Session, case: Case, farm: Farm, why: str, *, live: str, o
                   is_demo=farm.is_demo)
 
 
+CASE_HOLD_S = 300
+"""How long a pass that died mid-case keeps others off it. Far longer than
+reading one case's photos takes; a pass that finishes lets go at once."""
+
+
 def redecide(db: Session, kb: KB, *, apply: bool = False, demo: bool | None = None,
-             limit: int | None = None, by: User | None = None) -> list[Reread]:
+             limit: int | None = None, budget_s: float | None = None,
+             by: User | None = None) -> list[Reread]:
     """Re-read every stale open case. Writes only when `apply` is true.
 
-    `by` is the supervisor who pressed for it, named on each line of the
-    office's record; None from a shell, where the record says "system"."""
+    `limit` caps how many cases one call reads and `budget_s` how long it
+    keeps starting new ones; the rest stay stale for the next call. `by` is
+    the supervisor who pressed for it, named on each line of the office's
+    record; None from a shell, where the record says "system".
+
+    Applied, each case is held while it is read (cache.hold) and committed on
+    its own. A second press, or another instance, while this one is still
+    reading passes over the cases it holds instead of reading them again and
+    writing a second note and a second line in the record; and a request the
+    browser gave up on keeps every case it finished."""
     status = vision.model_status()
     if status["is_stub"]:
         raise RuntimeError("no real model is loaded; a stub must not re-decide a real queue")
     live = status["model_version"]
 
+    started = monotonic()
     results: list[Reread] = []
-    cases = stale(db, live, demo=demo)[: limit or None]
-    for case in cases:
-        problem = db.get(Problem, case.problem_id)
-        farm = db.get(Farm, problem.farm_id)
-        old = _newest_diagnosis(db, problem.id)
-        was = case.reason  # read before anything below can change it
-        opened = services.opened_reason(db, case)
-        photos = _photos(db, problem.id)
-
-        # The photo is the evidence. Without it the old decision is all there
-        # is, and it stays as it was.
-        why_not = "photo missing" if not photos else None
-        if why_not is None and not kb.crops[farm.crop]["photo_diagnosis"]:
-            # `services.diagnose` refuses before the classifier for these, and
-            # so must this: a crop the model was never taught would otherwise
-            # be given a reading here that the live app would never produce.
-            # (The reverse does get re-read -- a crop that has since become
-            # diagnosable is exactly the drift this pass exists for.)
-            why_not = "crop not photo-diagnosable"
-        if why_not is not None:
-            results.append(Reread(case.id, problem.id, was, why_not, SKIPPED, old.model_version if old else "?"))
-            if apply:
-                _mark_skipped(db, case, farm, why_not, live=live, opened=opened, by=by)
-            continue
-
-        action, reason, topk, decision = _verdict([_read(db, kb, farm, d) for d in photos])
-        if not action:  # still an expert's call
-            action = REASON_UPDATED if reason != was else UNCHANGED
-        split = reason == DISAGREE_REASON
-        now = DISAGREE_REASON if split else decision.reason
-
-        results.append(Reread(case.id, problem.id, was, now, action, old.model_version, topk.model_version))
+    for case in stale(db, live, demo=demo):
+        if limit is not None and len(results) >= limit:
+            break
+        if budget_s is not None and monotonic() - started >= budget_s:
+            break
         if not apply:
+            results.append(_reread(db, kb, case, live, apply=False, by=by))
             continue
-
-        top = topk.predictions[0] if topk.predictions else None
-        case.model_note = {
-            # Photos that disagree are an expert's call, and no one of their
-            # answers is put forward as the model's.
-            "outcome": "escalate" if split else decision.outcome, "reason": now,
-            "target": None if split else (top.target if top else None),
-            "confidence": round(float(decision.confidence), 4),
-            "model_version": topk.model_version, "from_model": old.model_version,
-            "photos": len(photos), "at": datetime.now(UTC).isoformat(),
-            # What the farmer was told when it went to a person. case.reason
-            # becomes the officer's from here on, and their screens keep this.
-            "opened_reason": opened,
-        }
-        case.reason = reason
-        office.record(db, actor=by, action="redecide", subject="case", subject_id=case.id,
-                      detail={"was": was, "now": now, "outcome": case.model_note["outcome"], "photos": len(photos),
-                              "from_model": old.model_version, "to_model": topk.model_version,
-                              "action": action},
-                      is_demo=farm.is_demo)
-
-    if apply:
-        db.commit()
+        key = f"redecide:case:{case.id}"
+        token = cache.hold(key, CASE_HOLD_S)
+        if token is None:
+            continue  # another pass is reading it right now
+        try:
+            if _still_stale(db, case, live):
+                results.append(_reread(db, kb, case, live, apply=True, by=by))
+                db.commit()
+        finally:
+            cache.let_go(key, token)
     return results
+
+
+def _reread(db: Session, kb: KB, case: Case, live: str, *, apply: bool, by: User | None) -> Reread:
+    """Read one case's photos with the live model; write the note when `apply`."""
+    problem = db.get(Problem, case.problem_id)
+    farm = db.get(Farm, problem.farm_id)
+    old = _newest_diagnosis(db, problem.id)
+    was = case.reason  # read before anything below can change it
+    opened = services.opened_reason(db, case)
+    photos = _photos(db, problem.id)
+
+    # The photo is the evidence. Without it the old decision is all there
+    # is, and it stays as it was.
+    why_not = "photo missing" if not photos else None
+    if why_not is None and not kb.crops[farm.crop]["photo_diagnosis"]:
+        # `services.diagnose` refuses before the classifier for these, and
+        # so must this: a crop the model was never taught would otherwise
+        # be given a reading here that the live app would never produce.
+        # (The reverse does get re-read -- a crop that has since become
+        # diagnosable is exactly the drift this pass exists for.)
+        why_not = "crop not photo-diagnosable"
+    if why_not is not None:
+        if apply:
+            _mark_skipped(db, case, farm, why_not, live=live, opened=opened, by=by)
+        return Reread(case.id, problem.id, was, why_not, SKIPPED, old.model_version if old else "?")
+
+    action, reason, topk, decision = _verdict([_read(db, kb, farm, d) for d in photos])
+    if not action:  # still an expert's call
+        action = REASON_UPDATED if reason != was else UNCHANGED
+    split = reason == DISAGREE_REASON
+    now = DISAGREE_REASON if split else decision.reason
+    row = Reread(case.id, problem.id, was, now, action, old.model_version, topk.model_version)
+    if not apply:
+        return row
+
+    top = topk.predictions[0] if topk.predictions else None
+    case.model_note = {
+        # Photos that disagree are an expert's call, and no one of their
+        # answers is put forward as the model's.
+        "outcome": "escalate" if split else decision.outcome, "reason": now,
+        "target": None if split else (top.target if top else None),
+        "confidence": round(float(decision.confidence), 4),
+        "model_version": topk.model_version, "from_model": old.model_version,
+        "photos": len(photos), "at": datetime.now(UTC).isoformat(),
+        # What the farmer was told when it went to a person. case.reason
+        # becomes the officer's from here on, and their screens keep this.
+        "opened_reason": opened,
+    }
+    # The case's due time (response_due_at) is left as it is, now-confident
+    # or not: the farmer has been waiting since their photo came, and a new
+    # model reading it again does not make that wait start over.
+    case.reason = reason
+    office.record(db, actor=by, action="redecide", subject="case", subject_id=case.id,
+                  detail={"was": was, "now": now, "outcome": case.model_note["outcome"], "photos": len(photos),
+                          "from_model": old.model_version, "to_model": topk.model_version,
+                          "action": action},
+                  is_demo=farm.is_demo)
+    return row
 
 
 def main() -> None:

@@ -516,6 +516,120 @@ def test_one_press_reads_a_batch_and_says_how_many_are_left(photo, monkeypatch):
         assert (r["reread"], r["left"]) == (1, 0)
 
 
+def test_one_press_stops_inside_the_browsers_wait_and_says_how_many_are_left(photo, monkeypatch):
+    """On a CPU a case takes seconds, and the browser calls a request lost after
+    15. A press that ran past that showed the supervisor "offline" while the
+    server went on writing. It stops starting cases at its time budget."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.routers import officials
+
+    _decide_as(monkeypatch, "escalate", "BELOW_FLOOR")
+    clock = iter(range(0, 1000, 3))                       # every look at the clock is 3 s later
+    monkeypatch.setattr(redecide, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(officials, "REREAD_BUDGET_S", 8.0)
+    Base.metadata.drop_all(bind=engine)
+    with TestClient(app) as client:
+        with SessionLocal() as s:
+            for _ in range(4):
+                _case(s, reason="BELOW_GATE")
+        r = client.post("/api/officials/cases/reread").json()
+        assert (r["reread"], r["left"]) == (2, 2)          # began cases at 3 s and 6 s; stopped at 9 s
+
+
+def test_a_case_another_pass_is_reading_is_not_read_twice(db, photo, monkeypatch):
+    """A second press while the first was still reading picked up the same
+    cases, because nothing was written until the end: both wrote a note and
+    each case got two lines in the office's record."""
+    from app import cache
+
+    first, second = _case(db), _case(db)
+    _decide_as(monkeypatch, "escalate", "UNFAMILIAR_PHOTO")
+    token = cache.hold(f"redecide:case:{first.id}", 60)    # the other press, mid-read
+    try:
+        rows = redecide.redecide(db, get_kb(), apply=True)
+    finally:
+        cache.let_go(f"redecide:case:{first.id}", token)
+
+    assert [r.case_id for r in rows] == [second.id]
+    assert [a.subject_id for a in db.scalars(select(OfficerAction)).all()] == [second.id]
+    # Let go once read, so the next press, or this one's case, is free.
+    assert len(redecide.redecide(db, get_kb(), apply=True)) == 1
+
+
+def test_a_hold_is_one_holders_until_they_let_go_or_it_runs_out():
+    """Two requests on one instance are two holders, which `cache.leader` is not."""
+    from app import cache
+
+    mine = cache.hold("test:hold", 60)
+    assert mine and cache.hold("test:hold", 60) is None
+    cache.let_go("test:hold", "somebody-else")       # only the holder can give it back
+    assert cache.hold("test:hold", 60) is None
+    cache.let_go("test:hold", mine)
+    assert cache.hold("test:hold", 0)                # a holder that died: free once its time is up
+    last = cache.hold("test:hold", 60)
+    assert last
+    cache.let_go("test:hold", last)
+
+
+def test_a_case_answered_while_the_pass_was_running_is_left_alone(db, photo, monkeypatch):
+    """The list is read once at the start; an officer may answer a case before
+    the pass reaches it, and a re-read must not write onto a closed case."""
+    first, second = _case(db), _case(db)
+    _decide_as(monkeypatch, "escalate", "UNFAMILIAR_PHOTO")
+    real = redecide._reread
+
+    def answer_the_next_meanwhile(db, kb, case, *a, **k):
+        with SessionLocal() as other:
+            other.get(Case, second.id).status = "resolved"
+            other.commit()
+        return real(db, kb, case, *a, **k)
+
+    monkeypatch.setattr(redecide, "_reread", answer_the_next_meanwhile)
+    rows = redecide.redecide(db, get_kb(), apply=True)
+
+    assert [r.case_id for r in rows] == [first.id]
+    db.expire_all()
+    assert db.get(Case, second.id).model_note is None
+
+
+def test_every_case_read_is_kept_when_a_later_one_fails(db, photo, monkeypatch):
+    """Committed one case at a time: a pass that dies half way, or a request the
+    browser gave up on, keeps what it finished instead of reading it again."""
+    first, second = _case(db), _case(db)
+    _decide_as(monkeypatch, "escalate", "UNFAMILIAR_PHOTO")
+    real = redecide._reread
+
+    def fail_on_the_second(db, kb, case, *a, **k):
+        if case.id == second.id:
+            raise RuntimeError("worker killed")
+        return real(db, kb, case, *a, **k)
+
+    monkeypatch.setattr(redecide, "_reread", fail_on_the_second)
+    with pytest.raises(RuntimeError):
+        redecide.redecide(db, get_kb(), apply=True)
+    db.rollback()
+    assert [c.id for c in redecide.stale(db, LIVE)] == [second.id]
+    assert db.get(Case, first.id).model_note["model_version"] == LIVE
+
+
+def test_counting_the_older_reads_is_one_query_however_long_the_queue(db, photo, monkeypatch):
+    """The supervisor's workload panel counts these on every load, and it asked
+    the database once per open case."""
+    from sqlalchemy import event
+
+    for _ in range(6):
+        _case(db)
+    seen = []
+    listen = lambda *a, **k: seen.append(1)  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listen)
+    try:
+        assert len(redecide.stale(db, LIVE)) == 6
+    finally:
+        event.remove(engine, "before_cursor_execute", listen)
+    assert len(seen) == 1
+
+
 def test_the_supervisor_who_pressed_is_named_in_the_record(db, photo, monkeypatch):
     """The line said "system" for a re-read a person chose to run."""
     from app import office
