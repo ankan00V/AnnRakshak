@@ -7,6 +7,7 @@ degrades to single-instance behaviour instead of an error.
   claim                 one turn per interval for us, across instances (Nominatim's 1/s)
   leader                "only one watcher runs" across API instances
   acquire / release     "only one sweep at a time", the manual one included
+  hold / let_go         one holder of a piece of work at a time, across instances
   publish / listen      in-app events to every instance's open app tabs (SSE)
 
 Keys are namespaced 'ar:'. Values are JSON. Nothing secret is stored.
@@ -235,6 +236,51 @@ def release(name: str, token: str | None) -> None:
     with _lock:
         if _locks.get(key, (0.0, ""))[1] == token:
             _locks.pop(key, None)
+
+
+_holds: dict[str, tuple[float, str]] = {}
+
+_LET_GO = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
+"""Delete the key only if it is still ours: a hold that outlived its ttl may
+already belong to someone else, and must not be taken from them."""
+
+
+def hold(name: str, ttl_s: float) -> str | None:
+    """Take `name` for one piece of work, across instances; None if someone has it.
+
+    Unlike `leader`, two requests on the same instance are two holders, so it
+    keeps a second press of a button off work the first is still doing. The
+    ttl is how long a holder that died without letting go keeps it. Give the
+    returned token back to `let_go` when the work is done."""
+    token = uuid.uuid4().hex
+    r = client()
+    if r is not None:
+        try:
+            ok = r.set(f"{NS}hold:{name}", token, nx=True, px=max(1, int(ttl_s * 1000)))
+            return token if ok else None
+        except Exception as e:  # noqa: BLE001
+            _down(e)
+    with _slot_lock:
+        now = time.monotonic()
+        held = _holds.get(name)
+        if held is not None and held[0] > now:
+            return None
+        _holds[name] = (now + ttl_s, token)
+        return token
+
+
+def let_go(name: str, token: str) -> None:
+    """Give back a hold taken with `hold`, if it is still this holder's."""
+    r = client()
+    if r is not None:
+        try:
+            r.eval(_LET_GO, 1, f"{NS}hold:{name}", token)
+            return
+        except Exception as e:  # noqa: BLE001
+            _down(e)
+    with _slot_lock:
+        if _holds.get(name, (0.0, ""))[1] == token:
+            del _holds[name]
 
 
 # --------------------------------------------------------------------------

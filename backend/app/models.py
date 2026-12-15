@@ -544,6 +544,10 @@ class Confirmation(Base):
     expert_name: Mapped[str] = mapped_column(String(80))
     notes: Mapped[str | None] = mapped_column(Text)
     referred_to_lab: Mapped[bool] = mapped_column(default=False)
+    taught_prior: Mapped[bool | None] = mapped_column()
+    """Whether label_prior learns from this verdict. False for a verdict
+    on a demo farm and for a request for a new photo. NULL only on verdicts from
+    before the column, which the boot (db._unlearn_demo_verdicts) settles."""
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
     __table_args__ = (

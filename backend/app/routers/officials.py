@@ -472,6 +472,12 @@ def route_cases(request: Request, db: Session = Depends(get_db)):
 #: the request: an unbounded pass after a deploy held one request for as long
 #: as the whole backlog took. The rest wait for the next press.
 REREAD_BATCH = 40
+#: And how long one press keeps starting new cases. On a CPU a case is a
+#: second or more per photo, and the browser gives up on a request after 15 s
+#: (READ_TIMEOUT_MS in api/client.ts): past that the panel says "offline" for
+#: a pass that went on working. Stopping well inside it means the answer, and
+#: the count of what is left, reaches the supervisor.
+REREAD_BUDGET_S = 8.0
 
 
 @router.post("/cases/reread", dependencies=[Depends(auth.require_supervisor)])
@@ -493,7 +499,8 @@ def reread_cases(request: Request, db: Session = Depends(get_db), kb: KB = Depen
         raise HTTPException(403, {"code": "demo_read_only"})
     if vision.model_status()["is_stub"]:
         raise HTTPException(409, "no trained model is loaded, so there is nothing to re-read with")
-    rows = redecide.redecide(db, kb, apply=True, demo=False, limit=REREAD_BATCH, by=me)
+    rows = redecide.redecide(db, kb, apply=True, demo=False, limit=REREAD_BATCH,
+                             budget_s=REREAD_BUDGET_S, by=me)
     read = [r for r in rows if r.action != redecide.SKIPPED]
     return {"reread": len(read), "skipped": len(rows) - len(read),
             "actions": dict(Counter(r.action for r in read)), "left": _older_reads(db, False) or 0}

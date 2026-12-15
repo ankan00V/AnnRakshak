@@ -214,6 +214,7 @@
  "emailConfirmBody": "साइन अप करते समय आपने {email} दिया था। इससे साइन इन करने और ईमेल पाने के लिए इसे पक्का करें।",
  "emailConfirmBtn": "ईमेल पक्का करें",
  "emailConfirmTitle": "अपना ईमेल पक्का करें",
+ "emailFieldOff": "इस खेत के लिए ईमेल बंद है",
  "emailLabel": "ईमेल",
  "emailOff": "कोई ईमेल नहीं",
  "emailPlaceholder": "you@example.com",

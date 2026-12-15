@@ -1756,6 +1756,7 @@ def resolve_case(
     # Nor does a request for a new photo: it says the photo could not be read,
     # not that the model's guess was wrong.
     learns = not farm.is_demo and final_label != NEW_PHOTO_VERDICT
+    conf.taught_prior = learns
     if learns and not special:
         bump(final_label, "confirmed")
     if learns and model_label and model_label != final_label and model_label in kb.targets:

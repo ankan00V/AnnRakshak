@@ -312,6 +312,7 @@ const en = {
   phoneUnsupported: 'This browser can\'t show notifications. Install the app to the home screen, or use Chrome.',
   sendTest: 'Send a test',
   emailLabel: 'Email',
+  emailFieldOff: 'Email is off for this field',
   emailPlaceholder: 'you@example.com',
   emailPref_warnings: 'Warnings right away + morning summary',
   emailPref_all: 'Every notice + morning summary',

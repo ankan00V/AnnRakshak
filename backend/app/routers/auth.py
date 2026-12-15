@@ -1048,7 +1048,7 @@ def add_email(body: EmailIn, request: Request, response: Response, db: Session =
 @router.post("/me/email/verify")
 def verify_email(body: EmailCodeIn, request: Request, db: Session = Depends(get_db)):
     """The code came back: the address is proved, and becomes the account's —
-    for signing in, and on the fields that had none, for their emails."""
+    for signing in, and on every field, for their emails."""
     user = auth.current_user(request, db)
     if user is None:
         raise HTTPException(401, "not signed in")
@@ -1062,10 +1062,28 @@ def verify_email(body: EmailCodeIn, request: Request, db: Session = Depends(get_
     if _by(db, User.email, ch.destination) is not None:   # taken while the code was on its way
         raise HTTPException(409, {"message": _say("email_taken", lang), "field": "email"})
     user.email, user.pending_email = ch.destination, None
-    for farm in db.scalars(select(Farm).where(Farm.user_id == user.id, Farm.email.is_(None))).all():
-        farm.email = user.email
+    _carry_to_fields(db, user, "email")
     db.commit()
     return _me(db, user)
+
+
+def _carry_to_fields(db: Session, user: User, col: str) -> None:
+    """Put the account's newly proved email or phone on every one of its fields.
+
+    A field only ever carries its owner's proved address (the boot clears any
+    other, db._forget_unproved_contacts). Filling only the fields that had none
+    left a changed address's old one on the rest, the boot then cleared it as
+    no longer the owner's, and from then on that field's warnings went nowhere
+    without anyone being told. A field the farmer does not want mail for says
+    so with its email_pref, not by keeping a stale address."""
+    new = getattr(user, col)
+    for farm in db.scalars(select(Farm).where(Farm.user_id == user.id)).all():
+        if getattr(farm, col) == new:
+            continue
+        setattr(farm, col, new)
+        if col == "email":
+            farm.email_token = None  # a new address gets a new unsubscribe secret
+            notify.ensure_token(farm)
 
 
 def _release_claims(db: Session, owner: User, phone: str) -> None:
@@ -1124,8 +1142,7 @@ def verify_phone(body: EmailCodeIn, request: Request, db: Session = Depends(get_
         raise HTTPException(409, {"message": _say("phone_taken", lang), "field": "phone"})
     user.phone, user.pending_phone = ch.destination, None
     _release_claims(db, user, user.phone)
-    for farm in db.scalars(select(Farm).where(Farm.user_id == user.id, Farm.phone.is_(None))).all():
-        farm.phone = user.phone
+    _carry_to_fields(db, user, "phone")
     db.commit()
     return _me(db, user)
 

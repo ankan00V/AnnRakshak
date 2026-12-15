@@ -750,6 +750,34 @@ def test_the_path_secret_is_redacted_from_the_access_log():
 
 # --- an email typed beside a phone is not proved by the phone's code -----------
 
+def test_a_changed_email_moves_every_field_with_it_and_survives_a_restart(client, phone, mail):
+    """A farmer who changes the account's email from one address to another
+    used to keep the old one on every field; the next boot cleared it as no
+    longer theirs, and from then on that field's warnings went nowhere."""
+    from app.db import init_db
+    sent, code = signup(client, phone, email="old@example.com")
+    me = finish_signup(client, sent["challenge_id"], code, email="old@example.com").json()
+    prove_email(client, mail)
+    with SessionLocal() as s:
+        farm = s.scalar(select(Farm).where(Farm.user_id == me["id"]))
+        old_token = farm.email_token = "old-unsubscribe-secret-0123456789"
+        s.commit()
+
+    r = client.post("/api/auth/me/email", json={"email": "new@example.com", "lang": "en"})
+    assert r.status_code == 200, r.text
+    code = re.search(r"\b(\d{6})\b", mail[-1]["text"]).group(1)
+    ok = client.post("/api/auth/me/email/verify", json={"challenge_id": r.json()["challenge_id"], "code": code})
+    assert ok.status_code == 200 and ok.json()["email"] == "new@example.com"
+
+    init_db()
+
+    with SessionLocal() as s:
+        farms = s.scalars(select(Farm).where(Farm.user_id == me["id"])).all()
+        assert farms and all(f.email == "new@example.com" for f in farms)
+        # The old address's unsubscribe link does not speak for the new one.
+        assert all(f.email_token and f.email_token != old_token for f in farms)
+
+
 def test_an_email_typed_at_an_sms_sign_up_is_not_the_accounts_until_it_is_proved(client, phone, mail):
     """The SMS code proves the phone. Taken at its word, the email beside it let
     anyone put someone else's address on their account: that person could no
