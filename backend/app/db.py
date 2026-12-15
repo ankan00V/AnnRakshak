@@ -178,6 +178,7 @@ def init_db(bind=None) -> None:
     _add_indexes(eng, insp)
     _backfill_expert_ranks(eng)
     _dedupe_open_followups(eng)
+    _drop_demo_advisories(eng)
 
 
 # Designation ids that were in use before the sign-up form fixed the vocabulary.
@@ -187,6 +188,26 @@ SUPERVISOR_DESIGNATIONS = ("agri_officer", "kvk_scientist")
 taluka or district, and the KVK scientist who heads the subject-matter team.
 Verifying a colleague, routing a backlog and moving another officer's cases are
 theirs. Everyone else advises."""
+
+
+def _drop_demo_advisories(bind) -> None:
+    """Take down what the shared demo officer sent while it still could.
+
+    Every visitor who pressed "demo officer" was that one officer, and its
+    advisories went onto the seeded demo fields every visitor then reads, so a
+    stranger's advisory sat on the next judge's farmer screen. The demo
+    officer can no longer send (routers/officials.issue_advisory); this clears
+    what it sent before, alerts and all. Only the demo accounts ever wrote an
+    advisory marked is_demo, and nothing is seeded that way, so nothing an
+    office issued to a real farmer is touched.
+
+    Safe to repeat: once they are gone it matches nothing.
+    """
+    from sqlalchemy import text  # noqa: PLC0415
+
+    with bind.begin() as conn:
+        conn.execute(text("DELETE FROM alert WHERE advisory_id IN (SELECT id FROM officer_advisory WHERE is_demo)"))
+        conn.execute(text("DELETE FROM officer_advisory WHERE is_demo"))
 
 
 def _dedupe_open_followups(bind) -> None:

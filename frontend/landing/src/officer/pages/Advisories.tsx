@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, FileText, History, Loader2, Megaphone, Plus, Search, Send } from 'lucide-react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { AdvisoryDraft, AdvisoryPreview } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
@@ -231,17 +231,12 @@ export default function Advisories() {
           </label>
         </div>
 
-        {/* The shared demo officer sends the knowledge base's own words only:
-            every visitor is that officer, and a note typed here would sit on the
-            demo farmer's screen for the next judge to read. */}
-        {!me?.is_demo && (
-          <label className="mt-4 block text-[13px] font-semibold text-soil-dark/80">
-            Your note (optional — the farmer reads it)
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={400}
-              placeholder="e.g. Scouts found it in Sakoli block on Tuesday."
-              className="mt-1.5 w-full rounded-2xl bg-[#f8f6f0] px-3.5 py-2.5 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]" />
-          </label>
-        )}
+        <label className="mt-4 block text-[13px] font-semibold text-soil-dark/80">
+          Your note (optional — the farmer reads it)
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={400}
+            placeholder="e.g. Scouts found it in Sakoli block on Tuesday."
+            className="mt-1.5 w-full rounded-2xl bg-[#f8f6f0] px-3.5 py-2.5 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]" />
+        </label>
 
         {error && <div className="mt-3"><ErrorBox error={error} /></div>}
 
@@ -284,6 +279,21 @@ export default function Advisories() {
 
             {preview.farms === 0 ? (
               <p className="mt-3 text-[13px] text-ember">No farm matches — nothing to send.</p>
+            ) : me?.is_demo ? (
+              /* The shared demo officer is every visitor at once, and what it
+                 sent landed on the demo fields the next visitor reads. It sees
+                 exactly what would go out and sends nothing; the server
+                 refuses the send either way. */
+              <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-soil-dark/10">
+                <p className="text-[13px] text-soil-dark/80">
+                  This is the shared demo officer, so it shows what would go out and sends nothing.
+                  Register as an officer to send advisories to the farms you cover.
+                </p>
+                <Link to="/signup/expert"
+                  className="mt-3 flex min-h-[48px] w-full items-center justify-center rounded-full bg-[#1d4a2c] text-[15px] font-semibold text-white hover:bg-[#245a35]">
+                  Register as an officer
+                </Link>
+              </div>
             ) : (
               <button onClick={send} disabled={busy}
                 className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#b5381c] text-[15px] font-semibold text-white hover:brightness-110 disabled:opacity-60">

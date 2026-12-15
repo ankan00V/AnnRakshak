@@ -765,7 +765,7 @@ def test_krishi_counts_a_visitors_question_as_a_visitors(client, mail, monkeypat
 
 
 # --------------------------------------------------------------------------
-# GOff10: the shared demo officer cannot broadcast its own words, or keep them
+# GOff10: the shared demo officer previews an advisory and sends none
 # --------------------------------------------------------------------------
 
 def _demo_officer_draft(client, note=None) -> dict:
@@ -774,71 +774,53 @@ def _demo_officer_draft(client, note=None) -> dict:
             "level": "high", "note": note, "audience": "all"}
 
 
-def test_the_demo_officer_cannot_put_its_own_words_on_the_demo_farmers_screen(client):
-    body = _demo_officer_draft(client, note="Visit http://phish.test to claim your subsidy")
-    assert client.post("/api/officials/advisories/preview", json=body).status_code == 422
-    assert client.post("/api/officials/advisories", json=body).status_code == 422
-    from app.models import Alert
-
-    with SessionLocal() as db:
-        assert db.scalar(select(Alert.id)) is None
-    body["note"] = None
-    assert client.post("/api/officials/advisories", json=body).status_code == 200
-
-
-def test_one_demo_visitors_dozen_advisories_do_not_close_the_screen_for_the_next(client, monkeypatch):
-    from app import cache
-
-    monkeypatch.setattr(cache, "_counts", {})
-    body = _demo_officer_draft(client)
-    codes = [client.post("/api/officials/advisories", json=body).status_code
-             for _ in range(config.MAX_ADVISORIES_PER_OFFICER_PER_HOUR + 1)]
-    assert codes[-1] == 429
-    with TestClient(app) as next_judge:
-        next_judge.post("/api/auth/demo", json={"role": "expert"})
-        assert next_judge.post("/api/officials/advisories", json=body).status_code == 200
-
-
-def test_what_the_demo_officer_sent_is_taken_down_after_a_while(client):
-    from app import office, watch
+def test_the_demo_officer_cannot_send_an_advisory_onto_the_demo_fields(client):
     from app.models import Alert, OfficerAdvisory
 
-    _real_farm()
-    with SessionLocal() as db:
-        db.add(Farm(farmer_name="Demo Two", crop="rice", sowing_date=SOWN, district="Bhandara",
-                    lat=21.2, lon=79.7, area_acres=2, is_demo=True))
-        db.commit()
     body = _demo_officer_draft(client)
-    assert client.post("/api/officials/advisories", json=body).json()["sent"] >= 1
+    r = client.post("/api/officials/advisories", json=body)
+    assert r.status_code == 403 and r.json()["detail"] == {"code": "demo_read_only"}
     with SessionLocal() as db:
-        assert office.forget_demo_advisories(db) == 0                    # still fresh: kept
-        for a in db.scalars(select(OfficerAdvisory)):
-            a.issued_at -= timedelta(minutes=config.DEMO_ADVISORY_MINUTES + 1)
-        db.commit()
-    with SessionLocal() as db:
-        stats = watch.cycle(db, now=datetime.now(), fetch=lambda farm: None)
-    assert stats["demo_advisories_forgotten"] == 1
-    with SessionLocal() as db:
+        assert db.scalar(select(Alert.id)) is None
         assert db.scalar(select(OfficerAdvisory.id)) is None
-        assert db.scalar(select(Alert.id).where(Alert.advisory_id.is_not(None))) is None
 
 
-def test_a_real_officers_advisory_is_never_taken_down(client, mail):
+def test_the_demo_officer_still_sees_exactly_what_would_go_out(client):
+    """The preview writes nothing, so it stays open: the demo shows the whole
+    screen, farm count and every language, short of the send."""
+    from app.models import Alert
+
+    body = _demo_officer_draft(client, note="Scouts found it in Sakoli.")
+    r = client.post("/api/officials/advisories/preview", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["farms"] >= 1 and "Scouts found it in Sakoli." in r.json()["reason"]["en"]
+    with SessionLocal() as db:
+        assert db.scalar(select(Alert.id)) is None
+
+
+def test_what_the_demo_officer_sent_before_is_cleared_and_a_real_offices_is_not(client, mail):
+    """Advisories the demo officer sent while it still could are taken down
+    when the server starts; what an office sent to real farmers stays."""
     from app import office
+    from app.db import _drop_demo_advisories, engine
     from app.kb import get_kb
-    from app.models import OfficerAdvisory
+    from app.models import Alert, OfficerAdvisory
 
     uid = _expert(client, mail, verified=True, supervisor=True)
     _real_farm()
     with SessionLocal() as db:
-        office.issue(db, get_kb(), target="rice_brown_spot", crop="rice", districts=["Bhandara"],
-                     kind="advisory", level="high", note="Scouts found it.", officer=db.get(User, uid),
-                     demo=False)
-        for a in db.scalars(select(OfficerAdvisory)):
-            a.issued_at -= timedelta(days=3)
+        demo_officer = User(role="expert", name="Demo expert", email="demo-x@annrakshak.local", is_demo=True)
+        db.add(demo_officer)
         db.commit()
-        assert office.forget_demo_advisories(db) == 0
-        assert db.scalar(select(OfficerAdvisory.id)) is not None
+        for officer, demo in ((demo_officer, True), (db.get(User, uid), False)):
+            office.issue(db, get_kb(), target="rice_brown_spot", crop="rice", districts=["Bhandara"],
+                         kind="advisory", level="high", note=None, officer=officer, demo=demo)
+    _drop_demo_advisories(engine)
+    _drop_demo_advisories(engine)                                       # and again: nothing more to do
+    with SessionLocal() as db:
+        assert [a.is_demo for a in db.scalars(select(OfficerAdvisory))] == [False]
+        alerts = db.scalars(select(Alert)).all()
+        assert alerts and all(not db.get(Farm, a.farm_id).is_demo for a in alerts)
 
 
 # --------------------------------------------------------------------------

@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from app import auth, config, geo, office, services
-from app.limits import caller, limit
+from app.limits import limit
 from app.db import get_db
 from app.engine import vision
 from app.kb import KB, get_kb, tr
@@ -525,8 +525,6 @@ def advisory_preview(body: AdvisoryIn, request: Request,
     me = _me(request, db)
     if body.target not in kb.targets:
         raise HTTPException(422, "unknown target")
-    if me is not None and me.is_demo and body.note:
-        raise HTTPException(422, office.DEMO_NOTE_REFUSED)
     return office.preview(db, kb, target=body.target, crop=body.crop,
                           districts=_within_reach(request, db, body.districts),
                           kind=body.kind, note=body.note,
@@ -537,16 +535,22 @@ def advisory_preview(body: AdvisoryIn, request: Request,
 @router.post("/advisories")
 def issue_advisory(body: AdvisoryIn, request: Request,
                    db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    """Send it. Every farm of that crop in those districts gets the alert."""
+    """Send it. Every farm of that crop in those districts gets the alert.
+
+    Not from the shared demo officer. Every visitor who presses "demo officer"
+    is that one officer, and what it sent landed on the seeded demo fields that
+    every visitor who presses "demo farmer" then reads -- a stranger's advisory
+    on the next judge's screen. The seeded fields are read by every visitor and
+    written by none; the demo officer sees exactly what would go out (the
+    preview writes nothing) and registers to send it."""
     me = _me(request, db)
     if me is None:
         raise HTTPException(401, "sign in")
+    if me.is_demo:
+        raise HTTPException(403, {"code": "demo_read_only"})
     # An advisory is a message to thousands of people; a slip of the hand, or a
-    # script, should not be able to send twenty of them in a minute. Counted
-    # per officer, and for the shared demo officer per visitor (limits.caller):
-    # one demo account is every judge, and one visitor's dozen used to shut
-    # the advisory screen for all of them for an hour.
-    limit(f"advisory:{caller(request)}", config.MAX_ADVISORIES_PER_OFFICER_PER_HOUR, 3600)
+    # script, should not be able to send twenty of them in a minute.
+    limit(f"advisory:{me.id}", config.MAX_ADVISORIES_PER_OFFICER_PER_HOUR, 3600)
     try:
         # The preview is gated the same way, so the count an officer is shown
         # before sending is the count that is actually sent.
