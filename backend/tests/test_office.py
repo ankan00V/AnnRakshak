@@ -439,11 +439,18 @@ def test_the_farmers_card_leaves_out_an_icar_product_the_spray_check_would_refus
 
 def test_an_advisory_reaches_the_open_app_and_the_phone_as_it_is_sent(client, monkeypatch):
     """'Sent to N farms' used to mean N rows in a table: no event for an open
-    app, a push at the watcher's next pass, and nothing at all with it off."""
+    app, a push at the watcher's next pass, and nothing at all with it off.
+
+    A registered officer, sending to real fields: the shared demo officer
+    previews and is refused the send (test_security)."""
     from app import notify
     from app.routers import officials as o
 
-    officer = _officer()
+    officer = _officer(demo=False, name="Dr. Real")
+    with SessionLocal() as db:
+        for farm in db.scalars(select(Farm).where(Farm.district == "Bhandara", Farm.crop == "rice")):
+            farm.is_demo = False
+        db.commit()
     monkeypatch.setattr(o, "_me", lambda request, db: db.get(User, officer.id))
     monkeypatch.setattr(o, "_within_reach", lambda request, db, asked: asked)
     morning = datetime.combine(date.today(), datetime.min.time()).replace(hour=10)
