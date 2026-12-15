@@ -70,6 +70,7 @@ ADDED_COLUMNS = {
              "handovers": "INTEGER DEFAULT 0", "passed_over": "JSON",
              "model_note": "JSON"},
     "problem": {"season_no": "INTEGER DEFAULT 1", "client_ref": "VARCHAR(64)"},
+    "confirmation": {"taught_prior": "BOOLEAN"},
     "followup": {"reminded_at": "DATETIME"},
     "trap_reading": {"season_no": "INTEGER DEFAULT 1"},
     "live_scan": {"season_no": "INTEGER DEFAULT 1"},
@@ -183,7 +184,7 @@ def init_db(bind=None) -> None:
     _add_indexes(eng, insp)
     _backfill_expert_ranks(eng)
     _dedupe_open_followups(eng)
-    _recount_label_prior(eng)
+    _unlearn_demo_verdicts(eng)
     _forget_unproved_contacts(eng)
 
 
@@ -247,37 +248,66 @@ def _dedupe_open_followups(bind) -> None:
         ))
 
 
-def _recount_label_prior(bind) -> None:
-    """Count the district prior again from the verdicts on real fields.
+def _unlearn_demo_verdicts(bind) -> None:
+    """Take the verdicts given on demo farms back out of the district prior.
 
     resolve_case used to teach the prior from every verdict, including the
     ones judges and visitors gave on the shared demo farms. Those farms sit in
     real districts and the prior is keyed by district, so a walkthrough in
-    Bhandara moved what every real farmer there was diagnosed with. The
-    counts are only ever a tally of Confirmation rows, so they can be put back
-    exactly: each row becomes the number of real verdicts that agree with its
-    label, and the number that corrected the model away from it. A request
-    for a new photo corrects nothing: it says the photo could not be read
-    (services.NEW_PHOTO_VERDICT).
+    Bhandara moved what every real farmer there was diagnosed with.
 
-    Updates and deletes only, never inserts, so two workers booting together
-    reach the same table instead of colliding on its key. A verdict whose field
-    the farmer has since deleted no longer counts, which is what deleting it
-    asked for. Safe to repeat: on a clean table it changes nothing.
+    This subtracts exactly what the old code added for each demo verdict, and
+    touches nothing else. It deliberately does not count the prior again from
+    scratch: a field's crop changes every season and its district can be
+    corrected, and neither is kept against the verdict, so a recount would file
+    a real expert's word from an earlier season under the wrong crop and drop
+    it, and the prior real farmers are diagnosed with would shrink at every
+    deploy.
+
+    Each verdict carries `taught_prior`. resolve_case sets it now, so only rows
+    from before the column (NULL) can still hold a demo verdict's counts. A row
+    is claimed by flipping its NULL to FALSE before anything is subtracted, and
+    only the worker whose update changed it subtracts, so two workers booting
+    together never take one verdict out twice. Safe to repeat: once every demo
+    verdict is claimed, it matches nothing.
     """
     from sqlalchemy import text  # noqa: PLC0415
 
-    real = ("FROM confirmation c JOIN problem p ON p.id = c.problem_id "
+    from app.services import HEALTHY_VERDICT, NEW_PHOTO_VERDICT, OTHER_VERDICT  # noqa: PLC0415
+
+    with bind.connect() as conn:
+        legacy = conn.execute(text(
+            "SELECT c.id, c.model_label, c.final_label, f.district, "
+            "       COALESCE(s.crop, f.crop) AS crop "
+            "FROM confirmation c JOIN problem p ON p.id = c.problem_id "
             "JOIN farm f ON f.id = p.farm_id "
-            "WHERE NOT f.is_demo AND f.district = label_prior.district "
-            "AND f.crop = label_prior.crop")
-    with bind.begin() as conn:
-        conn.execute(text(
-            f"UPDATE label_prior SET "
-            f"confirmed = (SELECT COUNT(*) {real} AND c.final_label = label_prior.target), "
-            f"corrected = (SELECT COUNT(*) {real} AND c.model_label = label_prior.target "
-            f"             AND c.final_label <> c.model_label AND c.final_label <> 'new_photo')"))
-        conn.execute(text("DELETE FROM label_prior WHERE confirmed = 0 AND corrected = 0"))
+            # The crop the verdict was given for: an earlier season's, if the
+            # field has been sown again since, else the one standing now.
+            "LEFT JOIN season s ON s.farm_id = f.id AND s.season_no = p.season_no "
+            "  AND p.season_no <> f.season_no "
+            "WHERE f.is_demo AND c.taught_prior IS NULL")).all()
+    for row in legacy:
+        with bind.begin() as conn:
+            claimed = conn.execute(text(
+                "UPDATE confirmation SET taught_prior = FALSE "
+                "WHERE id = :id AND taught_prior IS NULL"), {"id": row.id}).rowcount
+            # A request for a new photo never taught the prior, under any rule.
+            if not claimed or row.final_label == NEW_PHOTO_VERDICT:
+                continue
+            # What the old resolve_case added: one confirmation for the label the
+            # expert gave unless it was a sentinel, and one correction against the
+            # model's label when the expert disagreed with it.
+            taught = []
+            if row.final_label not in (HEALTHY_VERDICT, OTHER_VERDICT):
+                taught.append((row.final_label, "confirmed"))
+            if row.model_label and row.model_label != row.final_label:
+                taught.append((row.model_label, "corrected"))
+            for target, field in taught:
+                conn.execute(text(
+                    f"UPDATE label_prior SET {field} = CASE WHEN {field} > 0 THEN {field} - 1 ELSE 0 END "
+                    "WHERE district = :d AND crop = :c AND target = :t"),
+                    {"d": row.district, "c": row.crop, "t": target})
+            conn.execute(text("DELETE FROM label_prior WHERE confirmed = 0 AND corrected = 0"))
 
 
 def _backfill_expert_ranks(bind) -> None:

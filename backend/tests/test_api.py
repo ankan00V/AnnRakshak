@@ -455,7 +455,7 @@ def test_an_officer_can_ask_the_farmer_for_a_new_photo(client, monkeypatch):
     who asks the farmer for another photo in their own language. Closing it
     without a word made the farmer's request vanish from their screens."""
     from app import notify
-    from app.models import LabelPrior
+    from app.models import Confirmation, LabelPrior
     told = []
     real = notify.verdict_reached
     monkeypatch.setattr(notify, "verdict_reached",
@@ -470,9 +470,7 @@ def test_an_officer_can_ask_the_farmer_for_a_new_photo(client, monkeypatch):
     with SessionLocal() as db:
         # Nobody could tell from that photo: the model is neither right nor wrong.
         assert db.scalars(select(LabelPrior)).all() == []
-        # Nor does the prior learn it when it is counted again at boot.
-        db.add(LabelPrior(district="Bhandara", crop="rice", target=out["model_label"], confirmed=0, corrected=5))
-        db.commit()
+        assert db.scalars(select(Confirmation.taught_prior)).all() == [False]
     from app.db import init_db
     init_db()
     with SessionLocal() as db:
@@ -633,32 +631,87 @@ def test_a_demo_verdict_leaves_the_real_districts_prior_alone(client):
         assert services.prior_counts(db, "Bhandara", "rice") == {}
 
 
-def test_a_restart_takes_the_demo_verdicts_back_out_of_the_prior(client):
-    """Databases that learnt from demo verdicts before the line was drawn are
-    counted again at boot, from the real verdicts alone."""
-    from app.db import init_db
+def _legacy_demo_verdict(case_id: int) -> None:
+    """What the old resolve_case left behind for a demo verdict: a Confirmation
+    from before `taught_prior` existed, and its counts in the prior."""
     from app.models import Confirmation, LabelPrior
+    with SessionLocal() as db:
+        case = db.get(Case, case_id)
+        db.add(Confirmation(case_id=case.id, problem_id=case.problem_id, verdict="corrected",
+                            model_label="rice_sheath_blight", final_label="rice_false_smut",
+                            expert_name="A judge", taught_prior=None))
+        case.status = "resolved"
+        for target, field in (("rice_false_smut", "confirmed"), ("rice_sheath_blight", "corrected")):
+            row = db.get(LabelPrior, ("Bhandara", "rice", target)) or LabelPrior(
+                district="Bhandara", crop="rice", target=target, confirmed=0, corrected=0)
+            db.add(row)
+            setattr(row, field, getattr(row, field) + 1)
+        db.commit()
+
+
+def test_a_restart_takes_the_demo_verdicts_back_out_of_the_prior(client):
+    """Databases that learnt from demo verdicts before the line was drawn have
+    exactly those counts taken back at boot, once, and nothing else."""
+    from app.db import init_db
     real_case = diagnose(client, 1, "unsure")["case"]["id"]
     client.post(f"/api/cases/{real_case}/resolve", json={
         "verdict": "corrected", "final_label": "rice_false_smut", "expert_name": "KVK"})
-    demo_case = _demo_case_in()
+    _legacy_demo_verdict(_demo_case_in())
     with SessionLocal() as db:
-        # What the old code did on a demo verdict: the same counts again.
-        case = db.get(Case, demo_case)
-        db.add(Confirmation(case_id=case.id, problem_id=case.problem_id, verdict="corrected",
-                            model_label="rice_sheath_blight", final_label="rice_false_smut",
-                            expert_name="A judge"))
-        case.status = "resolved"
-        for row in db.scalars(select(LabelPrior)).all():
-            row.confirmed, row.corrected = row.confirmed * 2, row.corrected * 2
-        db.add(LabelPrior(district="Bhandara", crop="rice", target="rice_blast", confirmed=3, corrected=0))
+        assert services.prior_counts(db, "Bhandara", "rice") == {
+            "rice_false_smut": (2, 0), "rice_sheath_blight": (0, 2)}
+
+    init_db()
+    init_db()  # a second boot takes nothing more out
+
+    with SessionLocal() as db:
+        assert services.prior_counts(db, "Bhandara", "rice") == {
+            "rice_false_smut": (1, 0), "rice_sheath_blight": (0, 1)}
+
+
+def test_a_restart_keeps_a_real_verdict_after_the_field_moves_on(client):
+    """The prior is keyed by the crop and district a verdict was given for. A
+    farmer sowing another crop next season, or correcting the field's district,
+    must not take an expert's earlier word out of it at the next deploy."""
+    from app.db import init_db
+    from app.kb import get_kb
+    case_id = diagnose(client, 1, "unsure")["case"]["id"]
+    client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "corrected", "final_label": "rice_false_smut", "expert_name": "KVK"})
+    with SessionLocal() as db:
+        before = services.prior_counts(db, "Bhandara", "rice")
+        assert before == {"rice_false_smut": (1, 0), "rice_sheath_blight": (0, 1)}
+        farm = db.get(Farm, 1)
+        services.sow_again(db, get_kb(), farm, crop="cotton", sowing_date=date.today())
+        farm.district = "Nagpur"
         db.commit()
 
     init_db()
 
     with SessionLocal() as db:
-        assert services.prior_counts(db, "Bhandara", "rice") == {
-            "rice_false_smut": (1, 0), "rice_sheath_blight": (0, 1)}
+        assert services.prior_counts(db, "Bhandara", "rice") == before
+
+
+def test_a_restart_takes_out_a_demo_verdict_under_the_crop_it_was_given_for(client):
+    """A demo field sown again since its verdict was given loses that verdict
+    from the crop it was growing then, not from the one it grows now."""
+    from app.db import init_db
+    from app.kb import get_kb
+    from app.models import LabelPrior
+    case_id = _demo_case_in()
+    _legacy_demo_verdict(case_id)
+    with SessionLocal() as db:
+        farm = db.get(Problem, db.get(Case, case_id).problem_id).farm
+        services.sow_again(db, get_kb(), farm, crop="cotton", sowing_date=date.today())
+        # A row a subtraction under today's crop would wrongly reach.
+        db.add(LabelPrior(district="Bhandara", crop="cotton", target="rice_false_smut", confirmed=4, corrected=0))
+        db.commit()
+
+    init_db()
+
+    with SessionLocal() as db:
+        assert services.prior_counts(db, "Bhandara", "rice") == {}
+        assert services.prior_counts(db, "Bhandara", "cotton") == {"rice_false_smut": (4, 0)}
 
 
 def test_the_summary_counts_one_side_of_the_demo_line(client):
