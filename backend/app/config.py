@@ -274,6 +274,11 @@ DEMO_SIGNINS_PER_ADDRESS = 30
 allowances are kept per session, so that one judge's loop does not starve the
 next; this is what stops a script making itself a fresh session, and a fresh
 allowance, on every request. A room of judges on one network is well inside it."""
+DEMO_SIGNINS_UNPLACED = 300
+"""One-tap demo sign-ins in a quarter hour from every caller together, when
+the server cannot tell callers apart (limits.place: every request arrives from
+a tunnel or dev server on this machine). A demo ends with its tab, so a hall of
+judges opening tabs spends a few hundred; a script minting sessions stops here."""
 
 SATELLITE_MAX_AGE_DAYS = 10
 """A greenness drop older than this no longer corroborates today's weather rule:

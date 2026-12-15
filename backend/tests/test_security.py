@@ -724,6 +724,75 @@ def test_demo_sign_ins_are_limited_per_address(client, monkeypatch):
 
 
 # --------------------------------------------------------------------------
+# Review: behind the demo's tunnel every caller is 127.0.0.1
+# --------------------------------------------------------------------------
+
+def _through_the_tunnel(asgi):
+    """The app as the demo serves it: tunnel, then Vite, then this process, so
+    every request arrives from this machine and no proxy is declared."""
+    async def from_here(scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            scope = {**scope, "client": ("127.0.0.1", 51234)}
+        await asgi(scope, receive, send)
+    return from_here
+
+
+def test_a_hall_of_judges_behind_the_tunnel_still_gets_the_demo(client, monkeypatch):
+    """Thirty demo sign-ins per address was thirty for the whole audience
+    when every visitor's address is the tunnel's, and a demo ends with its
+    tab, so each judge's new tab spent one."""
+    from app import cache
+    from app.limits import limit
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(auth_router, "limit", limit)
+    monkeypatch.setattr(config, "TRUST_PROXY", 0)
+    codes = []
+    for _ in range(config.DEMO_SIGNINS_PER_ADDRESS * 3):
+        with TestClient(_through_the_tunnel(app)) as judge:      # a new tab: a new demo session
+            codes.append(judge.post("/api/auth/demo", json={"role": "farmer"}).status_code)
+    assert set(codes) == {200}
+    # A script minting sessions still meets a ceiling, sized for a hall.
+    with TestClient(_through_the_tunnel(app)) as script:
+        codes = [script.post("/api/auth/demo", json={"role": "farmer"}).status_code
+                 for _ in range(config.DEMO_SIGNINS_UNPLACED)]
+    assert codes[-1] == 429
+
+
+def test_one_guessers_wrong_codes_do_not_make_a_fresh_browser_wait_behind_the_tunnel(client, mail, monkeypatch):
+    """The per-device wait matched on the address too, so behind the tunnel
+    one guesser's wrong codes made every browser that asked for the number
+    wait: the lock-out on the owner the per-device wait was built to end."""
+    monkeypatch.setattr(config, "TRUST_PROXY", 0)
+    _expert(client, mail, verified=True, email="officer@kvk.org.in")
+    client.post("/api/auth/logout")
+    who = "officer@kvk.org.in"
+    with TestClient(_through_the_tunnel(app)) as guesser:
+        assert _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)[-1].status_code == 429
+        r = guesser.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+        assert r.status_code == 429                               # the guesser, by its cookie, still waits
+    with TestClient(_through_the_tunnel(app)) as owner:            # a fresh browser, same 127.0.0.1
+        assert login(owner, mail, who, role="expert").status_code == 200
+
+
+def test_only_an_address_that_names_a_caller_is_counted_by(monkeypatch):
+    from app import limits
+
+    def seen_from(peer: str, hops: int, forwarded: str | None = None) -> str | None:
+        monkeypatch.setattr(config, "TRUST_PROXY", hops)
+        return limits.place(_request(forwarded, peer=peer))
+
+    assert seen_from("127.0.0.1", 0) is None                      # the tunnel or dev server on this machine
+    assert seen_from("::1", 0) is None
+    assert seen_from("::ffff:127.0.0.1", 0) is None
+    assert seen_from("10.0.0.5", 0) is None                       # a proxy on the network, undeclared
+    assert seen_from("49.36.12.7", 0) == "49.36.12.7"             # a phone, straight in
+    assert seen_from("127.0.0.1", 2, "49.36.12.7, 127.0.0.1") == "49.36.12.7"   # tunnel + Vite, declared
+    assert seen_from("10.0.0.5", 1, "192.168.1.20") == "192.168.1.20"   # an office LAN behind its proxy
+
+
+# --------------------------------------------------------------------------
 # Review: visitors have their own share of the paid translation pool
 # --------------------------------------------------------------------------
 

@@ -47,7 +47,7 @@ from app import auth, config, erasure, geo, mailer, notify, report, services, sm
 from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
-from app.limits import caller, client_ip, limit
+from app.limits import caller, client_ip, limit, place
 from app.models import ExpertProfile, Farm, FarmerProfile, User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -343,7 +343,7 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
     limit(f"otp:dest:{dest}", 5, 900)
     holder = auth.new_holder(holder)
     ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, holder=holder,
-                              ip=client_ip(request), lang=lang,
+                              ip=place(request), lang=lang,
                               known=request.cookies.get(auth.KNOWN_DEVICE_COOKIE))
     auth.hold_otp(response, holder)
     if channel == "sms":
@@ -417,9 +417,10 @@ def request_otp(body: OtpIn, request: Request, response: Response, db: Session =
 
 
 def _check(db: Session, request: Request, body, purpose: str, lang: str):
-    """The code typed, checked as coming from this browser and this address."""
+    """The code typed, checked as coming from this browser and this address
+    (when the address tells one device from another: limits.place)."""
     return auth.check_otp(db, body.challenge_id, body.code, purpose=purpose, lang=lang,
-                          holder=request.cookies.get(auth.OTP_HOLDER_COOKIE), ip=client_ip(request),
+                          holder=request.cookies.get(auth.OTP_HOLDER_COOKIE), ip=place(request),
                           known=request.cookies.get(auth.KNOWN_DEVICE_COOKIE))
 
 
@@ -773,8 +774,16 @@ def demo(body: DemoIn, request: Request, response: Response, db: Session = Depen
     if not config.DEMO_LOGIN:
         raise HTTPException(404, "demo sign-in is off")
     # Each demo session has its own allowances (limits.caller), so the session
-    # itself is what has to be scarce: per address, generous for a room.
-    limit(f"demo:ip:{client_ip(request)}", config.DEMO_SIGNINS_PER_ADDRESS, 900)
+    # itself is what has to be scarce: per address, generous for a room. When
+    # the address is only the tunnel's (limits.place), thirty for it was thirty
+    # for every judge in the hall, and a demo ends with its tab, so each new tab
+    # spent one; the presses are then counted together, against a ceiling sized
+    # for a hall rather than a room.
+    where = place(request)
+    if where is None:
+        limit("demo:unplaced", config.DEMO_SIGNINS_UNPLACED, 900)
+    else:
+        limit(f"demo:ip:{where}", config.DEMO_SIGNINS_PER_ADDRESS, 900)
     email = f"demo-{body.role}@annrakshak.local"
     user = _by(db, User.email, email)
     if user is None:

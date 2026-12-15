@@ -5,6 +5,7 @@ and phone notifications — not ordinary reads."""
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 
 from fastapi import HTTPException, Request
 
@@ -38,6 +39,31 @@ def client_ip(request: Request) -> str:
     # A chain shorter than the proxies said to be in front means a proxy did
     # not write its hop; the oldest address there is the best we have.
     return chain[max(0, len(chain) - 1 - hops)]
+
+
+def place(request: Request) -> str | None:
+    """The caller's address when it tells one caller from another; None when
+    it is only the address of something standing in front of this server.
+
+    A loopback address is this machine. Nobody's phone has it: it is what every
+    request carries when a dev server or a tunnel on the same machine passes it
+    on -- the demo runs as tunnel, then Vite, then this process. A private
+    address, with no proxy declared (ANNRAKSHAK_TRUST_PROXY), is the same story
+    one hop further out: a container network's gateway, or a proxy on the
+    LAN. Either way every visitor arrives with it, and a limit or a wait kept
+    per address was one allowance, or one wait, for the whole audience. What
+    is counted per address uses this, and does without the address when there
+    is none to go by."""
+    ip = client_ip(request)
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip  # not an address at all (a test client's name): nothing to see through
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    if addr.is_loopback or (addr.is_private and config.TRUST_PROXY <= 0):
+        return None
+    return ip
 
 
 def caller(request: Request) -> str:

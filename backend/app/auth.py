@@ -351,7 +351,9 @@ def _device_wait(db: Session, dest: str, holder: str | None, ip: str | None, kno
     does not make a guesser new. A browser the account has signed in on before
     is known by its cookie alone: a village on one mobile network shares an
     address, and a guesser on the same network must not hold the owner's own
-    phone to the guesser's wait."""
+    phone to the guesser's wait. With no address to go by (`ip` None: every
+    request arrives through a tunnel on this machine, limits.place) it is the
+    cookie alone, or one guesser would make every fresh browser wait."""
     t = _tally(db, dest, holder, None if known else ip)
     return _wait(t.mine, config.OTP_WRONG_PER_DEVICE, t.mine_last)
 
