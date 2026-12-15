@@ -14,7 +14,13 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+from app.engine import agroweather
 from app.kb import tr, trl
+
+NO_CROP_RULES = frozenset({"thunderstorm", "heavy_rain", "heat_people"})
+"""What a field with no crop in it is still told: lightning over open ground,
+a cloudburst on produce drying in the yard, midday heat on whoever is working
+there. Everything else speaks of a crop — its water, its spray, its stage."""
 
 UV_BANDS = [(3, "low"), (6, "moderate"), (8, "high"), (11, "very_high"), (99, "extreme")]
 SEVERITY_ORDER = {"warning": 0, "advice": 1, "info": 2}
@@ -35,6 +41,18 @@ def upcoming(b: dict, now: datetime, hours: int) -> list[dict]:
 
 def between(b: dict, start: datetime, end: datetime) -> list[dict]:
     return [h for h in b["hours"] if start <= _t(h["t"]) < end]
+
+
+def rain_rows(b: dict, start: datetime, end: datetime) -> list[dict]:
+    """The hourly rows whose rain fell between `start` and `end`.
+
+    An hourly rain figure covers the hour BEFORE its time label (Open-Meteo's
+    convention, and the one parse_owm_forecast follows): the 14:00 row is the
+    rain from 13:00 to 14:00. Selecting rows by label, as between() does, read
+    every rain window one hour early — the hour just before a shower showed as
+    a good time to spray, and rain that fell before a spray 'washed it off'.
+    A row counts when any part of its hour lies inside the period."""
+    return [h for h in b["hours"] if start < _t(h["t"]) < end + timedelta(hours=1)]
 
 
 def days_ahead(b: dict, today: date, n: int) -> list[dict]:
@@ -79,7 +97,8 @@ def spray_hours(b: dict, now: datetime, cfg: dict, horizon: int = 48) -> list[di
     out = []
     for h in upcoming(b, now, horizon):
         t = _t(h["t"])
-        ahead = between(b, t, t + timedelta(hours=cfg["rain_free_hours"] + 1))
+        # The hour of spraying, then the rain-free period the product needs.
+        ahead = rain_rows(b, t, t + timedelta(hours=cfg["rain_free_hours"] + 1))
         prob = max((x.get("prob") or 0 for x in ahead), default=0)
         rain = max((x.get("precip") or 0 for x in ahead), default=0)
         wind, gust, temp = h.get("wind") or 0, h.get("gust") or 0, h.get("temp")
@@ -139,7 +158,31 @@ def reason_text(reasons: list[tuple[str, float | None]], words: dict, lang: str)
 # Water balance (FAO-56)
 # --------------------------------------------------------------------------
 
-def water_balance(b: dict, today: date, kc: float | None, th: dict, crop: str, stop: bool) -> dict:
+def rainfed(irrigation: str | None) -> bool:
+    """A field with no water to give it. Most kharif fields in Maharashtra are."""
+    return irrigation == "rainfed"
+
+
+def dry_spell_since(b: dict, today: date, th: dict) -> date:
+    """The day the current dry spell is counted from: the last day of the past
+    week that brought effective rain, else the start of this calendar week.
+
+    It names the shortfall a notice is about. Keyed by the day, the 'irrigate'
+    notice was issued afresh every morning of one dry spell — a daily push to
+    do the same thing; keyed by the spell, it is said once, and again only
+    after rain has come and gone or a week has passed."""
+    wet = [date.fromisoformat(d["on"]) for d in past_days(b, today, 7)
+           if (d.get("rain") or 0) > th["effective_rain_floor_mm"]]
+    return max(wet) if wet else today - timedelta(days=today.weekday())
+
+
+def water_balance(b: dict, today: date, kc: float | None, th: dict, crop: str, stop: bool,
+                  irrigation: str | None = None) -> dict:
+    """FAO-56 crop water use against the rain that fell.
+
+    On a rainfed field the verdict for a shortfall is 'dry', not 'irrigate':
+    telling a farmer with no well or canal to irrigate is advice they cannot
+    take, and every day it repeats teaches them to ignore the next alert."""
     week = past_days(b, today, 7)
     if kc is None or len(week) < 5 or any(d.get("et0") is None or d.get("rain") is None for d in week):
         return {"available": False}
@@ -150,10 +193,18 @@ def water_balance(b: dict, today: date, kc: float | None, th: dict, crop: str, s
     deficit = max(0.0, etc - eff)
     nxt = days_ahead(b, today, 3)
     useful = [d for d in nxt if (d.get("rain") or 0) >= th["useful_rain_mm_day"]
-              and (d.get("prob") or 100) >= th["useful_rain_min_prob"]]
+              # A missing probability is no reason to doubt the rain; an
+              # explicit 0% is (`or 100` read it as certain).
+              and (100 if d.get("prob") is None else d["prob"]) >= th["useful_rain_min_prob"]]
     today_row = next((d for d in b["days"] if d["on"] == today.isoformat()), None)
     need = th["irrigate_deficit_mm"].get(crop, 25)
-    verdict = ("stop_stage" if stop else "hold_rain" if useful else "irrigate" if deficit >= need else "ok")
+    if rainfed(irrigation):
+        # Nothing to give and nothing to hold back: the field waits for rain,
+        # and what it can be told is whether rain is coming.
+        verdict = ("stop_stage" if stop else "rain_due" if useful and deficit >= need
+                   else "dry" if deficit >= need else "ok")
+    else:
+        verdict = ("stop_stage" if stop else "hold_rain" if useful else "irrigate" if deficit >= need else "ok")
     return {
         "available": True, "days": len(week), "kc": kc, "et0_week": round(et0, 1), "etc_week": round(etc, 1),
         "rain_week": round(rain, 1), "eff_rain_week": round(eff, 1), "deficit": round(deficit, 1),
@@ -176,9 +227,13 @@ def _adv(rule: dict, key: str, values: dict, valid_until: datetime, **extra) -> 
 
 
 def evaluate(b: dict, am: dict, crop: str, stage: str, now: datetime, *,
-             sprays: list[dict] | None = None, needs_spray: bool = True) -> list[dict]:
+             sprays: list[dict] | None = None, needs_spray: bool = True,
+             irrigation: str | None = None) -> list[dict]:
     """Every rule that fires. `values` hold raw numbers and datetimes as ISO
-    strings; render() turns them into words in the farmer's language."""
+    strings; render() turns them into words in the farmer's language.
+
+    `irrigation` is the field's water source from its profile. A rainfed field
+    is never told to irrigate or to hold irrigation: it has nothing to hold."""
     th, rules = am["thresholds"], {r["id"]: r for r in am["rules"]}
     today = now.date()
     out: list[dict] = []
@@ -208,7 +263,8 @@ def evaluate(b: dict, am: dict, crop: str, stage: str, now: datetime, *,
             very_heavy=d["rain"] >= th["very_heavy_rain_mm_day"])
     rain48 = sum(h.get("precip") or 0 for h in next48)
     prob48 = max((h.get("prob") or 0 for h in next48), default=0)
-    if "heavy_rain" not in fired and rain48 >= th["skip_irrigation_mm_48h"] and prob48 >= th["skip_irrigation_min_prob"]:
+    if ("heavy_rain" not in fired and not rainfed(irrigation)
+            and rain48 >= th["skip_irrigation_mm_48h"] and prob48 >= th["skip_irrigation_min_prob"]):
         add("rain_skip_irrigation", f"rain_skip_irrigation:{today}", {"mm": _r(rain48), "prob": _r(prob48)},
             now + timedelta(hours=48))
 
@@ -243,7 +299,7 @@ def evaluate(b: dict, am: dict, crop: str, stage: str, now: datetime, *,
         t0 = _t(s["at"]) if isinstance(s["at"], str) else s["at"]
         if now - t0 > timedelta(hours=24) or t0 > now:
             continue
-        win = between(b, t0, t0 + timedelta(hours=th["rain_after_spray_hours"]))
+        win = rain_rows(b, t0, t0 + timedelta(hours=th["rain_after_spray_hours"]))
         mm = sum(h.get("precip") or 0 for h in win)
         if mm >= th["rain_after_spray_mm"]:
             done = t0 + timedelta(hours=th["rain_after_spray_hours"]) <= now
@@ -292,10 +348,14 @@ def evaluate(b: dict, am: dict, crop: str, stage: str, now: datetime, *,
     # Irrigation from the water balance
     kc = am["kc"].get(crop, {}).get(stage)
     stop = stage in am.get("irrigation_stop_stages", {}).get(crop, [])
-    wb = water_balance(b, today, kc, th, crop, stop)
-    if wb["available"] and wb["verdict"] == "irrigate" and "rain_skip_irrigation" not in fired and "heavy_rain" not in fired:
-        add("irrigate", f"irrigate:{today}", {"etc": _r(wb["etc_week"]), "rain": _r(wb["eff_rain_week"]),
-                                              "deficit": _r(wb["deficit"])}, now + timedelta(hours=24))
+    wb = water_balance(b, today, kc, th, crop, stop, irrigation)
+    if (wb["available"] and wb["verdict"] in ("irrigate", "dry")
+            and "rain_skip_irrigation" not in fired and "heavy_rain" not in fired):
+        # One notice per dry spell, not one per morning of it.
+        rule = "irrigate" if wb["verdict"] == "irrigate" else "dry_spell"
+        add(rule, f"{rule}:{dry_spell_since(b, today, th)}",
+            {"etc": _r(wb["etc_week"]), "rain": _r(wb["eff_rain_week"]), "deficit": _r(wb["deficit"])},
+            now + timedelta(hours=24))
 
     # People: strong sun and heat
     for d in days_ahead(b, today, 2):
@@ -356,15 +416,20 @@ def render(adv: dict, am: dict, lang: str, crop: str, now: datetime) -> dict:
 # --------------------------------------------------------------------------
 
 def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
-         sprays: list[dict] | None = None, needs_spray: bool = True) -> dict:
+         sprays: list[dict] | None = None, needs_spray: bool = True, irrigation: str | None = None) -> dict:
     cur = b["current"]
+    # A copy saved hours or days ago says nothing about now: the "now" panel
+    # and "spray now?" are left blank and the screen says when it was saved.
+    old = agroweather.outdated(b, now)
+    if old:
+        cur = {k: None for k in cur} | {"station": cur.get("station")}
     hours = upcoming(b, now, 48)
     day_ago = [h for h in b["hours"] if _t(h["t"]) == _hour_floor(now) - timedelta(hours=24)]
     pressure_trend = None
     if cur.get("pressure") is not None and day_ago and day_ago[0].get("pressure") is not None:
         pressure_trend = round(cur["pressure"] - day_ago[0]["pressure"], 1)
-    next3h = upcoming(b, now, 3)
-    now_row = hours[0] if hours else {}
+    next3h = [] if old else upcoming(b, now, 3)
+    now_row = hours[0] if hours and not old else {}
     sp = am["spray"]
     scored = spray_hours(b, now, sp, horizon=48)
     windows = spray_windows(scored, sp["min_window_hours"])
@@ -372,9 +437,11 @@ def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
     stop = stage in am.get("irrigation_stop_stages", {}).get(crop, [])
     soil_row = now_row if now_row.get("sm0") is not None or now_row.get("soil_t0") is not None else None
     advisories = [render(a, am, lang, crop, now)
-                  for a in evaluate(b, am, crop, stage, now, sprays=sprays, needs_spray=needs_spray)]
+                  for a in evaluate(b, am, crop, stage, now, sprays=sprays, needs_spray=needs_spray,
+                                    irrigation=irrigation)]
     return {
         "fetched_at": b["fetched_at"], "stale": b.get("stale", False), "source": b["source"],
+        "age_minutes": agroweather.age_minutes(b, now), "outdated": old,
         "current": {
             "time": cur.get("time"), "temp": _r(cur.get("temp"), 1), "feels": _r(cur.get("feels"), 1),
             "rh": _r(cur.get("rh")), "dew": _r(now_row.get("dew"), 1), "precip": _r(cur.get("precip"), 1),
@@ -407,8 +474,9 @@ def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
             "moisture": [{"depth": d, "pct": _r(soil_row[k] * 100) if soil_row.get(k) is not None else None}
                          for d, k in (("0–1 cm", "sm0"), ("1–3 cm", "sm1"), ("3–9 cm", "sm3"), ("9–27 cm", "sm9"))],
         },
-        "water": water_balance(b, now.date(), kc, am["thresholds"], crop, stop),
-        "spray": {"now": scored[0] if scored else None, "windows": windows[:4],
-                  "reasons_text": reason_text(scored[0]["reasons"], am["words"], lang) if scored and scored[0]["reasons"] else None},
+        "water": water_balance(b, now.date(), kc, am["thresholds"], crop, stop, irrigation),
+        "spray": {"now": scored[0] if scored and not old else None, "windows": windows[:4],
+                  "reasons_text": reason_text(scored[0]["reasons"], am["words"], lang)
+                  if scored and scored[0]["reasons"] and not old else None},
         "advisories": advisories,
     }

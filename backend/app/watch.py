@@ -5,7 +5,7 @@
      new notices, one per farm, rule and day (unique constraint, not a SELECT race);
   3. the crop's pest and disease risk rules (services.run_risk) -> alerts;
   4. delivery: in-app at once, phone, email and SMS per app.notify's policy;
-  5. the 6 am summary email.
+  5. the 6 am summary email, one per inbox, for fields with a crop in them.
 
 One failing farm never stops the sweep. Any number of API containers may run
 the watcher: a lease in Redis lets one of them sweep, and a lock keeps a sweep
@@ -27,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import auth, cache, metrics, notify, office, services
-from app.config import DIGEST_HOUR, WATCH_MINUTES
+from app.config import WATCH_MINUTES
 from app.db import SessionLocal
 from app.engine import agromet, agroweather, satellite
 from app.kb import KB, get_kb
@@ -36,17 +36,33 @@ from app import clock
 
 log = logging.getLogger("annrakshak.watch")
 
+WENT = ("sent", "outbox")
+"""Send statuses that count as delivered; a 'failed' is tried again later."""
+
 POLYGON_ID_MAX = 40
 """The width of farm.agro_polygon_id, pinned by test_column_widths."""
 
 
 def issue_notices(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: datetime,
-                  extra: list[dict] | None = None) -> list[Notice]:
+                  extra: list[dict] | None = None, *, standing: bool = True) -> list[Notice]:
+    """New notices for this field, once each.
+
+    A field with no crop in it (harvested, fallow, past its season) hears only
+    what is about the people and the produce on it — lightning, a cloudburst,
+    a heat that fells a man at noon — never about a crop that is not there."""
     stage, _ = kb.stage_of(farm, now.date())
+    # No warning from a forecast saved hours ago: after an outage the bundle
+    # is the last one that answered, and "thunderstorm tomorrow 15:00" from a
+    # three-day-old run is a warning about a day that has already happened.
+    if bundle and agroweather.outdated(bundle, now):
+        bundle = None
     advs = agromet.evaluate(bundle, kb.agromet, farm.crop, stage, now,
                             sprays=notify.recent_sprays(db, farm, now),
-                            needs_spray=notify.needs_spray(db, farm)) if bundle else []
+                            needs_spray=notify.needs_spray(db, farm),
+                            irrigation=farm.irrigation) if bundle else []
     advs += extra or []
+    if not standing:
+        advs = [a for a in advs if a["rule"] in agromet.NO_CROP_RULES]
     have = set(db.scalars(select(Notice.dedupe_key).where(Notice.farm_id == farm.id)).all())
     new = []
     for a in advs:
@@ -97,15 +113,16 @@ def farm_cycle(db: Session, kb: KB, farm: Farm, now: datetime, fetch=agroweather
     except agroweather.AgroWeatherUnavailable:
         out["no_weather"] += 1
         bundle = None
+    standing = services.crop_standing(db, kb, farm, now.date())
     sat_summary = None
-    if satellite.configured():
+    if standing and satellite.configured():
         try:
             sat_summary = satellite_summary(db, kb, farm, now)
         except satellite.SatelliteUnavailable as e:
             log.info("watch: satellite for farm %s: %s", farm.id, e)
     sat = satellite.evaluate(sat_summary, now) if sat_summary else None
     out["satellite"] += sat is not None
-    new = issue_notices(db, kb, farm, bundle, now, [sat] if sat else [])
+    new = issue_notices(db, kb, farm, bundle, now, [sat] if sat else [], standing=standing)
     out["notices"] += len(new)
     before = set(db.scalars(select(Alert.id).where(Alert.farm_id == farm.id)).all())
     services.run_risk(db, kb, farm, now.date(),
@@ -120,14 +137,29 @@ def farm_cycle(db: Session, kb: KB, farm: Farm, now: datetime, fetch=agroweather
     # The same warnings and the same question, by SMS, for the farmer whose
     # phone runs no app. After the reminder, so both channels ask on one pass.
     out["sms"] += notify.sms_alerts(db, kb, farm, now)
-    if bundle and farm.email:
-        if notify.email_alerts(db, kb, farm, bundle, now):
+    if farm.email:
+        # Not only when the weather came: an officer's advisory or a high-risk
+        # alert is not about this morning's forecast, and an Open-Meteo rate
+        # limit must not keep it out of the farmer's inbox.
+        if notify.email_alerts(db, kb, farm, bundle, now) in WENT:
             out["alert_emails"] += 1
-        if (now.hour >= DIGEST_HOUR and notify.email_pref_for(db, farm) != "off"
-                and notify.email_digest(db, kb, farm, bundle, now)):
-            out["digests"] += 1
+        if bundle and notify.digest_due(now) and notify.email_pref_for(db, farm) != "off":
+            # One summary per inbox: the first standing field sends it, and
+            # the farmer's other standing fields ride in it.
+            others = notify.digest_lead(db, kb, farm, now.date())
+            if others is not None and notify.email_digest(
+                    db, kb, farm, bundle, now, others=[(f, b) for f in others if (b := _weather(fetch, f))]) in WENT:
+                out["digests"] += 1
     db.commit()
     return out
+
+
+def _weather(fetch, farm: Farm) -> dict | None:
+    """Another field's weather for the shared summary, or None if it has none."""
+    try:
+        return fetch(farm.lat, farm.lon)
+    except agroweather.AgroWeatherUnavailable:
+        return None
 
 
 def cycle(db: Session | None = None, kb: KB | None = None, now: datetime | None = None,

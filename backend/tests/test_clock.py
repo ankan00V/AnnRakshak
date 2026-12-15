@@ -71,15 +71,16 @@ def test_a_new_case_is_stamped_on_the_app_clock_not_the_databases(client, host_o
 
 def test_an_officer_keeps_all_eight_hours_on_a_utc_host(client, host_on_utc):
     """The watcher sweeps on India's clock. Assigned on the host's (UTC), the
-    eight-hour window closed after two and a half."""
+    eight-hour window closed after two and a half. The window is eight office
+    hours (services.office_deadline), so both moments are read on that clock."""
     test_api._officers(3)
     case_id = test_api.diagnose(client, 1, "unsure")["case"]["id"]
     with SessionLocal() as db:
         assigned = db.get(Case, case_id).assigned_at
-        three_hours_on = clock.now() + timedelta(hours=3)
+        three_hours_on = services.office_deadline(assigned, 3)
         assert services.sweep_overdue_cases(db, kb=get_kb(), now=three_hours_on)["moved"] == 0, \
             "the case left its desk three hours into an eight-hour window"
-        past_due = assigned + timedelta(hours=CASE_RESPONSE_HOURS, minutes=1)
+        past_due = services.office_deadline(assigned, CASE_RESPONSE_HOURS) + timedelta(minutes=1)
         assert services.sweep_overdue_cases(db, kb=get_kb(), now=past_due)["moved"] == 1
 
 

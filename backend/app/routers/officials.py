@@ -11,12 +11,12 @@ from datetime import UTC, datetime, timedelta
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, load_only
 
-from app import auth, config, geo, office, redecide, services
+from app import auth, config, geo, notify, office, redecide, services
 from app.limits import caller, limit
 from app.db import get_db
 from app.engine import vision
@@ -577,7 +577,9 @@ class AdvisoryIn(BaseModel):
     crop: str
     districts: list[str] = Field(default_factory=list)
     kind: Literal["advisory", "inspection"] = "advisory"
-    level: Literal["low", "medium", "high"] = "high"
+    level: Literal["low", "medium", "high"] = "medium"
+    """Medium unless the officer chooses: high texts and emails every farm it
+    reaches (office.LEVEL_EFFECT), which is not what a default should do."""
     note: str | None = Field(default=None, max_length=400)
     audience: Literal["all", "alerted", "nearby", "stage"] = "all"
     """Who it reaches: everyone of this crop, only farms already alerted for the
@@ -601,9 +603,12 @@ def advisory_preview(body: AdvisoryIn, request: Request,
 
 
 @router.post("/advisories")
-def issue_advisory(body: AdvisoryIn, request: Request,
+def issue_advisory(body: AdvisoryIn, request: Request, background: BackgroundTasks,
                    db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    """Send it. Every farm of that crop in those districts gets the alert."""
+    """Send it. Every farm of that crop in those districts gets the alert —
+    in the open app and on the phone as soon as this answers (in the
+    background: it can be thousands of farms), unless it is night, when it
+    waits for 6 am like everything else an office sends."""
     me = _me(request, db)
     if me is None:
         raise HTTPException(401, "sign in")
@@ -616,12 +621,17 @@ def issue_advisory(body: AdvisoryIn, request: Request,
     try:
         # The preview is gated the same way, so the count an officer is shown
         # before sending is the count that is actually sent.
-        return office.issue(db, kb, target=body.target, crop=body.crop,
-                            districts=_within_reach(request, db, body.districts),
-                            kind=body.kind, level=body.level, note=body.note, officer=me,
-                            demo=me.is_demo, audience=body.audience)
+        out = office.issue(db, kb, target=body.target, crop=body.crop,
+                           districts=_within_reach(request, db, body.districts),
+                           kind=body.kind, level=body.level, note=body.note, officer=me,
+                           demo=me.is_demo, audience=body.audience)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    ids = out.pop("alert_ids")
+    if ids:
+        background.add_task(notify.deliver_in_background, ids)
+    # What the officer is told is what happens: now, or at 6 am.
+    return out | {"held_until_morning": notify.quiet(clock.now())}
 
 
 @router.get("/advisories")
@@ -713,6 +723,21 @@ def record_inspection(alert_id: int, body: OutcomeIn, request: Request,
                   detail={"outcome": body.outcome, "note": body.note, "farm_id": farm.id})
     out = services.record_alert_outcome(db, kb, alert, body.outcome, farm.lang or "en", note=body.note)
     return {"id": alert.id, **out}
+
+
+@router.get("/followups")
+def followups(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """Better, the same, worse or silent at day four, by problem, and the fields
+    to ring: those this officer may open."""
+    return office.followup_outcomes(db, kb, demo=_demo(request, db), officer=_me(request, db))
+
+
+@router.get("/sms")
+def sms_recent(request: Request, db: Session = Depends(get_db)):
+    """The latest texts to and from the farmers this officer may open (masked
+    numbers, never a farmer's own words), and how SMS is set up."""
+    return {"backend": config.SMS_BACKEND,
+            "items": office.sms_recent(db, demo=_demo(request, db), officer=_me(request, db))}
 
 
 @router.get("/trends")

@@ -3,6 +3,7 @@ decisions. Every verdict becomes a labelled field confirmation."""
 
 from __future__ import annotations
 
+import hmac
 from datetime import timedelta
 from typing import Literal
 
@@ -11,10 +12,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app import auth, office, redecide, services
+from app import auth, desk, office, redecide, services
 from app.db import get_db
 from app.kb import KB, get_kb
-from app.models import Case, Farm, Problem
+from app.models import Case, Farm, OfficerPushSubscription, Problem
+from app.routers.weather import _push_host_allowed
 from app import clock
 
 router = APIRouter(prefix="/api/cases", tags=["expert"],
@@ -66,8 +68,10 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
     if overdue:
         q = q.where(Case.created_at < clock.now() - timedelta(hours=office.SLA_HOURS))
     # A snoozed case is out of the way until its time comes, not gone.
-    q = (q.where(Case.snoozed_until.is_not(None), Case.snoozed_until > clock.now()) if snoozed
-         else q.where(or_(Case.snoozed_until.is_(None), Case.snoozed_until <= clock.now())))
+    # On the office clock, the one the snooze was stamped with (services.office_now).
+    now = services.office_now()
+    q = (q.where(Case.snoozed_until.is_not(None), Case.snoozed_until > now) if snoozed
+         else q.where(or_(Case.snoozed_until.is_(None), Case.snoozed_until <= now)))
     if q_text:
         like = f"%{q_text.strip()}%"
         q = q.where(or_(Farm.farmer_name.ilike(like), Farm.village.ilike(like), Farm.district.ilike(like)))
@@ -116,6 +120,111 @@ def _case_for(request: Request, db: Session, case_id: int) -> Case:
     return case
 
 
+# --------------------------------------------------------------------------
+# This officer's browsers: told when a case lands on the desk (app.desk)
+# --------------------------------------------------------------------------
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=20, max_length=200)
+    auth: str = Field(min_length=8, max_length=100)
+
+
+class PushIn(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=2000, pattern=r"^https://")
+    keys: PushKeys
+
+
+class EndpointIn(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=2000)
+
+
+class UnsubscribeIn(EndpointIn):
+    keys: PushKeys | None = None
+    """The browser's own keys, sent so the same browser may turn off a
+    subscription another officer left on it (a shared office computer)."""
+
+
+def _me(request: Request, db: Session):
+    me = auth.current_user(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in first")
+    return me
+
+
+@router.post("/push/subscribe", status_code=201)
+def push_subscribe(body: PushIn, request: Request, db: Session = Depends(get_db)):
+    """Tell this browser when a case reaches my desk, moves to it, or is
+    about to leave it. Only a browser's own push service is accepted, for the
+    reason the farmers' route gives (routers.weather._push_host_allowed)."""
+    me = _me(request, db)
+    if not _push_host_allowed(body.endpoint):
+        raise HTTPException(422, "that is not a push service this app sends to")
+    s = db.scalar(select(OfficerPushSubscription).where(OfficerPushSubscription.endpoint == body.endpoint))
+    if s is None:
+        db.add(OfficerPushSubscription(user_id=me.id, endpoint=body.endpoint,
+                                       p256dh=body.keys.p256dh, auth=body.keys.auth))
+    else:
+        # A shared office computer, signed into by the next officer: the
+        # browser is theirs now, not the last person's. But only the browser
+        # itself can say so (_same_browser): an endpoint alone is no secret,
+        # and taking one over sent a colleague's case alerts to whoever asked.
+        _yours(s, me, body.keys)
+        s.user_id, s.p256dh, s.auth, s.failures = me.id, body.keys.p256dh, body.keys.auth, 0
+    db.commit()
+    return {"subscribed": True}
+
+
+def _same_browser(s: OfficerPushSubscription, keys: PushKeys | None) -> bool:
+    """Whether these are the keys this subscription was made with.
+
+    A push endpoint travels: it is in the push service's logs, in a
+    screenshot of devtools, in a support ticket. The keys the browser made
+    it with are what only that browser holds."""
+    return keys is not None and hmac.compare_digest(s.p256dh, keys.p256dh) \
+        and hmac.compare_digest(s.auth, keys.auth)
+
+
+def _yours(s: OfficerPushSubscription, me, keys: PushKeys | None) -> OfficerPushSubscription:
+    """The subscription, if it is this officer's or this is the browser it
+    was made in; otherwise not found, as the farmers' route answers
+    (routers.weather._mine), so a guess learns nothing."""
+    if s.user_id != me.id and not _same_browser(s, keys):
+        raise HTTPException(404, "not found")
+    return s
+
+
+@router.post("/push/status")
+def push_status(body: EndpointIn, request: Request, db: Session = Depends(get_db)):
+    """Whether this browser hears about my cases: the server's answer, not
+    the browser's guess (it only knows it holds a subscription)."""
+    me = _me(request, db)
+    on = db.scalar(select(OfficerPushSubscription.id).where(
+        OfficerPushSubscription.endpoint == body.endpoint, OfficerPushSubscription.user_id == me.id))
+    return {"on": on is not None}
+
+
+@router.post("/push/unsubscribe")
+def push_unsubscribe(body: UnsubscribeIn, request: Request, db: Session = Depends(get_db)):
+    """This browser stops hearing about cases. The same rule as subscribing:
+    the officer's own, or the browser it was made in."""
+    me = _me(request, db)
+    s = db.scalar(select(OfficerPushSubscription).where(OfficerPushSubscription.endpoint == body.endpoint))
+    if s:
+        db.delete(_yours(s, me, body.keys))
+        db.commit()
+    return {"subscribed": False}
+
+
+@router.post("/push/test")
+def push_test(request: Request, db: Session = Depends(get_db)):
+    """A test notification to this officer's browsers."""
+    me = _me(request, db)
+    out = desk.push(db, me.id, {"title": "AnnRakshak", "body": "Notifications are on for your cases.",
+                                "url": "/officer/queue", "tag": "test", "severity": "info"})
+    db.commit()
+    return out
+
+
 @router.get("/{case_id}")
 def get_case(case_id: int, request: Request, lang: str = "en",
              db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
@@ -161,7 +270,7 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
     case = _case_for(request, db, case_id)
     if case.status != "open":
         raise HTTPException(409, "case is already resolved")
-    case.snoozed_until = clock.now() + timedelta(hours=body.hours)
+    case.snoozed_until = services.office_now() + timedelta(hours=body.hours)
     office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
                   action="snooze", subject="case",
                   subject_id=case.id, detail={"hours": body.hours, "note": body.note})

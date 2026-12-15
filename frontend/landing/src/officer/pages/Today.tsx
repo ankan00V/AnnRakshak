@@ -157,7 +157,127 @@ export default function Today() {
 
       {summary.data ? <Kpis s={summary.data} /> : !summary.error && <KpisSkeleton />}
       <TrendStrip supervisor={supervisor} />
+      <Outcomes />
+      <Texts />
     </>
+  )
+}
+
+/** Did the advice work: what farmers answered at day four, by problem, and the
+ *  fields that never answered, to ring. The only measure of whether the
+ *  advice does anything, which used to be readable one case at a time. */
+function Outcomes() {
+  const o = useAsync(() => api.followupOutcomes(), [])
+  if (!o.data) return o.error ? null : <PanelBone rows={3} />
+  const { totals: t, by_target: rows, silent } = o.data
+  const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
+  return (
+    <Card id="outcomes" className="p-5 lg:p-6">
+      <h2 className="text-[20px] font-semibold tracking-tight">Did the advice work?</h2>
+      <p className="mt-1 text-[14px] text-soil-dark/70">
+        What farmers said at day four, last {o.data.days} days. Two answers of “the same” in a row, or one
+        “worse”, go back to an expert by themselves.
+      </p>
+      {t.due === 0 ? (
+        <p className="mt-4 text-[14px] text-soil-dark/75">No follow-up has fallen due yet.</p>
+      ) : (
+        <>
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {([['Better', t.improved, 'text-leaf-deep'], ['The same', t.no_change, 'text-[#9a6210]'],
+              ['Worse', t.got_worse, 'text-ember'], ['No answer', t.silent, 'text-soil-dark/70']] as const)
+              .map(([label, n, tone]) => (
+                <div key={label} className="rounded-2xl bg-[#f8f6f0] p-3">
+                  <p className="text-[13px] font-medium text-soil-dark/70">{label}</p>
+                  <p className={`text-[26px] font-semibold tabular-nums ${tone}`}>{n}</p>
+                </div>
+              ))}
+          </div>
+          <ul className="mt-4 space-y-2">
+            {rows.slice(0, 6).map((r) => (
+              <li key={r.target} className="rounded-2xl bg-[#f8f6f0] p-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="truncate text-[15px] font-semibold">{r.name}</span>
+                  <span className="shrink-0 text-[13px] tabular-nums text-soil-dark/70">
+                    {r.answered ? `${pct(r.improved, r.answered)}% better of ${r.answered} answered` : 'no answers yet'}
+                  </span>
+                </div>
+                {r.answered > 0 && (
+                  <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-soil-dark/10" aria-hidden>
+                    <span className="bg-[#2f6a39]" style={{ width: `${pct(r.improved, r.answered)}%` }} />
+                    <span className="bg-[#d29a3a]" style={{ width: `${pct(r.no_change, r.answered)}%` }} />
+                    <span className="bg-[#b5381c]" style={{ width: `${pct(r.got_worse, r.answered)}%` }} />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {silent.length > 0 && (
+            <div className="mt-4">
+              <h3 className="text-[15px] font-semibold">No answer after {o.data.silent_after_days} days: worth a call</h3>
+              <ul className="mt-2 space-y-1.5">
+                {silent.map((f) => (
+                  <li key={`${f.farm_id}-${f.due_on}`} className="flex items-center justify-between gap-3 text-[14px]">
+                    <Link to={`/officer/farm/${f.farm_id}`} className="min-w-0 truncate hover:text-leaf-deep hover:underline underline-offset-2">
+                      {f.farmer} · {f.village || f.district} · {f.name}
+                    </Link>
+                    <span className="shrink-0 tabular-nums text-soil-dark/70">{f.days_overdue} days</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}
+
+/** What a farmer's reply was read as. Their own words are not sent here: a
+ *  reply is free text, and what matters in it already went to the expert. */
+const READ_AS: Record<string, string> = {
+  improved: 'better', no_change: 'the same', got_worse: 'worse', off: 'stop texts', on: 'start texts',
+}
+
+/** Texts to farmers on basic phones, and their answers. With SMS in outbox
+ *  mode nothing leaves the server, and this is where a warning, a verdict
+ *  and a farmer's "3" can be seen to have happened. An officer sees the texts
+ *  of the farms they may open; a supervisor, the district's. */
+function Texts() {
+  const s = useAsync(() => api.smsRecent(), [])
+  if (!s.data) return s.error ? null : <PanelBone rows={2} />
+  const mode = {
+    off: 'SMS is off on this server: farmers without the app get no text.',
+    outbox: 'SMS is in outbox mode: each message is written on the server instead of sent.',
+    msg91: 'Sent through MSG91 with DLT-registered templates.',
+    twilio: 'Sent through Twilio.',
+  }[s.data.backend]
+  return (
+    <Card className="p-5 lg:p-6">
+      <h2 className="text-[20px] font-semibold tracking-tight">Texts to farmers</h2>
+      <p className="mt-1 text-[14px] text-soil-dark/70">{mode}</p>
+      {s.data.items.length === 0 ? (
+        <p className="mt-4 text-[14px] text-soil-dark/75">No text has been sent or received yet.</p>
+      ) : (
+        <ul className="mt-4 space-y-2">
+          {s.data.items.map((m) => (
+            <li key={m.id} className={`rounded-2xl p-3 ${m.direction === 'in' ? 'bg-[#eef6ea]' : 'bg-[#f8f6f0]'}`}>
+              <p className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-soil-dark/70">
+                <span>
+                  {m.direction === 'in' ? 'From' : 'To'} {m.farmer} ({m.number}) · {m.kind}
+                </span>
+                <span className={m.status === 'failed' ? 'font-semibold text-ember' : ''}>
+                  {m.status} · {new Date(m.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                </span>
+              </p>
+              {m.body && <p className="mt-1 text-[14px] leading-snug">{m.body}</p>}
+              {m.understood && READ_AS[m.understood] && (
+                <p className="mt-1 text-[14px] font-semibold leading-snug">Read as: {READ_AS[m.understood]}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }
 

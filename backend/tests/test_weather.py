@@ -154,6 +154,54 @@ def test_water_balance_asks_for_irrigation_in_a_dry_week_but_not_at_maturity():
     assert wb["verdict"] == "stop_stage"
 
 
+def test_a_rainfed_field_is_never_told_to_irrigate():
+    """Most kharif fields have no well or canal. The same dry week is a
+    'dry spell' note with what can be done without water, never 'irrigate',
+    and never 'hold irrigation' either."""
+    b = bundle()
+    r = rules(b, "maize", "silking", irrigation="rainfed")
+    assert "irrigate" not in r and "dry_spell" in r and not r["dry_spell"]["notify"]
+    assert agromet.water_balance(b, NOW.date(), 1.2, AM["thresholds"], "maize", False, "rainfed")["verdict"] == "dry"
+    wet = bundle(hour=lambda t, row: row.update(precip=1.0, prob=80) if ahead(t, 1, 20) else None)
+    assert "rain_skip_irrigation" in rules(wet) and "rain_skip_irrigation" not in rules(wet, irrigation="rainfed")
+    assert "irrigate" in rules(b, "maize", "silking", irrigation="borewell")
+
+
+def test_rain_coming_to_a_dry_rainfed_field_is_said_as_rain_coming():
+    b = bundle(day=lambda d, row: row.update(rain=12.0, prob=80) if d == NOW.date() + timedelta(days=1) else None)
+    assert agromet.water_balance(b, NOW.date(), 1.2, AM["thresholds"], "maize", False, "rainfed")["verdict"] == "rain_due"
+
+
+def test_the_irrigate_notice_is_said_once_per_dry_spell():
+    """Keyed by the day, the same shortfall went out every morning."""
+    tue = rules(bundle(), "maize", "silking")["irrigate"]["key"]
+    wed = {a["rule"]: a for a in agromet.evaluate(bundle(now=NOW + timedelta(days=1)), AM, "maize", "silking",
+                                                   NOW + timedelta(days=1))}["irrigate"]["key"]
+    assert tue == wed == "irrigate:2026-09-14"
+
+
+def test_an_explicit_zero_percent_chance_is_not_useful_rain():
+    b = bundle(day=lambda d, row: row.update(rain=8.0, prob=0) if d == NOW.date() + timedelta(days=1) else None)
+    assert agromet.water_balance(b, NOW.date(), 1.2, AM["thresholds"], "maize", False)["verdict"] == "irrigate"
+
+
+def test_rain_is_read_for_the_hour_it_fell_in():
+    """An hourly rain figure covers the hour before its label. Rain labelled
+    14:00 fell 13:00–14:00: within four hours of a 09:00 spray that ends at
+    10:00, so 09:00 is not a good hour; and rain labelled 10:00 fell before a
+    10:00 spray, so it did not wash it off."""
+    b = bundle(hour=lambda t, row: row.update(precip=3.0, prob=90) if t == NOW.replace(hour=14) else None)
+    by_hour = {h["t"]: h["status"] for h in agromet.spray_hours(b, NOW - timedelta(hours=1), AM["spray"])}
+    assert by_hour["2026-09-15T09:00"] != "good" and by_hour["2026-09-15T14:00"] == "good"
+    before = bundle(hour=lambda t, row: row.update(precip=3.0, prob=90) if t == NOW else None)
+    spray = {"id": 3, "at": NOW, "product": None}
+    assert "rain_after_spray" not in {a["rule"] for a in agromet.evaluate(
+        before, AM, "rice", "tillering", NOW + timedelta(hours=2), sprays=[spray])}
+    last = bundle(hour=lambda t, row: row.update(precip=3.0, prob=90) if t == NOW + timedelta(hours=6) else None)
+    assert "rain_after_spray" in {a["rule"] for a in agromet.evaluate(
+        last, AM, "rice", "tillering", NOW + timedelta(hours=7), sprays=[spray])}
+
+
 def test_every_rule_renders_in_every_language():
     b = bundle()
     fake_values = {
@@ -164,6 +212,7 @@ def test_every_rule_renders_in_every_language():
         "fungal_weather": {"hours": 20, "tmin": 22, "tmax": 27},
         "spray_no_window": {"reasons": [["rain", 70], ["calm", None]]},
         "rain_skip_irrigation": {"mm": 14, "prob": 80}, "irrigate": {"etc": 30, "rain": 2, "deficit": 28},
+        "dry_spell": {"etc": 30, "rain": 2, "deficit": 28},
         "heat_people": {"day": "2026-09-15", "uv": 9, "tmax": 37, "feels": 42}, "cold": {"day": "2026-09-16", "tmin": 8},
         "fog": {"when": "2026-09-16T06:00", "vis": 300},
         "spray_window": {"start": "2026-09-15T16:00", "end": "2026-09-15T18:00", "wind": 7},
@@ -499,6 +548,32 @@ def test_a_greenness_drop_is_a_notice_but_not_while_ripening():
     assert satellite.evaluate(satellite.summarize(series[:1], "rice", "flowering"), NOW) is None
 
 
+def test_a_crop_filling_its_grain_or_a_change_of_satellite_is_not_a_drop():
+    """NDVI falls as grain and pods fill: a 0.80 to 0.66 fall at rice grain
+    filling or soybean pod filling raised a 'walk your field' notice and lifted
+    every fired blast or rust warning to high, just before harvest. And a
+    Landsat scene after a Sentinel one compared two instruments."""
+    from app.engine import satellite
+    today = date.today()
+
+    def scene(days_ago, mean, src="Landsat 8"):
+        return {"on": (today - timedelta(days=days_ago)).isoformat(), "mean": mean, "p25": mean, "p75": mean,
+                "source": src, "cloud": 3}
+
+    falling = [scene(12, 0.80), scene(2, 0.66)]
+    assert satellite.summarize(falling, "rice", "flowering", today)["drop"]
+    for crop, stage in (("rice", "grain_filling"), ("maize", "grain_filling"), ("soybean", "pod_filling")):
+        assert not satellite.summarize(falling, crop, stage, today)["drop"], (crop, stage)
+
+    mixed = [scene(14, 0.70, "Landsat 8"), scene(10, 0.81, "Sentinel-2"), scene(2, 0.68, "Landsat 8")]
+    s = satellite.summarize(mixed, "rice", "flowering", today)
+    assert s["previous"]["source"] == "Landsat 8" and s["change"] == -0.02 and not s["drop"]
+    assert (s["sensor"], s["pixel_m"]) == ("Landsat 8", 30)
+
+    cloudy = [_scene("2026-09-01", 0.70, cloud=25)]
+    assert satellite.parse_history(cloudy) == [], "a quarter of the scene under cloud is not a clear view"
+
+
 def test_field_polygon_is_the_farm_area_but_never_below_the_minimum():
     import math
 
@@ -545,3 +620,535 @@ def test_a_subscription_may_only_point_at_a_push_service(world):
                       json={"endpoint": good, "keys": keys}).status_code == 201
     with SessionLocal() as db:
         assert db.query(PushSubscription).count() == 3
+
+
+# --- reaching the person, not the plot ------------------------------------------
+
+from app.models import Alert, User  # noqa: E402
+
+SUB = {"endpoint": "https://fcm.googleapis.com/fcm/send/one-phone", "keys": {"p256dh": "B" * 60, "auth": "a" * 16}}
+
+
+def summary_body() -> str:
+    """The plain text of the one morning summary in the outbox."""
+    msgs = [email.message_from_bytes(f.read_bytes(), policy=email.policy.default) for f in mailer.OUTBOX.glob("*.eml")]
+    (m,) = [m for m in msgs if "आज तुमचे पीक" in m["Subject"]]
+    return m.get_body(("plain",)).get_content()
+
+
+def empty_outbox() -> None:
+    for f in mailer.OUTBOX.glob("*.eml"):
+        f.unlink()
+
+
+def two_fields(email: str | None = "sunita@example.in", second_crop="cotton") -> tuple[int, int]:
+    """The world's field 1 and a second one, both Sunita's, on one account:
+    the account the world already made for field 1."""
+    with SessionLocal() as db:
+        f1 = db.get(Farm, 1)
+        u = db.get(User, f1.user_id)
+        u.email, u.lang = email, "mr"
+        f1.email = email
+        f2 = Farm(user_id=u.id, farmer_name="Sunita", crop=second_crop, email=email,
+                  sowing_date=NOW.date() - timedelta(days=60), district="Bhandara", village="Mohadi",
+                  lat=21.18, lon=79.66, area_acres=1, lang="mr")
+        db.add(f2)
+        db.commit()
+        return f1.id, f2.id
+
+
+def test_one_phone_hears_about_every_field_of_its_farmer(world):
+    """Stored against one field, turning notifications on for the cotton moved
+    the phone off the rice, and the rice went silent while both screens said on."""
+    c, sent = world
+    rice, cotton = two_fields()
+    assert c.post(f"/api/farms/{rice}/push/subscribe", json=SUB).status_code == 201
+    assert c.post(f"/api/farms/{cotton}/push/subscribe", json=SUB).status_code == 201
+    for f in (rice, cotton):
+        assert c.post(f"/api/farms/{f}/push/status", json={"endpoint": SUB["endpoint"]}).json() == {"on": True}
+    run(bundle(hour=storm))
+    farms_told = {__import__("json").loads(d)["farm"] for _, d in sent}
+    assert farms_told == {rice, cotton}
+
+
+def test_push_status_is_the_servers_answer_not_the_browsers(world):
+    c, _ = world
+    with SessionLocal() as db:
+        db.add(Farm(farmer_name="Ravi", crop="maize", sowing_date=NOW.date() - timedelta(days=30),
+                    district="Pune", lat=18.5, lon=73.8, area_acres=1, lang="en"))
+        db.commit()
+    c.post("/api/farms/1/push/subscribe", json=SUB)
+    assert c.post("/api/farms/2/push/status", json={"endpoint": SUB["endpoint"]}).json() == {"on": False}
+
+
+def test_a_failed_push_is_tried_again_and_a_warning_asks_to_wake_the_phone(world, monkeypatch):
+    c, _ = world
+    c.post("/api/farms/1/push/subscribe", json=SUB)
+    calls = []
+
+    def flaky(sub, data, **kw):
+        calls.append(kw.get("headers"))
+        if len(calls) == 1:
+            raise TimeoutError("push service did not answer")
+
+    monkeypatch.setattr(notify, "webpush", flaky)
+    b = bundle(hour=storm)
+    run(b)
+    with SessionLocal() as db:
+        n = db.query(Notice).filter(Notice.rule == "thunderstorm").one()
+        assert n.pushed_at is None, "a push that failed was marked as sent"
+    run(b)
+    with SessionLocal() as db:
+        assert db.query(Notice).filter(Notice.rule == "thunderstorm").one().pushed_at is not None
+    assert calls[-1] == {"Urgency": "high"}
+
+
+def test_a_phone_that_never_answers_is_dropped_in_the_end(world, monkeypatch):
+    c, _ = world
+    c.post("/api/farms/1/push/subscribe", json=SUB)
+
+    def dead(sub, data, **kw):
+        raise TimeoutError
+
+    monkeypatch.setattr(notify, "webpush", dead)
+    for _ in range(notify.PUSH_FAILURES_BEFORE_DROP):
+        c.post("/api/farms/1/push/test")
+    with SessionLocal() as db:
+        assert db.query(PushSubscription).count() == 0
+
+
+def test_the_email_choice_saved_on_alerts_is_the_one_that_applies(world):
+    """The account's older choice (here an unsubscribe) used to win over the
+    Alerts screen, which said Saved over a setting that did nothing."""
+    c, _ = world
+    two_fields()
+    with SessionLocal() as db:
+        db.query(User).one().email_pref = "off"
+        db.commit()
+    r = c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "all"}).json()
+    assert r["email_pref"] == "all"
+    with SessionLocal() as db:
+        assert notify.email_pref_for(db, db.get(Farm, 2)) == "all"  # one choice, every field
+    # And what the screen shows is what applies, whichever screen set it.
+    with SessionLocal() as db:
+        db.query(User).one().email_pref = "digest"
+        db.commit()
+    assert c.get("/api/farms/1/contact").json()["email_pref"] == "digest"
+
+
+def test_one_morning_summary_per_inbox_with_every_standing_field_in_it(world):
+    c, _ = world
+    two_fields()
+    empty_outbox()
+    stats = run(bundle())
+    assert stats["digests"] == 1
+    assert run(bundle()).get("digests", 0) == 0
+    body = summary_body()
+    assert "तुमची इतर शेते" in body and "Mohadi" in body  # the cotton field rides in the rice email
+
+
+def test_alert_emails_are_capped_per_inbox_not_per_field(world):
+    c, _ = world
+    rice, cotton = two_fields()
+    with SessionLocal() as db:
+        for fid in (rice, cotton):
+            for k in range(3):
+                db.add(Notice(farm_id=fid, rule="thunderstorm", severity="warning", category="safety",
+                              dedupe_key=f"thunderstorm:x{k}", values={"when": NOW.replace(hour=17).isoformat()},
+                              valid_until=NOW + timedelta(hours=8), created_at=NOW))
+                db.commit()
+                with SessionLocal() as s2:
+                    notify.email_alerts(s2, kb, s2.get(Farm, fid), None, NOW + timedelta(minutes=k))
+                    s2.commit()
+    with SessionLocal() as db:
+        sent = db.query(EmailLog).filter(EmailLog.kind == "alert").count()
+    assert sent == notify.MAX_ALERT_EMAILS_PER_PERSON_PER_DAY
+
+
+def test_a_relay_outage_does_not_use_up_the_days_warning_emails(world, monkeypatch):
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "warnings"})
+    down = {"on": True}
+    real = mailer.send
+    monkeypatch.setattr(mailer, "send", lambda *a, **k: ("failed", "relay down") if down["on"] else real(*a, **k))
+    b = bundle(hour=storm)
+    for m in range(4):
+        watch.cycle(now=NOW + timedelta(minutes=30 * m), fetch=lambda lat, lon: b)
+    down["on"] = False
+    stats = watch.cycle(now=NOW + timedelta(hours=3), fetch=lambda lat, lon: b)
+    assert stats["alert_emails"] == 1 and stats["digests"] == 1  # the warning and the summary both went
+
+
+def test_no_summary_into_the_night_and_a_failed_one_is_tried_again(world, monkeypatch):
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "digest"})
+    assert run(bundle(now=NOW.replace(hour=22)), now=NOW.replace(hour=22)).get("digests", 0) == 0
+    monkeypatch.setattr(mailer, "send", lambda *a, **k: ("failed", "relay down"))
+    assert run(bundle()).get("digests", 0) == 0
+    monkeypatch.undo()
+    monkeypatch.setattr(notify.live, "soil_ph_for", lambda db, farm, lat, lon, lang: None)
+    monkeypatch.setattr(services, "fetch_window", lambda lat, lon: None)
+    assert run(bundle(), now=NOW + timedelta(minutes=30)).get("digests", 0) == 1
+
+
+def test_the_summary_says_which_soil_values_are_estimates(world):
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "digest"})
+    empty_outbox()
+    run(bundle())
+    body = summary_body()
+    assert "सामू (pH) 7.4" in body and body.count("(अंदाज)") == 2  # a soil map's pH and a model's moisture
+
+
+def test_a_harvested_field_hears_about_lightning_but_not_about_its_crop(world):
+    c, _ = world
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in", "email_pref": "all"})
+    with SessionLocal() as db:
+        f = db.get(Farm, 1)
+        f.status, f.harvested_on = "fallow", NOW.date() - timedelta(days=10)
+        db.commit()
+    dry = bundle(hour=lambda t, row: (storm(t, row), humid(t, row)),
+                 day=lambda d, row: row.update(et0=7.0))
+    stats = run(dry)
+    with SessionLocal() as db:
+        rules_ = {n.rule for n in db.query(Notice).all()}
+    assert rules_ == {"thunderstorm"}
+    assert stats.get("digests", 0) == 0
+
+
+def test_an_officers_advisory_waits_for_morning_whatever_its_level(world):
+    night = NOW.replace(hour=23)
+    a = Alert(farm_id=1, target="rice_blast", trigger="advisory", level="high", reason={}, tasks={},
+              issued_on=night.date(), advisory_id=1)
+    field = Alert(farm_id=1, target="rice_blast", trigger="weather", level="high", reason={}, tasks={},
+                  issued_on=night.date())
+    assert notify.alert_held(a, night) and not notify.alert_held(field, night)
+    assert not notify.alert_held(a, NOW)
+
+
+def test_one_stream_hears_every_field_and_a_reconnect_gets_what_it_missed():
+    """Opened for the field on screen only, a warning for the farmer's other
+    field reached neither a toast nor the phone. And a tab that dropped off
+    on 2G got nothing of what happened while it was away."""
+    async def main():
+        q = notify.broker.subscribe([71, 72])
+        notify.broker.publish(72, {"type": "alert", "id": 5})
+        ev = await asyncio.wait_for(q.get(), 1)
+        notify.broker.unsubscribe([71, 72], q)
+        return ev
+    ev = asyncio.run(main())
+    assert ev["farm"] == 72 and ev["seq"] > 0
+    notify.broker.publish(71, {"type": "notice", "id": 6})  # while nobody was listening
+    missed = notify.broker.missed([71, 72], ev["seq"])
+    assert [(e["farm"], e["id"]) for e in missed] == [(71, 6)]
+    assert notify.broker.missed([71, 72], missed[-1]["seq"]) == []
+
+
+def test_the_stream_carries_a_farmers_other_fields_only_for_that_farmer(monkeypatch):
+    """Widened to every field of the owner for whoever opened it, an officer
+    holding a case on one field heard live warnings for the farmer's fields in
+    districts the officer may not open. The stream also names the fields it
+    covers as it opens, so the app can tell its service worker at once."""
+    import json as _json
+
+    from fastapi import Response
+
+    from app import auth, config
+    from app.models import Case, ExpertProfile, User
+    from app.routers import weather as weather_router
+
+    monkeypatch.setattr(config, "AUTH_ENFORCE", True)
+    monkeypatch.setattr(weather_router, "SSE_MAX_SECONDS", 0)  # open, say what it covers, close
+    Base.metadata.drop_all(bind=engine)
+    with TestClient(app) as c:
+        with SessionLocal() as db:
+            farmer = User(role="farmer", name="Sunita", phone="+919876500001")
+            officer = User(role="expert", name="Dr. Kale", email="kale@kvk.test")
+            db.add_all([farmer, officer])
+            db.flush()
+            db.add(ExpertProfile(user_id=officer.id, designation="kvk_scientist", organisation="KVK",
+                                 employee_id="E1", qualification="msc_agri", experience_years=5,
+                                 districts=["Bhandara"], crops=["rice"], specialities=["plant_pathology"],
+                                 languages=["en"], verified=True))
+            here, there = (Farm(user_id=farmer.id, farmer_name="Sunita", crop="rice", district=d,
+                                sowing_date=NOW.date() - timedelta(days=40), lat=21.17, lon=79.65)
+                           for d in ("Bhandara", "Gondia"))
+            db.add_all([here, there])
+            db.flush()
+            problem = Problem(farm_id=here.id, status="open")
+            db.add(problem)
+            db.flush()
+            db.add(Case(problem_id=problem.id, reason="UNSURE", assigned_to=officer.id))
+            db.commit()
+            ids = {"farmer": farmer.id, "officer": officer.id, "here": here.id, "there": there.id}
+
+        # A warning on each field, published before the tab (re)connects, so
+        # the stream replays whatever it carries for them.
+        before = notify.broker._seq()
+        for fid in (ids["here"], ids["there"]):
+            notify.broker.publish(fid, {"type": "notice", "severity": "warning", "title": f"storm {fid}"})
+
+        def fields(who: str, farm: int) -> tuple[list[int], list[int]]:
+            """The fields the stream says it covers, and the fields of the events it sent."""
+            c.cookies.clear()
+            with SessionLocal() as db:
+                r = Response()
+                auth.start_session(db, db.get(User, ids[who]), r, "test")
+                db.commit()
+            name, value = r.headers["set-cookie"].split(";")[0].split("=", 1)
+            c.cookies.set(name, value)
+            res = c.get(f"/api/farms/{farm}/events", headers={"Last-Event-ID": str(before)})
+            assert res.status_code == 200, res.text
+            data = res.text.split("event: fields\ndata: ", 1)[1].split("\n", 1)[0]
+            heard = [_json.loads(chunk.split("data: ", 1)[1])["farm"]
+                     for chunk in res.text.split("\n\n") if chunk.startswith("id: ")]
+            return sorted(_json.loads(data)["farms"]), sorted(heard)
+
+        both = sorted([ids["here"], ids["there"]])
+        assert fields("farmer", ids["here"]) == (both, both)
+        assert fields("officer", ids["here"]) == ([ids["here"]], [ids["here"]]), "no event for the other field"
+        assert c.get(f"/api/farms/{ids['there']}/events").status_code == 403
+
+
+# --- one weather pipeline per farm, and nothing warned from old weather --------
+
+def test_the_risk_window_is_read_off_the_same_bundle_the_screen_shows(monkeypatch):
+    """Two Open-Meteo requests per farm, cached for different times, let the
+    humidity on the screen and the 'watch for' list come from different model
+    runs. The window is now the bundle's days, with each day's highest hourly
+    humidity, and no daily request is made at all."""
+    from app.engine import weather
+
+    humid_day = NOW.date() - timedelta(days=2)
+    b = bundle(hour=lambda t, row: row.update(rh=97) if t.date() == humid_day and t.hour == 5 else None,
+               day=lambda d, row: row.update(rain=12.0, rain_src="satellite") if d == humid_day else None)
+    monkeypatch.setattr(agroweather, "bundle", lambda lat, lon, client=None: b)
+
+    class NoCalls:
+        def get(self, *a, **k):
+            raise AssertionError("a second request for the same weather")
+
+        def close(self):
+            pass
+
+    w = weather.fetch_window(21.17, 79.65, client=NoCalls())
+    assert w.source == "live" and len(w.days) == 14
+    day = next(d for d in w.days if d.on == humid_day)
+    assert day.rh_max == 97 and day.rain_mm == 12.0 and day.t_max == 31.0
+    assert next(d for d in w.days if d.on == NOW.date()).rh_max == 65
+
+
+def owm_bundle() -> dict:
+    """What agroweather sends when Open-Meteo is rate-limited and OpenWeather
+    answers: today and the days ahead, three-hourly, and no past at all."""
+    b = bundle()
+    b["hours"] = [h for h in b["hours"] if h["t"] >= NOW.strftime("%Y-%m-%dT%H:%M") and int(h["t"][11:13]) % 3 == 0]
+    b["days"] = [d for d in b["days"] if d["on"] >= NOW.date().isoformat()][:6]
+    b["source"] = {"forecast": "OpenWeather 5-day / 3-hour", "current": "OpenWeather (observed)"}
+    return b
+
+
+class Archive:
+    """The Open-Meteo archive: fourteen days ending today, the week behind
+    humid, or down."""
+
+    def __init__(self, up=True):
+        self.up, self.calls = up, 0
+
+    def get(self, url, params=None):
+        import httpx
+
+        self.calls += 1
+        if not self.up:
+            raise httpx.ConnectError("rate-limited")
+        days = [NOW.date() - timedelta(days=13 - i) for i in range(14)]
+        return httpx.Response(200, json={"daily": {
+            "time": [d.isoformat() for d in days], "temperature_2m_max": [30.0] * 14,
+            "temperature_2m_min": [23.0] * 14, "relative_humidity_2m_max": [96.0] * 14,
+            "precipitation_sum": [6.0] * 14}})
+
+    def close(self):
+        pass
+
+
+def test_a_forecast_with_no_past_never_becomes_the_risk_window(monkeypatch, tmp_path):
+    """With Open-Meteo rate-limited, OpenWeather's five-day forecast was taken
+    as the live window: the humid week behind today vanished, the archive was
+    never asked, and the saved fourteen days were overwritten with the
+    forecast. Now the week behind comes from the archive, or failing that from
+    the saved window, and a forecast alone is never saved."""
+    from app.engine import weather
+
+    monkeypatch.setattr(weather, "WEATHER_CACHE_DIR", tmp_path)
+    monkeypatch.setattr(agroweather, "bundle", lambda lat, lon, client=None: owm_bundle())
+    past = range(1, 8)
+
+    archive = Archive()
+    w = weather.fetch_window(21.17, 79.65, client=archive)
+    assert archive.calls == 1 and w.source == "archive+live"
+    by_day = {d.on: d for d in w.days}
+    assert all(by_day[NOW.date() - timedelta(days=k)].rh_max == 96.0 for k in past), "the week behind is kept"
+    assert by_day[NOW.date() + timedelta(days=3)].t_max == 31.0, "and the days ahead are the forecast's"
+    assert [d.on for d in w.days] == [w.days[0].on + timedelta(days=i) for i in range(len(w.days))]
+    full = weather._read_cache(21.17, 79.65)
+    assert full is not None and weather.covers_past_week(Window(full.days, "x", w.fetched_at))
+
+    # The archive down as well: the saved window's past, the fresh forecast's
+    # days, and the saved window left as it was.
+    saved_text = (tmp_path / "21.17_79.65.json").read_text()
+    w = weather.fetch_window(21.17, 79.65, client=Archive(up=False))
+    assert w.source == "cache+live"
+    assert {d.on: d for d in w.days}[NOW.date() - timedelta(days=3)].rh_max == 96.0
+    assert (tmp_path / "21.17_79.65.json").read_text() == saved_text
+
+    # Nothing saved and nothing else answering: the forecast is all there
+    # is, and it is still not saved as if it were a window.
+    (tmp_path / "21.17_79.65.json").unlink()
+    w = weather.fetch_window(21.17, 79.65, client=Archive(up=False))
+    assert min(d.on for d in w.days) == NOW.date()
+    assert not (tmp_path / "21.17_79.65.json").exists()
+
+
+def test_a_window_saved_weeks_ago_warns_nobody():
+    """After an outage the last saved window was scored as today's weather:
+    a window from sixty days ago fired rice blast today."""
+    from datetime import UTC
+
+    from app.engine.weather import too_old
+
+    today = date.today()
+    days = [Day(today - timedelta(days=6 - i), 95, 22, 29, 4.0) for i in range(10)]
+    fresh = Window(days, "live", datetime.now(UTC))
+    assert not too_old(fresh, today)
+    assert too_old(Window(days, "cache", datetime.now(UTC) - timedelta(days=60)), today)
+    ended = Window([d for d in days if d.on < today], "cache", datetime.now(UTC))
+    assert too_old(ended, today), "a window that stops before today says nothing about today"
+
+    with SessionLocal() as db:
+        Base.metadata.create_all(bind=engine)
+        farm = Farm(farmer_name="x", crop="rice", sowing_date=today - timedelta(days=45), district="Bhandara",
+                    lat=21.17, lon=79.65, area_acres=1)
+        db.add(farm)
+        db.flush()
+        fired = services.risk_scores(db, kb, farm, today, fresh)
+        old = services.risk_scores(db, kb, farm, today, Window(days, "cache", datetime.now(UTC) - timedelta(days=60)))
+        db.rollback()
+    assert any(s.trigger == "weather" for s in fired), "the fresh humid week fires a weather rule"
+    assert not [s for s in old if s.trigger == "weather"]
+
+
+def test_an_old_forecast_says_when_it_was_saved_and_sends_nothing():
+    """A three-day-old bundle served after an outage said 'Updated 14:05' and
+    showed its 'now' as now; its thunderstorm went out as a push."""
+    storm_at = NOW.replace(hour=17)
+    b = bundle(hour=lambda t, row: row.update(code=95, prob=80) if t == storm_at else None,
+               now=NOW - timedelta(days=3))
+    b["stale"] = True
+    later = NOW - timedelta(hours=2)  # the storm hour is still ahead of this
+    v = agromet.view(b, AM, "rice", "tillering", later, "en")
+    assert v["outdated"] and v["age_minutes"] > 60 * 24
+    assert v["current"]["temp"] is None and v["spray"]["now"] is None
+    fresh = agromet.view(bundle(now=later), AM, "rice", "tillering", later, "en")
+    assert not fresh["outdated"] and fresh["current"]["temp"] == 27.5
+
+    with SessionLocal() as db:
+        Base.metadata.create_all(bind=engine)
+        farm = Farm(farmer_name="x", crop="rice", sowing_date=later.date() - timedelta(days=45),
+                    district="Bhandara", lat=21.17, lon=79.65, area_acres=1)
+        db.add(farm)
+        db.flush()
+        assert watch.issue_notices(db, kb, farm, b, later) == []
+        db.rollback()
+
+
+def test_the_sky_now_is_asked_once_per_place_whatever_the_language(monkeypatch):
+    """The live walk's current weather was cached per (place, language): the
+    same field read in Marathi and then in Hindi spent a second call."""
+    from app.engine import fieldnow
+
+    monkeypatch.setattr(fieldnow, "OPENWEATHER_API_KEY", "")
+    fieldnow._now_cache.clear()
+    calls = []
+
+    class OM:
+        def get(self, url, params=None):
+            calls.append(url)
+
+            class R:
+                status_code = 200
+
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {"current": {"temperature_2m": 29.0, "relative_humidity_2m": 70, "precipitation": 0,
+                                        "wind_speed_10m": 6, "weather_code": 63, "time": "2026-12-14T10:00"},
+                            "hourly": {"time": [], "soil_moisture_0_to_1cm": []}}
+            return R()
+
+        def close(self):
+            pass
+
+    mr = fieldnow.conditions_now(20.5, 78.9, "mr", client=OM())
+    hi = fieldnow.conditions_now(20.5, 78.9, "hi", client=OM())
+    en = fieldnow.conditions_now(20.5, 78.9, "en", client=OM())
+    assert len(calls) == 1
+    assert (mr["weather"]["text"], hi["weather"]["text"], en["weather"]["text"]) == ("पाऊस", "बारिश", "rain")
+    fieldnow._now_cache.clear()
+
+
+def test_soil_map_clay_is_read_in_per_cent_once(monkeypatch, tmp_path):
+    """SoilGrids gives clay in g/kg with a factor of 10 to per cent; the code
+    divided by ten a second time, so a Nagpur vertisol read 3.9% clay."""
+    import json as _json
+
+    from app.engine import fieldnow
+
+    monkeypatch.setattr(fieldnow, "SOIL_CACHE", tmp_path)
+
+    def layer(name, mean, factor):
+        return {"name": name, "unit_measure": {"d_factor": factor}, "depths": [{"values": {"mean": mean}}]}
+
+    class Soil:
+        def get(self, url, params=None):
+            class R:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {"properties": {"layers": [layer("phh2o", 78, 10), layer("soc", 90, 10),
+                                                      layer("clay", 390, 10), layer("nitrogen", 120, 100)]}}
+            return R()
+
+        def close(self):
+            pass
+
+    assert fieldnow.soilgrids(21.19, 79.67, client=Soil())["clay_pct"] == 39.0
+    # A copy saved before the fix is never read again (SOIL_CACHE_VERSION):
+    # the field's soil is asked for afresh, and comes back right.
+    old = tmp_path / "21.20_79.70.json"
+    old.write_text(_json.dumps({"ok": True, "value": {"ph": 7.8, "clay_pct": 3.9}}))
+    assert fieldnow.soilgrids(21.20, 79.70, client=Soil())["clay_pct"] == 39.0
+    assert fieldnow.soilgrids(21.20, 79.70)["clay_pct"] == 39.0, "and kept"
+
+
+def test_downloads_left_by_a_killed_cycle_are_swept(monkeypatch, tmp_path):
+    """TemporaryDirectory cleans up only when the cycle ends: a process killed
+    mid-download left 10 MB images behind every time."""
+    import os
+    import time as _time
+
+    from app import mosdac
+
+    monkeypatch.setattr(mosdac, "WORK_DIR", tmp_path)
+    stale = _time.time() - 2 * mosdac.STALE_WORK_S
+    (tmp_path / "tmpabc").mkdir()
+    (tmp_path / "tmpabc" / "x.h5").write_bytes(b"0" * 10)
+    (tmp_path / "y.part").write_bytes(b"0")
+    for p in (tmp_path / "tmpabc", tmp_path / "y.part"):
+        os.utime(p, (stale, stale))
+    (tmp_path / "tmpnow").mkdir()  # a cycle running right now keeps its folder
+    (tmp_path / "keep.txt").write_text("not ours")
+    os.utime(tmp_path / "keep.txt", (stale, stale))
+    assert mosdac.sweep_leftovers() == 2
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.txt", "tmpnow"]

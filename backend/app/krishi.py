@@ -27,7 +27,7 @@ from functools import lru_cache
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import assistant, cache, cropqa, llm, services, voice
+from app import assistant, cache, cropqa, desk, llm, services, voice
 from app.i18n import local_date
 from app.config import KB_DIR
 from app.engine import agromet, agroweather
@@ -142,6 +142,16 @@ TEXT = {
     "water_stop_stage": {"en": "Your crop is maturing — irrigation is normally stopped at this stage.",
                          "hi": "फसल पक रही है — इस अवस्था में आम तौर पर सिंचाई बंद कर दी जाती है।",
                          "mr": "पीक पक्व होत आहे — या अवस्थेत सहसा सिंचन थांबवले जाते."},
+    # A rainfed field: no well or canal, so the answer is never 'irrigate'.
+    "water_dry": {"en": "Your {crop} is short of water: it used about {etc} mm this week and useful rain gave {rain} mm. "
+                        "Hoe lightly between rows and mulch with crop residue to keep the moisture in; hold fertiliser until it rains.",
+                  "hi": "आपकी {crop} को पानी कम मिल रहा है: इस हफ़्ते लगभग {etc} मिमी पानी लगा और काम की बारिश से {rain} मिमी मिला। "
+                        "नमी बचाने के लिए कतारों के बीच हल्की गुड़ाई करें और फसल अवशेष बिछाएँ; बारिश तक खाद रोकें।",
+                  "mr": "तुमच्या {crop} पिकाला पाणी कमी पडत आहे: या आठवड्यात सुमारे {etc} मिमी पाणी लागले आणि उपयोगी पावसातून {rain} मिमी मिळाले. "
+                        "ओलावा टिकवण्यासाठी ओळींमध्ये हलकी कोळपणी करा व पिकाचे अवशेष पसरा; पाऊस येईपर्यंत खत थांबवा."},
+    "water_rain_due": {"en": "Your crop is short of water, but useful rain is expected in the next 3 days ({mm} mm).",
+                       "hi": "फसल को पानी कम मिला है, पर अगले 3 दिनों में काम की बारिश की उम्मीद है ({mm} मिमी)।",
+                       "mr": "पिकाला पाणी कमी पडले आहे, पण पुढील 3 दिवसांत उपयोगी पावसाचा अंदाज आहे ({mm} मिमी)."},
     "water_unknown": {"en": "There isn't enough recent weather for your field to judge water yet. Push a finger 5 cm into the soil: if it's dry, irrigate.",
                       "hi": "आपके खेत के पानी का अंदाज़ा लगाने के लिए अभी पर्याप्त मौसम आँकड़े नहीं हैं। मिट्टी में 5 सेमी उंगली डालें: सूखी हो तो सिंचाई करें।",
                       "mr": "तुमच्या शेताच्या पाण्याचा अंदाज लावण्यासाठी अद्याप पुरेशी हवामान माहिती नाही. मातीत 5 सेमी बोट घाला: कोरडी असेल तर पाणी द्या."},
@@ -158,9 +168,12 @@ TEXT = {
                    "hi": "आपने इस खेत पर अभी कोई समस्या दर्ज नहीं की है। शुरू करने के लिए बीमार पौधे की फोटो लें।",
                    "mr": "तुम्ही या शेतावर अद्याप कोणतीही समस्या नोंदवली नाही. सुरुवात करण्यासाठी आजारी रोपाचा फोटो घ्या."},
     "cases_intro": {"en": "Your latest problems:", "hi": "आपकी हाल की समस्याएँ:", "mr": "तुमच्या अलीकडील समस्या:"},
-    "case_waiting": {"en": "{name}: waiting for an expert — number {pos} in the queue, about {eta} min.",
-                     "hi": "{name}: विशेषज्ञ का इंतज़ार — कतार में {pos}वाँ, लगभग {eta} मिनट।",
-                     "mr": "{name}: तज्ज्ञांची प्रतीक्षा — रांगेत {pos} वा, सुमारे {eta} मिनिटे."},
+    "case_waiting": {"en": "{name}: with an expert, who answers by {when}.",
+                     "hi": "{name}: विशेषज्ञ के पास है, जवाब {when}।",
+                     "mr": "{name}: तज्ज्ञांकडे आहे, उत्तर {when}."},
+    "case_unplaced": {"en": "{name}: waiting for an expert to take it — number {pos} in the queue.",
+                      "hi": "{name}: किसी विशेषज्ञ के लेने का इंतज़ार — कतार में {pos}वाँ।",
+                      "mr": "{name}: तज्ज्ञ घेण्याची प्रतीक्षा — रांगेत {pos} वा."},
     "case_confirmed": {"en": "{name}: confirmed by {expert}.", "hi": "{name}: {expert} ने पुष्टि की।",
                        "mr": "{name}: {expert} यांनी खात्री केली."},
     "case_corrected": {"en": "{name}: corrected by {expert}.", "hi": "{name}: {expert} ने सुधारा।",
@@ -673,7 +686,7 @@ def _weather_view(db: Session, kb: KB, farm: Farm, lang: str) -> dict | None:
     now = clock.now()
     stage, _ = kb.stage_of(farm, now.date())
     return agromet.view(b, kb.agromet, farm.crop, stage, now, lang, sprays=notify.recent_sprays(db, farm, now),
-                        needs_spray=notify.needs_spray(db, farm))
+                        needs_spray=notify.needs_spray(db, farm), irrigation=farm.irrigation)
 
 
 def _crop(kb: KB, farm: Farm, lang: str) -> str:
@@ -765,6 +778,9 @@ def _water(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
         "hold_rain": lambda: _t("water_hold_rain", lang, mm=round(w["next3_rain"])),
         "ok": lambda: _t("water_ok", lang),
         "stop_stage": lambda: _t("water_stop_stage", lang),
+        "dry": lambda: _t("water_dry", lang, crop=_crop(kb, farm, lang), etc=round(w["etc_week"]),
+                          rain=round(w["eff_rain_week"])),
+        "rain_due": lambda: _t("water_rain_due", lang, mm=round(w["next3_rain"])),
     }[verdict]()
     return {"text": text, "steps": [], "go": _go([GO["weather"]], lang)}
 
@@ -776,6 +792,16 @@ def _risks(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
         return {"text": _t("risks_none", lang), "steps": [], "go": _go([GO["alerts"]], lang)}
     steps = [f"{tr(kb.targets[s.target]['names'], lang)} — {_t('level_' + s.level, lang)}" for s in scores[:4]]
     return {"text": _t("risks_intro", lang), "steps": steps, "go": _go([GO["alerts"], GO["weather"]], lang)}
+
+
+def _case_waiting(case: dict, name: str, lang: str) -> str:
+    """When the expert answers by: the desk's own deadline, in office hours.
+    Never a number of minutes nobody is holding to (it said "about 20 min"
+    at 11 pm). A case no expert has taken yet says so."""
+    if not case.get("respond_by"):
+        return _t("case_unplaced", lang, name=name, pos=case["queue_position"])
+    due = datetime.fromisoformat(case["respond_by"])
+    return _t("case_waiting", lang, name=name, when=desk.when_words(due, services.office_now(), lang))
 
 
 def _cases(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
@@ -790,7 +816,7 @@ def _cases(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
             if p["expert"].get("notes"):
                 line += " " + _t("case_note", lang, note=p["expert"]["notes"])
         elif p["case"] and p["case"]["status"] == "open":
-            line = _t("case_waiting", lang, name=name, pos=p["case"]["queue_position"], eta=p["case"]["eta_minutes"])
+            line = _case_waiting(p["case"], name, lang)
         elif p["status"] == "resolved":
             line = _t("case_resolved", lang, name=name)
         elif p["advisory"]:

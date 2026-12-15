@@ -32,7 +32,7 @@ from datetime import datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request, Response, WebSocket
 from starlette.requests import HTTPConnection
-from sqlalchemy import or_, select
+from sqlalchemy import and_, false, or_, select, true
 from sqlalchemy.orm import Session
 
 from app import config, mailer
@@ -609,6 +609,36 @@ def _officer_farms(db: Session, user: User):
     on_desk = (select(Problem.farm_id).join(Case, Case.problem_id == Problem.id)
                .where(or_(Case.assigned_to == user.id, Case.assigned_to.is_(None))))
     return q.where(Farm.id.in_(on_desk))
+
+
+def openable_farms(db: Session, user: User | None):
+    """can_open_farm as a clause on Farm, for a list rather than one farm.
+
+    The office's lists of farmers (who never answered the day-four question,
+    the texts in and out) were cut at the demo line only, so every verified
+    officer read every farmer's name, village and messages, though the same
+    officer is refused each of those farms one at a time. A list is one more
+    door into the farm, and it gets the same rule: a supervisor sees every
+    farm on their side of the demo line, an officer the farms behind a case
+    on their desk (or not yet placed), a farmer their own."""
+    if not config.AUTH_ENFORCE:
+        return true()
+    if user is None:
+        return false()
+    if user.role == "expert":
+        profile = expert_profile(db, user)
+        if profile is None or not profile.verified:
+            return false()
+        same_side = Farm.is_demo.is_(bool(user.is_demo))
+        if profile.supervisor:
+            return same_side
+        from app.models import Case  # noqa: PLC0415  (models imports auth's siblings)
+
+        on_desk = (select(Problem.farm_id).join(Case, Case.problem_id == Problem.id)
+                   .where(or_(Case.assigned_to == user.id, Case.assigned_to.is_(None))))
+        return and_(same_side, Farm.id.in_(on_desk))
+    own = Farm.user_id == user.id
+    return or_(own, Farm.is_demo.is_(True)) if user.is_demo else own
 
 
 def farm_ids_for(db: Session, user: User | None) -> list[int] | None:

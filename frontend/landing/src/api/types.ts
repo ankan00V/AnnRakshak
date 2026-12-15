@@ -188,12 +188,12 @@ export interface CaseBrief {
   status: string
   reason: string
   queue_position: number
-  eta_minutes: number
   /** The officer this case was routed to; null when no officer covers the district yet. */
   assigned_to: number | null
   assigned_name: string | null
-  /** When this desk has to have answered by. Past it the case moves to the next
-   *  eligible officer on its own. */
+  /** When this desk has to have answered by (office hours, IST). Past it the
+   *  case moves to the next eligible officer on its own. It is also what the
+   *  farmer is told, in place of a made-up number of minutes. */
   respond_by: string | null
   /** How many desks have already let that clock run out. */
   handovers: number
@@ -246,12 +246,18 @@ export interface AdvisoryPreview {
   reason: Record<string, string>
   tasks: Record<string, string[]>
   by_district: Record<string, number>
+  /** What each level does (texted, emailed, held at night), said before sending. */
+  level_effects?: Record<'low' | 'medium' | 'high', string>
 }
 
 export interface AdvisoryIssued {
   id: number
   sent: number
   skipped: number
+  /** Farms that already heard from the office twice today and were not sent a third. */
+  capped?: number
+  /** Sent at night: phones and texts wait for 6 am; an open app has it now. */
+  held_until_morning?: boolean
   districts: string[]
   target: string
   kind: string
@@ -964,7 +970,7 @@ export interface WaterBalance {
   etc_today?: number | null
   next3_rain?: number
   next3_useful_days?: number
-  verdict?: 'irrigate' | 'hold_rain' | 'ok' | 'stop_stage'
+  verdict?: 'irrigate' | 'dry' | 'hold_rain' | 'rain_due' | 'ok' | 'stop_stage'
 }
 
 export interface SprayHour {
@@ -983,7 +989,13 @@ export interface WeatherView {
   sat_rain?: { mm: number; hours: number; coverage: number; latest: string; source: string } | null
   fetched_at: string
   stale: boolean
-  source: { forecast: string; current: string | null; soil: string | null; et0: string }
+  /** Minutes since the server fetched this copy, and whether that is too old
+   *  to say what the weather is now (the "now" panel and "spray now?" come
+   *  back empty, and no warning was sent from it). */
+  age_minutes?: number
+  outdated?: boolean
+  /** `rain` is set when ISRO's satellite rain replaced the model's. */
+  source: { forecast: string; current: string | null; soil: string | null; et0: string; rain?: string }
   current: WeatherNow
   hourly: WeatherHour[]
   daily: WeatherDay[]
@@ -1064,6 +1076,8 @@ export interface LiveEvent {
   title: string
   body: string
   url: string
+  /** The field it is about: one stream carries every field of the farmer. */
+  farm?: number
 }
 
 export type EmailPref = 'warnings' | 'all' | 'digest' | 'off'
@@ -1088,6 +1102,9 @@ export interface SatelliteView {
   band?: 'sparse' | 'low' | 'moderate' | 'dense'
   drop?: boolean
   age_days?: number
+  /** The satellite that took the latest scene, and the size of its pixels. */
+  sensor?: string | null
+  pixel_m?: number | null
   series?: NdviScene[]
   soil?: { moisture_pct: number; t0_c: number; t10_c: number; observed_at: string } | null
   polygon_ha?: number
@@ -1237,4 +1254,26 @@ export interface SamplePhoto {
   source_name: string
   /** The path the live gate takes on it (ml/sample_outcomes.py), when known. */
   expected: 'advise' | 'clarify' | 'escalate' | 'retake' | null
+}
+
+/** What farmers said at day four, by problem (office.followup_outcomes). */
+export interface FollowupOutcomes {
+  days: number
+  silent_after_days: number
+  totals: { due: number; answered: number; improved: number; no_change: number; got_worse: number; silent: number }
+  by_target: { target: string; name: string; due: number; answered: number; improved: number; no_change: number;
+    got_worse: number; silent: number }[]
+  silent: { farm_id: number; farmer: string; village: string | null; district: string; name: string;
+    due_on: string; days_overdue: number }[]
+}
+
+/** The latest texts to and from farmers, numbers masked (office.sms_recent). */
+export interface SmsRecent {
+  backend: 'off' | 'outbox' | 'msg91' | 'twilio'
+  items: { id: number; at: string; direction: 'in' | 'out'; kind: string; status: string; number: string;
+    farmer: string; district: string
+    /** Only for a text we sent: what a farmer wrote is never shown. */
+    body: string | null
+    /** What a farmer's reply was read as: improved | no_change | got_worse, or on | off for a switch. */
+    understood: string | null }[]
 }

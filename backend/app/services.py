@@ -17,16 +17,18 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 
 from PIL import Image
-from sqlalchemy import delete as sql_delete, func, or_, select
+from sqlalchemy import delete as sql_delete, func, or_, select, update as sql_update
 from sqlalchemy.orm import Session
 
 from app.i18n import month_name as i18n_month
 from app import config, erasure
 from app.config import (
-    CASE_ETA_MINUTES_PER_POSITION,
     CASE_RESPONSE_HOURS,
     FOLLOWUP_DUE_DAYS,
+    HANDOVER_WARNING_MINUTES,
     MAX_CASE_HANDOVERS,
+    OFFICE_DAYS_OFF,
+    OFFICE_HOURS,
     KB_DIR,
     MAX_RISK_ALERTS_PER_FARM_PER_DAY,
     SATELLITE_MAX_AGE_DAYS,
@@ -36,7 +38,8 @@ from app.config import (
 from app.engine import advisory as advisory_engine
 from app.engine import assign, doubt, gate, prior, risk, vision
 from app.engine import phenology
-from app.engine.weather import WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor
+from app.engine.weather import (WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor,
+                                too_old)
 from app.kb import KB, tr, trl
 from app.models import (
     FIELD_NOTE_LEN,
@@ -150,6 +153,11 @@ MESSAGES = {
         "en": "Sorry it got worse. An expert will look at your case today.",
         "hi": "खेद है कि हालत बिगड़ी। विशेषज्ञ आज आपका मामला देखेंगे।",
         "mr": "परिस्थिती बिघडल्याबद्दल क्षमस्व. तज्ज्ञ आज तुमचे प्रकरण पाहतील.",
+    },
+    "FOLLOWUP_NO_CHANGE": {
+        "en": "Twice now it has not changed, so the treatment is not working. An expert will look at your case today.",
+        "hi": "दो बार से कोई फ़र्क नहीं पड़ा, यानी उपचार काम नहीं कर रहा। विशेषज्ञ आज आपका मामला देखेंगे।",
+        "mr": "दोनदा काहीच फरक पडला नाही, म्हणजे उपचार लागू पडत नाही. तज्ज्ञ आज तुमचे प्रकरण पाहतील.",
     },
     "LIVE_FEW_VIEWS": {
         "en": "Seen in the live check, but not in enough views to be sure. An expert will look at the photos.",
@@ -300,11 +308,16 @@ def note_canopy_collapse(db: Session, kb: KB, farm: Farm) -> date | None:
     except satellite.SatelliteUnavailable:
         return None
     sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, farm.state)
-    seen = phenology._senesced([{"on": r["on"], "mean": r.get("mean")} for r in series], sown)
-    if seen:
+    # Stored for good, so never a date before the crop could have been ready:
+    # an early dip (emergence, a flooded paddy) would otherwise be kept as the
+    # harvest and the real collapse never looked for again.
+    earliest = phenology.earliest_harvest(kb.crops[farm.crop], sown)
+    seen = phenology._senesced([{"on": r["on"], "mean": r.get("mean")} for r in series], sown, earliest)
+    if seen and seen >= earliest:
         farm.harvest_seen_on = seen
         db.commit()
-    return seen
+        return seen
+    return None
 
 
 def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) -> bool:
@@ -326,6 +339,18 @@ def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) ->
         return False
     farm.status = "dormant"
     return True
+
+
+def crop_standing(db: Session, kb: KB, farm: Farm, today: date | None = None) -> bool:
+    """Whether there is a crop in this field to talk about today.
+
+    Settles the season first, so a field past its predicted harvest counts as
+    bare the day it is bare. Everything that speaks about the crop — its stage,
+    irrigating it, spraying it, its greenness from space, the 6 am summary —
+    asks this first: 'irrigate your rice' on a field cut a month ago teaches a
+    farmer to ignore the next warning, which may be a real one."""
+    settle_season(db, kb, farm, today)
+    return farm.status == "growing"
 
 
 def settle_seasons(db: Session, kb: KB, farms: list[Farm], today: date | None = None) -> int:
@@ -574,6 +599,15 @@ def delete_farm(db: Session, farm: Farm) -> None:
             db.execute(sql_delete(model).where(model.problem_id.in_(pids)))
         db.execute(sql_delete(Case).where(Case.problem_id.in_(pids)))
     db.execute(sql_delete(Problem).where(Problem.farm_id == farm.id))
+    # A farmer's phone hears about all their fields, so removing the field it
+    # was turned on from must not switch it off for the others: it moves to
+    # one of them, and goes only with the farmer's last field.
+    other = db.scalar(select(Farm.id).where(Farm.user_id == farm.user_id, Farm.id != farm.id)
+                      .order_by(Farm.id)) if farm.user_id else None
+    if other is not None:
+        db.execute(sql_update(PushSubscription).where(
+            PushSubscription.farm_id == farm.id, PushSubscription.user_id == farm.user_id)
+            .values(farm_id=other))
     for model in (Season, TrapReading, SensorReading, LiveScan, Notice,
                   PushSubscription, SprayLog, EmailLog):
         db.execute(sql_delete(model).where(model.farm_id == farm.id))
@@ -723,10 +757,13 @@ def case_briefs(db: Session, cases: list[Case]) -> dict[int, dict]:
         pos = position.get(c.id, 0) if c.status == "open" else 0
         out[c.id] = {
             "id": c.id, "status": c.status, "reason": c.reason,
-            "queue_position": pos, "eta_minutes": pos * CASE_ETA_MINUTES_PER_POSITION,
+            "queue_position": pos,
             "assigned_to": c.assigned_to, "assigned_name": names.get(c.assigned_to),
             # The clock the case moves on by. An officer should be able to see
-            # what they are being held to, not discover it when the case leaves.
+            # what they are being held to, not discover it when the case leaves;
+            # and it is what the farmer is told, in place of "about 20 minutes"
+            # (queue position times twenty), a promise nothing in the system
+            # kept — the desk has eight office hours, and none at 11 pm.
             "respond_by": c.response_due_at.isoformat() if c.response_due_at else None,
             "handovers": c.handovers or 0,
         }
@@ -741,7 +778,6 @@ def case_brief(db: Session, case: Case) -> dict:
         "status": case.status,
         "reason": case.reason,
         "queue_position": pos,
-        "eta_minutes": pos * CASE_ETA_MINUTES_PER_POSITION,
         "assigned_to": case.assigned_to,
         "assigned_name": officer.name if officer else None,
         "respond_by": case.response_due_at.isoformat() if case.response_due_at else None,
@@ -902,8 +938,10 @@ def reassign_case(db: Session, case: Case, to_user_id: int | None) -> int | None
         officer = db.get(User, to_user_id)
         if officer is None or officer.role != "expert":
             raise ValueError("not an officer")
-        case.assigned_to = to_user_id
-        case.assigned_at = clock.now()
+        # A desk handed a case by name gets the same clock, and the same
+        # message, as one the router picked: it used to keep the last
+        # holder's deadline and find out from the queue, if it looked.
+        _give(db, case, to_user_id, "assigned")
         db.flush()
         return to_user_id
     problem = db.get(Problem, case.problem_id)
@@ -916,13 +954,95 @@ def reassign_case(db: Session, case: Case, to_user_id: int | None) -> int | None
     return picked if picked is not None else assign_case(db, case, problem.farm)
 
 
+# --- The office clock ------------------------------------------------------
+#
+# A desk's clock runs in office hours. On the wall clock a case escalated at
+# 6 pm moved on at 2 am and again at 10 am, and both officers were recorded as
+# having let it lapse — one of them asleep, neither ever told it existed.
+
+def office_now() -> datetime:
+    """Now, on the office's clock (IST, naive like the rest of the case times).
+
+    The server's own clock is UTC in a container, and the watcher sweeps in
+    IST. Stamping deadlines in one and checking them in the other moved every
+    case five and a half hours early or late. It is the app's one clock
+    (app.clock), named here so the desk's tests can set the office's hour."""
+    return clock.now()
+
+
+def _office_day(d: date) -> bool:
+    return d.weekday() not in OFFICE_DAYS_OFF
+
+
+def _day_bounds(t: datetime) -> tuple[datetime, datetime]:
+    start, end = OFFICE_HOURS
+    day = t.replace(hour=0, minute=0, second=0, microsecond=0)
+    return day + timedelta(hours=start), day + timedelta(hours=end)
+
+
+def office_open(t: datetime) -> bool:
+    """Whether `t` is inside an office day."""
+    opens, closes = _day_bounds(t)
+    return _office_day(t.date()) and opens <= t < closes
+
+
+def office_deadline(start: datetime, hours: float) -> datetime:
+    """`hours` of office time after `start`.
+
+    Eight hours from 5 pm on a Saturday is 4 pm on Monday: one hour on
+    Saturday, none on Sunday, seven on Monday."""
+    left = timedelta(hours=hours)
+    t = start
+    while True:
+        opens, closes = _day_bounds(t)
+        if not _office_day(t.date()) or t >= closes:
+            t = opens + timedelta(days=1)
+            continue
+        t = max(t, opens)
+        if left <= closes - t:
+            return t + left
+        left -= closes - t
+        t = opens + timedelta(days=1)
+
+
+def office_time_between(start: datetime, end: datetime) -> timedelta:
+    """How much office time lies between two moments (none if end is first)."""
+    total = timedelta()
+    t = start
+    while t < end:
+        opens, closes = _day_bounds(t)
+        if _office_day(t.date()):
+            lo, hi = max(t, opens), min(end, closes)
+            if hi > lo:
+                total += hi - lo
+        t = opens + timedelta(days=1)
+    return total
+
+
+def _give(db: Session, case: Case, officer_id: int, why: str, now: datetime | None = None) -> None:
+    """Put a case on a desk: the holder, a fresh clock, and a message.
+
+    `why` is "assigned" (a new case, or one handed over by a person) or
+    "handed" (the last desk let the clock run out). The message goes once the
+    assignment is committed (app.desk), so a rolled-back escalation never
+    tells anybody about a case that does not exist."""
+    from app import desk  # noqa: PLC0415  desk sends email and push, and those import this module
+
+    now = now or office_now()
+    case.assigned_to = officer_id
+    case.assigned_at = now
+    case.response_due_at = office_deadline(now, CASE_RESPONSE_HOURS)
+    case.warned_at = None
+    desk.tell(db, case, officer_id, why, now)
+
+
 def assign_case(db: Session, case: Case, farm: Farm, exclude: set[int] | None = None,
-                kb: KB | None = None) -> int | None:
+                kb: KB | None = None, why: str = "assigned", now: datetime | None = None) -> int | None:
     """Route a case to the officer who should answer it (app.engine.assign).
 
-    Also starts the clock: the officer it lands on has CASE_RESPONSE_HOURS to
-    answer, and after that sweep_overdue_cases moves it on without anybody
-    having to notice."""
+    Also starts the clock: the officer it lands on has CASE_RESPONSE_HOURS of
+    office time to answer and is told the case is theirs; after that
+    sweep_overdue_cases moves it on without anybody having to notice."""
     problem = db.get(Problem, case.problem_id)
     target = problem.target if problem else None
     kind = None
@@ -931,32 +1051,31 @@ def assign_case(db: Session, case: Case, farm: Farm, exclude: set[int] | None = 
     candidates = officers_for(db, farm.district, demo=farm.is_demo, crop=farm.crop, kind=kind)
     skip = set(exclude or set()) | set(case.passed_over or [])
     picked = assign.pick(candidates, exclude=skip)
-    if picked is not None:
-        case.assigned_to = picked
-        case.assigned_at = clock.now()
-        case.response_due_at = case.assigned_at + timedelta(hours=CASE_RESPONSE_HOURS)
+    if picked is not None and picked != case.assigned_to:
+        _give(db, case, picked, why, now)
         db.flush()
     return picked
 
 
 def sweep_overdue_cases(db: Session, demo: bool = False, kb: KB | None = None,
                         now: datetime | None = None) -> dict:
-    """Move every case whose holder let the clock run out.
+    """Move every case whose holder let the clock run out, and warn the
+    holders whose clock is about to.
 
-    The district promises a farmer 24 hours. One desk gets eight of them; past
-    that the case goes to the next eligible officer, and the desk that did not
-    answer is recorded and passed over while anyone else is eligible. After
-    MAX_CASE_HANDOVERS the passing stops: a case nobody answers is a staffing
-    problem, and circulating it forever is how that stays invisible."""
-    now = now or clock.now()
-    overdue = db.scalars(
-        select(Case).join(Problem, Problem.id == Case.problem_id)
-        .join(Farm, Farm.id == Problem.farm_id)
-        .where(Case.status == "open", Case.assigned_to.is_not(None),
-               Case.response_due_at.is_not(None), Case.response_due_at < now,
-               Case.handovers < MAX_CASE_HANDOVERS, Farm.is_demo.is_(demo),
-               or_(Case.snoozed_until.is_(None), Case.snoozed_until <= now))
-    ).all()
+    The district promises a farmer 24 hours. One desk gets eight office hours
+    of them; past that the case goes to the next eligible officer, and the
+    desk that did not answer is recorded and passed over while anyone else is
+    eligible. After MAX_CASE_HANDOVERS the passing stops: a case nobody
+    answers is a staffing problem, and circulating it forever is how that
+    stays invisible."""
+    now = now or office_now()
+    on_side = (select(Case).join(Problem, Problem.id == Case.problem_id)
+               .join(Farm, Farm.id == Problem.farm_id)
+               .where(Case.status == "open", Case.assigned_to.is_not(None),
+                      Case.response_due_at.is_not(None), Case.handovers < MAX_CASE_HANDOVERS,
+                      Farm.is_demo.is_(demo),
+                      or_(Case.snoozed_until.is_(None), Case.snoozed_until <= now)))
+    overdue = db.scalars(on_side.where(Case.response_due_at < now)).all()
     moved, stuck = 0, 0
     for case in overdue:
         problem = db.get(Problem, case.problem_id)
@@ -964,12 +1083,13 @@ def sweep_overdue_cases(db: Session, demo: bool = False, kb: KB | None = None,
             continue
         held = case.assigned_to
         case.passed_over = [*(case.passed_over or []), held] if held else (case.passed_over or [])
-        picked = assign_case(db, case, problem.farm, kb=kb)
+        picked = assign_case(db, case, problem.farm, kb=kb, why="handed", now=now)
         if picked is None or picked == held:
             # Nobody else is eligible. Leave it where it is, give the desk a
             # fresh clock so it is not swept every half hour, and let the
             # overdue count in front of a supervisor say what is happening.
-            case.response_due_at = now + timedelta(hours=CASE_RESPONSE_HOURS)
+            case.response_due_at = office_deadline(now, CASE_RESPONSE_HOURS)
+            case.warned_at = None
             stuck += 1
             continue
         case.handovers = (case.handovers or 0) + 1
@@ -978,8 +1098,30 @@ def sweep_overdue_cases(db: Session, demo: bool = False, kb: KB | None = None,
         db.add(OfficerAction(actor_id=None, actor_name="AnnRakshak", action="auto_handover",
                              subject="case", subject_id=case.id, detail=office_log,
                              is_demo=demo))
+    warned = warn_before_handover(db, on_side.where(Case.response_due_at >= now), now)
     db.commit()
-    return {"considered": len(overdue), "moved": moved, "stayed": stuck}
+    return {"considered": len(overdue), "moved": moved, "stayed": stuck, "warned": warned}
+
+
+def warn_before_handover(db: Session, cases, now: datetime) -> int:
+    """Tell each holder whose case moves on within the hour that it is about to.
+
+    Only in office hours, and once per deadline. The last office hour before
+    a 10 am deadline is partly the evening before: that warning waits for the
+    morning rather than reaching an officer at home."""
+    if not office_open(now):
+        return 0
+    soon = timedelta(minutes=HANDOVER_WARNING_MINUTES)
+    from app import desk  # noqa: PLC0415  desk sends email and push, and those import this module
+
+    n = 0
+    for case in db.scalars(cases.where(Case.warned_at.is_(None))).all():
+        if office_time_between(now, case.response_due_at) > soon:
+            continue
+        case.warned_at = now
+        desk.tell(db, case, case.assigned_to, "warning", now)
+        n += 1
+    return n
 
 
 def escalate(db: Session, problem: Problem, reason: str) -> Case:
@@ -1351,6 +1493,14 @@ def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, a
     }
 
 
+def _unchanged_before(db: Session, fu: FollowUp) -> bool:
+    """Whether the answer before this one, on the same problem, was also 'the same'."""
+    prev = db.scalar(select(FollowUp).where(
+        FollowUp.problem_id == fu.problem_id, FollowUp.id < fu.id, FollowUp.response.is_not(None))
+        .order_by(FollowUp.id.desc()))
+    return prev is not None and prev.response == "no_change"
+
+
 def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str,
                      *, image_bytes: bytes | None = None, note: str | None = None) -> dict:
     fu.response = response
@@ -1364,6 +1514,13 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
         attach_report(db, problem, image_bytes=image_bytes, note=note, reason="FOLLOWUP_WORSE")
         case = escalate(db, problem, "FOLLOWUP_WORSE")
         out |= {"case": case_brief(db, case), "message": msg("FOLLOWUP_WORSE", lang)}
+    elif _unchanged_before(db, fu):
+        # "The same" a second time in a row is a treatment that is not
+        # working. Asked again every four days for ever, it never reached an
+        # expert; eight days of no change is the expert's business.
+        attach_report(db, problem, image_bytes=image_bytes, note=note, reason="FOLLOWUP_NO_CHANGE")
+        case = escalate(db, problem, "FOLLOWUP_NO_CHANGE")
+        out |= {"case": case_brief(db, case), "message": msg("FOLLOWUP_NO_CHANGE", lang)}
     else:
         nxt = _schedule_followup(db, problem)
         out["next_followup"] = {"id": nxt.id, "due_on": nxt.due_on.isoformat()}
@@ -1624,6 +1781,17 @@ def resolve_case(
                                new_photo=final_label == NEW_PHOTO_VERDICT)
     except Exception:  # noqa: BLE001  a dead push endpoint is not a failed verdict
         log.exception("verdict notification failed for farm %s", farm.id)
+    # And the farms around it hear now, not at the watcher's next pass: an
+    # outbreak an expert just confirmed 3 km away is the most real-time thing
+    # this app has to say. Now, but not on this request: there may be dozens
+    # of them, and the expert is waiting for "saved".
+    if spread:
+        try:
+            from app import notify
+            notify.deliver_after_commit(list(db.scalars(select(Alert.id).where(
+                Alert.source_case_id == case.id, Alert.trigger == "spread")).all()))
+        except Exception:  # noqa: BLE001  the verdict stands whatever the push service says
+            log.exception("outbreak alerts after case %s", case.id)
     return {
         "confirmation_id": conf.id, "verdict": verdict, "final_label": final_label,
         "model_label": model_label, "spread_alerts": spread, "followup": advice["followup"],
@@ -1682,6 +1850,47 @@ def propagate(db: Session, kb: KB, origin: Farm, target: str, case_id: int, toda
 
 REISSUE_AFTER_DAYS = {"weather": 3, "weather+phenology": 3, "phenology": 7, "trap": 1}
 ARRIVAL_REISSUE_DAYS = 7
+SPELL_MEMORY_DAYS = 14
+"""How far back a weather alert is remembered when deciding whether a spell
+is news. Twice the window, so a spell can never outlive the memory of it."""
+
+
+def _spell(reason: dict | None) -> tuple[date, date] | None:
+    """The (first, last) days of the weather spell an alert was about."""
+    try:
+        args = (reason or {})["_parts"][0]["args"]
+        return date.fromisoformat(args["first"]), date.fromisoformat(args["last"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _already_warned(db: Session, farm: Farm, s: risk.Score, today: date) -> bool:
+    """Whether this farm has already been told about this.
+
+    A weather alert is about a spell of days, so it is news once per spell: a
+    timer of three days let the same spell, still inside the seven-day window,
+    be warned about a second time, while a fresh spell starting the day after
+    an old one waited. A new alert goes out when its spell does not overlap one
+    already warned about. Everything else keeps its re-issue timer."""
+    if s.trigger in ("weather", "weather+phenology") and s.detail.get("first"):
+        first, last = date.fromisoformat(s.detail["first"]), date.fromisoformat(s.detail["last"])
+        timer = REISSUE_AFTER_DAYS[s.trigger]
+        for reason, issued_on in db.execute(select(Alert.reason, Alert.issued_on).where(
+                Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
+                Alert.issued_on > today - timedelta(days=SPELL_MEMORY_DAYS))).all():
+            spell = _spell(reason)
+            if spell is None:  # an alert from before spells were recorded keeps its old timer
+                if issued_on > today - timedelta(days=timer):
+                    return True
+            elif spell[0] <= last and first <= spell[1]:
+                return True
+        return False
+    # The moths' arrival is news once a week, not every night they keep coming.
+    window_days = ARRIVAL_REISSUE_DAYS if s.detail.get("arrival") else REISSUE_AFTER_DAYS.get(s.trigger, 3)
+    return bool(db.scalar(select(Alert.id).where(
+        Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
+        Alert.issued_on > today - timedelta(days=window_days),
+    )))
 
 
 def weather_for(db: Session, farm: Farm):
@@ -1691,10 +1900,17 @@ def weather_for(db: Session, farm: Farm):
         return None
     # Satellite-observed rain for past days (INSAT-3DS via MOSDAC), then the
     # farmer's own sensor or gauge on top: the closer to the field, the later.
-    from app import mosdac
-    observed = {d: mm for d, mm in mosdac.trusted(mosdac.observed_days(db, farm.lat, farm.lon)).items()
-                if d < clock.today()}
-    window = merge_rain(window, observed)
+    # A window read off the weather bundle has the satellite's rain in it
+    # already, blended hour by hour; only the archive's needs it put in (also
+    # where the archive's past sits in front of a forecast-only bundle), and
+    # then the unread share of a day keeps the archive's own rain.
+    if window is not None and window.source in ("archive", "archive+live"):
+        from app import mosdac
+        model_days = {d.on: d.rain_mm for d in window.days}
+        observed = {d: mm for d, mm in mosdac.trusted(mosdac.observed_days(db, farm.lat, farm.lon),
+                                                      model_days=model_days).items()
+                    if d < clock.today()}
+        window = merge_rain(window, observed)
     since = clock.today() - timedelta(days=14)
     readings = db.scalars(
         select(SensorReading).where(SensorReading.farm_id == farm.id,
@@ -1733,6 +1949,11 @@ def risk_scores(db: Session, kb: KB, farm: Farm, today: date, window,
                                      Problem.season_no == farm.season_no, Problem.target.is_not(None))
     ).all())
 
+    # Weather saved weeks ago is not today's weather. A window too old, or one
+    # that stops before today, scores no weather rule: the traps below still
+    # count, because a farmer counted those moths this week.
+    if window is not None and too_old(window, today):
+        window = None
     scores: list[risk.Score] = []
     for target, rule in kb.rules.items():
         if kb.targets[target]["crop"] != farm.crop:
@@ -1795,13 +2016,7 @@ def run_risk(db: Session, kb: KB, farm: Farm, today: date | None = None, window=
         is_calendar = s.trigger != "trap"
         if is_calendar and calendar_count >= MAX_RISK_ALERTS_PER_FARM_PER_DAY:
             continue
-        # The moths' arrival is news once a week, not every night they keep coming.
-        window_days = ARRIVAL_REISSUE_DAYS if s.detail.get("arrival") else REISSUE_AFTER_DAYS.get(s.trigger, 3)
-        recent = db.scalar(select(Alert.id).where(
-            Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
-            Alert.issued_on > today - timedelta(days=window_days),
-        ))
-        if recent:
+        if _already_warned(db, farm, s, today):
             continue
         a = Alert(
             farm_id=farm.id, target=s.target, trigger=s.trigger, level=s.level, reason=s.reason,

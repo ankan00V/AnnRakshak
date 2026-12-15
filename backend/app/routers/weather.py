@@ -5,6 +5,7 @@
   GET  /api/farms/{id}/events                  Server-Sent Events: new notices/alerts while the app is open
   GET  /api/push/key                           VAPID public key for the browser
   POST /api/farms/{id}/push/subscribe          register this phone;  POST /api/push/unsubscribe
+  POST /api/farms/{id}/push/status             does this phone hear about this field (the server's answer)
   POST /api/farms/{id}/push/test               a test notification to this farm's phones
   POST /api/farms/{id}/sprays                  "I'm spraying now" -> is it a good time, and watch for rain after
   GET|PUT /api/farms/{id}/contact              email address and which emails
@@ -91,7 +92,7 @@ def weather(farm_id: int, lang: str = "en", db: Session = Depends(get_db), kb: K
     now = clock.now()
     stage, das = kb.stage_of(farm, now.date())
     v = agromet.view(b, kb.agromet, farm.crop, stage, now, lang, sprays=notify.recent_sprays(db, farm, now),
-                     needs_spray=notify.needs_spray(db, farm))
+                     needs_spray=notify.needs_spray(db, farm), irrigation=farm.irrigation)
     risks = services.risk_scores(db, kb, farm, now.date(), services.weather_for(db, farm))
     return v | {
         "crop": {"id": farm.crop, "name": tr(kb.crops[farm.crop]["names"], lang), "stage": stage,
@@ -128,8 +129,12 @@ def satellite_view(farm_id: int, db: Session = Depends(get_db), kb: KB = Depends
         soil = satellite.soil(farm.agro_polygon_id) if farm.agro_polygon_id else None
     except satellite.SatelliteUnavailable:
         raise HTTPException(503, "satellite data unavailable right now") from None
+    # The satellite that took the scene on screen, not every one that might
+    # have: a judge reading "Sentinel-2" over a field seen only by Landsat's
+    # 30 m pixels would credit it with ten times the detail it has.
+    seen_by = s.get("sensor") or "Sentinel-2 / Landsat 8"
     return s | {"soil": soil, "polygon_ha": round(max(farm.area_acres * 0.4047, satellite.MIN_HA), 2),
-                "source": "AgroMonitoring — Sentinel-2 / Landsat 8"}
+                "source": f"AgroMonitoring — {seen_by}"}
 
 
 # --------------------------------------------------------------------------
@@ -173,13 +178,46 @@ def mark_read(farm_id: int, body: ReadIn, request: Request, db: Session = Depend
     return {"marked": len(rows)}
 
 
+def streamed_fields(db: Session, farm: Farm, user: User | None) -> list[int]:
+    """The fields one event stream carries.
+
+    Every field of the farmer, but only for the farmer. The router lets in
+    anyone who may open this one field — an officer holding a case on it, a
+    demo visitor on another visitor's demo field — and widening the stream
+    to the owner's other fields handed them live warnings for fields they
+    may not open, in districts that are not theirs. With sign-in off every
+    field is open anyway."""
+    if not config.AUTH_ENFORCE or (user is not None and farm.user_id == user.id):
+        return notify.owner_farm_ids(db, farm)
+    return [farm.id]
+
+
 @router.get("/farms/{farm_id}/events")
 async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
-    _farm(db, farm_id)
+    """Every field of this farmer, on one stream, from where the tab left off.
+
+    One stream per farmer, not per field: opened for the field on screen
+    only, a storm warning for the farmer's other field showed neither a toast
+    (no stream) nor a phone notification (the service worker stays quiet
+    while the app is open). Each event says which field it is about. And
+    each carries an id, so a tab whose connection dropped is sent what it
+    missed when EventSource reconnects with Last-Event-ID.
+
+    The stream opens by naming the fields it covers, so the app can tell its
+    service worker at once which phone notifications are already toasts."""
+    farm = _farm(db, farm_id)
+    farms = streamed_fields(db, farm, auth.current_user(request, db) if config.AUTH_ENFORCE else None)
+    try:
+        after = int(request.headers.get("last-event-id") or 0)
+    except ValueError:
+        after = 0
     db.close()  # the stream can stay open for hours; don't hold a connection
 
+    def frame(ev: dict) -> str:
+        return f"id: {ev['seq']}\nevent: {ev['type']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+
     async def stream():
-        q = notify.broker.subscribe(farm_id)
+        q = notify.broker.subscribe(farms)
         ends = asyncio.get_running_loop().time() + SSE_MAX_SECONDS
         # Set the moment the process starts shutting down. Waiting on it
         # alongside the queue is what lets a restart finish now instead of
@@ -188,6 +226,13 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
         pending_get: asyncio.Future | None = None
         try:
             yield "retry: 5000\n\n"
+            # No id: this is not an event a reconnect should resume after.
+            yield f"event: fields\ndata: {json.dumps({'farms': farms})}\n\n"
+            seen = after
+            if after:
+                for ev in notify.broker.missed(farms, after):
+                    seen = ev["seq"]
+                    yield frame(ev)
             # Bounded lifetime: EventSource reconnects by itself, and a server
             # restart or deploy never waits on a stream that is open for hours.
             while not await request.is_disconnected() and asyncio.get_running_loop().time() < ends:
@@ -203,7 +248,8 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
                 if pending_get in done:
                     ev = pending_get.result()
                     pending_get = None
-                    yield f"event: {ev['type']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    if ev.get("seq", 0) > seen:  # not one the replay already sent
+                        yield frame(ev)
                 else:
                     yield ": keep-alive\n\n"  # proxies close silent connections
         finally:
@@ -212,7 +258,7 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
             if pending_get is not None:
                 pending_get.cancel()
             stopping.cancel()
-            notify.broker.unsubscribe(farm_id, q)
+            notify.broker.unsubscribe(farms, q)
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -260,18 +306,33 @@ def subscribe(farm_id: int, body: SubscriptionIn, request: Request, db: Session 
         s = PushSubscription(endpoint=body.endpoint, farm_id=farm.id, p256dh=body.keys.p256dh, auth=body.keys.auth)
         db.add(s)
     else:
-        # The same phone, maybe switched farm — or someone else's phone, whose
-        # endpoint this caller somehow holds. Moving a subscription means the
-        # alerts that phone gets change, so it is only moved by someone who
-        # could already open the farm it is on.
+        # The same phone, maybe from another of the farmer's fields — or
+        # someone else's phone, whose endpoint this caller somehow holds.
+        # Changing a subscription changes the alerts that phone gets, so it is
+        # only changed by someone who could already open the farm it is on.
         _mine(db, s, auth.signed_in(request, db) if config.AUTH_ENFORCE else None)
         s.farm_id, s.p256dh, s.auth, s.failures = farm.id, body.keys.p256dh, body.keys.auth, 0
+    # The farmer's phone, for all of the farmer's fields (notify.subscriptions).
+    s.user_id = farm.user_id
     db.commit()
     return {"subscribed": True}
 
 
 class EndpointIn(BaseModel):
     endpoint: str = Field(min_length=10, max_length=2000)
+
+
+@router.post("/farms/{farm_id}/push/status")
+def push_status(farm_id: int, body: EndpointIn, request: Request, db: Session = Depends(get_db)):
+    """Whether this browser's phone notifications reach this field.
+
+    The browser can only say that it holds a subscription — not which field
+    the server sends it for. Taken at its word, the screen said "on" for a
+    field the phone did not hear about. The endpoint travels in the body, not
+    the URL, so it is not written into access logs."""
+    farm = _farm(db, farm_id)
+    on = any(s.endpoint == body.endpoint for s in notify.subscriptions(db, farm.id))
+    return {"on": on}
 
 
 def _mine(db: Session, sub: PushSubscription, me) -> PushSubscription:
@@ -366,8 +427,12 @@ def _proved_email(db: Session, farm: Farm) -> str | None:
 
 
 def _contact(db: Session, farm: Farm) -> dict:
-    phones = db.scalar(select(func.count(PushSubscription.id)).where(PushSubscription.farm_id == farm.id)) or 0
-    return {"email": farm.email, "email_pref": farm.email_pref or "warnings", "phones": phones,
+    phones = len(notify.subscriptions(db, farm.id))
+    # The preference that will actually be applied, not the one this screen
+    # last sent: they differed once a farmer had an account-wide choice (an
+    # unsubscribe link, the profile), and the screen said "Saved" over a
+    # setting that did nothing.
+    return {"email": farm.email, "email_pref": notify.email_pref_for(db, farm), "phones": phones,
             "account_email": _proved_email(db, farm),
             "email_delivery": "live" if EMAIL_BACKEND == "smtp" else "outbox"}
 
@@ -394,6 +459,14 @@ def put_contact(farm_id: int, body: ContactIn, request: Request, db: Session = D
     if email != farm.email:
         farm.email_token = None  # a new address gets a new unsubscribe secret
     farm.email, farm.email_pref = email, body.email_pref
+    # Which emails is a choice the person makes once, for all their fields
+    # (notify.email_pref_for reads the account first). Written to the field
+    # only, it was overruled by the account's older choice — an unsubscribe,
+    # or the profile — while this screen said it was saved.
+    if farm.user_id:
+        user = db.get(User, farm.user_id)
+        if user is not None:
+            user.email_pref = body.email_pref
     notify.ensure_token(farm)
     db.commit()
     return _contact(db, farm)

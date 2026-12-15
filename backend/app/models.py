@@ -464,6 +464,9 @@ class Case(Base):
     moves to the next eligible desk on its own (services.sweep_overdue_cases):
     a farmer waiting on a photograph of their dying crop is not a queue
     position, and nobody should have to ask an office to chase it."""
+    warned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When the holder was told the case is about to move on, for the deadline
+    then standing; a new deadline gets a new warning."""
     handovers: Mapped[int] = mapped_column(Integer, default=0)
     """How many desks it has already passed. Capped, so a case that nobody is
     answering stops circulating and is put in front of a supervisor instead."""
@@ -693,13 +696,34 @@ class Notice(Base):
     )
 
 
+class OfficerPushSubscription(Base):
+    """A browser's Web Push endpoint for an officer: a case has landed on their
+    desk, or is about to leave it. Separate from the farmers' table, whose
+    rows belong to a field."""
+
+    __tablename__ = "officer_push_subscription"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
+
+
 class PushSubscription(Base):
-    """A browser's Web Push endpoint for one farm (the PWA on the farmer's phone)."""
+    """A browser's Web Push endpoint (the PWA on the farmer's phone)."""
 
     __tablename__ = "push_subscription"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"))
+    """The field it was turned on from. Hears about that field only when
+    there is no account behind it (a field from before sign-in)."""
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"), index=True)
+    """The farmer whose phone it is. Set, the phone hears about every field
+    they own: one phone, one farmer, every plot (notify.subscriptions)."""
     endpoint: Mapped[str] = mapped_column(Text, unique=True)
     p256dh: Mapped[str] = mapped_column(String(200))
     auth: Mapped[str] = mapped_column(String(100))
@@ -779,6 +803,10 @@ class SmsLog(Base):
     status: Mapped[str] = mapped_column(String(10))
     """sent | outbox | failed | limited, or for a reply in: matched | unknown | unparsed."""
     error: Mapped[str | None] = mapped_column(String(200))
+    provider_ref: Mapped[str | None] = mapped_column(String(60), index=True)
+    """The provider's own id for the message (MSG91's request id). Its delivery
+    report names it, and a message the operator dropped is then 'failed' and
+    tried again, instead of 'sent' for ever."""
     at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
     __table_args__ = (UniqueConstraint("farm_id", "dedupe_key", name="uq_sms_key"),)

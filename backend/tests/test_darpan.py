@@ -282,3 +282,24 @@ def test_darpan_does_not_read_the_roster_to_an_ordinary_officer(client):
         db.commit()
     assert "Every desk is clear." in " ".join(ask("who is free")["lines"]) or \
         "carrying the most" in " ".join(ask("who is free")["lines"])
+
+
+def test_it_says_whether_the_advice_worked_and_who_never_answered(client):
+    from app import darpan
+    from app.models import FollowUp
+
+    with SessionLocal() as db:
+        farms = db.scalars(select(Farm)).all()
+        for farm, answer, ago in zip(farms, ["improved", "improved", "no_change", None, None], [4, 5, 4, 6, 1]):
+            p = Problem(farm_id=farm.id, status="open", target="rice_blast")
+            db.add(p)
+            db.flush()
+            db.add(FollowUp(problem_id=p.id, due_on=date.today() - timedelta(days=ago), response=answer))
+        db.commit()
+        out = office.followup_outcomes(db, get_kb(), demo=True, officer=_officer())
+        assert out["totals"] == {"due": 5, "answered": 3, "improved": 2, "no_change": 1, "got_worse": 0,
+                                 "silent": 1}
+        assert [r["days_overdue"] for r in out["silent"]] == [6]  # due yesterday is not silent yet
+        said = darpan.answer(db, get_kb(), text="did the advice work", demo=True, officer=_officer())
+        assert said["intent"] == "followups"
+        assert "2 better" in said["lines"][0] and "Worth a call" in said["lines"][-1]

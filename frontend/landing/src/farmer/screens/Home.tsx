@@ -22,6 +22,7 @@ import { PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import { TourButton } from '../tour/Tour'
 import { useFarmer } from '../FarmerContext'
+import { WeatherAge } from '../components/WeatherSource'
 
 export default function Home() {
   const { farmId, lang, t } = useFarmer()
@@ -361,7 +362,7 @@ function WeatherPanel({ v, loading }: { v: WeatherView | null | undefined; loadi
           <SkyIcon code={c.code} night={c.is_day === 0} className="h-14 w-14" />
           <div>
             <p className="text-[40px] font-semibold leading-none tabular-nums">{c.temp != null ? Math.round(c.temp) : '–'}<span className="align-top text-[22px]">°C</span></p>
-            <p className="mt-1 text-[15px] text-soil-dark/85">{t(wmoKey(c.code))}</p>
+            {c.code != null && <p className="mt-1 text-[15px] text-soil-dark/85">{t(wmoKey(c.code))}</p>}
           </div>
         </div>
         <div className="grid grid-cols-3 divide-x divide-soil-dark/10 rounded-2xl bg-[#f5f7f1] py-2 sm:flex sm:bg-transparent sm:py-0">
@@ -370,6 +371,7 @@ function WeatherPanel({ v, loading }: { v: WeatherView | null | undefined; loadi
           {stat(Wind, `${c.wind ?? '–'} km/h`, t('wWind'))}
         </div>
       </div>
+      <WeatherAge v={v} tone="panel" />
       {urgent && (
         <Link to="/app/weather" className="mt-4 flex items-center gap-3 rounded-2xl bg-[#fbf0dc] p-3.5 transition-colors hover:bg-[#f8e8cc]">
           <Droplet className="h-7 w-7 shrink-0 text-ochre" fill="currentColor" aria-hidden />

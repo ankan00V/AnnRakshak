@@ -7,6 +7,7 @@ import { ErrorBox } from '../../ui/kit'
 import { HistorySkeleton, ProblemDetailSkeleton } from '../components/Skeletons'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
+import { AnswerByTile } from '../components/AnswerBy'
 import LastKnown from '../components/LastKnown'
 import ProblemRow, { problemStatus } from '../components/ProblemRow'
 import { useFarmer } from '../FarmerContext'
@@ -113,10 +114,7 @@ export function ProblemDetail() {
                   <dt className="text-[13px] text-soil-dark/75">{t('queuePosition')}</dt>
                   <dd className="mt-1 text-[26px] font-semibold tabular-nums">{d.case.queue_position}</dd>
                 </div>
-                <div className="rounded-[20px] bg-[#f5f7f1] p-4">
-                  <dt className="text-[13px] text-soil-dark/75">{t('caseEta')}</dt>
-                  <dd className="mt-1 text-[26px] font-semibold tabular-nums">~{d.case.eta_minutes} <span className="text-[15px] font-normal">{t('minutes')}</span></dd>
-                </div>
+                <AnswerByTile kase={d.case} as="dl" />
               </dl>
             </section>
           )}

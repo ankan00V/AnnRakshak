@@ -29,6 +29,30 @@ REASONS = {
         "hi": "{first} से {last} तक लगातार {run} दिन नमी {rh}% से ऊपर रही और {mm} मिमी बारिश हुई। खेत में पानी जमा रहने पर {name} को बढ़ावा मिलता है।",
         "mr": "{first} ते {last} सलग {run} दिवस आर्द्रता {rh}% पेक्षा जास्त राहिली व {mm} मिमी पाऊस झाला. शेतात पाणी साचल्यास {name} ला पोषक ठरते.",
     },
+    # The same two sentences for a spell that runs through today into the
+    # forecast, and for one that is wholly ahead. Told in the past tense, a
+    # forecast read as weather that had already happened, and a farmer could
+    # not tell a warning about next week from a note about last week.
+    "weather_now": {
+        "en": "Humidity has stayed above {rh}% with average temperature {tlo}–{thi}°C since {first}, and the forecast shows it continuing to {last} — {run} days in a row. These conditions favour {name}.",
+        "hi": "{first} से नमी {rh}% से ऊपर और औसत तापमान {tlo}–{thi}°C बना हुआ है, और पूर्वानुमान के अनुसार यह {last} तक रहेगा — लगातार {run} दिन। यह मौसम {name} के लिए अनुकूल है।",
+        "mr": "{first} पासून आर्द्रता {rh}% पेक्षा जास्त व सरासरी तापमान {tlo}–{thi}°C आहे, आणि अंदाजानुसार ते {last} पर्यंत राहील — सलग {run} दिवस. हे हवामान {name} साठी अनुकूल आहे.",
+    },
+    "weather_ahead": {
+        "en": "Humidity is expected to stay above {rh}% with average temperature {tlo}–{thi}°C for {run} days in a row ({first} to {last}). These conditions favour {name}.",
+        "hi": "{first} से {last} तक लगातार {run} दिन नमी {rh}% से ऊपर और औसत तापमान {tlo}–{thi}°C रहने का अनुमान है। यह मौसम {name} के लिए अनुकूल है।",
+        "mr": "{first} ते {last} सलग {run} दिवस आर्द्रता {rh}% पेक्षा जास्त व सरासरी तापमान {tlo}–{thi}°C राहण्याचा अंदाज आहे. हे हवामान {name} साठी अनुकूल आहे.",
+    },
+    "wet_now": {
+        "en": "Humidity has stayed above {rh}% since {first}, and the forecast shows it continuing to {last} — {run} days in a row, with {mm} mm of rain over the spell. Water standing in the field favours {name}.",
+        "hi": "{first} से नमी {rh}% से ऊपर है और पूर्वानुमान के अनुसार {last} तक ऐसी ही रहेगी — लगातार {run} दिन, इस दौरान {mm} मिमी बारिश। खेत में पानी जमा रहने पर {name} को बढ़ावा मिलता है।",
+        "mr": "{first} पासून आर्द्रता {rh}% पेक्षा जास्त आहे आणि अंदाजानुसार {last} पर्यंत अशीच राहील — सलग {run} दिवस, या काळात {mm} मिमी पाऊस. शेतात पाणी साचल्यास {name} ला पोषक ठरते.",
+    },
+    "wet_ahead": {
+        "en": "Humidity is expected to stay above {rh}% with {mm} mm of rain over {run} days in a row ({first} to {last}). Water standing in the field favours {name}.",
+        "hi": "{first} से {last} तक लगातार {run} दिन नमी {rh}% से ऊपर रहने और {mm} मिमी बारिश होने का अनुमान है। खेत में पानी जमा रहने पर {name} को बढ़ावा मिलता है।",
+        "mr": "{first} ते {last} सलग {run} दिवस आर्द्रता {rh}% पेक्षा जास्त राहण्याचा व {mm} मिमी पाऊस होण्याचा अंदाज आहे. शेतात पाणी साचल्यास {name} ला पोषक ठरते.",
+    },
     "phenology": {
         "en": "Your crop is {das} days old ({stage}) — the stage when {name} usually attacks. Check before damage shows.",
         "hi": "आपकी फसल {das} दिन की है ({stage}) — इसी अवस्था में {name} का हमला होता है। नुकसान दिखने से पहले जाँचें।",
@@ -102,6 +126,15 @@ def _bump(level: str) -> str:
 # with neither is half a rule, and firing on humidity alone would put a warning
 # on a phone that no source stands behind.
 WEATHER_KEYS = ("rh_min", "days")
+UNDERSTOOD_WEATHER_KEYS = frozenset({"rh_min", "rh_max_cap", "days", "t_min", "t_max", "rain_min", "rain_max",
+                                     "rain_total_min"})
+"""Every condition favourable() and score_rule() read. A rule that names
+anything else is asking for a check nobody makes — which is how rh_max_cap sat
+in the knowledge base, cited and ignored. The KB lint test holds rules to it."""
+
+
+def unknown_weather_keys(w: dict) -> list[str]:
+    return sorted(k for k in w if k not in UNDERSTOOD_WEATHER_KEYS and not k.startswith(("_", "source", "note")))
 
 
 def missing_weather_keys(w: dict) -> list[str]:
@@ -129,6 +162,11 @@ def favourable(day: Day, w: dict) -> bool:
         return False
     if day.rh_max < w["rh_min"]:
         return False
+    # A rule for a pest of dry weather (the whitefly behind leaf curl) caps
+    # the humidity too. Documented in the knowledge base and never read, so
+    # the "hot, drier weather" rule fired in saturated monsoon air.
+    if "rh_max_cap" in w and day.rh_max > w["rh_max_cap"]:
+        return False
     if not (w.get("t_min", -273) <= day.t_mean <= w.get("t_max", 100)):
         return False
     if "rain_min" in w and (day.rain_mm is None or day.rain_mm < w["rain_min"]):
@@ -138,18 +176,59 @@ def favourable(day: Day, w: dict) -> bool:
     return True
 
 
-def longest_run(days: list[Day], w: dict) -> tuple[int, Day | None, Day | None]:
-    best, run = 0, 0
-    best_first = best_last = first = None
-    for d in days:
+def runs(days: list[Day], w: dict) -> list[tuple[int, Day, Day]]:
+    """Every spell of favourable days, in order: (length, first, last).
+
+    A spell is consecutive *calendar* days. The list is not: a sensor day from
+    a fortnight ago sits next to this week's window, and a missing day leaves
+    a hole. Counting list neighbours joined runs across both, and a blast alert
+    could fire for five days of humidity that never followed one another."""
+    out: list[tuple[int, Day, Day]] = []
+    run, first, prev = 0, None, None
+    for d in sorted(days, key=lambda x: x.on):
+        joined = prev is not None and d.on == prev.on + timedelta(days=1)
         if favourable(d, w):
-            run += 1
-            first = first if run > 1 else d
-            if run > best:
-                best, best_first, best_last = run, first, d
-        else:
+            if run and joined:
+                run += 1
+            else:
+                if run:
+                    out.append((run, first, prev))
+                run, first = 1, d
+        elif run:
+            out.append((run, first, prev))
             run, first = 0, None
-    return best, best_first, best_last
+        prev = d
+    if run:
+        out.append((run, first, prev))
+    return out
+
+
+def longest_run(days: list[Day], w: dict, today: date | None = None) -> tuple[int, Day | None, Day | None]:
+    """The spell a warning should be about.
+
+    The longest one wins, and between equally long spells the one nearest
+    today — so a three-day spell in the forecast is warned about rather than
+    a three-day spell that ended last week. With `today`, a spell that ended
+    before yesterday counts only when nothing current is long enough: it is
+    weather that already happened, and the reason says so."""
+    spells = runs(days, w)
+    if not spells:
+        return 0, None, None
+    if today is not None:
+        current = [s for s in spells if s[2].on >= today - timedelta(days=1)]
+        need = w.get("days", 1)
+        if any(s[0] >= need for s in current):
+            spells = current
+    best = max(spells, key=lambda s: (s[0], s[2].on))
+    return best
+
+
+def spell_tense(first: date, last: date, today: date) -> str:
+    """'past' for a spell that is over, 'now' for one running through today
+    into the forecast, 'ahead' for one that has not started."""
+    if first > today:
+        return "ahead"
+    return "now" if last > today else "past"
 
 
 def _joined(parts: dict[str, str], lang: str) -> str:
@@ -234,7 +313,7 @@ def score_rule(
                          detail={"why": f"rule window is missing {', '.join(gaps)}"})
         if window is None:
             return Score(target, False, "low", "none", detail={"why": "no weather window"})
-        run, first, last = longest_run(window.days, w)
+        run, first, last = longest_run(window.days, w, today)
         detail |= {"run": run, "needed": w["days"], "weather_source": window.source}
         if run < w["days"]:
             detail["why"] = f"favourable run {run} < {w['days']}"
@@ -254,13 +333,14 @@ def score_rule(
                   "last": last.on.isoformat(), "name": target_name}
         # The sentence names what actually fired: a temperature band where the
         # rule has one, the rain where that is what the disease waits for.
-        parts = ([{"key": "weather", "args": common | {"tlo": w["t_min"], "thi": w["t_max"]}}]
-                 if "t_min" in w else
-                 [{"key": "wet", "args": common | {"mm": round(rain)}}])
+        tense = spell_tense(first.on, last.on, today)
+        kind = "weather" if "t_min" in w else "wet"
+        key = kind if tense == "past" else f"{kind}_{tense}"
+        parts = ([{"key": key, "args": common | {"tlo": w["t_min"], "thi": w["t_max"]}}]
+                 if kind == "weather" else
+                 [{"key": key, "args": common | {"mm": round(rain)}}])
         if "rain_total_min" in w:
             detail |= {"rain_mm": round(rain, 1)}
-        if includes_forecast:
-            parts.append({"key": "forecast"})
         if used_sensor:
             parts.append({"key": "sensor"})
         detail |= {"first": first.on.isoformat(), "last": last.on.isoformat(),

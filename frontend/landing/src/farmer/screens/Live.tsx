@@ -13,6 +13,7 @@ import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, VideoError, openVideo } from '../..
 import { ErrorBox, ListenButton } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
+import { AnswerByChip } from '../components/AnswerBy'
 import { PANEL, PRIMARY, RISK, SECONDARY } from '../tokens'
 import { PanelHead, PhotoCurve, hideBroken } from '../ui'
 import { lockScroll, onEscape } from '../../lib/sheet'
@@ -1234,7 +1235,7 @@ function SummaryView({ s, onAgain, onDone }: {
                 <li key={x.target} className="rounded-[18px] bg-[#f5f7f1] p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[15px] font-semibold">{x.name}</span>
-                    {x.case && <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[13px] font-medium text-sky-800">~{x.case.eta_minutes} {t('minutes')}</span>}
+                    {x.case && <AnswerByChip kase={x.case} />}
                   </div>
                   {x.moments && x.moments.length > 0 && (
                     <p className="mt-1 text-[13px] text-soil-dark/75">{t('liveSeenAt')}: {x.moments.map(clock).join(' · ')}</p>
@@ -1348,6 +1349,9 @@ function SummaryView({ s, onAgain, onDone }: {
               {moist && (
                 <p className="mt-1.5 text-[13px] text-soil-dark/75">
                   <Droplets className="-mt-0.5 mr-1 inline h-3.5 w-3.5" />{t('liveMoisture')} {moist.value_pct}%
+                  {/* A weather model's 0-1 cm figure is not a reading from this
+                      field, and the tile says which one it is. */}
+                  {' · '}{t(moist.how === 'measured' ? 'how_measured' : 'how_modelled')}
                 </p>
               )}
             </div>

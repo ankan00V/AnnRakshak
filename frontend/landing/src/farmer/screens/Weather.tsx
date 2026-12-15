@@ -13,6 +13,8 @@ import { useFarmer } from '../FarmerContext'
 import { PanelHead, PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import SprayTimes from '../components/SprayTimes'
+import { WeatherAge } from '../components/WeatherSource'
+import { sourceParts } from '../weatherSource'
 
 type T = ReturnType<typeof useFarmer>['t']
 
@@ -112,7 +114,8 @@ function NowPanel({ v }: { v: WeatherView }) {
                 <MapPin className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="truncate">{v.location.district}</span>
               </p>
-              <p className="mt-0.5 pl-[22px] text-[13px] opacity-90">{t('updatedAt').replace('{t}', hhmm(v.fetched_at))}</p>
+              <WeatherAge v={v} />
+              <p className="mt-0.5 pl-[22px] text-[12px] opacity-80">{sourceParts(v, t).join(' · ')}</p>
             </div>
             {speech && <ListenButton text={speech} lang={lang} label={t('listen')} stopLabel={t('stop')} tone="light" />}
           </div>
@@ -122,7 +125,8 @@ function NowPanel({ v }: { v: WeatherView }) {
                 {c.temp != null ? Math.round(c.temp) : '–'}<span className="align-top text-[28px]">°C</span>
               </p>
               <div className="pb-1">
-                <p className="font-instrument-serif text-[28px] leading-none drop-shadow-sm lg:text-[32px]">{t(wmoKey(c.code))}</p>
+                {/* An old copy has no "now": no sky is named rather than a guessed one. */}
+                {c.code != null && <p className="font-instrument-serif text-[28px] leading-none drop-shadow-sm lg:text-[32px]">{t(wmoKey(c.code))}</p>}
                 {c.feels != null && <p className="mt-1 text-[15px] drop-shadow">{t('feelsLike').replace('{v}', String(Math.round(c.feels)))}</p>}
               </div>
             </div>
@@ -338,7 +342,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
       </div>
     </div>
   )
-  const need = w.verdict === 'irrigate'
+  const need = w.verdict === 'irrigate' || w.verdict === 'dry'
   return (
     <section className={`${PANEL} p-2`}>
       <div className="relative h-[110px] overflow-hidden rounded-[22px] bg-leaf-deep">
@@ -422,6 +426,13 @@ function SatellitePanel() {
             </svg>
           )}
           <p className="text-[14px] text-soil-dark/75">{t('satLastClear').replace('{date}', date(d.latest.on))}</p>
+          {/* Which satellite, and how coarse: a small field is a handful of
+              Landsat's 30 m squares, some of them the neighbours'. */}
+          {d.sensor && d.pixel_m && (
+            <p className="text-[13px] text-soil-dark/65">
+              {t('satSeenBy').replace('{sat}', d.sensor).replace('{m}', String(d.pixel_m)).replace('{ha}', String(d.polygon_ha ?? ''))}
+            </p>
+          )}
           {d.drop && <p className="rounded-[20px] bg-[#fdf0ed] p-3.5 text-[15px] font-medium text-[#9a2f17]">{t('satDrop')}</p>}
           {(d.age_days ?? 0) > 20 && <p className="rounded-[20px] bg-sky-50 p-3.5 text-[14px] text-sky-950/80">{t('satCloudy')}</p>}
         </div>

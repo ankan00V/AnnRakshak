@@ -183,7 +183,7 @@ export default function Profile() {
               me" should have to say it once. */}
           <section className={`${PANEL} p-5`}>
             <PanelHead icon={Mail} title={t('profileEmails')} sub={t('profileEmailsSub')} />
-            <Choice options={[['off', t('emailOff')], ['warnings', t('emailWarnings')], ['all', t('emailAll')]]}
+            <Choice options={[['off', t('emailOff')], ['digest', t('emailPref_digest')], ['warnings', t('emailWarnings')], ['all', t('emailAll')]]}
               value={me?.email_pref ?? 'warnings'} busy={busy || shared} onPick={(v) => save({ email_pref: v })} />
           </section>
         </aside>

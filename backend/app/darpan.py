@@ -106,6 +106,11 @@ INTENTS: dict[str, dict] = {
         "says": ["how many blast cases", "where is fall armyworm", "is pink bollworm rising", "whitefly in my district",
                  "stem borer reports", "blast kitna hai"],
     },
+    "followups": {
+        "label": "whether the advice worked: what farmers said at day four, and who never answered",
+        "says": ["did the advice work", "follow up", "followups", "did the treatment work", "how many improved",
+                 "who did not answer", "outcomes", "ilaj kaam kiya"],
+    },
     "help": {
         "label": "what Darpan can answer",
         "says": ["help", "what can you do", "who are you", "darpan"],
@@ -313,6 +318,7 @@ def answer(db: Session, kb: KB, *, text: str, demo: bool, officer: User | None) 
         "officers": _officers, "model": _model, "gaps": _gaps, "inputs": _inputs,
         "rainfall": _rainfall, "farm": _farm, "mine": _mine, "brief": _brief,
         "trend": _trend, "performance": _performance, "help": _help, "pest": _pest,
+        "followups": _followups,
     }.get(intent)
     if fn is None:
         return {"intent": "unknown", "lines": [CANNOT],
@@ -765,6 +771,29 @@ def _performance(db, kb, *, demo, args, officer, text):
                      f"{round(slowest['median_hours'])} hours, past the {SLA_HOURS}-hour mark.")
     return {"lines": ["What desks have cleared:"] + lines,
             "go": [_link("Officers", "/officer/officers")]}
+
+
+def _followups(db, kb, *, demo, args, officer, text):
+    out = office.followup_outcomes(db, kb, demo=demo, officer=officer)
+    t = out["totals"]
+    if not t["due"]:
+        return {"lines": [f"No follow-up has fallen due in the last {out['days']} days."],
+                "go": [_link("Today", "/officer")]}
+    lines = [f"In the last {out['days']} days {t['due']} follow-ups fell due and {t['answered']} were answered: "
+             f"{t['improved']} better, {t['no_change']} the same, {t['got_worse']} worse."]
+    for r in out["by_target"][:3]:
+        if r["answered"]:
+            lines.append(f"· {r['name']}: {r['improved']} of {r['answered']} better.")
+    if t["silent"] and out["silent"]:
+        first = out["silent"][0]
+        lines.append(f"{t['silent']} never answered after {out['silent_after_days']} days — "
+                     f"longest {first['farmer']} in {first['village'] or first['district']}, "
+                     f"{first['days_overdue']} days. Worth a call.")
+    elif t["silent"]:
+        # The list names only farms this officer may open; none of these is.
+        lines.append(f"{t['silent']} never answered after {out['silent_after_days']} days. "
+                     "None is behind a case on your desk; your supervisor has the list.")
+    return {"lines": lines, "go": [_link("Did the advice work", "/officer#outcomes")]}
 
 
 def _help(db, kb, *, demo, args, officer, text):

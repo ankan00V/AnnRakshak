@@ -71,7 +71,7 @@ ADDED_COLUMNS = {
     "case": {"assigned_to": "INTEGER REFERENCES app_user(id)", "assigned_at": "DATETIME",
              "snoozed_until": "DATETIME", "response_due_at": "DATETIME",
              "handovers": "INTEGER DEFAULT 0", "passed_over": "JSON",
-             "model_note": "JSON"},
+             "model_note": "JSON", "warned_at": "DATETIME"},
     "problem": {"season_no": "INTEGER DEFAULT 1", "client_ref": "VARCHAR(64)"},
     "followup": {"reminded_at": "DATETIME"},
     "trap_reading": {"season_no": "INTEGER DEFAULT 1"},
@@ -93,6 +93,8 @@ ADDED_COLUMNS = {
                        "declared_at": "DATETIME"},
     "sensor_reading": {"season_no": "INTEGER DEFAULT 1", "soil_ph": "FLOAT", "soil_moisture_pct": "FLOAT"},
     "otp_challenge": {"holder_hash": "VARCHAR(64)", "asked_from": "VARCHAR(64)"},
+    "push_subscription": {"user_id": "INTEGER REFERENCES app_user(id)"},
+    "sms_log": {"provider_ref": "VARCHAR(60)"},
 }
 
 

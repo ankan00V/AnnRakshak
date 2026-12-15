@@ -96,3 +96,22 @@ def _no_internet(request, monkeypatch):
         pytest.fail(f"this test tried to reach the internet: {', '.join(tried)}. Answer it in "
                     "tests/offline.py, monkeypatch the call, or mark the test @pytest.mark.offline_ok.",
                     pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _desk_news_in_line(monkeypatch):
+    """An officer is told about a case on a thread of its own once the
+    assignment commits (app.desk). In tests it is sent in line, so nothing is
+    still writing when the next test drops the tables."""
+    from app import desk
+
+    monkeypatch.setattr(desk, "_spawn", desk.deliver)
+
+
+@pytest.fixture(autouse=True)
+def _alert_delivery_in_line(monkeypatch):
+    """The same for the outbreak alerts an expert's verdict raises next door
+    (notify.deliver_after_commit): in line, so no thread outlives its test."""
+    from app import notify
+
+    monkeypatch.setattr(notify, "_spawn", notify.deliver_in_background)

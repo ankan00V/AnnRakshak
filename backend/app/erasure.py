@@ -32,7 +32,7 @@ import csv
 import re
 from collections.abc import Iterable
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app import config
@@ -53,6 +53,7 @@ from app.models import (
     Observation,
     OfficerAction,
     OfficerAdvisory,
+    OfficerPushSubscription,
     OtpChallenge,
     Problem,
     PushSubscription,
@@ -345,7 +346,10 @@ def erase_account(db: Session, user: User) -> dict:
         (Observation, Observation.problem_id.in_(problem_ids) if problem_ids else None),
         (LiveScan, LiveScan.farm_id.in_(farm_ids) if farm_ids else None),
         (Notice, Notice.farm_id.in_(farm_ids) if farm_ids else None),
-        (PushSubscription, PushSubscription.farm_id.in_(farm_ids) if farm_ids else None),
+        # The person's phones, by field and by account: a phone registered by
+        # this farmer hears about all their fields, whichever one it is on.
+        (PushSubscription, or_(PushSubscription.user_id == user.id,
+                               *([PushSubscription.farm_id.in_(farm_ids)] if farm_ids else []))),
         (EmailLog, EmailLog.farm_id.in_(farm_ids) if farm_ids else None),
         # The texts we sent and the farmer's own replies to them.
         (SmsLog, SmsLog.farm_id.in_(farm_ids) if farm_ids else None),
@@ -360,6 +364,8 @@ def erase_account(db: Session, user: User) -> dict:
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
         (KnownDevice, KnownDevice.user_id == user.id),
+        # An officer's browsers, told when a case lands on their desk.
+        (OfficerPushSubscription, OfficerPushSubscription.user_id == user.id),
         # A one-time code is keyed by where it was sent, not by who it was for.
         (OtpChallenge, OtpChallenge.destination.in_([x for x in (user.email, user.phone, user.pending_email,
                                                                     user.pending_phone) if x])),

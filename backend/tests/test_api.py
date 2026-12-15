@@ -280,7 +280,8 @@ def test_the_verdict_reaches_the_farmer_who_asked_for_it(client, monkeypatch):
 
     sent, pushed = [], []
     monkeypatch.setattr(notify.broker, "publish", lambda fid, ev: sent.append((fid, ev)) or 1)
-    monkeypatch.setattr(notify, "push", lambda db, fid, payload: pushed.append((fid, payload)) or {})
+    monkeypatch.setattr(notify, "push", lambda db, fid, payload, **kw: pushed.append((fid, payload)) or {
+        "sent": 1, "removed": 0, "failed": 0})
 
     _officers(2)
     case_id = diagnose(client, 1, "unsure")["case"]["id"]
@@ -288,11 +289,13 @@ def test_the_verdict_reaches_the_farmer_who_asked_for_it(client, monkeypatch):
         "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "Dr. Kale"})
 
     assert sent, "no open tab was told the expert had answered"
-    farm_id, event = sent[-1]
-    assert farm_id == 1 and event["type"] == "verdict"
+    # The neighbours' outbreak alerts follow it now (services.resolve_case),
+    # so the verdict is looked for rather than taken as the last event.
+    farm_id, event = next((f, e) for f, e in sent if e["type"] == "verdict")
+    assert farm_id == 1
     assert event["url"].startswith("/app/history/"), "the farmer must land on the verdict itself"
     assert event["title"] and event["body"]
-    assert pushed and pushed[-1][0] == 1, "no phone notification for the farmer who asked"
+    assert any(fid == 1 for fid, _ in pushed), "no phone notification for the farmer who asked"
 
 
 def test_a_verdict_of_nothing_found_still_reaches_the_farmer(client, monkeypatch):
@@ -300,7 +303,7 @@ def test_a_verdict_of_nothing_found_still_reaches_the_farmer(client, monkeypatch
 
     sent = []
     monkeypatch.setattr(notify.broker, "publish", lambda fid, ev: sent.append(ev) or 1)
-    monkeypatch.setattr(notify, "push", lambda db, fid, payload: {})
+    monkeypatch.setattr(notify, "push", lambda db, fid, payload, **kw: {"sent": 0, "removed": 0, "failed": 0})
     _officers(2)
     case_id = diagnose(client, 1, "unsure")["case"]["id"]
     client.post(f"/api/cases/{case_id}/resolve", json={
@@ -350,8 +353,28 @@ def test_the_wait_a_farmer_is_quoted_is_their_own_queue(client):
 
     assert mine["queue_position"] == 1, (
         "a farmer was told to wait behind cases in another district, or across the demo line")
-    from app.services import CASE_ETA_MINUTES_PER_POSITION
-    assert mine["eta_minutes"] == CASE_ETA_MINUTES_PER_POSITION
+
+
+def test_the_farmer_is_told_the_desks_deadline_not_a_number_of_minutes(client, monkeypatch):
+    """It said "about 20 minutes" — queue position times twenty — at any hour,
+    while the desk had eight office hours. The farmer is told when the expert
+    has to answer by, and a case nobody has taken says so."""
+    from app import clock
+
+    _officers(1)
+    case = diagnose(client, 1, "unsure")["case"]
+    assert "eta_minutes" not in case
+    due = datetime.fromisoformat(case["respond_by"])
+    expected = services.office_deadline(services.office_now(), config.CASE_RESPONSE_HOURS)
+    assert abs(expected - due) <= timedelta(minutes=1)
+    assert due > clock.now()
+
+    from app import krishi
+    brief = {"respond_by": "2026-12-15T10:00:00", "queue_position": 1}
+    monkeypatch.setattr(services, "office_now", lambda: datetime(2026, 12, 14, 17, 0))
+    assert krishi._case_waiting(brief, "Blast", "en") == "Blast: with an expert, who answers by tomorrow 10:00."
+    assert "उद्या 10:00" in krishi._case_waiting(brief, "करपा", "mr")
+    assert "number 1 in the queue" in krishi._case_waiting(brief | {"respond_by": None}, "Blast", "en")
 
 
 def test_a_spread_warning_does_not_cross_the_demo_line_or_reach_a_cleared_field(client):
@@ -1112,7 +1135,6 @@ def test_the_picker_reads_the_alerts_once_however_many_fields(client):
 def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
     """The district promises a farmer 24 hours; one desk gets eight of them.
     Past that the case moves without anyone having to chase it."""
-    from datetime import datetime as dt
 
     from app.config import CASE_RESPONSE_HOURS, MAX_CASE_HANDOVERS
     from app.kb import get_kb
@@ -1127,7 +1149,7 @@ def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
         # Nothing is due yet, so nothing moves.
         assert services.sweep_overdue_cases(db, kb=get_kb())["moved"] == 0
 
-        case.response_due_at = dt.now() - timedelta(minutes=1)
+        case.response_due_at = services.office_now() - timedelta(minutes=1)
         db.commit()
         assert services.sweep_overdue_cases(db, kb=get_kb())["moved"] == 1
 
@@ -1135,7 +1157,7 @@ def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
         case = db.get(Case, case_id)
         assert case.assigned_to != first, "it must not go back to the desk that let it lapse"
         assert case.handovers == 1 and first in (case.passed_over or [])
-        assert case.response_due_at > dt.now()          # the new desk gets its own clock
+        assert case.response_due_at > services.office_now()  # the new desk gets its own clock
         moved = db.scalar(select(OfficerAction).where(OfficerAction.action == "auto_handover"))
         assert moved is not None and moved.detail["from_user_id"] == first
 
@@ -1143,7 +1165,6 @@ def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
 def test_a_case_stops_circulating_once_everyone_has_had_it(client):
     """A case nobody will answer is a staffing problem. Passing it round for
     ever is how that stays invisible, so the passing stops and it waits."""
-    from datetime import datetime as dt
 
     from app.config import MAX_CASE_HANDOVERS
     from app.kb import get_kb
@@ -1153,7 +1174,7 @@ def test_a_case_stops_circulating_once_everyone_has_had_it(client):
     for _ in range(MAX_CASE_HANDOVERS + 2):
         with SessionLocal() as db:
             case = db.get(Case, case_id)
-            case.response_due_at = dt.now() - timedelta(minutes=1)
+            case.response_due_at = services.office_now() - timedelta(minutes=1)
             db.commit()
             services.sweep_overdue_cases(db, kb=get_kb())
     with SessionLocal() as db:

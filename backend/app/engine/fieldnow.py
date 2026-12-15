@@ -22,7 +22,7 @@ OWM_URL = "https://api.openweathermap.org/data/2.5/weather"
 OM_URL = "https://api.open-meteo.com/v1/forecast"
 SOILGRIDS_URL = "https://rest.isric.org/soilgrids/v2.0/properties/query"
 SOILGRIDS_WCS = "https://maps.isric.org/mapserv"  # same maps via OGC WCS; up when the REST API is paused
-NOW_TTL = 600            # s — current weather is cached 10 minutes per location
+NOW_TTL = 600            # s — current weather is cached 10 minutes per location, any language
 SOIL_FAIL_TTL = 3600     # s — after a SoilGrids timeout, don't try again for an hour
 SOIL_CACHE = DATA_DIR / "soil_cache"
 
@@ -96,11 +96,31 @@ def _hour_value(payload: dict, key: str):
 
 
 def conditions_now(lat: float, lon: float, lang: str, *, client: httpx.Client | None = None) -> dict:
-    """{'weather': {...} | None, 'soil_model': {...} | None} — never raises."""
-    key = (round(lat, 2), round(lon, 2), lang)
+    """{'weather': {...} | None, 'soil_model': {...} | None} — never raises.
+
+    Cached per location, not per language: a field read in Marathi and then
+    in Hindi is the same sky, and keying the cache by language spent a second
+    rate-limited Open-Meteo call on it. The words are put on at read time."""
+    key = (round(lat, 2), round(lon, 2))
     hit = _now_cache.get(key)
     if hit and time.time() - hit[0] < NOW_TTL:
-        return hit[1]
+        return _in_words(hit[1], lang)
+    out = _fetch_now(lat, lon, client)
+    if out["weather"]:
+        _now_cache[key] = (time.time(), out)
+    return _in_words(out, lang)
+
+
+def _in_words(raw: dict, lang: str) -> dict:
+    """A cached reading with the sky described in `lang`."""
+    w = raw["weather"]
+    if w is None:
+        return raw
+    text = (_owm_text(w["_cid"], lang, w["_desc"]) if "_cid" in w else _wmo_text(w.get("wmo"), lang))
+    return raw | {"weather": {k: v for k, v in w.items() if not k.startswith("_")} | {"text": text}}
+
+
+def _fetch_now(lat: float, lon: float, client: httpx.Client | None) -> dict:
     own = client is None
     client = client or httpx.Client(timeout=8.0)
     weather, soil_model, om = None, None, None
@@ -111,17 +131,18 @@ def conditions_now(lat: float, lon: float, lang: str, *, client: httpx.Client | 
             om = None
         if OPENWEATHER_API_KEY:
             try:
+                # Asked in English: our own words cover every other language.
                 r = client.get(OWM_URL, params={"lat": lat, "lon": lon, "units": "metric",
-                                                "lang": lang, "appid": OPENWEATHER_API_KEY})
+                                                "lang": "en", "appid": OPENWEATHER_API_KEY})
                 if r.status_code == 200:
                     j = r.json()
+                    cond = (j.get("weather") or [{}])[0]
                     weather = {
                         "temp_c": j["main"]["temp"], "rh_pct": j["main"]["humidity"],
                         "rain_mm_1h": (j.get("rain") or {}).get("1h", 0.0),
                         "wind_kmh": round(j["wind"]["speed"] * 3.6, 1),
-                        "text": _owm_text((j.get("weather") or [{}])[0].get("id"), lang,
-                                          (j.get("weather") or [{}])[0].get("description")),
-                        "wmo": owm_to_wmo((j.get("weather") or [{}])[0].get("id")),
+                        "_cid": cond.get("id"), "_desc": cond.get("description"),
+                        "wmo": owm_to_wmo(cond.get("id")),
                         "station": j.get("name") or None,
                         "source": "OpenWeather (current)", "observed_at": clock.from_timestamp(j["dt"]).isoformat(),
                     }
@@ -132,7 +153,7 @@ def conditions_now(lat: float, lon: float, lang: str, *, client: httpx.Client | 
             weather = {
                 "temp_c": c.get("temperature_2m"), "rh_pct": c.get("relative_humidity_2m"),
                 "rain_mm_1h": c.get("precipitation"), "wind_kmh": c.get("wind_speed_10m"),
-                "text": _wmo_text(c.get("weather_code"), lang), "wmo": c.get("weather_code"), "station": None,
+                "wmo": c.get("weather_code"), "station": None,
                 "source": "Open-Meteo (current, modelled)", "observed_at": c.get("time"),
             }
         if om:
@@ -148,10 +169,7 @@ def conditions_now(lat: float, lon: float, lang: str, *, client: httpx.Client | 
     finally:
         if own:
             client.close()
-    out = {"weather": weather, "soil_model": soil_model}
-    if weather:
-        _now_cache[key] = (time.time(), out)
-    return out
+    return {"weather": weather, "soil_model": soil_model}
 
 
 SOIL_CACHE_VERSION = 2
@@ -204,7 +222,8 @@ def soilgrids(lat: float, lon: float, *, timeout: float = 6.0, client: httpx.Cli
     except (httpx.HTTPError, KeyError, ValueError, IndexError):
         value = _soilgrids_wcs(lat, lon, client)
         SOIL_CACHE.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"ok": True, "value": value} if value else {"ok": False, "failed_at": time.time()}))
+        f.write_text(json.dumps({"ok": True, "value": value} if value
+                                else {"ok": False, "failed_at": time.time()}))
         return value
     finally:
         if own:

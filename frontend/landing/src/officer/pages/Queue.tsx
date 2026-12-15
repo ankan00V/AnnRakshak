@@ -37,7 +37,11 @@ const SLA_HOURS = 24
  *  filtered queue. */
 export default function Queue() {
   const [params, setParams] = useSearchParams()
-  const [selected, setSelected] = useState<number | null>(null)
+  // A notification about one case links here with ?case=<id>, which opens it.
+  const [selected, setSelected] = useState<number | null>(() => {
+    const id = Number(params.get('case'))
+    return Number.isInteger(id) && id > 0 ? id : null
+  })
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState(false)
   const [views, setViews] = useState<SavedView[]>(savedViews)

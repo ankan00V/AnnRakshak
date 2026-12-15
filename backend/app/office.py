@@ -40,9 +40,11 @@ from app.models import (
     Confirmation,
     ExpertProfile,
     Farm,
+    FollowUp,
     OfficerAction,
     OfficerAdvisory,
     Problem,
+    SmsLog,
     User,
 )
 
@@ -73,10 +75,26 @@ from app import clock
 MAX_FARMS_PER_ISSUE = 5000
 """A single advisory cannot quietly become a state-wide broadcast."""
 
+MAX_OFFICE_ALERTS_PER_FARM_PER_DAY = 2
+"""Advisories and inspection requests one farm hears from the office in a
+day, across every desk and every problem. More than that and the farmer stops
+reading them; a farm that has had its two is counted, not sent a third."""
+
+LEVEL_EFFECT = {
+    "high": "Pushed to phones and texted at once, emailed, and shown as high risk. Held until 6 am if sent "
+            "after 9 pm.",
+    "medium": "Pushed to phones at once and shown in the app. Not texted or emailed. Held until 6 am if sent "
+              "after 9 pm.",
+    "low": "Shown in the app and pushed to phones; not texted or emailed. Held until 6 am if sent after 9 pm.",
+}
+"""What each level does, said in the preview before the officer sends it. The
+level used to default to high without saying so, and high is the one that
+texts every farmer and lands in their inbox."""
+
 AUDIENCES = ("all", "alerted", "nearby", "stage")
 """Who an advisory goes to:
 
-  all      every farm of this crop in the chosen districts;
+  all      every field still growing this crop in the chosen districts;
   alerted  only farms already carrying an open alert for this problem — the
            ones the risk engine has picked out, so the message lands where
            something is actually happening;
@@ -90,11 +108,22 @@ send to two hundred farms than to four thousand."""
 def farms_matching(db: Session, *, crop: str, districts: list[str], demo: bool,
                    audience: str = "all", target: str | None = None, kb: KB | None = None) -> list[Farm]:
     """Every farm the advisory would reach. Demo and real never mix, here least
-    of all: this sends a message to a person."""
-    q = select(Farm).where(Farm.crop == crop, Farm.is_demo.is_(demo))
+    of all: this sends a message to a person.
+
+    Only a crop still in the ground, whatever the audience. "Every rice farm
+    in Bhandara" used to mean every rice field ever registered there, so a
+    farmer whose rice came off a month ago was texted "check your field for
+    blast today" — and learns to ignore the next one, which may be real. A
+    field past its season is settled first (services.crop_standing), so one
+    nobody has marked harvested is not counted as standing either."""
+    q = select(Farm).where(Farm.crop == crop, Farm.is_demo.is_(demo), Farm.status == "growing")
     if districts:
         q = q.where(Farm.district.in_(districts))
     farms = list(db.scalars(q).all())
+    if kb is not None:
+        from app import services  # noqa: PLC0415
+
+        farms = [f for f in farms if services.crop_standing(db, kb, f)]
     if audience == "all" or not target:
         return farms
 
@@ -210,6 +239,7 @@ def preview(db: Session, kb: KB, *, target: str, crop: str, districts: list[str]
         # speaks three.
         "tasks": {lang: trl(rule.get("tasks"), lang) for lang in LANGS},
         "by_district": dict(sorted(_count_by_district(farms).items())),
+        "level_effects": LEVEL_EFFECT,
     }
 
 
@@ -264,20 +294,34 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
     db.add(row)
     db.flush()
 
-    sent = 0
+    # Several desks cover one district, and each may send a dozen advisories
+    # an hour on different problems. Per target per day stops a double click;
+    # this stops one farmer hearing from the office five times before lunch.
+    busy = {
+        fid for fid, n in db.execute(
+            select(Alert.farm_id, func.count(Alert.id)).where(
+                Alert.advisory_id.is_not(None), Alert.issued_on == today,
+                Alert.farm_id.in_([f.id for f in farms]))
+            .group_by(Alert.farm_id)).all()
+        if n >= MAX_OFFICE_ALERTS_PER_FARM_PER_DAY
+    }
+    made: list[Alert] = []
     for farm in farms:
-        if farm.id in already:
+        if farm.id in already or farm.id in busy:
             continue
-        db.add(Alert(farm_id=farm.id, target=target, trigger=trigger, level=level,
-                     reason=view["reason"], tasks=rule["tasks"], issued_on=today,
-                     advisory_id=row.id))
-        sent += 1
+        a = Alert(farm_id=farm.id, target=target, trigger=trigger, level=level,
+                  reason=view["reason"], tasks=rule["tasks"], issued_on=today,
+                  advisory_id=row.id)
+        db.add(a)
+        made.append(a)
+    sent = len(made)
     row.farms = sent
     db.flush()
     record(db, actor=officer, action=f"issue_{kind}", subject="advisory", subject_id=row.id,
            detail={"target": target, "districts": districts, "farms": sent})
     db.commit()
-    return {"id": row.id, "sent": sent, "skipped": len(farms) - sent,
+    return {"id": row.id, "sent": sent, "skipped": len(already & {f.id for f in farms}),
+            "capped": len(busy - already), "alert_ids": [a.id for a in made],
             "districts": districts, "target": target, "kind": kind}
 
 
@@ -887,3 +931,107 @@ def worklist(db: Session, kb: KB, *, demo: bool, lang: str = "en") -> dict:
             .where(Confirmation.final_label == "other", Farm.is_demo.is_(demo))) or 0,
         "sla_hours": SLA_HOURS,
     }
+
+
+# --------------------------------------------------------------------------
+# Did the advice work: the day-four answers
+# --------------------------------------------------------------------------
+
+FOLLOWUP_SILENT_DAYS = 3
+"""Days past due before an unanswered follow-up is put in front of the office.
+The farmer was asked in the app, by push and by SMS; three days of silence
+after that is a field somebody should ring."""
+
+
+def followup_outcomes(db: Session, kb: KB, *, demo: bool, officer: User | None, days: int = 30,
+                      today: date | None = None) -> dict:
+    """What farmers said when asked whether the treatment worked, by problem.
+
+    The only evidence that the advice this app gives does anything — "X of the
+    blast advisories improved by day four" — was visible one case at a time,
+    in the expert's bundle. Here it is in one table, with the fields that never
+    answered listed so an extension officer can ring them.
+
+    The counts are the office's, for anyone on this side of the demo line:
+    they name nobody. The list of fields to ring names the farmer and the
+    village, so it holds only the farms `officer` may open (auth.openable_farms):
+    every one for a supervisor, the farms behind cases on their desk for
+    anyone else."""
+    today = today or clock.today()
+    rows = db.execute(
+        select(FollowUp, Problem.target, Farm)
+        .join(Problem, Problem.id == FollowUp.problem_id)
+        .join(Farm, Farm.id == Problem.farm_id)
+        .where(Farm.is_demo.is_(demo), FollowUp.due_on <= today, FollowUp.due_on >= today - timedelta(days=days))
+    ).all()
+    by: dict[str, Counter] = {}
+    silent = []
+    for fu, target, farm in rows:
+        key = target or "unknown"
+        c = by.setdefault(key, Counter())
+        c["due"] += 1
+        if fu.response:
+            c["answered"] += 1
+            c[fu.response] += 1
+        elif fu.due_on <= today - timedelta(days=FOLLOWUP_SILENT_DAYS):
+            c["silent"] += 1
+            silent.append({"farm_id": farm.id, "farmer": farm.farmer_name, "village": farm.village,
+                           "district": farm.district, "target": key,
+                           "name": tr(kb.targets[key]["names"], "en") if key in kb.targets else "Not named",
+                           "due_on": fu.due_on.isoformat(), "days_overdue": (today - fu.due_on).days})
+    targets = [{"target": t, "name": tr(kb.targets[t]["names"], "en") if t in kb.targets else "Not named",
+                "due": c["due"], "answered": c["answered"], "improved": c["improved"],
+                "no_change": c["no_change"], "got_worse": c["got_worse"], "silent": c["silent"]}
+               for t, c in by.items()]
+    targets.sort(key=lambda r: -r["due"])
+    total = sum((Counter(by[t]) for t in by), Counter())
+    if silent:
+        from app import auth  # noqa: PLC0415  (auth imports the models this module does)
+
+        may = set(db.scalars(select(Farm.id).where(Farm.id.in_({s["farm_id"] for s in silent}),
+                                                   auth.openable_farms(db, officer))).all())
+        silent = [s for s in silent if s["farm_id"] in may]
+    return {"days": days, "silent_after_days": FOLLOWUP_SILENT_DAYS,
+            "totals": {k: total[k] for k in ("due", "answered", "improved", "no_change", "got_worse", "silent")},
+            "by_target": targets,
+            "silent": sorted(silent, key=lambda r: -r["days_overdue"])[:20]}
+
+
+# --------------------------------------------------------------------------
+# Texts to farmers
+# --------------------------------------------------------------------------
+
+def sms_recent(db: Session, *, demo: bool, officer: User | None, limit: int = 20) -> list[dict]:
+    """The latest SMS in and out for this side of the demo line: what a farmer
+    on a basic phone was sent, and what they answered.
+
+    With SMS_BACKEND=outbox nothing leaves the server, and this is where a
+    warning, a verdict and a farmer's "3" can be seen to have happened. Numbers
+    are masked in the table itself (sms.mask); a sign-in code never is stored.
+
+    Only the farms `officer` may open (auth.openable_farms): this was every
+    farmer's name, district and messages for any verified officer. And what a
+    farmer wrote is never shown, only what it was read as ('understood'): a
+    reply is free text, "3, my son is in hospital, the leaves are black", and
+    the words that matter already went to the expert on the case."""
+    from app import auth  # noqa: PLC0415  (auth imports the models this module does)
+    from app.sms import parse_reply  # noqa: PLC0415
+
+    rows = db.execute(
+        select(SmsLog, Farm.farmer_name, Farm.district)
+        .join(Farm, Farm.id == SmsLog.farm_id)
+        .where(Farm.is_demo.is_(demo), SmsLog.kind != "otp", auth.openable_farms(db, officer))
+        .order_by(SmsLog.id.desc()).limit(limit)
+    ).all()
+
+    def understood(r: SmsLog) -> str | None:
+        if r.direction != "in":
+            return None
+        if r.kind == "answer":
+            return parse_reply(r.body or "")[0]
+        return r.status if r.kind == "switch" else None
+
+    return [{"id": r.id, "at": r.at.isoformat(), "direction": r.direction, "kind": r.kind, "status": r.status,
+             "number": r.number, "farmer": name, "district": district,
+             "body": r.body if r.direction == "out" else None, "understood": understood(r)}
+            for r, name, district in rows]

@@ -31,13 +31,15 @@ export default function Advisories() {
   const [target, setTarget] = useState(params.get('target') ?? '')
   const [districts, setDistricts] = useState<string[]>([])
   const [kind, setKind] = useState<'advisory' | 'inspection'>('advisory')
-  const [level, setLevel] = useState<'low' | 'medium' | 'high'>('high')
+  // Medium unless the officer chooses: high texts and emails every farm it
+  // reaches, and the preview says so before anything is sent.
+  const [level, setLevel] = useState<'low' | 'medium' | 'high'>('medium')
   const [note, setNote] = useState('')
   const [audience, setAudience] = useState<'all' | 'alerted' | 'nearby' | 'stage'>('alerted')
   const [lang, setLang] = useState('mr')
   const [preview, setPreview] = useState<AdvisoryPreview | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sent, setSent] = useState<{ sent: number; skipped: number } | null>(null)
+  const [sent, setSent] = useState<{ sent: number; skipped: number; capped: number; night: boolean } | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const formRef = useRef<HTMLDivElement>(null)
   const [allSent, setAllSent] = useState(false)
@@ -92,7 +94,7 @@ export default function Advisories() {
     setError(null)
     try {
       const r = await api.issueAdvisory(draft)
-      setSent({ sent: r.sent, skipped: r.skipped })
+      setSent({ sent: r.sent, skipped: r.skipped, capped: r.capped ?? 0, night: !!r.held_until_morning })
       setPreview(null)
       history.reload()
     } catch (e) {
@@ -124,7 +126,7 @@ export default function Advisories() {
       <div ref={formRef} className={`scroll-mt-24 ${MAIN}`}>
       <Card className="p-5 lg:p-6">
         <CardHead icon={Megaphone} title="Issue an advisory"
-          sub="Every farm of this crop in the districts you pick gets it, in their own language, with the inspection tasks this problem carries." />
+          sub="Every field still growing this crop in the districts you pick gets it, in their own language, with the inspection tasks this problem carries." />
 
         <div className="mt-4 grid sm:grid-cols-2 gap-3">
           <label className="block text-[13px] font-semibold text-soil-dark/80">
@@ -200,7 +202,7 @@ export default function Advisories() {
               ['alerted', 'Already alerted', 'farms the risk engine has flagged for this problem'],
               ['nearby', 'Near a confirmed case', 'within the 5 km spread radius'],
               ['stage', 'At a susceptible stage', 'the crop is at the stage this attacks'],
-              ['all', 'Every farm of this crop', 'the blunt instrument'],
+              ['all', 'Every field of this crop', 'still growing; the blunt instrument'],
             ] as const).map(([k, label, why]) => (
               <button key={k} type="button" onClick={() => setAudience(k)}
                 aria-pressed={audience === k}
@@ -250,6 +252,16 @@ export default function Advisories() {
             <p className="flex items-center gap-2 font-semibold text-leaf-deep">
               <CheckCircle2 className="w-5 h-5" /> Sent to {sent.sent} farm{sent.sent === 1 ? '' : 's'}
             </p>
+            <p className="mt-1 text-[13px] text-soil-dark/70">
+              {sent.night
+                ? 'It is in the app for anyone who has it open. Phones, texts and email wait for 6 am, like everything the office sends at night.'
+                : 'In the app and on phones now; a high level is also texted and emailed.'}
+            </p>
+            {sent.capped > 0 && (
+              <p className="mt-1 text-[13px] text-soil-dark/70">
+                {sent.capped} had already heard from the office twice today and were not sent a third.
+              </p>
+            )}
             {sent.skipped > 0 && (
               <p className="mt-1 text-[13px] text-soil-dark/70">
                 {sent.skipped} already had this advisory today and were not sent it twice.
@@ -274,6 +286,12 @@ export default function Advisories() {
                 </button>
               ))}
             </div>
+
+            {preview.level_effects && (
+              <p className={`mt-3 text-[13px] ${level === 'high' ? 'font-semibold text-ember' : 'text-soil-dark/75'}`}>
+                {level.charAt(0).toUpperCase() + level.slice(1)}: {preview.level_effects[level]}
+              </p>
+            )}
 
             <div className="mt-2 rounded-xl bg-white p-3">
               <p lang={lang} className="text-sm">{preview.reason[lang]}</p>

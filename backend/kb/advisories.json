@@ -1,5 +1,5 @@
 {
- "_note": "One advisory per target. Ladder order is cultural -> biological -> chemical and the loader refuses any other order. Chemical rungs name an ingredient from pesticides.json. How each part was checked is under _provenance, one paragraph per generator in data/.",
+ "_note": "One advisory per target. Ladder order is cultural -> biological -> chemical and the loader refuses any other order. Chemical rungs name an ingredient from pesticides.json. How each part was checked is under _provenance, one paragraph per generator in data/. 'sms_step' is the first thing to do, in at most 30 characters per language, for the expert's answer by SMS: on MSG91 a DLT template slot holds no more (app.sms.DLT_VAR_MAX).",
  "_provenance": {
   "verify_doses": "Every chemical rung is checked against the CIB&RC Major Uses of Pesticides lists (data/verify_doses.py): 'registration' records the row it rests on — crop, pest, formulation per hectare, water per hectare, waiting period — and a rung whose product is not registered for that crop and pest is not here. Doses are per litre of water at the registered water volume; the printed label stays the authority on dose.",
   "organic_options": "'organic' lists the bio-pesticides and neem products registered for that crop and pest in the CIB&RC Major Uses lists for bio-insecticides and bio-fungicides (data/organic_options.py), each with the registration it rests on; a target with none registered has no 'organic' list."
@@ -22,6 +22,11 @@
     "mr": "दुपारच्या उन्हात किंवा पावसापूर्वी फवारणी करू नका."
    }
   ],
+  "sms_step": {
+   "en": "Keep water standing in field",
+   "hi": "खेत में पानी भरा रखें",
+   "mr": "शेतात पाणी साचलेले ठेवा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -188,6 +193,11 @@
     "mr": "रोगट शेतातील बियाणे पुढील हंगामासाठी ठेवू नका."
    }
   ],
+  "sms_step": {
+   "en": "Give potash and zinc",
+   "hi": "पोटाश और जिंक दें",
+   "mr": "पालाश व जस्त द्या"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -325,6 +335,11 @@
     "mr": "कृषी अधिकाऱ्याच्या सल्ल्याशिवाय प्रतिजैविक मिश्रणे फवारू नका."
    }
   ],
+  "sms_step": {
+   "en": "Drain 3-4 days; no nitrogen",
+   "hi": "पानी निकालें, नाइट्रोजन रोकें",
+   "mr": "पाणी काढा, नत्र थांबवा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -458,6 +473,11 @@
     "mr": "अधिक नत्र देऊ नका — दाट, हिरवीगार वाढ रोग पसरवते."
    }
   ],
+  "sms_step": {
+   "en": "Drain water, pull weeds",
+   "hi": "पानी निकालें, खरपतवार हटाएँ",
+   "mr": "पाणी काढा, तण काढा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -569,6 +589,11 @@
     "mr": "रोगट लोंब्यांचे दाणे बियाणे म्हणून ठेवू नका."
    }
   ],
+  "sms_step": {
+   "en": "Bag and bury smut balls",
+   "hi": "कंड की गेंदें थैली में गाड़ें",
+   "mr": "काजळीचे गोळे पिशवीत पुरा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -656,6 +681,11 @@
     "mr": "कोणतेही औषध विषाणूबाधित रोप बरे करत नाही — बुरशीनाशकांवर पैसा वाया घालवू नका."
    }
   ],
+  "sms_step": {
+   "en": "Uproot and bury sick plants",
+   "hi": "रोगी पौधे उखाड़कर गाड़ें",
+   "mr": "रोगट रोपे उपटून पुरा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -748,6 +778,11 @@
     "mr": "पहिल्या 40 दिवसांत थोड्या गुंडाळलेल्या पानांसाठी फवारणी करू नका — पीक सावरते आणि फवारणीने मित्रकीटक मरतात."
    }
   ],
+  "sms_step": {
+   "en": "No more nitrogen fertiliser",
+   "hi": "नाइट्रोजन खाद और न डालें",
+   "mr": "आणखी नत्र खत देऊ नका"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -939,6 +974,11 @@
     "mr": "आधीच दिसणाऱ्या पांढऱ्या लोंब्यांसाठी फवारणी करू नका — अळी निघून गेलेली असते."
    }
   ],
+  "sms_step": {
+   "en": "After harvest, plough stubble",
+   "hi": "कटाई के बाद ठूँठ जोत दें",
+   "mr": "कापणीनंतर धसकटे नांगरा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -1113,6 +1153,11 @@
     "mr": "तुडतुडे असेपर्यंत नत्र देऊ नका."
    }
   ],
+  "sms_step": {
+   "en": "Drain 3-4 days, open alleys",
+   "hi": "पानी निकालें, गलियारे बनाएँ",
+   "mr": "पाणी काढा, पट्टे मोकळे करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -1326,6 +1371,11 @@
     "mr": "कापणीनंतर रोगट अवशेष शेतात ठेवू नका."
    }
   ],
+  "sms_step": {
+   "en": "Remove lowest sick leaves",
+   "hi": "नीचे की रोगी पत्तियाँ हटाएँ",
+   "mr": "खालची रोगट पाने काढा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -1447,6 +1497,11 @@
     "mr": "रोग तीव्र असल्यास त्याच शेतात मक्यानंतर पुन्हा मका पेरू नका."
    }
   ],
+  "sms_step": {
+   "en": "Destroy infected residue",
+   "hi": "रोगी अवशेष नष्ट करें",
+   "mr": "रोगट अवशेष नष्ट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -1562,6 +1617,11 @@
     "mr": "पीक वाळू लागल्यावर उशिरा फवारणी करू नका — खर्च वसूल होणार नाही."
    }
   ],
+  "sms_step": {
+   "en": "Next time: resistant hybrid",
+   "hi": "अगली बार रोगरोधी संकर लें",
+   "mr": "पुढे प्रतिकारक संकरित वाण घ्या"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -1636,6 +1696,11 @@
     "mr": "शेतात पाणी साचू देऊ नका."
    }
   ],
+  "sms_step": {
+   "en": "Strip and destroy low leaves",
+   "hi": "नीचे की रोगी पत्तियाँ हटाएँ",
+   "mr": "खालची रोगट पाने काढा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -1728,6 +1793,11 @@
     "mr": "रोगट रोपे उभी ठेवू नका — त्यातून निरोगी रोपांवर बीजाणू जातात."
    }
   ],
+  "sms_step": {
+   "en": "Uproot and destroy sick plants",
+   "hi": "रोगी पौधे उखाड़कर नष्ट करें",
+   "mr": "रोगट रोपे उपटून नष्ट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -1807,6 +1877,11 @@
     "mr": "एका टाकीत दोन कीटकनाशके मिसळू नका, तेच औषध लागोपाठ वापरू नका."
    }
   ],
+  "sms_step": {
+   "en": "Sand and lime into whorls",
+   "hi": "गोभ में चूना मिली रेत डालें",
+   "mr": "पोंग्यात चुना-वाळू टाका"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -1972,6 +2047,11 @@
     "mr": "कापणीनंतर धसकटे व ताटे शेतात ठेवू नका — अळ्या त्यात राहतात."
    }
   ],
+  "sms_step": {
+   "en": "Remove and destroy dead hearts",
+   "hi": "मृत गोभ निकालकर नष्ट करें",
+   "mr": "मेलेले गाभे काढून नष्ट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -2091,6 +2171,11 @@
     "avoid": "Do not spray synthetic pyrethroids before 90 days — they trigger whitefly outbreaks."
    }
   ],
+  "sms_step": {
+   "en": "Destroy webbed flowers weekly",
+   "hi": "जाले वाले फूल नष्ट करें",
+   "mr": "जाळे लागलेली फुले नष्ट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -2251,6 +2336,11 @@
     "mr": "बोंडातील मोठ्या अळ्यांवर फवारणी निरुपयोगी; लहान अळ्यांना लक्ष्य करा."
    }
   ],
+  "sms_step": {
+   "en": "Set bird perches, 10 per acre",
+   "hi": "पक्षी ठिकाने लगाएँ, 10/एकड़",
+   "mr": "पक्षी थांबे लावा, एकरी 10"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -2444,6 +2534,11 @@
     "avoid": "Do not spray pyrethroids or repeat neonicotinoids — whitefly resurges after both."
    }
   ],
+  "sms_step": {
+   "en": "Yellow sticky traps, 10/acre",
+   "hi": "पीले चिपचिपे ट्रैप, 10/एकड़",
+   "mr": "पिवळे चिकट सापळे, एकरी 10"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -2627,6 +2722,11 @@
     "mr": "तारखेनुसार फवारणी करू नका — फक्त मर्यादा ओलांडल्यावर."
    }
   ],
+  "sms_step": {
+   "en": "Avoid excess nitrogen",
+   "hi": "ज़्यादा नाइट्रोजन न दें",
+   "mr": "जास्त नत्र टाळा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -2786,6 +2886,11 @@
     "avoid": "Do not spray pyrethroids or repeat neonicotinoids — whitefly resurges after both."
    }
   ],
+  "sms_step": {
+   "en": "Uproot and bury sick plants",
+   "hi": "रोगी पौधे उखाड़कर दबाएँ",
+   "mr": "बाधित झाडे उपटून पुरा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -2887,6 +2992,11 @@
     "mr": "खूप दाट पेरू नका — दाट पिकात चक्री भुंगा वाढतो."
    }
   ],
+  "sms_step": {
+   "en": "Cut and destroy girdled parts",
+   "hi": "कटे हिस्से काटकर नष्ट करें",
+   "mr": "कापलेले भाग काढून नष्ट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -2993,6 +3103,11 @@
     "mr": "मोठ्या अळ्यांची वाट पाहू नका — समूहातील लहान अळ्या सहज नियंत्रित होतात."
    }
   ],
+  "sms_step": {
+   "en": "Pluck leaves with egg masses",
+   "hi": "अंडों वाली पत्तियाँ तोड़ें",
+   "mr": "अंडीपुंज असलेली पाने तोडा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -3145,6 +3260,11 @@
     "mr": "पाने गळेपर्यंत थांबू नका — थंड-ओलसर हवामानात तांबेरा वेगाने पसरतो."
    }
   ],
+  "sms_step": {
+   "en": "Next time: tolerant variety",
+   "hi": "अगली बार सहनशील किस्म लें",
+   "mr": "पुढे सहनशील वाण लावा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -3240,6 +3360,11 @@
     "mr": "स्किपरसाठी फवारणी करू नका — कोळी व गांधीलमाश्या त्यांना नियंत्रणात ठेवतात, फवारणीने हे मित्र मरतात."
    }
   ],
+  "sms_step": {
+   "en": "Hand-pick larvae from leaves",
+   "hi": "इल्लियाँ हाथ से चुनें",
+   "mr": "अळ्या हाताने वेचा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -3313,6 +3438,11 @@
     "mr": "आधीच दिसणाऱ्या पांढऱ्या लोंब्यांसाठी फवारणी करू नका — अळी निघून गेलेली असते."
    }
   ],
+  "sms_step": {
+   "en": "After harvest, plough stubble",
+   "hi": "कटाई के बाद ठूँठ जोत दें",
+   "mr": "कापणीनंतर धसकटे नांगरा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -3478,6 +3608,11 @@
     "mr": "कापणीनंतर रोगट अवशेष शेतात ठेवू नका."
    }
   ],
+  "sms_step": {
+   "en": "Destroy infected residue",
+   "hi": "रोगी अवशेष नष्ट करें",
+   "mr": "रोगट अवशेष नष्ट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -3551,6 +3686,11 @@
     "mr": "थोडा मावा पाहून फवारणी करू नका — लेडीबर्ड भुंगे व होवरफ्लायच्या अळ्या काही दिवसांत त्याचा नाश करतात."
    }
   ],
+  "sms_step": {
+   "en": "Avoid excess nitrogen",
+   "hi": "ज़्यादा नाइट्रोजन न दें",
+   "mr": "जास्त नत्र टाळा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -3650,6 +3790,11 @@
     "mr": "पाने ओली असताना शेतात काम करू नका — त्याने जिवाणू पसरतात."
    }
   ],
+  "sms_step": {
+   "en": "Remove and burn sick leaves",
+   "hi": "रोगी पत्तियाँ हटाकर जलाएँ",
+   "mr": "रोगट पाने काढून जाळा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -3762,6 +3907,11 @@
     "avoid": "Do not spray pyrethroids or repeat neonicotinoids — whitefly resurges after both."
    }
   ],
+  "sms_step": {
+   "en": "Uproot and destroy sick plants",
+   "hi": "रोगी पौधे उखाड़कर नष्ट करें",
+   "mr": "रोगट झाडे उपटून नष्ट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -3919,6 +4069,11 @@
     "mr": "मर लागलेल्या भागातील माती किंवा पाणी शेताच्या निरोगी भागात नेऊ नका."
    }
   ],
+  "sms_step": {
+   "en": "Uproot wilted plants, drain",
+   "hi": "मुरझाए पौधे उखाड़ें",
+   "mr": "मरगळलेली झाडे उपटा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4001,6 +4156,11 @@
     "mr": "ठिपके असलेल्या पिकाला जास्त युरिया देऊ नका — जास्त हिरवी वाढ व पोटॅशची कमतरता रोग वाढवते."
    }
   ],
+  "sms_step": {
+   "en": "Destroy spotted lower leaves",
+   "hi": "धब्बेदार निचली पत्तियाँ हटाएँ",
+   "mr": "ठिपकेदार खालची पाने काढा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4094,6 +4254,11 @@
     "mr": "जास्त युरिया देऊ नका — कोवळी, हिरवी वाढ माव्याला पोषक ठरते."
    }
   ],
+  "sms_step": {
+   "en": "Keep urea to advised dose",
+   "hi": "यूरिया सिफ़ारिश जितना ही दें",
+   "mr": "युरिया शिफारशीइतकाच द्या"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4244,6 +4409,11 @@
     "mr": "बाधित शेतातील बियाणे ठेवू नका — बुरशी बियाण्यासोबत पुढील वर्षी जाते."
    }
   ],
+  "sms_step": {
+   "en": "Next time: resistant variety",
+   "hi": "अगली बार रोगरोधी किस्म लें",
+   "mr": "पुढे प्रतिकारक वाण लावा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4342,6 +4512,11 @@
     "mr": "एकाच शेतात सोयाबीननंतर पुन्हा सोयाबीन पेरू नका — बुरशी जुन्या अवशेषांवर राहते."
    }
   ],
+  "sms_step": {
+   "en": "Rotate with a cereal crop",
+   "hi": "अनाज फसल से फसल-चक्र करें",
+   "mr": "तृणधान्याची फेरपालट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4419,6 +4594,11 @@
     "mr": "मक्यानंतर मका घेत असाल तर अवशेष वर ठेवू नका — बुरशी त्यावर टिकते."
    }
   ],
+  "sms_step": {
+   "en": "Plough in residue; rotate",
+   "hi": "अवशेष जोतें, फसल-चक्र करें",
+   "mr": "अवशेष गाडा, फेरपालट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4492,6 +4672,11 @@
     "mr": "कणसे किंवा धान्य ओले किंवा जमिनीवर ढिगात साठवू नका."
    }
   ],
+  "sms_step": {
+   "en": "Sort out rotten cobs",
+   "hi": "सड़े भुट्टे अलग करें",
+   "mr": "कुजलेली कणसे वेगळी करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4551,6 +4736,11 @@
     "mr": "बांधावर गवत ठेवू नका; त्यातच भुंगा हंगामभर टिकतो."
    }
   ],
+  "sms_step": {
+   "en": "Clip leaf tips with eggs, bury",
+   "hi": "अंडों वाले सिरे काटकर गाड़ें",
+   "mr": "अंडी असलेली टोके कापून गाडा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4640,6 +4830,11 @@
     "mr": "हिरवे करण्यासाठी आणखी नत्र देऊ नका — जास्त नत्राने रोग वाढतो."
    }
   ],
+  "sms_step": {
+   "en": "Drain the field a few days",
+   "hi": "कुछ दिन खेत का पानी निकालें",
+   "mr": "काही दिवस शेतातील पाणी काढा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4703,6 +4898,11 @@
     "mr": "उशिरा जादा नत्र देऊ नका; उशिरा भरपूर नत्र आणि उष्ण रात्री रोग वाढवतात. कोणतीही फवारणी हा रोग बरा करत नाही."
    }
   ],
+  "sms_step": {
+   "en": "Keep water in at flowering",
+   "hi": "फूल आते समय पानी भरा रखें",
+   "mr": "फुलोऱ्यात शेतात पाणी ठेवा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4765,6 +4965,11 @@
     "mr": "बाधित रोपांपासून बियाणे ठेवू नका; त्यांना दाणे येत नाहीत आणि रोग पसरतो."
    }
   ],
+  "sms_step": {
+   "en": "Drain low spots, bury tufts",
+   "hi": "पानी निकालें, गुच्छे दबाएँ",
+   "mr": "पाणी काढा, झुबके गाडा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4827,6 +5032,11 @@
     "mr": "जास्त बाधित शेतातील बियाणे ठेवू नका."
    }
   ],
+  "sms_step": {
+   "en": "Rotate with a cereal crop",
+   "hi": "अनाज फसल से फसल-चक्र करें",
+   "mr": "तृणधान्याची फेरपालट करा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -4925,6 +5135,11 @@
     "mr": "जांभळा डाग असलेल्या दाण्याच्या शेतातील बियाणे ठेवू नका — पुढील वर्षीचे पीक सुरुवातीपासूनच बाधित होते."
    }
   ],
+  "sms_step": {
+   "en": "Clear residue after harvest",
+   "hi": "कटाई के बाद अवशेष हटाएँ",
+   "mr": "काढणीनंतर अवशेष काढा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5023,6 +5238,11 @@
     "mr": "ठिपके पसरत असताना शेतात पाणी साचवू नका आणि त्या शेतातील बियाणे प्रक्रिया न करता पेरू नका."
    }
   ],
+  "sms_step": {
+   "en": "Do not flood the field now",
+   "hi": "खेत में पानी न भरें",
+   "mr": "शेतात पाणी भरू नका"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5085,6 +5305,11 @@
     "mr": "यासाठी बुरशीनाशक फवारू नका; कोणतेही बुरशीनाशक जिवाणू रोग बरा करत नाही."
    }
   ],
+  "sms_step": {
+   "en": "Stay out of the wet crop",
+   "hi": "भीगी फसल में न जाएँ",
+   "mr": "ओल्या पिकात जाऊ नका"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5143,6 +5368,11 @@
     "mr": "दुपारच्या कडक उन्हात पानांवर पालाश फवारू नका आणि द्रावण सांगितल्यापेक्षा दाट करू नका — कडा अधिकच करपतात."
    }
   ],
+  "sms_step": {
+   "en": "Get the soil tested",
+   "hi": "मिट्टी की जाँच कराएँ",
+   "mr": "माती परीक्षण करून घ्या"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5190,6 +5420,11 @@
     "mr": "शेतात पाणी साचू देऊ नका; मुळांशी पाणी साचल्यास पीक सर्वात लवकर लाल पडते."
    }
   ],
+  "sms_step": {
+   "en": "Drain standing water",
+   "hi": "रुका पानी निकालें",
+   "mr": "साचलेले पाणी काढा"
+  },
   "ladder": [
    {
     "tier": "cultural",
@@ -5237,6 +5472,11 @@
     "mr": "ज्या पंपाने तणनाशक फवारले असेल तो स्वच्छ पाण्याने तीनदा धुतल्याशिवाय कापसावर वापरू नका — त्यात उरलेले अंशच एवढी इजा करतात."
    }
   ],
+  "sms_step": {
+   "en": "Give a light irrigation",
+   "hi": "हल्की सिंचाई दें",
+   "mr": "हलके पाणी द्या"
+  },
   "ladder": [
    {
     "tier": "cultural",

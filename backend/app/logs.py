@@ -52,6 +52,9 @@ _SECRET_IN_PATH = (
     # SMS_INBOUND_SECRET, for an SMS provider whose callback cannot send a
     # header (routers/sms.py). Whoever reads it can close a farmer's case.
     re.compile(r"(/api/sms/inbound/)[^/?#\s\"']+"),
+    # The same secret, on MSG91's delivery report (routers/sms.report).
+    # Whoever reads it can mark any text as never delivered, and send it again.
+    re.compile(r"(/api/sms/report/)[^/?#\s\"']+"),
 )
 
 

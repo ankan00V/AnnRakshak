@@ -108,8 +108,8 @@ def test_a_canopy_that_never_grew_is_not_a_harvest():
 def test_degree_days_floor_at_the_base_and_cap_at_the_top():
     """A frost does not run the clock backwards, and a 44°C May does not run
     it double."""
-    cold = {date(2026, 1, i + 1): 5.0 for i in range(10)}
-    hot = {date(2026, 5, i + 1): 44.0 for i in range(10)}
+    cold = {date(2026, 1, i + 1): (2.0, 8.0) for i in range(10)}
+    hot = {date(2026, 5, i + 1): (40.0, 46.0) for i in range(10)}
     assert phenology.gdd(cold, base=10.0) == 0.0
     assert phenology.gdd(hot, base=10.0, cap=35.0) == 10 * 25.0
 
@@ -141,3 +141,58 @@ def test_soybean_harvest_is_the_calendar_until_a_sourced_heat_total_exists():
     _cache(farm, kb, mean_c=27.0, days=60)
     h = phenology.predict(kb, farm)
     assert "gdd_to_harvest" not in kb.crops["soybean"] and h.basis == "calendar"
+
+
+def test_the_cap_is_on_the_days_maximum_not_its_mean():
+    """The modified method caps Tmax and raises Tmin to the base before
+    averaging. Capping the mean almost never binds: a 44/30 day has a mean of
+    37, and lost two degree-days where it should lose four and a half."""
+    assert phenology.day_gdd(30.0, 44.0, base=10.0, cap=35.0) == 22.5
+    # A cold night counts as the base, not below it.
+    assert phenology.day_gdd(6.0, 24.0, base=10.0) == 7.0
+
+
+def _scenes(sown, pairs):
+    """NDVI scenes the way the satellite cache stores them: dates as text."""
+    return [{"on": (sown + timedelta(days=d)).isoformat(), "mean": m} for d, m in pairs]
+
+
+def test_the_harvest_is_read_from_the_cached_scenes_and_not_from_emergence():
+    """The cache stores each scene's date as text; comparing it with a date
+    raised and the error was swallowed, so this never ran. And the bare field
+    of emergence (or a paddy flooded at transplanting) is low too: looking
+    from the start of the season called that the harvest."""
+    kb = kb_for_tests()
+    farm = Plot(crop="soybean", sown_days_ago=130)
+    sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, farm.state)
+    earliest = phenology.earliest_harvest(kb.crops["soybean"], sown)
+    cut = earliest + timedelta(days=3)
+    days_cut = (cut - sown).days
+    scenes = _scenes(sown, [(5, 0.12), (10, 0.15), (40, 0.70), (60, 0.78), (80, 0.74),
+                            (days_cut, 0.20), (days_cut + 5, 0.18)])
+    assert phenology._senesced(scenes, sown, earliest) == cut
+    # A dip after the peak but before the crop could be ready is not a harvest.
+    early = _scenes(sown, [(40, 0.70), (50, 0.78), (55, 0.30), (60, 0.28), (70, 0.75)])
+    assert phenology._senesced(early, sown, earliest) is None
+
+
+def test_the_sweep_stores_the_satellite_harvest_from_the_real_cache_shape(monkeypatch):
+    from app import services
+    from app.engine import satellite
+
+    kb = kb_for_tests()
+    farm = Plot(crop="soybean", sown_days_ago=130)
+    farm.harvest_seen_on, farm.agro_polygon_id = None, "poly-1"
+    sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, farm.state)
+    earliest = phenology.earliest_harvest(kb.crops["soybean"], sown)
+    days_cut = (earliest - sown).days + 2
+    scenes = _scenes(sown, [(5, 0.12), (10, 0.15), (40, 0.70), (60, 0.78), (days_cut, 0.2), (days_cut + 5, 0.19)])
+    monkeypatch.setattr(satellite, "configured", lambda: True)
+    monkeypatch.setattr(satellite, "ndvi_series", lambda polygon: scenes)
+
+    class Db:
+        def commit(self):
+            pass
+
+    assert services.note_canopy_collapse(Db(), kb, farm) == sown + timedelta(days=days_cut)
+    assert farm.harvest_seen_on == sown + timedelta(days=days_cut)

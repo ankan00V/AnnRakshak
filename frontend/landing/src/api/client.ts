@@ -2,6 +2,8 @@ import type {
   AdvisoryDraft,
   AdvisoryIssued,
   AdvisoryPreview,
+  FollowupOutcomes,
+  SmsRecent,
   AdvisoryRow,
   AdvisoryTargetRow,
   AlertView,
@@ -306,6 +308,8 @@ export const api = {
   darpanAsk: (text: string) => req<DarpanAnswer>('/api/darpan/ask', json({ text })),
   officeActions: () => req<OfficeAction[]>('/api/officials/actions'),
   trends: () => req<Trends>('/api/officials/trends'),
+  followupOutcomes: () => req<FollowupOutcomes>('/api/officials/followups'),
+  smsRecent: () => req<SmsRecent>('/api/officials/sms'),
   performance: () => req<OfficerPerformance[]>('/api/officials/performance'),
   newCasesSince: (caseId: number) => req<{ new_cases: number }>(`/api/cases/since/${caseId}`),
   snoozeCase: (id: number, hours = 24) => req<CaseBrief>(`/api/cases/${id}/snooze`, json({ hours })),
@@ -359,9 +363,21 @@ export const api = {
   pushKey: () => req<{ public_key: string }>('/api/push/key'),
   pushSubscribe: (farmId: number, sub: PushSubscriptionJSON) =>
     req<{ subscribed: boolean }>(`/api/farms/${farmId}/push/subscribe`, json(sub)),
+  pushStatus: (farmId: number, endpoint: string) =>
+    req<{ on: boolean }>(`/api/farms/${farmId}/push/status`, json({ endpoint })),
   pushUnsubscribe: (endpoint: string) => req<{ subscribed: boolean }>('/api/push/unsubscribe', json({ endpoint })),
   pushTest: (farmId: number, lang: Lang) =>
     req<{ sent: number; removed: number; failed: number }>(`/api/farms/${farmId}/push/test?lang=${lang}`, { method: 'POST' }),
+  // An officer's browser: told when a case lands on their desk.
+  officerPushSubscribe: (sub: PushSubscriptionJSON) =>
+    req<{ subscribed: boolean }>('/api/cases/push/subscribe', json(sub)),
+  officerPushStatus: (endpoint: string) => req<{ on: boolean }>('/api/cases/push/status', json({ endpoint })),
+  // With the browser's keys: the server lets the browser a subscription was
+  // made in turn it off, whoever holds it (a shared office computer).
+  officerPushUnsubscribe: (sub: PushSubscriptionJSON) =>
+    req<{ subscribed: boolean }>('/api/cases/push/unsubscribe', json({ endpoint: sub.endpoint, keys: sub.keys })),
+  officerPushTest: () =>
+    req<{ sent: number; removed: number; failed: number }>('/api/cases/push/test', { method: 'POST' }),
   contact: (farmId: number) => req<Contact>(`/api/farms/${farmId}/contact`),
   saveContact: (farmId: number, email: string | null, email_pref: EmailPref) =>
     req<Contact>(`/api/farms/${farmId}/contact`, { ...json({ email, email_pref }), method: 'PUT' }),
