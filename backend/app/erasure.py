@@ -152,6 +152,7 @@ EXPORTED = {
     "email_log": "emails_we_sent",
     "sms_log": "sms",
     "push_subscription": "devices",
+    "officer_push_subscription": "devices",
     "user_session": "sign_ins",
     "known_device": "sign_ins",
     "officer_action": "officer_actions",
@@ -296,7 +297,10 @@ def export_account(db: Session, user: User) -> dict:
         # reached. The push address itself is a key to that phone, not
         # something a person can read.
         "devices": [{"added": _iso(p.created_at), "last_reached": _iso(p.last_ok_at)}
-                    for p in _rows(db, PushSubscription, by_farm(PushSubscription))],
+                    for p in _rows(db, PushSubscription, by_farm(PushSubscription))]
+        # And an officer's browsers, told when a case lands on their desk.
+        + [{"added": _iso(p.created_at), "last_reached": None}
+           for p in _rows(db, OfficerPushSubscription, OfficerPushSubscription.user_id == user.id)],
         "sign_ins": [{"started": _iso(x.created_at), "last_seen": _iso(x.last_seen_at),
                       "ended": _iso(x.revoked_at), "device": x.user_agent}
                      for x in _rows(db, UserSession, UserSession.user_id == user.id)]
