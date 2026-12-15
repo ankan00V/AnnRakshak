@@ -483,6 +483,25 @@ def test_a_forged_host_header_cannot_write_into_the_policy():
     assert "evil.test" not in csp and "script-src *" not in csp
 
 
+def test_only_the_exact_api_pages_get_a_looser_policy_and_only_while_mounted(client, monkeypatch):
+    from app import headers
+
+    monkeypatch.setattr(config, "PUBLIC_DOCS", True)
+    for path in ("/docs", "/docs/oauth2-redirect", "/redoc"):
+        csp = headers.headers_for("annrakshak.in", path)["Content-Security-Policy"]
+        assert "https://cdn.jsdelivr.net" in csp and "frame-ancestors 'none'" in csp, path
+    # A look-alike path is the app's own page (the SPA catch-all) and is never
+    # left without a policy or given the CDN's scripts.
+    for path in ("/docs-x", "/docsx", "/redoc/evil", "/docs/", "/redocx"):
+        csp = headers.headers_for("annrakshak.in", path)["Content-Security-Policy"]
+        assert csp == headers.policy("annrakshak.in"), path
+    r = client.get("/docs-x")
+    assert "unsafe-inline" not in r.headers["content-security-policy"].split("script-src")[1].split(";")[0]
+    # With the API pages switched off there is nothing to relax for.
+    monkeypatch.setattr(config, "PUBLIC_DOCS", False)
+    assert headers.headers_for("annrakshak.in", "/docs")["Content-Security-Policy"] == headers.policy("annrakshak.in")
+
+
 # --------------------------------------------------------------------------
 # F59: reading a field is not writing to it
 # --------------------------------------------------------------------------
@@ -705,6 +724,75 @@ def test_demo_sign_ins_are_limited_per_address(client, monkeypatch):
 
 
 # --------------------------------------------------------------------------
+# Review: behind the demo's tunnel every caller is 127.0.0.1
+# --------------------------------------------------------------------------
+
+def _through_the_tunnel(asgi):
+    """The app as the demo serves it: tunnel, then Vite, then this process, so
+    every request arrives from this machine and no proxy is declared."""
+    async def from_here(scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            scope = {**scope, "client": ("127.0.0.1", 51234)}
+        await asgi(scope, receive, send)
+    return from_here
+
+
+def test_a_hall_of_judges_behind_the_tunnel_still_gets_the_demo(client, monkeypatch):
+    """Thirty demo sign-ins per address was thirty for the whole audience
+    when every visitor's address is the tunnel's, and a demo ends with its
+    tab, so each judge's new tab spent one."""
+    from app import cache
+    from app.limits import limit
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(auth_router, "limit", limit)
+    monkeypatch.setattr(config, "TRUST_PROXY", 0)
+    codes = []
+    for _ in range(config.DEMO_SIGNINS_PER_ADDRESS * 3):
+        with TestClient(_through_the_tunnel(app)) as judge:      # a new tab: a new demo session
+            codes.append(judge.post("/api/auth/demo", json={"role": "farmer"}).status_code)
+    assert set(codes) == {200}
+    # A script minting sessions still meets a ceiling, sized for a hall.
+    with TestClient(_through_the_tunnel(app)) as script:
+        codes = [script.post("/api/auth/demo", json={"role": "farmer"}).status_code
+                 for _ in range(config.DEMO_SIGNINS_UNPLACED)]
+    assert codes[-1] == 429
+
+
+def test_one_guessers_wrong_codes_do_not_make_a_fresh_browser_wait_behind_the_tunnel(client, mail, monkeypatch):
+    """The per-device wait matched on the address too, so behind the tunnel
+    one guesser's wrong codes made every browser that asked for the number
+    wait: the lock-out on the owner the per-device wait was built to end."""
+    monkeypatch.setattr(config, "TRUST_PROXY", 0)
+    _expert(client, mail, verified=True, email="officer@kvk.org.in")
+    client.post("/api/auth/logout")
+    who = "officer@kvk.org.in"
+    with TestClient(_through_the_tunnel(app)) as guesser:
+        assert _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)[-1].status_code == 429
+        r = guesser.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+        assert r.status_code == 429                               # the guesser, by its cookie, still waits
+    with TestClient(_through_the_tunnel(app)) as owner:            # a fresh browser, same 127.0.0.1
+        assert login(owner, mail, who, role="expert").status_code == 200
+
+
+def test_only_an_address_that_names_a_caller_is_counted_by(monkeypatch):
+    from app import limits
+
+    def seen_from(peer: str, hops: int, forwarded: str | None = None) -> str | None:
+        monkeypatch.setattr(config, "TRUST_PROXY", hops)
+        return limits.place(_request(forwarded, peer=peer))
+
+    assert seen_from("127.0.0.1", 0) is None                      # the tunnel or dev server on this machine
+    assert seen_from("::1", 0) is None
+    assert seen_from("::ffff:127.0.0.1", 0) is None
+    assert seen_from("10.0.0.5", 0) is None                       # a proxy on the network, undeclared
+    assert seen_from("49.36.12.7", 0) == "49.36.12.7"             # a phone, straight in
+    assert seen_from("127.0.0.1", 2, "49.36.12.7, 127.0.0.1") == "49.36.12.7"   # tunnel + Vite, declared
+    assert seen_from("10.0.0.5", 1, "192.168.1.20") == "192.168.1.20"   # an office LAN behind its proxy
+
+
+# --------------------------------------------------------------------------
 # Review: visitors have their own share of the paid translation pool
 # --------------------------------------------------------------------------
 
@@ -746,7 +834,7 @@ def test_krishi_counts_a_visitors_question_as_a_visitors(client, mail, monkeypat
 
 
 # --------------------------------------------------------------------------
-# GOff10: the shared demo officer cannot broadcast its own words, or keep them
+# GOff10: the shared demo officer previews an advisory and sends none
 # --------------------------------------------------------------------------
 
 def _demo_officer_draft(client, note=None) -> dict:
@@ -755,71 +843,53 @@ def _demo_officer_draft(client, note=None) -> dict:
             "level": "high", "note": note, "audience": "all"}
 
 
-def test_the_demo_officer_cannot_put_its_own_words_on_the_demo_farmers_screen(client):
-    body = _demo_officer_draft(client, note="Visit http://phish.test to claim your subsidy")
-    assert client.post("/api/officials/advisories/preview", json=body).status_code == 422
-    assert client.post("/api/officials/advisories", json=body).status_code == 422
-    from app.models import Alert
-
-    with SessionLocal() as db:
-        assert db.scalar(select(Alert.id)) is None
-    body["note"] = None
-    assert client.post("/api/officials/advisories", json=body).status_code == 200
-
-
-def test_one_demo_visitors_dozen_advisories_do_not_close_the_screen_for_the_next(client, monkeypatch):
-    from app import cache
-
-    monkeypatch.setattr(cache, "_counts", {})
-    body = _demo_officer_draft(client)
-    codes = [client.post("/api/officials/advisories", json=body).status_code
-             for _ in range(config.MAX_ADVISORIES_PER_OFFICER_PER_HOUR + 1)]
-    assert codes[-1] == 429
-    with TestClient(app) as next_judge:
-        next_judge.post("/api/auth/demo", json={"role": "expert"})
-        assert next_judge.post("/api/officials/advisories", json=body).status_code == 200
-
-
-def test_what_the_demo_officer_sent_is_taken_down_after_a_while(client):
-    from app import clock, office, watch
+def test_the_demo_officer_cannot_send_an_advisory_onto_the_demo_fields(client):
     from app.models import Alert, OfficerAdvisory
 
-    _real_farm()
-    with SessionLocal() as db:
-        db.add(Farm(farmer_name="Demo Two", crop="rice", sowing_date=SOWN, district="Bhandara",
-                    lat=21.2, lon=79.7, area_acres=2, is_demo=True))
-        db.commit()
     body = _demo_officer_draft(client)
-    assert client.post("/api/officials/advisories", json=body).json()["sent"] >= 1
+    r = client.post("/api/officials/advisories", json=body)
+    assert r.status_code == 403 and r.json()["detail"] == {"code": "demo_read_only"}
     with SessionLocal() as db:
-        assert office.forget_demo_advisories(db) == 0                    # still fresh: kept
-        for a in db.scalars(select(OfficerAdvisory)):
-            a.issued_at -= timedelta(minutes=config.DEMO_ADVISORY_MINUTES + 1)
-        db.commit()
-    with SessionLocal() as db:
-        stats = watch.cycle(db, now=clock.now(), fetch=lambda farm: None)
-    assert stats["demo_advisories_forgotten"] == 1
-    with SessionLocal() as db:
+        assert db.scalar(select(Alert.id)) is None
         assert db.scalar(select(OfficerAdvisory.id)) is None
-        assert db.scalar(select(Alert.id).where(Alert.advisory_id.is_not(None))) is None
 
 
-def test_a_real_officers_advisory_is_never_taken_down(client, mail):
+def test_the_demo_officer_still_sees_exactly_what_would_go_out(client):
+    """The preview writes nothing, so it stays open: the demo shows the whole
+    screen, farm count and every language, short of the send."""
+    from app.models import Alert
+
+    body = _demo_officer_draft(client, note="Scouts found it in Sakoli.")
+    r = client.post("/api/officials/advisories/preview", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["farms"] >= 1 and "Scouts found it in Sakoli." in r.json()["reason"]["en"]
+    with SessionLocal() as db:
+        assert db.scalar(select(Alert.id)) is None
+
+
+def test_what_the_demo_officer_sent_before_is_cleared_and_a_real_offices_is_not(client, mail):
+    """Advisories the demo officer sent while it still could are taken down
+    when the server starts; what an office sent to real farmers stays."""
     from app import office
+    from app.db import _drop_demo_advisories, engine
     from app.kb import get_kb
-    from app.models import OfficerAdvisory
+    from app.models import Alert, OfficerAdvisory
 
     uid = _expert(client, mail, verified=True, supervisor=True)
     _real_farm()
     with SessionLocal() as db:
-        office.issue(db, get_kb(), target="rice_brown_spot", crop="rice", districts=["Bhandara"],
-                     kind="advisory", level="high", note="Scouts found it.", officer=db.get(User, uid),
-                     demo=False)
-        for a in db.scalars(select(OfficerAdvisory)):
-            a.issued_at -= timedelta(days=3)
+        demo_officer = User(role="expert", name="Demo expert", email="demo-x@annrakshak.local", is_demo=True)
+        db.add(demo_officer)
         db.commit()
-        assert office.forget_demo_advisories(db) == 0
-        assert db.scalar(select(OfficerAdvisory.id)) is not None
+        for officer, demo in ((demo_officer, True), (db.get(User, uid), False)):
+            office.issue(db, get_kb(), target="rice_brown_spot", crop="rice", districts=["Bhandara"],
+                         kind="advisory", level="high", note=None, officer=officer, demo=demo)
+    _drop_demo_advisories(engine)
+    _drop_demo_advisories(engine)                                       # and again: nothing more to do
+    with SessionLocal() as db:
+        assert [a.is_demo for a in db.scalars(select(OfficerAdvisory))] == [False]
+        alerts = db.scalars(select(Alert)).all()
+        assert alerts and all(not db.get(Farm, a.farm_id).is_demo for a in alerts)
 
 
 # --------------------------------------------------------------------------
@@ -978,6 +1048,21 @@ def test_a_mistyped_district_costs_none_of_the_days_fields(client, mail, monkeyp
         r = client.post("/api/farms", json=field)
         assert r.status_code == 422 and "ज़िला" in r.json()["detail"]
     assert client.post("/api/farms", json=field | {"district": "Bhandara"}).status_code == 201
+
+
+def test_a_test_email_is_counted_per_account_not_only_per_field(client, mail, monkeypatch):
+    """Counted per field alone, twenty fields were twenty allowances of mail."""
+    from app import cache
+
+    monkeypatch.setattr(cache, "_counts", {})
+    assert farmer_signup(client, mail).status_code == 201
+    field = {"farmer_name": "R", "crop": "rice", "sowing_date": SOWN.isoformat(), "district": "Bhandara",
+             "lat": 21.2, "lon": 79.7, "area_acres": 1}
+    ids = [client.post("/api/farms", json=field).json()["id"] for _ in range(4)]
+    for fid in ids:
+        assert client.put(f"/api/farms/{fid}/contact", json={"email": "ramesh@example.com"}).status_code == 200
+    codes = [client.post(f"/api/farms/{fid}/email/test").status_code for fid in ids for _ in range(3)]
+    assert codes[:10] == [200] * 10 and set(codes[10:]) == {429}    # ten an hour for the account, not 4 x 5
 
 
 # --------------------------------------------------------------------------

@@ -315,6 +315,8 @@ each). On a laptop the same list is printed as warnings and ignored.
 | `ANNRAKSHAK_DB_URL` on SQLite | one writer, so more than one worker corrupts or blocks |
 | `ANNRAKSHAK_PUBLIC_URL` still localhost | links in emails and notifications reach nobody |
 | `EMAIL_BACKEND=outbox` | sign-in codes are written to a file, not sent |
+| `ANNRAKSHAK_AUTH` off | every farm, case and photograph is open to anyone without signing in |
+| `ANNRAKSHAK_TRUST_PROXY` not set | every per-address limit would count the proxy, so one caller's sign-in codes use up everyone's; set it, to `0` if nothing stands in front |
 | `TURNSTILE_SECRET` a Cloudflare test key | the box on sign-in is shown, answered and ticked, and refuses nobody |
 | `SMS_BACKEND=outbox`, or msg91 without a DLT template | sign-in codes and alerts by SMS are written to a file, or dropped by the operator |
 
@@ -446,6 +448,15 @@ change together:
 
 Either one alone still counts every farmer as the balancer. Never set either where the API can be reached directly, or that header
 is whatever the caller typed and every per-IP limit counts a fiction.
+
+A loopback address, or a private one with no proxy declared, is never counted
+as a caller (`limits.place`): it is the proxy's own. The laptop demo is the
+case in point — tunnel, then Vite, then the API, so every visitor arrives as
+`127.0.0.1`. Demo sign-ins then share one ceiling sized for a hall
+(`DEMO_SIGNINS_UNPLACED`), and a wrong sign-in code is held against the
+browser's cookie alone. To count visitors one by one there, the Vite proxy
+already appends to `X-Forwarded-For`; set `ANNRAKSHAK_TRUST_PROXY=2` if the
+tunnel appends too (see `scripts/com.annrakshak.tunnel.plist`).
 
 ## Data
 

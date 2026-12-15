@@ -172,7 +172,12 @@ export default defineConfig({
     // requests whose Host header isn't localhost unless it is allow-listed.
     allowedHosts: ['annrakshak.test', '.slim.show'],
     proxy: {
-      '/api': { target: API, ws: true }, // ws: the live field walk streams frames over a WebSocket
+      // ws: the live field walk streams frames over a WebSocket. xfwd: append
+      // the address Vite saw to X-Forwarded-For, so behind the demo's tunnel
+      // the API can be told who called (ANNRAKSHAK_TRUST_PROXY=2: tunnel and
+      // Vite) instead of seeing every visitor as 127.0.0.1. Undeclared, the
+      // API ignores the header and counts nothing by a loopback address.
+      '/api': { target: API, ws: true, xfwd: true },
       '/media': API,
       '/samples': API,
       '/health': API,

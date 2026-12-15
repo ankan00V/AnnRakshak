@@ -5,6 +5,14 @@
      start; read it from /tmp/annrakshak-tunnel.log. Install:
      cp scripts/com.annrakshak.*.plist ~/Library/LaunchAgents/
      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.annrakshak.tunnel.plist
+
+     Who called: every visitor reaches the API through this tunnel and then
+     Vite, so the API sees 127.0.0.1 and, with no proxy declared, counts nothing
+     by that address (backend/app/limits.place). If the tunnel appends the
+     visitor's address to X-Forwarded-For, set ANNRAKSHAK_TRUST_PROXY=2 in .env
+     (the tunnel's hop and Vite's, which appends its own) and the per-visitor
+     limits come back. If it does not append, leave it unset: the API would
+     otherwise believe whatever a visitor wrote in that header.
 -->
 <dict>
   <key>Label</key>

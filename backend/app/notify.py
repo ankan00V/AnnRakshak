@@ -1060,7 +1060,10 @@ def email_test(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: dateti
          "source": (bundle or {}).get("source", {}).get("forecast", "Open-Meteo")}
     subject, text, html = mailer.test_message(d, farm.lang)
     status, err = mailer.send(farm.email, subject, text, html, unsubscribe_url=d["unsubscribe_url"])
-    _log(db, farm, "test", f"test:{now:%Y%m%d%H%M%S}", subject, status, err, now)
+    # A test is never a duplicate of another. Keyed by the time alone, two
+    # "send a test" presses within the same second sent their emails and then
+    # the second failed on the log's unique key.
+    _log(db, farm, "test", f"test:{now:%Y%m%d%H%M%S}:{secrets.token_hex(6)}", subject, status, err, now)
     return status, err
 
 

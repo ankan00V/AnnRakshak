@@ -26,7 +26,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -267,10 +267,6 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
 
     if audience not in AUDIENCES:
         raise ValueError("unknown audience")
-    if demo and note:
-        raise ValueError(DEMO_NOTE_REFUSED)
-    if demo:
-        forget_demo_advisories(db)
     today = today or clock.today()
     view = preview(db, kb, target=target, crop=crop, districts=districts, kind=kind,
                    note=note, officer=officer.name, demo=demo, audience=audience)
@@ -323,34 +319,6 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
     return {"id": row.id, "sent": sent, "skipped": len(already & {f.id for f in farms}),
             "capped": len(busy - already), "alert_ids": [a.id for a in made],
             "districts": districts, "target": target, "kind": kind}
-
-
-DEMO_NOTE_REFUSED = ("The shared demo sends the advice in the knowledge base's own words. Register as an "
-                     "officer to add a note of your own.")
-
-
-def forget_demo_advisories(db: Session, now: datetime | None = None) -> int:
-    """Take down what the shared demo officer sent more than
-    config.DEMO_ADVISORY_MINUTES ago, alerts and all; the number removed.
-
-    Every visitor who presses "demo officer" is the same officer, sending to
-    the same seeded fields, which every visitor who presses "demo farmer" then
-    reads. What one sent stayed on those fields for good, for every judge after
-    them. The demo is there to show an advisory going out, not to keep one."""
-    from app import config  # noqa: PLC0415
-
-    # issued_at is written on the app's clock (India's, naive), so the cutoff
-    # is read on the same one: an aware UTC "now" against it kept every demo
-    # advisory five and a half hours past its half hour.
-    cutoff = (now or clock.now()) - timedelta(minutes=config.DEMO_ADVISORY_MINUTES)
-    old = list(db.scalars(select(OfficerAdvisory.id).where(OfficerAdvisory.is_demo.is_(True),
-                                                             OfficerAdvisory.issued_at < cutoff)))
-    if not old:
-        return 0
-    db.query(Alert).filter(Alert.advisory_id.in_(old)).delete(synchronize_session=False)
-    db.query(OfficerAdvisory).filter(OfficerAdvisory.id.in_(old)).delete(synchronize_session=False)
-    db.commit()
-    return len(old)
 
 
 def history(db: Session, *, demo: bool, limit: int = 40) -> list[dict]:

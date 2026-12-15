@@ -287,15 +287,16 @@ setting up a season adds a few; a script adds them all at once."""
 MAX_ADVISORIES_PER_OFFICER_PER_HOUR = 12
 """An advisory reaches every farm of a crop in a district. A dozen an hour is a
 busy outbreak; more than that is a mistake or a script."""
-DEMO_ADVISORY_MINUTES = 30
-"""How long an advisory sent from the shared demo officer stays on the demo
-fields. Every visitor shares those fields, so what one visitor sends is on the
-next one's screen; it is there long enough to be walked through, then goes."""
 DEMO_SIGNINS_PER_ADDRESS = 30
 """One-tap demo sign-ins from one address in a quarter hour. A demo's
 allowances are kept per session, so that one judge's loop does not starve the
 next; this is what stops a script making itself a fresh session, and a fresh
 allowance, on every request. A room of judges on one network is well inside it."""
+DEMO_SIGNINS_UNPLACED = 300
+"""One-tap demo sign-ins in a quarter hour from every caller together, when
+the server cannot tell callers apart (limits.place: every request arrives from
+a tunnel or dev server on this machine). A demo ends with its tab, so a hall of
+judges opening tabs spends a few hundred; a script minting sessions stops here."""
 
 SATELLITE_MAX_AGE_DAYS = 10
 """A greenness drop older than this no longer corroborates today's weather rule:

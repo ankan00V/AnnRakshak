@@ -33,7 +33,7 @@ from app.config import EMAIL_BACKEND, PUSH_HOSTS
 from app.db import get_db
 from app.engine import agromet, agroweather, satellite
 from app.kb import KB, get_kb, tr
-from app.limits import limit as rate_limit
+from app.limits import caller, limit as rate_limit
 from app.mailer import valid_address
 from app.models import Farm, Notice, PushSubscription, SprayLog, User
 from app import clock
@@ -76,6 +76,17 @@ def _writable_farm(db: Session, farm_id: int, request: Request) -> Farm:
         raise HTTPException(404, "farm not found")
     return farm
 
+
+
+def _sends_allowed(request: Request, kind: str, farm_id: int, per_field: int, per_account: int) -> None:
+    """A test or a summary someone asked for, counted per field and per account.
+
+    Per field alone, an account's allowance was the field's times the fields
+    it holds: up to MAX_FARMS_PER_ACCOUNT times the mail and pushes. The
+    account's own count keeps a farmer with several plots well inside it and a
+    loop over twenty fields at what one person would ask for."""
+    rate_limit(f"{kind}:{farm_id}", per_field, 3600)
+    rate_limit(f"{kind}:{caller(request)}", per_account, 3600)
 
 
 def _bundle(farm: Farm) -> dict:
@@ -365,7 +376,7 @@ def unsubscribe(body: EndpointIn, request: Request, db: Session = Depends(get_db
 def push_test(farm_id: int, request: Request, lang: str | None = None, db: Session = Depends(get_db),
               kb: KB = Depends(get_kb)):
     farm = _writable_farm(db, farm_id, request)
-    rate_limit(f"push-test:{farm_id}", 10, 3600)
+    _sends_allowed(request, "push-test", farm_id, per_field=10, per_account=20)
     lang = lang or farm.lang
     crop = tr(kb.crops[farm.crop]["names"], lang)
     out = notify.push(db, farm.id, {"title": tr(PUSH_TEST_TITLE, lang), "body": tr(PUSH_TEST_BODY, lang).format(crop=crop),
@@ -477,7 +488,7 @@ def email_test(farm_id: int, request: Request, db: Session = Depends(get_db), kb
     farm = _writable_farm(db, farm_id, request)
     if not farm.email:
         raise HTTPException(409, "add an email address first")
-    rate_limit(f"email-test:{farm_id}", 5, 3600)
+    _sends_allowed(request, "email-test", farm_id, per_field=5, per_account=10)
     try:
         b = agroweather.bundle(farm.lat, farm.lon)
     except agroweather.AgroWeatherUnavailable:
@@ -494,7 +505,7 @@ def email_summary(farm_id: int, request: Request, db: Session = Depends(get_db),
     farm = _writable_farm(db, farm_id, request)
     if not farm.email:
         raise HTTPException(409, "add an email address first")
-    rate_limit(f"email-summary:{farm_id}", 5, 3600)
+    _sends_allowed(request, "email-summary", farm_id, per_field=5, per_account=10)
     status = notify.email_digest(db, kb, farm, _bundle(farm), clock.now(), manual=True)
     db.commit()
     if status == "failed":
