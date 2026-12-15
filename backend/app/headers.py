@@ -69,15 +69,43 @@ def policy(host: str | None) -> str:
     ))
 
 
-# FastAPI's own API pages load Swagger and ReDoc from a CDN with an inline
-# bootstrap script. They exist only when PUBLIC_DOCS is on (a developer's
-# machine), and a policy that broke them would just be switched off.
-DOCS = ("/docs", "/redoc")
+# FastAPI's own API pages (Swagger, its sign-in return page, ReDoc) load their
+# scripts and styles from a CDN with an inline bootstrap script, so the app's
+# policy would leave them blank. They get their own policy, still one that may
+# not be framed, but only on exactly these paths and only while PUBLIC_DOCS
+# has mounted them: /docs-anything or /redoc/x is the app's own page (the SPA
+# catch-all) and keeps the strict policy, and with docs off there is nothing
+# here to relax for.
+DOCS = frozenset(("/docs", "/docs/oauth2-redirect", "/redoc"))
+DOCS_CDN = "https://cdn.jsdelivr.net"
+
+
+def docs_policy() -> str:
+    """The relaxed policy for FastAPI's API pages: the CDN's script and style,
+    their inline bootstrap, Google's font for ReDoc, and ReDoc's blob worker.
+    Nothing else of the app is served under it."""
+    return "; ".join((
+        "default-src 'self'",
+        f"script-src 'self' 'unsafe-inline' {DOCS_CDN}",
+        f"style-src 'self' 'unsafe-inline' {DOCS_CDN} https://fonts.googleapis.com",
+        "img-src 'self' data: https:",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "connect-src 'self'",
+        "worker-src 'self' blob:",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ))
+
+
+def is_docs_page(path: str) -> bool:
+    return config.PUBLIC_DOCS and path in DOCS
 
 
 def headers_for(host: str | None, path: str = "/") -> dict[str, str]:
     out = {
-        "Content-Security-Policy": policy(host),
+        "Content-Security-Policy": docs_policy() if is_docs_page(path) else policy(host),
         "X-Frame-Options": "DENY",
         "X-Content-Type-Options": "nosniff",
         # The origin only, across sites: OpenStreetMap's tile servers ask for
@@ -89,8 +117,6 @@ def headers_for(host: str | None, path: str = "/") -> dict[str, str]:
     }
     if config.COOKIE_SECURE:
         out["Strict-Transport-Security"] = "max-age=31536000"
-    if path.startswith(DOCS):
-        del out["Content-Security-Policy"]
     return out
 
 

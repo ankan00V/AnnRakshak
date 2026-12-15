@@ -483,6 +483,25 @@ def test_a_forged_host_header_cannot_write_into_the_policy():
     assert "evil.test" not in csp and "script-src *" not in csp
 
 
+def test_only_the_exact_api_pages_get_a_looser_policy_and_only_while_mounted(client, monkeypatch):
+    from app import headers
+
+    monkeypatch.setattr(config, "PUBLIC_DOCS", True)
+    for path in ("/docs", "/docs/oauth2-redirect", "/redoc"):
+        csp = headers.headers_for("annrakshak.in", path)["Content-Security-Policy"]
+        assert "https://cdn.jsdelivr.net" in csp and "frame-ancestors 'none'" in csp, path
+    # A look-alike path is the app's own page (the SPA catch-all) and is never
+    # left without a policy or given the CDN's scripts.
+    for path in ("/docs-x", "/docsx", "/redoc/evil", "/docs/", "/redocx"):
+        csp = headers.headers_for("annrakshak.in", path)["Content-Security-Policy"]
+        assert csp == headers.policy("annrakshak.in"), path
+    r = client.get("/docs-x")
+    assert "unsafe-inline" not in r.headers["content-security-policy"].split("script-src")[1].split(";")[0]
+    # With the API pages switched off there is nothing to relax for.
+    monkeypatch.setattr(config, "PUBLIC_DOCS", False)
+    assert headers.headers_for("annrakshak.in", "/docs")["Content-Security-Policy"] == headers.policy("annrakshak.in")
+
+
 # --------------------------------------------------------------------------
 # F59: reading a field is not writing to it
 # --------------------------------------------------------------------------
