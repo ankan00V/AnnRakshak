@@ -68,10 +68,39 @@ def test_season_day_puts_every_crop_on_that_day(monkeypatch, tmp_path):
         assert {(date.today() - f.sowing_date).days for f in demo} == {40}
 
 
-@pytest.mark.parametrize("day", ["0", "101", "150"])
-def test_season_day_past_maturity_is_refused(day):
+@pytest.mark.parametrize("day", ["0", "1", "2", "3", "92", "100", "101", "150"])
+def test_season_day_that_sows_a_neighbour_ahead_or_past_maturity_is_refused(day):
+    """The bound was the anchor's alone: 1 and 2 sowed a neighbour after
+    today, and 100 put six neighbours at maturity."""
     with pytest.raises(SystemExit):
         seed.parse(["--season-day", day])
+
+
+def test_the_season_day_range_comes_from_the_neighbours():
+    """Neighbours sow up to 3 days after their field and 9 before; soybean
+    reaches maturity on day 101, the earliest of the four crops."""
+    assert seed.season_day_range(get_kb()) == (4, 91)
+
+
+@pytest.mark.parametrize("day", ["4", "91"])
+def test_every_season_day_allowed_leaves_every_field_sown_and_growing(monkeypatch, tmp_path, day):
+    monkeypatch.setattr(mailer, "OUTBOX", tmp_path / "outbox")
+    assert seed.main(["--reset", "--presenter", "--season-day", day]) == 0
+    with SessionLocal() as db:
+        farms = seed.showcase_farms(db)
+        assert len(farms) == 32 and all(f.sowing_date < date.today() for f in farms)
+        assert seed.not_growing(db, get_kb(), farms, date.today()) == []
+
+
+def test_the_check_catches_a_field_sown_in_the_future(seeded):
+    """The app reads a future sowing as the first stage, so --check used to
+    pass a neighbour sown two days ahead as growing."""
+    farms = seed.showcase_farms(seeded)
+    neighbour = next(f for f in farms if f.crop == "maize" and f.is_demo and f.user_id is not None)
+    neighbour.sowing_date = date.today() + timedelta(days=2)
+    problems = seed.not_growing(seeded, get_kb(), farms, date.today())
+    assert len(problems) == 1 and f"#{neighbour.id} " in problems[0] and "future" in problems[0]
+    seeded.rollback()
 
 
 def test_every_field_has_neighbours_a_confirmed_case_warns(seeded):

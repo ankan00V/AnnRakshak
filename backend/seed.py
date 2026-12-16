@@ -4,7 +4,7 @@ the presenter accounts a live demonstration is given from.
     .venv/bin/python backend/seed.py                  # demo farms, if there are none yet
     .venv/bin/python backend/seed.py --reset          # wipe the database first (a local one only)
     .venv/bin/python backend/seed.py --presenter      # + presenter accounts (see below)
-    .venv/bin/python backend/seed.py --season-day 60  # every crop 60 days after sowing
+    .venv/bin/python backend/seed.py --season-day 60  # every crop 60 days after sowing (--help: which days)
     .venv/bin/python backend/seed.py --check          # is every demo and presenter field growing?
     .venv/bin/python backend/seed.py --code presenter-rice@annrakshak.test   # the last code sent there
 
@@ -145,6 +145,22 @@ PRESENTER_OFFICE = {
 def sowing_for(crop: str, today: date, season_day: int | None) -> date:
     """The sowing date that puts this crop `season_day` days in today."""
     return today - timedelta(days=SEASON_DAY[crop] if season_day is None else season_day)
+
+
+def season_day_range(kb) -> tuple[int, int]:
+    """The --season-day values that leave every field, neighbours included,
+    sown and short of its crop's last stage.
+
+    The neighbours are what bound it, not the field they surround: one is sown
+    up to 3 days after it and another up to 9 days before (NEIGHBOUR_OFFSETS).
+    Checked against the anchor alone, --season-day 1 sowed a neighbour two days
+    in the future, and 100 put six neighbours at maturity, with nothing left to
+    protect."""
+    later = max(0, *(days for _, _, days in NEIGHBOUR_OFFSETS))
+    earlier = -min(0, *(days for _, _, days in NEIGHBOUR_OFFSETS))
+    last_stage = min(kb.crops[c]["stages"][-1]["das"][0] for c in SEASON_DAY)
+    # The latest neighbour at least a day in; the earliest a day short of the last stage.
+    return later + 1, last_stage - 1 - earlier
 
 
 # --------------------------------------------------------------------------
@@ -304,6 +320,11 @@ def not_growing(db, kb, farms: list[Farm], today: date) -> list[str]:
     passes is what the farmer's screen and the district totals will say."""
     problems = []
     for f in farms:
+        if f.sowing_date > today:
+            # The app reads a field sown in the future as at its first stage,
+            # so nothing else here would notice it.
+            problems.append(f"#{f.id} {f.farmer_name} ({f.crop}, {f.district}) is sown in the future: {f.sowing_date}")
+            continue
         if f.status != "growing" or today > services.season_end_on(kb, f, today):
             problems.append(f"#{f.id} {f.farmer_name} ({f.crop}, {f.district}) is not growing: "
                             f"sown {f.sowing_date}, season ends {services.season_end_on(kb, f, today)}")
@@ -430,7 +451,9 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--presenter", action="store_true",
                     help="add the presenter accounts (a local database only, never production)")
     ap.add_argument("--presenter-email", help="send presenter codes to this inbox, plus-addressed per account")
-    ap.add_argument("--season-day", type=int, help="days after sowing for every crop, instead of each crop's own")
+    lo, hi = season_day_range(get_kb())
+    ap.add_argument("--season-day", type=int,
+                    help=f"days after sowing for every crop, instead of each crop's own ({lo} to {hi})")
     ap.add_argument("--check", action="store_true", help="only check that every demo and presenter field is growing")
     ap.add_argument("--code", metavar="EMAIL", help="print the last sign-in code the outbox holds for EMAIL")
     ap.add_argument("--on-shared-database", metavar="HOST",
@@ -438,10 +461,9 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     # Every switch is ours: a typo such as --season_day 60 must stop the run,
     # not reseed with the defaults and report success.
     args = ap.parse_args(argv)
-    if args.season_day is not None:
-        shortest = min(get_kb().crops[c]["stages"][-1]["das"][0] for c in SEASON_DAY)
-        if not 0 < args.season_day < shortest:
-            ap.error(f"--season-day must be between 1 and {shortest - 1}: past that a crop is at maturity")
+    if args.season_day is not None and not lo <= args.season_day <= hi:
+        ap.error(f"--season-day must be between {lo} and {hi}: outside that a neighbouring field "
+                 "is sown in the future or has reached maturity")
     return args
 
 
