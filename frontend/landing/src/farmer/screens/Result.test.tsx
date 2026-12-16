@@ -191,3 +191,26 @@ describe('an example result', () => {
     expect(exampleAnswer).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('a pesticide line no native speaker has checked', () => {
+  const card = (inEnglish: boolean) => result('advise', {
+    advisory: {
+      target: 'rice_blast', name: 'Rice blast', signature: 'Spindle lesions with grey centres',
+      what_to_check: 'Check the upper leaves of 10 plants.',
+      what_to_avoid: ['Do not spray more nitrogen.'],
+      ladder: [], expert_trigger: '', citations: [], icar_options: [], in_english: inEnglish,
+    },
+  } as Partial<DiagnoseResult>)
+
+  it('says why the card shows it in English', async () => {
+    show(card(true))
+    expect(await screen.findByText('Do not spray more nitrogen.')).toBeInTheDocument()
+    expect(screen.getByText(/in English until someone who speaks your language/i)).toBeInTheDocument()
+  })
+
+  it('says nothing when every line is in the farmer\'s language', async () => {
+    show(card(false))
+    expect(await screen.findByText('Do not spray more nitrogen.')).toBeInTheDocument()
+    expect(screen.queryByText(/in English until someone who speaks your language/i)).not.toBeInTheDocument()
+  })
+})

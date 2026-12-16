@@ -425,6 +425,7 @@ const en = {
   aiLookedHere: 'Where the AI looked',
   otherPossibilities: 'What else it considered',
   whatToAvoid: 'Do NOT do this',
+  adviceInEnglish: 'Lines about pesticides and doses are in English until someone who speaks your language has checked their translation.',
   whatToDo: 'What to do — safest first',
   cultural: 'Field practice',
   biological: 'Natural control',
