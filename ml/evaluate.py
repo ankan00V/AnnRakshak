@@ -41,6 +41,7 @@ import csv
 import json
 import os
 import sys
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -150,6 +151,63 @@ def near_duplicates(split: dict, processed: Path = ROOT / "data" / "processed") 
     return {src: v | {"share": round(v["near"] / v["n"], 4) if v["n"] else None} for src, v in out.items()}
 
 
+# --- end to end, through the real API (ml/live_eval.py) -------------------------
+
+def walk_result(truth: str, seen: list[str], possible: list[str]) -> str:
+    """One live walk, judged: right when the true problem is reported as seen
+    (two separate close-ups agreeing) — "right (+ another)" when a second
+    problem was reported as seen with it — or, for a healthy class, when
+    nothing is; cautious when it is only shown as possible and sent to an
+    expert; wrong when a different problem is reported as seen."""
+    if truth.endswith("_healthy"):
+        return "right" if not seen else "wrong"
+    if truth in seen:
+        return "right" if len(seen) == 1 else "right (+ another)"
+    if truth in possible and not seen:
+        return "cautious"
+    return "wrong" if seen else "missed"
+
+
+def end_to_end(photo: list[dict], walks: list[dict], model_version: str) -> dict:
+    """ml/live_eval.py's run, counted for meta.json["measured_live"]: every
+    test photo posted to the real diagnose endpoint, and one full live walk
+    per class over the real socket. Recorded with the model it ran on, so the
+    README quotes it only while that model serves — it used to quote a run of
+    a model two retrains old."""
+    adv = [r for r in photo if r["outcome"] == "advise"]
+    right = sum(1 for r in adv if r["top"] == r["truth"])
+    outcomes = Counter(r["outcome"] for r in photo)
+    judged = Counter(walk_result(r["truth"], r["seen"], r["possible"]) for r in walks)
+    return {
+        "date": str(date.today()), "model_version": model_version,
+        "photos": {"n": len(photo), "advise": len(adv), "right": right,
+                   "precision": round(right / len(adv), 4) if adv else None,
+                   "precision_ci": replay.wilson(right, len(adv)),
+                   **{k: outcomes[k] for k in ("clarify", "escalate", "retake")}},
+        "walks": {"n": len(walks), "right": judged["right"] + judged["right (+ another)"],
+                  "right_with_another": judged["right (+ another)"],
+                  **{k: judged[k] for k in ("cautious", "missed", "wrong")}},
+    }
+
+
+def live_lines(meta: dict) -> list[str]:
+    """The README's end-to-end paragraph, or nothing when the recorded run is
+    of another model than the one serving."""
+    live = meta.get("measured_live") or {}
+    if live.get("model_version") != meta["model_version"]:
+        return []
+    p, w = live["photos"], live["walks"]
+    also = (f" ({w['right_with_another']} of them also reported a second problem as seen)"
+            if w["right_with_another"] else "")
+    return ["", f"**End to end, as a farmer uses it** (`ml/live_eval.py`, {live['date']}, this model): "
+                f"{p['n']:,} test photos posted to the real diagnose endpoint were answered directly "
+                f"{_share(p['advise'], p['n'])} of the time and right **{_pct(p['precision'])}**"
+                f"{_ci(p['precision_ci'])} of those, with {p['clarify']} asked a field question, "
+                f"{p['escalate']} sent to an expert and {p['retake']} asked for a retake. One full live "
+                f"video-call walk per class, {w['n']} walks: **{w['right']} right**{also}, "
+                f"{w['cautious']} cautious, {w['missed']} missed, {w['wrong']} wrong."]
+
+
 # --- the README block -----------------------------------------------------------
 
 def _pct(x: float | None, digits: int = 1) -> str:
@@ -213,6 +271,7 @@ def readme_block(meta: dict) -> str:
         f"Lightly blurred (2 px) photos that get through are answered right {_pct(d['blur2']['precision'])} "
         "of the time.",
     ]
+    lines += live_lines(meta)
     if m["learning"]:
         lines += ["", f"**Still learning** — fewer than {MIN_TEST_PHOTOS} test photos, so never advised on their "
                       "own (the farmer is asked one field question, or an expert looks): "

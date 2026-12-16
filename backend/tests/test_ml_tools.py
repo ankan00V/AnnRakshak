@@ -398,6 +398,33 @@ def test_the_readme_block_is_written_from_the_record_and_only_between_its_marker
         ev.write_readme(block, plain)
 
 
+def test_the_end_to_end_run_is_quoted_only_while_the_model_it_ran_on_serves():
+    """ml/live_eval.py's photos and walks, counted the way LIVE_EVAL.md judges
+    them. A walk that reports the true problem and another one as seen is
+    right but says so; a run of an older model is not quoted at all — the
+    README used to quote one two retrains old."""
+    ev = load("evaluate")
+    photo = [{"outcome": "advise", "top": "rice_blast", "truth": "rice_blast"},
+             {"outcome": "advise", "top": "rice_brown_spot", "truth": "rice_blast"},
+             {"outcome": "clarify", "top": "rice_blast", "truth": "rice_blast"},
+             {"outcome": "retake", "top": "rice_blast", "truth": "rice_blast"}]
+    walks = [{"truth": "rice_blast", "seen": ["rice_blast"], "possible": []},
+             {"truth": "rice_hispa", "seen": ["rice_hispa", "rice_blast"], "possible": []},
+             {"truth": "cotton_jassid", "seen": [], "possible": ["cotton_jassid"]},
+             {"truth": "maize_healthy", "seen": ["maize_common_rust"], "possible": []},
+             {"truth": "soybean_rust", "seen": [], "possible": []}]
+    live = ev.end_to_end(photo, walks, "m-2")
+    assert {k: live["photos"][k] for k in ("n", "advise", "right", "clarify", "retake", "escalate")} == {
+        "n": 4, "advise": 2, "right": 1, "clarify": 1, "retake": 1, "escalate": 0}
+    assert live["walks"] == {"n": 5, "right": 2, "right_with_another": 1, "cautious": 1, "missed": 1, "wrong": 1}
+
+    para = "\n".join(ev.live_lines({"model_version": "m-2", "measured_live": live}))
+    assert "4 test photos" in para and "**50.0%**" in para
+    assert "**2 right** (1 of them also reported a second problem as seen), 1 cautious, 1 missed, 1 wrong" in para
+    assert ev.live_lines({"model_version": "m-3", "measured_live": live}) == []
+    assert ev.live_lines({"model_version": "m-3"}) == []
+
+
 def test_the_deployed_model_is_counted_for_the_next_candidate_as_a_training_run_counts_it():
     """The per-crop deploy checks compare a candidate's tally (ml/train.py)
     with the deployed model's (ml/evaluate.py). Both are replay.simulate: the

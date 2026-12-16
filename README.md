@@ -97,6 +97,8 @@ A kind of plant the check has never seen does worse — advice on beans 40 of 20
 
 Blurred photos are sent back for a retake instead of read: of test photos blurred by 4 px, 84% are; by 6 px, 100%. Lightly blurred (2 px) photos that get through are answered right 96.5% of the time.
 
+**End to end, as a farmer uses it** (`ml/live_eval.py`, 2026-12-16, this model): 2,488 test photos posted to the real diagnose endpoint were answered directly 68% of the time and right **96.5%** (95.5–97.3) of those, with 132 asked a field question, 459 sent to an expert and 195 asked for a retake. One full live video-call walk per class, 47 walks: **46 right** (3 of them also reported a second problem as seen), 1 cautious, 0 missed, 0 wrong.
+
 **Still learning** — fewer than 30 test photos, so never advised on their own (the farmer is asked one field question, or an expert looks): cotton alternaria leaf spot (28), maize aphid (7), maize curvularia leaf spot (7), maize downy mildew (8), maize maydis leaf blight (23), rice false smut (22), rice skipper (7), rice white stem borer (7).
 
 **Read the extra-source rows with care.** This model's test split was cut photo by photo, before near-duplicates were grouped: 1,656 of its 6,583 extra test photos (25%) have a training photo within 8 bits of dHash — extra 53%, dhan 40%, mendeley2 32%, paddy 30%. The next training run splits by near-duplicate group (`ml/splits.py`), and `ml/train.py --hold-out-source` measures a whole source it never trained on.
