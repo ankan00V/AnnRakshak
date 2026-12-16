@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -31,6 +32,8 @@ from PIL import Image, ImageOps
 
 from app.config import BACKEND_DIR, BLUR_BAR, CLEARLY_VEGETATION, MIN_HUE_SPREAD, MIN_VEGETATION_FRACTION
 from app.engine.gate import Prediction, TopK
+
+log = logging.getLogger("annrakshak.vision")
 
 ARTIFACTS = BACKEND_DIR.parent / "ml" / "artifacts"
 
@@ -154,16 +157,41 @@ def _why_no_model() -> str | None:
     return None
 
 
-@lru_cache
-def _real_model():
-    """Load the trained checkpoint if present. Returns None when absent, or when
-    ANNRAKSHAK_VISION=stub (tests need the deterministic scenarios); either way
-    the app answers with the labelled stub, never silently: model_problems()
-    says why, and production refuses to start on it."""
-    if stub_chosen() or _why_no_model():
-        return None
+def _load_model():
+    """The trained checkpoint, read and checked. Raises when it cannot be: a
+    checksum mismatch (model.ArtifactMismatch), a corrupt file, a label too
+    long to store."""
     from app.engine.model import Classifier  # noqa: PLC0415  needs torch
     return Classifier(Path(ARTIFACTS), json.loads((ARTIFACTS / "meta.json").read_text()))
+
+
+@lru_cache
+def _loaded() -> tuple[object | None, str | None]:
+    """(the model, why it failed to load), each None when it does not apply.
+
+    The failure is cached with the model. Raised from inside lru_cache it was
+    not: every photo hashed the 80 MB weights again and answered with a 500
+    instead of a refusal."""
+    if stub_chosen() or _why_no_model():
+        return None, None
+    try:
+        return _load_model(), None
+    except Exception as exc:  # noqa: BLE001  any of them means no model may answer
+        log.error("photo model failed to load; every photo goes to an expert: %s", exc)
+        return None, f"the photo model failed to load: {exc}"
+
+
+def _real_model():
+    """The trained model, or None: absent, ANNRAKSHAK_VISION=stub (tests need
+    the deterministic scenarios), or failed to load (load_failure() says why).
+    Never silently: model_problems() says why, and production refuses to
+    start on any of them."""
+    return _loaded()[0]
+
+
+def load_failure() -> str | None:
+    """Why a real model that was expected failed to load, or None."""
+    return _loaded()[1]
 
 
 def model_problems() -> list[str]:
@@ -178,11 +206,10 @@ def model_problems() -> list[str]:
     why = _why_no_model()
     if why:
         return [f"{why}; every photo would get the labelled stub (set ANNRAKSHAK_VISION=stub to mean that)"]
-    try:
-        model = _real_model()
-    except Exception as exc:  # a checksum mismatch, a corrupt file, a label too long to store
-        return [f"the photo model failed to load: {exc}"]
-    return [f"photo model: {p}" for p in model.problems]
+    failed = load_failure()
+    if failed:
+        return [failed]
+    return [f"photo model: {p}" for p in _real_model().problems]
 
 
 CLOSER_LOOK_SCALES = ((0.5, 3), (0.7, 2))
@@ -242,11 +269,9 @@ def closer_region(model, img: Image.Image) -> list[float] | None:
 
 
 def model_status() -> dict:
-    """Which model answers, and whether its photo screens are loaded."""
-    try:
-        m = _real_model()
-    except Exception:  # model_problems() says why; the status just says stub
-        m = None
+    """Which model answers, and whether its photo screens are loaded. A model
+    that failed to load is reported as no model: nothing answers in its name."""
+    m = _real_model()
     return {"is_stub": m is None, "model_version": m.version if m else "stub-0",
             "familiarity_enabled": bool(m and m.bank is not None),
             "other_plant_check_enabled": bool(m and m.other_bank is not None)}
@@ -307,11 +332,26 @@ def refusal(model, veg: float, sharp: float, hue: float, feature=None,
     return "UNFAMILIAR_PHOTO"
 
 
+def _unread() -> TopK:
+    """A photo no model read, because the one expected failed to load (the
+    reason was logged once, at load, and is in model_problems()). Not the
+    stub: the stub stands in only when chosen on purpose. Refused as
+    PHOTO_CHECKS_MISSING, so an expert looks, as for a model without its
+    screens."""
+    try:
+        version = json.loads((ARTIFACTS / "meta.json").read_text())["model_version"]
+    except (OSError, ValueError, KeyError):
+        version = "unloaded"
+    return TopK([], version, is_stub=False, out_of_scope=True, oos_reason="PHOTO_CHECKS_MISSING")
+
+
 def classify(image_bytes: bytes, farm_crop: str, scenario: str | None = None) -> TopK:
     img = open_image(image_bytes)
     veg = vegetation_fraction(img)
 
     model = _real_model()
+    if model is None and load_failure():
+        return _unread()
     if model is not None:
         look = model.look(img)
         topk = TopK([Prediction(t, c) for t, c in look.preds], model.version, is_stub=False,

@@ -127,6 +127,26 @@ def test_the_server_refuses_weights_that_are_not_the_recorded_file(tmp_path):
         verify(f, "0" * 64)
 
 
+def test_a_screen_bank_with_no_recorded_checksum_is_named_like_weights_with_none(tmp_path):
+    """model.pt with no sha256 was a problem (production refuses it); a bank
+    with no bank_sha256 was accepted without a word."""
+    from app.engine.model import ArtifactMismatch, Classifier, sha256_of
+
+    np.save(tmp_path / "familiarity_bank.npy", np.ones((3, 4), dtype=np.float16))
+    c = Classifier.__new__(Classifier)
+    c.version, c.problems = "m-1", []
+    (tmp_path / "familiarity.json").write_text(json.dumps({"model_version": "m-1"}))
+    assert c._bound(tmp_path, "familiarity.json", "familiarity_bank.npy", "x") is not None
+    assert len(c.problems) == 1 and "records no bank_sha256" in c.problems[0]
+    c.problems = []
+    (tmp_path / "familiarity.json").write_text(json.dumps(
+        {"model_version": "m-1", "bank_sha256": sha256_of(tmp_path / "familiarity_bank.npy")}))
+    assert c._bound(tmp_path, "familiarity.json", "familiarity_bank.npy", "x") is not None and c.problems == []
+    (tmp_path / "familiarity.json").write_text(json.dumps({"model_version": "m-1", "bank_sha256": "0" * 64}))
+    with pytest.raises(ArtifactMismatch):
+        c._bound(tmp_path, "familiarity.json", "familiarity_bank.npy", "x")
+
+
 # --- what a candidate must show before it replaces the deployed model ---------
 
 PREV = {

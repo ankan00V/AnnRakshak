@@ -32,11 +32,11 @@ def real(request):
     mp = pytest.MonkeyPatch()
     mp.delenv("ANNRAKSHAK_VISION", raising=False)
     vision._why_no_model.cache_clear()
-    vision._real_model.cache_clear()
+    vision._loaded.cache_clear()
     yield vision._real_model()
     mp.undo()
     vision._why_no_model.cache_clear()
-    vision._real_model.cache_clear()
+    vision._loaded.cache_clear()
 
 
 def test_the_served_model_is_the_pinned_one_and_whole(real):

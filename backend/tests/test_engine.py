@@ -120,13 +120,13 @@ class FakeModel:
 
 @contextlib.contextmanager
 def serving(model):
-    vision._real_model.cache_clear()
+    vision._loaded.cache_clear()
     try:
         vision._real_model = lambda: model  # type: ignore[assignment]
         yield
     finally:
         vision._real_model = _REAL_MODEL
-        vision._real_model.cache_clear()
+        vision._loaded.cache_clear()
 
 
 def _jpeg(im) -> bytes:

@@ -152,7 +152,9 @@ def decide(
     cue_for: Callable[[str, str], dict | None],
 ) -> GateDecision:
     preds = topk.predictions
-    top1 = preds[0]
+    # No reading at all happens only to a refused photo (vision._unread: the
+    # model failed to load), which is decided below before any label is used.
+    top1 = preds[0] if preds else Prediction("", 0.0)
     top2 = preds[1] if len(preds) > 1 else Prediction(top1.target, 0.0)
     alts = list(preds)
     # Ranked as the prior left them; judged on the photo's own evidence.
@@ -166,6 +168,8 @@ def decide(
         if topk.oos_reason in RETAKE_REASONS:
             return out("retake", topk.oos_reason, GATE)
         return out("escalate", topk.oos_reason or "OUT_OF_SCOPE", GATE)
+    if not preds:
+        raise ValueError("a photo with no reading must be refused, not judged")
 
     if crop_of(top1.target) != farm_crop:
         return out("escalate", "CROP_MISMATCH", GATE)

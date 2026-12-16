@@ -266,7 +266,12 @@ class Classifier:
             self.problems.append(f"{cfg_name} was built for {conf.get('model_version')!r}, not this model: "
                                  f"run {built_by}")
             return None
-        verify(bank, conf.get("bank_sha256"))
+        if not verify(bank, conf.get("bank_sha256")):
+            # The same proof asked of model.pt: a bank nobody recorded could be
+            # any bank of the right shape, and the screen's numbers were
+            # measured on one in particular.
+            self.problems.append(f"{cfg_name} records no bank_sha256 for {bank_name}, so nothing shows this "
+                                 "bank is the one its numbers were measured on (ml/model_release.py pack)")
         return conf, np.load(bank).astype(np.float32)
 
     def _load_familiarity(self, artifacts: Path) -> None:
