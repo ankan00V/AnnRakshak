@@ -140,7 +140,26 @@ def _content(text: str) -> set[str]:
     return {w for w in _norm(text).split() if w not in STOP and len(w) > 1}
 
 
-def route(text: str, db: Session) -> tuple[str, dict]:
+_ORDINARY: dict[int, frozenset[str]] = {}
+
+
+def ordinary(kb: KB | None = None) -> frozenset[str]:
+    """The words Darpan's own questions are made of: its intents' examples
+    and labels, and every pest and disease name. Never a farmer's name or a
+    village spelt nearly (assistant.Private.asked): "cases" is spelt nearly
+    as "Casey", and "blast" is not anyone's name to hide."""
+    key = id(kb)
+    if key not in _ORDINARY:
+        # Not the farm intent's examples: "find sunita" names someone.
+        words = {w for name, spec in INTENTS.items()
+                 for x in (spec["label"], *(spec["says"] if name != "farm" else ())) for w in _norm(x).split()}
+        for t in (kb.targets.values() if kb is not None else ()):
+            words.update(_norm(tr(t.get("names"), "en")).split())
+        _ORDINARY[key] = frozenset(words)
+    return _ORDINARY[key]
+
+
+def route(text: str, db: Session, kb: KB | None = None) -> tuple[str, dict]:
     """The intent, and anything named in the question (a district, a farmer).
 
     Keyword first, because the common questions should not wait on a network
@@ -204,7 +223,7 @@ def route(text: str, db: Session) -> tuple[str, dict]:
     # every farmer's and officer's name and every village goes as a marker
     # ("find Sunitaa Patil in Wadgaon", misspelt, reached the model as typed).
     if llm.enabled():
-        asked = assistant.people(db).mask_near(text)
+        asked = assistant.people(db).mask_near(text, ordinary(kb))
         picked = llm.route(asked, [(k, v["label"]) for k, v in INTENTS.items()])
         if picked in INTENTS:
             return picked, args
@@ -302,7 +321,7 @@ def _link(label: str, to: str) -> dict:
 
 def answer(db: Session, kb: KB, *, text: str, demo: bool, officer: User | None) -> dict:
     """One answer: lines an officer can read out, and the links behind them."""
-    intent, args = route(text, db)
+    intent, args = route(text, db, kb)
     # A question with two parts, or one no intent matches, goes to the
     # assistant, which looks up as many of these as it needs and is checked
     # against what they return (app.assistant). If it cannot answer, the

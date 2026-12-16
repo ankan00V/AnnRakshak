@@ -8,6 +8,7 @@ reached the farmer, and what was thrown away.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, timedelta
 
 import pytest
@@ -470,6 +471,60 @@ def test_darpan_routes_by_the_intent_alone_with_no_name_or_village_even_misspelt
         darpan.route("zxq Asha from Wadgoan, kuch batao", db)
     assert seen and "Asha" not in seen[0] and "Wadgoan" not in seen[0] and "Wadgaon" not in seen[0], seen
     assert "<<" in seen[0]
+
+
+def test_darpan_sends_no_misspelt_name_village_or_first_name_alone_and_looks_up_the_records_spelling(
+        world, scripted, monkeypatch):
+    """Only Darpan's router masked near spellings: the assistant sent "find
+    Sunitaa Patil in Wadgoan, and how many cases does Sunita have" to the
+    model as typed, as `mask` takes only a name spelt as the records spell
+    it, whole. A lookup the model hands the markers to gets the records'
+    spelling, and the officer's answer reads the names."""
+    with SessionLocal() as db:
+        farm = db.query(Farm).filter_by(farmer_name="Asha").one()
+        farm.farmer_name, farm.village = "Sunita Patil", "Wadgaon"
+        db.query(Farm).filter_by(farmer_name="Other").one().farmer_name = "Casey Rao"
+        db.commit()
+    replies, sent = scripted
+    looked_up: list[str] = []
+
+    def fake_farm(db, kb, *, demo, args, officer, text):
+        looked_up.append(text)
+        return {"lines": ["Sunita Patil, Wadgaon, maize, Pune: 2 open cases."], "go": []}
+
+    monkeypatch.setattr(darpan, "_farm", fake_farm)
+
+    def ask(question: str) -> dict:
+        def reply(messages, tools, **_):
+            sent.append([dict(m) for m in messages])
+            asked = messages[1]["content"]
+            if len(sent) == 1:
+                name = " ".join(re.findall(r"<<asked name \d+>>", asked)[:2])
+                return {"content": "", "tool_calls": [{"id": "c_find", "type": "function", "function": {
+                    "name": "find_farmer", "arguments": json.dumps({"name": name})}}]}
+            person = next(m for m in re.findall(r"<<[^<>]+>>", messages[-1]["content"]) if "person" in m)
+            return {"content": json.dumps({"lines": [f"{person} has 2 open cases."]})}
+
+        monkeypatch.setattr(llm, "chat_tools", reply)
+        with SessionLocal() as db:
+            return assistant.darpan(db, kb, question=question, demo=False, officer=None)
+
+    out = ask("find Sunitaa Patil in Wadgoan, and how many cases does Sunita have")
+    to_model = json.dumps(sent, ensure_ascii=False)
+    for typed in ("Sunita", "Patil", "Wadgoan", "Wadgaon"):
+        assert typed not in to_model, typed
+    assert "cases" in sent[0][1]["content"]  # an ordinary word spelt nearly as "Casey" is left alone
+    assert looked_up == ["Sunita Patil"]
+    assert out["lines"] == ["Sunita Patil has 2 open cases."]
+
+
+def test_a_name_masked_near_keeps_four_letter_words_unless_written_as_a_name():
+    """"More" and "Kale" are surnames and English words: a four-letter word
+    goes as a marker only written with a capital, and not first."""
+    private = assistant.Private({"<<person 1>>": "Vijay More", "<<village 1>>": "Wadgaon"})
+    masked, filled = private.asked("More cases near wadgaon? ask more about Vijay More's farm, and More")
+    assert masked == "More cases near <<village 1>>? ask more about <<person 1>>'s farm, and <<asked name 1>>"
+    assert filled.fill(masked) == "More cases near Wadgaon? ask more about Vijay More's farm, and More"
 
 
 def test_nothing_krishi_sends_the_model_carries_the_farmers_details_their_question_included(world, monkeypatch):

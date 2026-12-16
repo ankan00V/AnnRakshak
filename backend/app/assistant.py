@@ -31,8 +31,10 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import cached_property
 from typing import Callable
 
 from app import clock, grounding, llm
@@ -80,6 +82,9 @@ NEAR_NAME = 0.8
 
 PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+WORD = re.compile(r"(?<![\w\u0900-\u097f])(?:[^\W\d_]|[\u0900-\u097f])+(?![\w\u0900-\u097f])")
+"""A typed word, Devanagari's vowel signs inside it (\\w alone splits "सुनीता"
+at each one)."""
 
 
 @dataclass
@@ -94,37 +99,117 @@ class Private:
     is still answered, without the number leaving the server."""
     values: dict[str, str]
 
-    def mask(self, text: str) -> str:
-        # Longest first: a village inside a longer place name is replaced as
-        # part of the longer one.
+    @cached_property
+    def _pattern(self) -> tuple[re.Pattern | None, dict[str, str]]:
+        """One pattern for every value, longest first, and value -> marker.
+        Darpan's Private holds every name and village in the state, and a
+        pattern per value per message cost a quarter of a second each time
+        (Python keeps only 512 compiled patterns, so each was compiled again)."""
+        by_value: dict[str, str] = {}
         for marker, value in sorted(self.values.items(), key=lambda kv: -len(kv[1])):
             if value and len(value) >= 3:
-                text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", marker, text, flags=re.I)
+                by_value.setdefault(value.lower(), marker)
+        if not by_value:
+            return None, by_value
+        # Longest first: a village inside a longer place name is replaced as
+        # part of the longer one.
+        alts = "|".join(re.escape(v) for v in sorted(by_value, key=len, reverse=True))
+        return re.compile(rf"(?<!\w)(?:{alts})(?!\w)", re.I), by_value
+
+    def mask(self, text: str) -> str:
+        pattern, by_value = self._pattern
+        if pattern is not None:
+            text = pattern.sub(lambda m: by_value[m.group(0).lower()], text)
         # Any phone or email left over (one a lookup printed): nobody's to send.
         return EMAIL.sub("<<email hidden>>", PHONE.sub("<<phone hidden>>", text))
 
-    def mask_near(self, text: str) -> str:
-        """`mask`, and a word spelt nearly as a held name's or village's word
-        ("Sunitaa" for Sunita) as its marker too: an officer's typed
-        question is not spelt as the records are."""
+    @cached_property
+    def _words(self) -> dict[str, str]:
+        """Each held value's own words, lower case -> as the records spell
+        them: "Sunita" and "Patil" of "Sunita Patil"."""
+        words: dict[str, str] = {}
+        for value in self.values.values():
+            for w in re.findall(r"\w+", value or ""):
+                if len(w) >= 4 and not w.isdigit():
+                    words.setdefault(w.lower(), w)
+        return words
+
+    @cached_property
+    def _alike(self) -> dict[tuple[str, int], list[str]]:
+        """The held words of five letters or more by (first letter, length):
+        a near spelling keeps its first letter ("Sunitaa", "Wadgoan"), as the
+        pesticide names' near spellings do (grounding), and a question is
+        compared with a few hundred words, not every name in the state."""
+        out: dict[tuple[str, int], list[str]] = {}
+        for w in self._words:
+            if len(w) >= 5:
+                out.setdefault((w[0], len(w)), []).append(w)
+        return out
+
+    def asked(self, text: str, ordinary: Collection[str] = ()) -> tuple[str, "Private"]:
+        """A typed question with every held name and village in it as a marker,
+        however it was typed, and the markers that fill it.
+
+        An officer types "find Sunitaa Patil in Wadgoan, and how many cases
+        does Sunita have": no value is there as the records spell it, and
+        `mask` sent all three to the model. Here a word that is a held name's
+        or village's own word ("Sunita" alone, a surname alone), or is spelt
+        nearly as one ("Sunitaa", "Wadgoan"), goes as a marker standing for
+        that word as the records spell it, so a lookup the model passes it to
+        gets "Sunita" or "Wadgaon" and finds them.
+
+        A four-letter word is taken only exactly, and only written with a
+        capital not at the start ("Asha", not "more" or "More cases?": More
+        and Kale are surnames too). A word in `ordinary`, the asking screen's
+        own vocabulary ("cases" is spelt nearly as "Casey"), is never taken
+        as a near spelling."""
         text = self.mask(text)
-        held = [(w, marker) for marker, value in self.values.items() for w in value.lower().split() if len(w) >= 5]
+        words, alike = self._words, self._alike
+        keep = {w.lower() for w in ordinary}
+        extra: dict[str, str] = {}
+        marker_of: dict[str, str] = {}
 
-        def near(m: re.Match) -> str:
-            word = m.group(0).lower()
-            if len(word) < 5:
+        def held(word: str, first: bool) -> str | None:
+            low = word.lower()
+            if low in words and (len(low) >= 5 or (word[0].isupper() and not first)):
+                return words[low]
+            if len(low) < 5 or low in keep:
+                return None
+            for n in range(len(low) - 2, len(low) + 3):
+                for w in alike.get((low[0], n), ()):
+                    s = SequenceMatcher(None, low, w)
+                    if s.quick_ratio() >= NEAR_NAME and s.ratio() >= NEAR_NAME:
+                        return words[w]
+            return None
+
+        seen = [False]  # a word came before: a capital is then a name's
+
+        def swap(m: re.Match) -> str:
+            first, seen[0] = not seen[0], True
+            as_spelt = held(m.group(0), first)
+            if as_spelt is None:
                 return m.group(0)
-            for w, marker in held:
-                if abs(len(w) - len(word)) <= 2 and SequenceMatcher(None, word, w).ratio() >= NEAR_NAME:
-                    return marker
-            return m.group(0)
+            if as_spelt not in marker_of:
+                marker_of[as_spelt] = f"<<asked name {len(marker_of) + 1}>>"
+                extra[marker_of[as_spelt]] = as_spelt
+            return marker_of[as_spelt]
 
-        return re.sub(r"(?<![<\w])\w+(?![\w>])", near, text)
+        out: list[str] = []
+        for part in re.split(r"(<<[^<>]*>>)", text):  # a marker is left as it is
+            if part.startswith("<<"):
+                seen[0] = True
+            else:
+                part = WORD.sub(swap, part)
+            out.append(part)
+        return "".join(out), Private({**self.values, **extra})
+
+    def mask_near(self, text: str, ordinary: Collection[str] = ()) -> str:
+        """`asked`, the text alone: for a model that is sent the question and
+        whose reply names nobody (Darpan's router)."""
+        return self.asked(text, ordinary)[0]
 
     def fill(self, text: str) -> str:
-        for marker, value in self.values.items():
-            text = text.replace(marker, value)
-        return text
+        return grounding.MARKER.sub(lambda m: self.values.get(m.group(0), m.group(0)), text)
 
     def joined(self, other: "Private") -> "Private":
         """Both sets of markers. One answer must mask and fill with the same
@@ -166,7 +251,12 @@ def people(db) -> Private:
     as markers, for Darpan: its lookups list farmers by name and village
     ("find Sunita", the queue, the officers' load), and none of that is sent
     to the model. The officer's answer gets the names back after its check,
-    and a name the officer typed reaches the lookup as written (run)."""
+    and a name the officer typed reaches the lookup as the records spell it
+    (Private.asked, run).
+
+    Every name, not only those the officer's lookups can return: a name typed
+    in a question is the officer's to send, not the model's to read, whoever
+    it is. One pattern masks them all (Private._pattern)."""
     from sqlalchemy import select  # noqa: PLC0415
     from app.models import Farm, FarmerProfile, User  # noqa: PLC0415
     names = {n for (n,) in db.execute(select(User.name)).all() if n}
@@ -554,8 +644,11 @@ def darpan(db, kb: KB, *, question: str, demo: bool, officer) -> dict | None:
     me = d._me(db, officer, demo)
     who = (f"The officer is {officer.name}, covering {', '.join(me['districts'])}." if officer is not None and
            me.get("districts") else "The officer covers every district.")
-    private = people(db)
-    out = run(kb, system=DARPAN_SYSTEM.format(today=clock.today().isoformat(), who=who), question=question,
+    # The question goes out with every name and village in it as a marker,
+    # misspelt or a first name alone too; the markers it adds fill the
+    # lookups' arguments with the records' own spelling, and the answer.
+    asked, private = people(db).asked(" ".join(question.split())[:400], d.ordinary(kb))
+    out = run(kb, system=DARPAN_SYSTEM.format(today=clock.today().isoformat(), who=who), question=asked,
               tools=tools, shape="officer", facts=f"Today is {clock.today().isoformat()}. {who}", private=private)
     if out is None:
         return None
