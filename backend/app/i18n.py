@@ -71,18 +71,31 @@ def lookup(english: str, lang: str) -> str | None:
     return (glossary_name(english, lang) if lang not in AUTHORED else None) or memory(lang).get(english)
 
 
-AI_REVIEWER = re.compile(r"\bAI\b|claude|gpt|gemini|llm|machine|back-translat", re.I)
+AI_REVIEWER = re.compile(
+    r"\bAI\b|claude|anthropic|gpt|openai|gemini|\bbard\b|copilot|llm|llama|mistral|mixtral|gemma|qwen|"
+    r"deepseek|groq|sarvam|indictrans|ai4bharat|bhashini|\bnllb\b|google|\bbing\b|deepl|yandex|"
+    r"microsoft|azure|\bmt\b|machine|back-translat|\bmodel\b|\bbot\b|chatbot|automat|\bauto\b",
+    re.I)
 """A reviewer name that is a model, not a person. An AI reading its own
 back-translation is a check, not a review: it cannot tell a Tamil farmer's
 word for "weed killer" from a dictionary's, and twice it approved a line that
 said the opposite of the English. So its pass never unlocks a pesticide
-warning, whatever the file says."""
+warning, whatever the file says.
+
+The list carries the engines this project itself translates with (Sarvam,
+IndicTrans2, Bhashini) and the one Krishi runs on (Groq), since those are the
+names most likely to end up in --reviewer when a sheet was filled by a
+machine, as well as the common translation services and chat models. The
+short ones are whole words, so a surname such as Botre or Automkar is not
+caught."""
 
 
 ROLE_WORDS = frozenset({
     "native", "speaker", "speakers", "reviewer", "reviewers", "review", "reviewed", "translator", "human",
     "person", "someone", "anonymous", "unknown", "team", "expert", "language", "the", "a", "an", "of", "by",
     "and", "na", "none", "odiya", "oriya", "bangla", *(n.lower() for n in ENGLISH_NAMES.values()),
+    # "native speaker (ta)": a language code says which language, not who.
+    *TEXT_LANGS,
 })
 """Words that say what a reviewer is, not who. "native speaker" was the old
 default review_translations.py wrote on every import, whoever or whatever had

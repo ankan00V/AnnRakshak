@@ -132,6 +132,22 @@ describe('the spray check', () => {
     expect(card.textContent).toMatch(/not a safety approval/i)
   })
 
+  it('does not send a farmer to a printed label for a recipe made at home', async () => {
+    // Neem seed kernel extract is made in a bucket: the card's recipe is its
+    // dose, and there is no label to read.
+    labelCheck.mockResolvedValue(verdict({
+      code: 'HOMEMADE_LISTED', tone: 'ok', is_veto: false, homemade: 'nske_5', product: 'Neem seed kernel extract',
+      message: 'The advice card lists this home preparation. Use the recipe and strength on the card.',
+    }))
+    screenUnderTest()
+    await check('NSKE')
+
+    const card = (await screen.findByText(/Use the recipe and strength/)).closest('section')!
+    expect(card.textContent).toMatch(/not a safety approval/i)
+    expect(card.textContent).toMatch(/make it as the card says/i)
+    expect(card.textContent).not.toMatch(/printed label/i)
+  })
+
   it('does not call an unrecognised product safe', async () => {
     // 'unknown' means no record, which is not approval. Nothing on the card
     // may read as one.

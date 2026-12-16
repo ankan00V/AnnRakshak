@@ -2,7 +2,8 @@
 corrections back.
 
     ../.venv/bin/python review_translations.py --export ta          # -> reviews/ta.csv
-    ../.venv/bin/python review_translations.py --import reviews/ta.csv
+    ../.venv/bin/python review_translations.py --import reviews/ta.csv --reviewer "S. Murugan" \
+        --native-speaker-approved
     ../.venv/bin/python review_translations.py --safety ta          # -> reviews/ta_safety.csv
 
 --safety is for the lines where a wrong word can hurt someone: the spray check's
@@ -62,14 +63,19 @@ def export(lang: str) -> Path:
     return path
 
 
-def apply(csv_path: Path, reviewer: str) -> None:
+def apply(csv_path: Path, reviewer: str, *, attested: bool = False) -> None:
     """Write a returned sheet's corrections into the memory files.
 
     Only a person's review marks a line reviewed. A sheet that an AI filled in
     (its name in --reviewer) still lands its corrections, which are usually
     better than the raw machine line, but the lines stay unreviewed: a
-    pesticide warning keeps showing in English until a native speaker signs."""
-    native = is_native_review(reviewer)
+    pesticide warning keeps showing in English until a native speaker signs.
+
+    A name check alone is beaten by typing any name, so the import must also
+    state that the person named read the lines (`attested`,
+    --native-speaker-approved). Without it the corrections land and nothing is
+    marked reviewed."""
+    native = attested and is_native_review(reviewer)
     lang = csv_path.stem.removesuffix("_safety")
     if lang not in MACHINE:
         sys.exit(f"{csv_path}: expected a file named <lang>.csv, one of {MACHINE}")
@@ -111,7 +117,9 @@ def apply(csv_path: Path, reviewer: str) -> None:
     if reviewed:
         kb["reviewed"] = sorted(reviewed)
         kb["reviewed_by"] = dict(sorted(by.items()))  # who approved each line: only a person counts (app.i18n.reviewed)
-    if not native:
+    if not attested:
+        print("  no --native-speaker-approved: corrections written, nothing marked reviewed")
+    elif not native:
         print(f"  {reviewer!r} is not a person: corrections written, nothing marked reviewed")
     kb_path.write_text(json.dumps(kb, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     ui_path.write_text(json.dumps(dict(sorted(ui.items())), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -123,9 +131,17 @@ SAFETY_UI = ("neverSafeNote",)
 
 
 def safety_strings() -> list[str]:
-    from app.engine.labelcheck import CLASS_WORDS, PROBLEM_KIND, TITLES, VERDICTS  # noqa: PLC0415
+    """Every line the spray check can show, frames and the words that fill them.
 
-    return [d["en"] for group in (TITLES, VERDICTS, CLASS_WORDS, PROBLEM_KIND) for d in group.values()]
+    The card's own warnings that a CAUTION verdict quotes ("whitefly resurges
+    after both") are among them: with only the frame on the sheet, a reviewed
+    frame around an unreviewable warning could never show in the language."""
+    from app.engine.labelcheck import CLASS_WORDS, PROBLEM_KIND, TITLES, VERDICTS  # noqa: PLC0415
+    from app.kb import get_kb  # noqa: PLC0415
+
+    lines = [d["en"] for group in (TITLES, VERDICTS, CLASS_WORDS, PROBLEM_KIND) for d in group.values()]
+    lines += [c["avoid"] for adv in get_kb().advisories.values() for c in adv.get("spray_cautions") or []]
+    return list(dict.fromkeys(lines))
 
 
 def export_safety(lang: str) -> Path:
@@ -172,6 +188,10 @@ def main() -> None:
     ap.add_argument("--reviewer", help="the name of the native speaker who approved this file, recorded per "
                                        "line; required with --import. An AI's name, or a role with no name "
                                        "(\"native speaker\"), writes the corrections but marks nothing reviewed")
+    ap.add_argument("--native-speaker-approved", action="store_true",
+                    help="confirm that the person named in --reviewer, a native speaker, read and approved every "
+                         "line this sheet corrects or marks ok. Not an AI pass, not a back-translation check. "
+                         "Without it the corrections are written and nothing is marked reviewed")
     args = ap.parse_args()
     if args.safety:
         if args.safety not in MACHINE:
@@ -184,7 +204,7 @@ def main() -> None:
     elif args.import_:
         if not args.reviewer:
             ap.error("--import needs --reviewer NAME: who approved these lines")
-        apply(Path(args.import_), args.reviewer)
+        apply(Path(args.import_), args.reviewer, attested=args.native_speaker_approved)
     else:
         ap.error("give --export LANG or --import CSV")
 

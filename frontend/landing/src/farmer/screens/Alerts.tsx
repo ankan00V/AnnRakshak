@@ -4,6 +4,7 @@ import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Cpu, Loader2, ShieldChec
 import type { TargetView } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
+import { atLevelNotYet, nightsNeeded, trapRuleLabel } from '../../lib/traps'
 import { ErrorBox } from '../../ui/kit'
 import { AlertsSkeleton } from '../components/Skeletons'
 import AlertCard from '../components/AlertCard'
@@ -95,9 +96,6 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
   const [chosen, setTarget] = useState<string | null>(null)
   const target = chosen ?? pests[0]?.id ?? ''
   const rule = pests.find((p) => p.id === target)?.trap ?? null
-  const ruleLabel = (r: TargetView['trap']) => !r ? ''
-    : r.per === 'arrival' ? ` · ${t('trapArrival')}`
-    : ` · ETL ${r.etl}/${t(r.per === 'week' ? 'perTrapWeek' : 'perTrapNight')}`
   const [count, setCount] = useState('')
   const [traps, setTraps] = useState('3')
   const [busy, setBusy] = useState(false)
@@ -117,9 +115,13 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
     try {
       const r = await api.addTrap(farmId!, { target, count: parseInt(count, 10), traps: parseInt(traps, 10), nights: 1, trap_type: 'pheromone' })
       const fired = r.fired.find((f) => f.trigger === 'trap' && f.target === target)
+      // At a nightly level that needs more nights than this one: no alert
+      // yet, and the farmer is told how many more, not just "Recorded".
       setMsg(fired
         ? rule?.per === 'arrival' ? `⚠ ${t('trapArrived')}` : `⚠ ${t('level_high')} — ${t('trig_trap')}`
-        : rule == null ? t('trapNoEtl') : t('trapRecorded'))
+        : rule == null ? t('trapNoEtl')
+        : atLevelNotYet(rule, parseInt(count, 10), parseInt(traps, 10))
+          ? t('trapAboveOnce').replace('{n}', String(nightsNeeded(rule))) : t('trapRecorded'))
       setCount('')
       readings.reload()
       onSaved()
@@ -137,7 +139,7 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
       <label className={LABEL}>
         {t('trapPest')}
         <select className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)}>
-          {pests.map((p) => <option key={p.id} value={p.id}>{p.name}{ruleLabel(p.trap)}</option>)}
+          {pests.map((p) => <option key={p.id} value={p.id}>{p.name}{trapRuleLabel(p.trap, t)}</option>)}
         </select>
       </label>
       {rule == null && pests.length > 0 && <p className="text-[13px] text-soil-dark/70">{t('trapNoEtl')}</p>}

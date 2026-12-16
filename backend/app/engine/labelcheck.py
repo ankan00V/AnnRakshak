@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import re
 
-from app.i18n import AUTHORED
 from app.kb import KB, tr, tr_reviewed
 
 VERDICTS = {
@@ -257,7 +256,14 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
     # Reviewed translations only: an unchecked machine translation of a
     # pesticide warning is worse than the English (app.i18n.lookup_reviewed).
     raw = tr_reviewed(VERDICTS[code], lang)
-    text = raw.format(**{k: f(lang) for k, f in fmt.items()}) if fmt else raw
+    parts = {k: f(lang) for k, f in fmt.items()}
+    # A frame a native speaker approved can still be filled with a part that
+    # is not: the card's own warning, or a crop name with no translation.
+    # Half a sentence in Tamil and half in English is neither, so the whole
+    # message goes back to English and says so.
+    if lang != "en" and any(v == fmt[k]("en") for k, v in parts.items()):
+        raw, parts = VERDICTS[code]["en"], {k: f("en") for k, f in fmt.items()}
+    text = raw.format(**parts) if fmt else raw
     tone = TONES.get(code, "stop")
     return {
         "code": code,
@@ -280,7 +286,7 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
         # The warning is still the English, in a language a native speaker
         # has not yet checked it in. Said, so the screen can tell the
         # farmer why, rather than look like a missed translation.
-        "in_english": lang not in AUTHORED and raw == VERDICTS[code]["en"],
+        "in_english": lang != "en" and raw == VERDICTS[code]["en"],
     }
 
 
@@ -306,3 +312,18 @@ def tech_verdict(kb: KB, tech: dict, target: str) -> dict | None:
     query = kb.pesticides[ing]["name"] if ing in kb.pesticides else tech["short"]
     return check(kb, query, kb.targets[target]["crop"], target, "en")
 
+
+
+def split_by_register(kb: KB, techs: list[dict], target: str) -> tuple[list[dict], list[dict]]:
+    """ICAR technologies for one problem, split into what the farmer's spray
+    check lets through and what it refuses, in catalogue order.
+
+    Four screens list ICAR products for a problem: the farmer's card, the
+    office indent, the officer's outlook and the expert's referral. When only
+    two of them asked the register, the outlook still said "order Bt NBAIR-BT25
+    for fall armyworm" while the indent withheld it and the farmer's spray
+    check refused it. One helper, so a fifth screen cannot forget."""
+    kept, refused = [], []
+    for x in techs:
+        (refused if (tech_verdict(kb, x, target) or {}).get("is_veto") else kept).append(x)
+    return kept, refused

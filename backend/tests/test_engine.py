@@ -1293,6 +1293,32 @@ def test_a_moderately_hazardous_product_gets_stronger_care_and_comes_after_the_r
         assert flags == sorted(flags), target
 
 
+def test_a_product_who_has_not_classed_sends_the_farmer_to_the_pack_triangle_and_never_comes_first():
+    """Pyraclostrobin and mefentrifluconazole are not in WHO's 2019 list. They
+    got neem's "wear gloves and a mask" and sorted with the low-hazard
+    products, as if unclassed meant harmless. Their line now says WHO has not
+    classed them and points to the colour triangle on the pack, and a known
+    low-hazard product goes before them."""
+    unclassed = {i for i, p in kb.pesticides.items()
+                 if not i.startswith("_") and not p.get("organic") and p.get("who_class") is None
+                 and p.get("class") != "herbicide"}
+    assert {"pyraclostrobin_20wg", "mefentrifluconazole_pyraclostrobin_sc"} <= unclassed
+    seen = 0
+    for target in kb.advisories:
+        for lang in ("en", "hi", "mr"):
+            chem = [r for r in advisory.compose(kb, target, lang)["ladder"] if r["tier"] == "chemical"]
+            ranks = [2 if "hazard" in r else 1 if r["ingredient"] in unclassed else 0 for r in chem]
+            assert ranks == sorted(ranks), (target, lang)
+            for r in chem:
+                if r["ingredient"] in unclassed:
+                    seen += 1
+                    assert r["label_rule"] == advisory.tr(advisory.LABEL_RULE_UNCLASSED, lang)
+                    assert "WHO" in r["label_rule"] and "hazard" not in r
+    assert seen
+    blight = [r for r in advisory.compose(kb, "maize_turcicum_leaf_blight", "en")["ladder"] if r["tier"] == "chemical"]
+    assert "triangle" in next(r for r in blight if r["ingredient"] == "mefentrifluconazole_pyraclostrobin_sc")["label_rule"]
+
+
 def test_yellow_mosaic_whitefly_is_not_fought_with_a_pyrethroid():
     """Soybean yellow mosaic's only chemical was half bifenthrin, while the
     cotton cards say whitefly resurges after pyrethroids. Flonicamid is

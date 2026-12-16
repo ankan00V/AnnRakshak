@@ -36,7 +36,7 @@ from app.config import (
     UPLOAD_DIR,
 )
 from app.engine import advisory as advisory_engine
-from app.engine import assign, doubt, gate, prior, risk, vision
+from app.engine import assign, doubt, gate, labelcheck, prior, risk, vision
 from app.engine import phenology
 from app.engine.weather import (WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor,
                                 too_old)
@@ -1640,10 +1640,14 @@ def icar_referral(kb: KB, targets: list[str], crop: str, lang: str) -> list[dict
     for t in targets:
         if kb.targets.get(t, {}).get("crop") != crop:
             continue  # a maize guess on a rice farm is not a referral for this farm
-        for x in kb.technologies_for(target=t):
+        # An expert does not refer the farmer to a product the farmer's own
+        # spray check refuses on this crop and problem (Bt NBAIR-BT25 on maize).
+        for x in labelcheck.split_by_register(kb, kb.technologies_for(target=t), t)[0]:
             if x["id"] not in seen:
                 seen.add(x["id"])
                 out.append(kb.tech_view(x, lang) | {"for_target": t})
+    # Crop-level entries name no problem, so no register question applies:
+    # every microbial pesticide in the catalogue is linked to its targets.
     for x in kb.technologies_for(crop=crop):
         if x["id"] not in seen and not x["targets"]:
             seen.add(x["id"])

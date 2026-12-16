@@ -539,6 +539,23 @@ NOT_REGISTERED_HERE = {
 }
 
 
+STOCKED_TYPES = ("biocontrol", "variety", "monitoring")
+"""What an office buys from the ICAR catalogue: bio-inputs, seed and traps.
+Apps, practices and references are told, not stocked."""
+
+
+def stock_for(kb: KB, target: str, lang: str) -> tuple[list[dict], list[dict]]:
+    """The ICAR inputs to stock for one problem, and the ones withheld with the
+    reason. A microbial pesticide the register does not carry for this crop
+    and problem is not stocked: the farmer's spray check would veto it. The
+    indent and the outlook both read this, so the screen that says when to
+    order and the one that says what to order cannot disagree."""
+    techs = [x for x in kb.technologies_for(target=target) if x["type"] in STOCKED_TYPES]
+    kept, refused = labelcheck.split_by_register(kb, techs, target)
+    return ([kb.tech_view(x, lang) for x in kept],
+            [{"input": x["short"], "why": tr(NOT_REGISTERED_HERE, lang)} for x in refused])
+
+
 def _biological_step(kb: KB, target: str, lang: str) -> str | None:
     """What the office would stock for this problem when the ICAR catalogue is
     silent, in `lang`.
@@ -583,12 +600,7 @@ def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en") 
 
     out = []
     for g in groups.values():
-        techs = [x for x in kb.technologies_for(target=g["target"]) if x["type"] in ("biocontrol", "variety", "monitoring")]
-        # A microbial pesticide the register does not carry for this crop and
-        # problem is not stocked: the farmer's spray check would veto it.
-        vetoed = {x["id"] for x in techs if (labelcheck.tech_verdict(kb, x, g["target"]) or {}).get("is_veto")}
-        inputs = [kb.tech_view(x, lang) for x in techs if x["id"] not in vetoed]
-        withheld = [{"input": x["short"], "why": tr(NOT_REGISTERED_HERE, lang)} for x in techs if x["id"] in vetoed]
+        inputs, withheld = stock_for(kb, g["target"], lang)
         # The ICAR repository is a curated list and it reaches ten of our
         # forty-eight problems, so most rows had nothing in the column an
         # officer indents from — which reads as "nothing to stock" rather than

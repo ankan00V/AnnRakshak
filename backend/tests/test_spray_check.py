@@ -103,6 +103,15 @@ def test_no_memory_file_marks_a_line_reviewed_without_a_person_behind_it():
     ("native speaker", False), ("Native Bengali speaker", False), ("reviewer", False), ("  ", False),
     ("Claude (AI review with back-translation)", False), ("GPT-4 machine check", False),
     ("S. Murugan, native Tamil speaker, KVK Madurai", True), ("ਹਰਪ੍ਰੀਤ ਕੌਰ", True), ("Meena Patil", True),
+    # The engines this project translates with, and other machines: an
+    # engine's name in --reviewer is the likeliest way a machine pass gets in.
+    ("Sarvam-Translate", False), ("IndicTrans2", False), ("bhashini", False), ("Groq llama-3", False),
+    ("OpenAI o3", False), ("Google Translate", False), ("DeepL", False), ("Mistral", False),
+    ("translation model", False), ("review bot", False), ("auto-translated", False),
+    # A language code says which language, not who.
+    ("native speaker (ta)", False), ("pa reviewer", False),
+    # Whole words only: a surname that starts like a machine word is a person.
+    ("Ramesh Botre", True), ("Anil Automkar", True),
 ])
 def test_a_review_counts_only_when_it_names_a_person(by, counts):
     """"native speaker" was the old default written on every import, whoever
@@ -149,13 +158,18 @@ def test_importing_an_ai_filled_sheet_marks_nothing_reviewed(tmp_path, monkeypat
         w = csv.writer(f)
         w.writerow(["where", "english", "machine", "correction", "already_reviewed"])
         w.writerow(["kb", line, "", "இதை தெளிக்க வேண்டாம்", ""])
-    rt.apply(sheet, "Claude, AI review")
+    rt.apply(sheet, "Claude, AI review", attested=True)
     out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
     assert out["strings"][line] == "இதை தெளிக்க வேண்டாம்" and not out.get("reviewed")
-    rt.apply(sheet, "native speaker")
+    for machine in ("native speaker", "IndicTrans2", "Sarvam-Translate"):
+        rt.apply(sheet, machine, attested=True)
+        out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
+        assert not out.get("reviewed"), machine
+    # A person's name, but nobody said that person read the lines.
+    rt.apply(sheet, "S. Murugan")
     out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
     assert not out.get("reviewed")
-    rt.apply(sheet, "S. Murugan")
+    rt.apply(sheet, "S. Murugan", attested=True)
     out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
     assert out["reviewed"] == [line] and out["reviewed_by"] == {line: "S. Murugan"}
 
@@ -330,6 +344,44 @@ def test_a_neonicotinoid_on_whitefly_quotes_the_cards_own_warning():
     # The warning reads in English in a language no native speaker has checked.
     ta = labelcheck.check(kb, "imidacloprid", "cotton", "cotton_whitefly", "ta")
     assert ta["in_english"] and ta["message"].startswith("Our records list")
+
+
+def test_a_reviewed_warning_frame_around_an_unreviewed_warning_reads_whole_in_english(tmp_path, monkeypatch):
+    """A native speaker approved the CAUTION frame in Tamil, but not the card's
+    warning it quotes. The message was half Tamil and half English and said
+    it was not in English. Now it is all English and says so, until the
+    warning is approved too; the sheet a reviewer gets carries that warning."""
+    import json
+
+    import review_translations as rt
+    from app import i18n
+
+    warning = next(c["avoid"] for c in kb.advisories["cotton_whitefly"]["spray_cautions"])
+    assert warning in rt.safety_strings()
+    frame = labelcheck.VERDICTS["CAUTION"]["en"]
+    tamil_frame = "எங்கள் பதிவுகளில் இது உள்ளது, ஆனால் எச்சரிக்கை: {warning}"
+    memory = {"strings": {frame: tamil_frame, warning: "வெள்ளை ஈ மீண்டும் பெருகும்"},
+              "reviewed": [frame], "reviewed_by": {frame: "S. Murugan"}}
+    monkeypatch.setattr(i18n, "MEMORY_DIR", tmp_path)
+    try:
+        (tmp_path / "ta.json").write_text(json.dumps(memory), encoding="utf-8")
+        i18n.reviewed.cache_clear()
+        i18n.memory.cache_clear()
+        v = labelcheck.check(kb, "imidacloprid", "cotton", "cotton_whitefly", "ta")
+        assert v["message"].startswith("Our records list") and v["message"].endswith(warning)
+        assert v["in_english"] is True
+        # Both approved: the whole message is in Tamil.
+        memory["reviewed"].append(warning)
+        memory["reviewed_by"][warning] = "S. Murugan"
+        (tmp_path / "ta.json").write_text(json.dumps(memory), encoding="utf-8")
+        i18n.reviewed.cache_clear()
+        i18n.memory.cache_clear()
+        v = labelcheck.check(kb, "imidacloprid", "cotton", "cotton_whitefly", "ta")
+        assert v["message"] == tamil_frame.format(warning="வெள்ளை ஈ மீண்டும் பெருகும்")
+        assert v["in_english"] is False
+    finally:
+        i18n.reviewed.cache_clear()
+        i18n.memory.cache_clear()
 
 
 def test_a_seed_treatment_is_called_one_not_a_spray():

@@ -72,5 +72,30 @@ def test_verify_doses_on_its_own_twice_keeps_one_provenance_paragraph(tmp_path, 
 def test_the_who_hazard_table_agrees_with_the_who_text():
     mod = _module("who_hazard")
     if not mod.RAW.exists():
-        pytest.skip("the WHO 2019 classification text (data/raw/who) is not on this machine")
+        pytest.skip("the WHO 2019 classification text is not on this machine: run data/who_hazard.py --fetch")
     assert mod.check() == []
+    # And the text is of the PDF the table was read from, not a later one.
+    if mod.RAW_PDF.exists():
+        import hashlib
+
+        assert hashlib.sha256(mod.RAW_PDF.read_bytes()).hexdigest() == mod.PDF_SHA256
+
+
+def test_the_who_text_can_be_fetched_again_and_a_different_pdf_is_refused(tmp_path, monkeypatch):
+    """Every WHO class rests on one PDF that lived in a gitignored folder of one
+    checkout, with no record of where it came from. --fetch gets it again,
+    and refuses a file that is not the one the table was read from, rather
+    than write a text the table was never checked against. No network: the
+    download is replaced."""
+    mod = _module("who_hazard")
+    monkeypatch.setattr(mod, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(mod, "RAW", tmp_path / "who2019.txt")
+    monkeypatch.setattr(mod, "RAW_PDF", tmp_path / "who2019.pdf")
+    asked = []
+    monkeypatch.setattr(mod, "_download", lambda url: asked.append(url) or b"%PDF-1.7 a corrigendum")
+    with pytest.raises(SystemExit, match="not the WHO 2019 PDF"):
+        mod.fetch()
+    assert asked == [mod.PDF_URL]
+    assert not (tmp_path / "who2019.pdf").exists() and not (tmp_path / "who2019.txt").exists()
+    with pytest.raises(SystemExit, match="--fetch"):
+        mod.check()

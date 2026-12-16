@@ -1781,3 +1781,23 @@ def test_a_rice_stem_borer_trap_count_over_the_weekly_level_raises_an_alert(clie
     view = next(t for t in client.get("/api/kb/targets", params={"crop": "rice", "lang": "en"}).json()
                 if t["id"] == "rice_yellow_stem_borer")
     assert view["trap"] == {"per": "week", "etl": 25}
+
+
+def test_the_trap_form_is_told_how_many_nights_a_nightly_level_needs(client):
+    """The bollworm rules fire after three nights in a row at or above eight
+    moths a trap, not after one. The form showed only the level, said a catch
+    that reaches it alerts, and then answered one bad night with "Recorded".
+    The view now carries the run, and one night at the level still raises
+    nothing, as the label says."""
+    view = next(t for t in client.get("/api/kb/targets", params={"crop": "cotton", "lang": "en"}).json()
+                if t["id"] == "cotton_pink_bollworm")
+    assert view["trap"] == {"per": "night", "etl": 8, "nights": 3}
+    r = client.post("/api/farms/4/traps", json={"target": "cotton_pink_bollworm", "count": 30,
+                                                 "traps": 3, "nights": 1})
+    assert r.status_code == 201
+    assert not any(f["trigger"] == "trap" for f in r.json()["fired"]), "one night of three"
+    for back in (1, 2):
+        r = client.post("/api/farms/4/traps", json={
+            "target": "cotton_pink_bollworm", "count": 30, "traps": 3, "nights": 1,
+            "recorded_on": (date.today() - timedelta(days=back)).isoformat()})
+    assert any(f["trigger"] == "trap" and f["target"] == "cotton_pink_bollworm" for f in r.json()["fired"])

@@ -984,7 +984,18 @@ export function OutlookPanel({ rows, onDraft }: { rows: OutlookRow[]; onDraft?: 
                       : <span className="text-soil-dark/70">not yet</span>}
                   </td>
                   <td className="py-3 px-3">
-                    {r.icar_inputs.length === 0 ? <span className="text-[13px] text-soil-dark/70">—</span> : (
+                    {/* The indent withholds these too: ordering one would hand
+                        the farmer a product his own spray check refuses. */}
+                    {(r.icar_withheld ?? []).length > 0 && (
+                      <ul className="mb-1.5 space-y-0.5 max-w-[260px]">
+                        {r.icar_withheld!.map((w) => (
+                          <li key={w.input} title={w.why} className="text-[12px] text-[#9a2f17]">
+                            <span className="font-semibold line-through decoration-1">{w.input}</span> · not on the register for this crop
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {r.icar_inputs.length === 0 ? ((r.icar_withheld ?? []).length ? null : <span className="text-[13px] text-soil-dark/70">—</span>) : (
                       <div className="flex flex-wrap gap-1 max-w-[260px]">
                         {r.icar_inputs.map((x) => (
                           <span key={x.id} title={`${x.source_name} — ${x.institute.name}, ${x.institute.city}${x.institute.phone ? `, ${x.institute.phone}` : ''}`}

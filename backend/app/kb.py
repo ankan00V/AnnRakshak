@@ -344,7 +344,10 @@ def _trap_view(trap: dict | None) -> dict | None:
         return {"per": "arrival", "etl": None}
     if "etl_per_trap_week" in trap:
         return {"per": "week", "etl": trap["etl_per_trap_week"]}
-    return {"per": "night", "etl": trap.get("etl_per_trap_night")}
+    # A nightly level fires only after a run of nights at or above it
+    # (risk.score_traps). The form says how many, or a farmer who records one
+    # bad night is told "Recorded" after being told a catch at the level alerts.
+    return {"per": "night", "etl": trap.get("etl_per_trap_night"), "nights": trap.get("nights", 1)}
 
 
 SEED_USES = ("seed", "root_dip")
