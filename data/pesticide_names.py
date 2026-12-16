@@ -162,6 +162,19 @@ BRANDS: dict[str, list[str]] = {
 }
 
 
+# Banned and restricted pesticides that farmers, and the sources, call by their
+# short names: three letters, too short for the name check's usual rule that a
+# name has at least five, so they are listed with the long name each stands
+# for and their Devanagari spellings. Each is kept only while the IPM
+# packages' annexures or the KCC answers still use the short name ("(DDT)",
+# "Lindane (Gamma-HCH)", "BHC dust").
+SHORT_NAMES: dict[str, tuple[str, list[str]]] = {
+    "ddt": ("dichloro diphenyl trichloroethane", ["डीडीटी", "डी डी टी"]),
+    "bhc": ("benzene hexachloride", ["बीएचसी", "बी एच सी"]),
+    "hch": ("lindane", ["एचसीएच", "एच सी एच"]),
+}
+
+
 def norm(text: str) -> str:
     """As app.krishi.normalise: lower case, NFC, punctuation to spaces."""
     text = unicodedata.normalize("NFC", text or "").lower()
@@ -273,6 +286,19 @@ def brands(answers: list[str]) -> list[dict]:
     return out
 
 
+def short_names(answers: list[str]) -> list[dict]:
+    """The short names still in use, each with where it was found."""
+    ipm = " ".join(f" {norm(f.read_text(encoding='utf-8', errors='replace'))} " for f in sorted(IPM.glob("*.txt")))
+    out = []
+    for short, (stands_for, devanagari) in SHORT_NAMES.items():
+        in_ipm = ipm.count(f" {short} ")
+        in_kcc = sum(1 for a in answers if f" {short} " in a)
+        if in_ipm or in_kcc:
+            out.append({"name": short, "stands_for": stands_for, "spellings": [short, *devanagari],
+                        "ipm_mentions": in_ipm, "kcc_answers": in_kcc})
+    return out
+
+
 def main() -> None:
     cibrc, ppqs, ipm = cibrc_names(), ppqs_names(), ipm_names()
     answers = kcc_answers()
@@ -289,10 +315,12 @@ def main() -> None:
                    "maize, cotton and soybean (data.gov.in, data/raw/kcc), with how many answers name each.",
         "_note": "Lower case, as the sources spell them. Used by app.grounding: a model-written answer may name "
                  "one only when a lookup returned it. Not a register: registration for a crop and pest is "
-                 "registrations.json.",
+                 "registrations.json. short_names: banned or restricted pesticides called by three letters "
+                 "(DDT), with the long name each stands for.",
         "_built": date.today().isoformat(),
         "ingredients": sorted(cibrc | ppqs | ipm),
         "brands": trade,
+        "short_names": short_names(answers),
     }
     (KB / "pesticide_names.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"pesticide names: {len(out['ingredients'])} ingredients ({len(cibrc)} from CIB&RC, {len(ppqs)} from "

@@ -1,7 +1,7 @@
 {
  "_source": "Ingredients: CIB&RC Major Uses of Pesticides, as on 30.09.2026 (registered products' headings, data/raw/cibrc); DPPQS pesticide-wise consumption (backend/kb/ppqs_pesticides.json); DPPQS/NCIPM IPM packages for rice, maize, cotton and soybean (data/raw/ipm): their lists of pesticides banned and restricted in India (from CIB&RC) and the formulations they name. Trade names: Kisan Call Centre answers to Maharashtra farmers on plant protection in rice, maize, cotton and soybean (data.gov.in, data/raw/kcc), with how many answers name each.",
- "_note": "Lower case, as the sources spell them. Used by app.grounding: a model-written answer may name one only when a lookup returned it. Not a register: registration for a crop and pest is registrations.json.",
- "_built": "2026-12-02",
+ "_note": "Lower case, as the sources spell them. Used by app.grounding: a model-written answer may name one only when a lookup returned it. Not a register: registration for a crop and pest is registrations.json. short_names: banned or restricted pesticides called by three letters (DDT), with the long name each stands for.",
+ "_built": "2026-12-16",
  "ingredients": [
   "abamectin",
   "acephate",
@@ -1036,6 +1036,41 @@
     "मॅजिस्टर"
    ],
    "kcc_answers": 51
+  }
+ ],
+ "short_names": [
+  {
+   "name": "ddt",
+   "stands_for": "dichloro diphenyl trichloroethane",
+   "spellings": [
+    "ddt",
+    "डीडीटी",
+    "डी डी टी"
+   ],
+   "ipm_mentions": 15,
+   "kcc_answers": 0
+  },
+  {
+   "name": "bhc",
+   "stands_for": "benzene hexachloride",
+   "spellings": [
+    "bhc",
+    "बीएचसी",
+    "बी एच सी"
+   ],
+   "ipm_mentions": 0,
+   "kcc_answers": 3
+  },
+  {
+   "name": "hch",
+   "stands_for": "lindane",
+   "spellings": [
+    "hch",
+    "एचसीएच",
+    "एच सी एच"
+   ],
+   "ipm_mentions": 3,
+   "kcc_answers": 0
   }
  ]
 }
