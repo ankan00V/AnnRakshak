@@ -37,6 +37,15 @@ LABEL_RULE_HAZARD = {
     "hi": "छपे लेबल का पालन करें। यह ज़हर है: घोल बनाते और छिड़कते समय पूरा शरीर ढकें — पूरी बाँह के कपड़े, पूरी पतलून, जूते, दस्ताने और मास्क। खाएँ, पिएँ या धूम्रपान न करें; हवा की दिशा में पीठ करके छिड़कें; बाद में नहाएँ और कपड़े बदलें। बच्चों और पशुओं को दूर रखें।",
     "mr": "छापील लेबलचे पालन करा. हे विष आहे: द्रावण बनवताना व फवारताना संपूर्ण अंग झाका — पूर्ण बाह्यांचे कपडे, पूर्ण पँट, बूट, हातमोजे व मास्क. खाऊ, पिऊ किंवा धूम्रपान करू नका; वाऱ्याच्या दिशेला पाठ करून फवारा; नंतर आंघोळ करून कपडे बदला. मुले व जनावरे दूर ठेवा.",
 }
+# For a product none of whose actives WHO's 2019 list classes (pyraclostrobin,
+# mefentrifluconazole): nothing is known either way, so the farmer is sent to
+# the colour triangle the Insecticides Rules put on every Indian pack, which is
+# the formulation's own class. It used to get neem's line, and sort first.
+LABEL_RULE_UNCLASSED = {
+    "en": "Follow the printed label. WHO has not classed this chemical: look at the coloured triangle on the pack — if it is red or yellow, cover your whole body while mixing and spraying. Wear gloves and a mask; keep children and animals away.",
+    "hi": "छपे लेबल का पालन करें। WHO ने इस रसायन की श्रेणी तय नहीं की है: डिब्बे पर बना रंगीन त्रिकोण देखें — लाल या पीला हो तो घोल बनाते और छिड़कते समय पूरा शरीर ढकें। दस्ताने और मास्क पहनें; बच्चों और पशुओं को दूर रखें।",
+    "mr": "छापील लेबलचे पालन करा. WHO ने या रसायनाचा वर्ग ठरवलेला नाही: डब्यावरचा रंगीत त्रिकोण पाहा — लाल किंवा पिवळा असेल तर द्रावण बनवताना व फवारताना संपूर्ण अंग झाका. हातमोजे व मास्क वापरा; मुले व जनावरे दूर ठेवा.",
+}
 HAZARD = {
     "Ia": {"en": "Extremely hazardous (WHO class Ia)", "hi": "अत्यंत खतरनाक (WHO श्रेणी Ia)", "mr": "अत्यंत धोकादायक (WHO वर्ग Ia)"},
     "Ib": {"en": "Highly hazardous (WHO class Ib)", "hi": "बहुत खतरनाक (WHO श्रेणी Ib)", "mr": "अतिशय धोकादायक (WHO वर्ग Ib)"},
@@ -220,7 +229,8 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None,
                 "class": pest["class"],
                 "timing": tr(rung.get("timing"), lang),
                 "verified": bool(rung.get("verified")),
-                "label_rule": tr(LABEL_RULE_HAZARD if hazard else LABEL_RULE, lang),
+                "label_rule": tr(LABEL_RULE_HAZARD if hazard
+                                 else LABEL_RULE_UNCLASSED if pest.get("who_class") is None else LABEL_RULE, lang),
             }
             if hazard:
                 item["hazard"] = {"who_class": hazard, "label": tr(HAZARD[hazard], lang)}
@@ -245,7 +255,7 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None,
                     item["for_field"] = tr(FIELD_HOME, lang).format(
                         area=_fmt(area_acres), qty=_qty(a["amount"], a["unit"], area_acres, lang), water="")
         ladder_out.append(item)
-    ladder_out = _less_hazardous_first(ladder_out)
+    ladder_out = _less_hazardous_first(kb, ladder_out)
 
     order = [TIER_ORDER[r["tier"]] for r in ladder_out]
     organic = [_organic(kb, o, lang, area_acres, kb.targets[target]["crop"], state) for o in adv.get("organic", [])]
@@ -286,13 +296,19 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None,
     }
 
 
-def _less_hazardous_first(ladder: list[dict]) -> list[dict]:
+def _less_hazardous_first(kb: KB, ladder: list[dict]) -> list[dict]:
     """Among the chemical rungs, a product WHO classes as moderately hazardous
     or worse goes after the ones it does not: a farmer reads the first product
-    as the one to buy. Otherwise the order is the card's own."""
-    chem = [r for r in ladder if r["tier"] == "chemical"]
-    rest = [r for r in ladder if r["tier"] != "chemical"]
-    return rest + [r for r in chem if "hazard" not in r] + [r for r in chem if "hazard" in r]
+    as the one to buy. One WHO has not classed goes between: not known to be
+    hazardous, and not known not to be either. Otherwise the order is the
+    card's own."""
+    def rank(r: dict) -> int:
+        if "hazard" in r:
+            return 2
+        return 1 if kb.pesticides[r["ingredient"]].get("who_class") is None else 0
+
+    chem = sorted((r for r in ladder if r["tier"] == "chemical"), key=rank)
+    return [r for r in ladder if r["tier"] != "chemical"] + chem
 
 
 def _spray_dose(rung: dict, lang: str, area_acres: float | None) -> dict:
