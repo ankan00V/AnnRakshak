@@ -20,7 +20,7 @@ from app.engine.livescan import LiveSession, measure
 from app.engine.weather import Day, Window
 from app.kb import get_kb
 from app.main import app
-from app.models import Farm, LiveScan, Problem
+from app.models import Case, Farm, LiveScan, Problem
 from tests.photos import jpeg, leaf
 
 kb = get_kb()
@@ -532,6 +532,79 @@ def test_a_minority_reading_goes_to_the_expert_not_to_the_farmer():
     assert [x["target"] for x in f["seen"]] == ["rice_brown_spot"]
     other = next(x for x in f["possible"] if x["target"] == "rice_sheath_blight")
     assert other["reason"] == "MINORITY_VIEWS" and other["strong_views"] == 2
+
+
+def test_a_class_with_too_few_test_photos_is_never_seen_on_views_alone():
+    """Maize aphid was scored on 7 test photos. The photo gate never advises it
+    on its own (config.FEW_TEST_PHOTOS); a walk of strong views used to, with
+    the full spray advice, while the model card called it still learning."""
+    assert "maize_aphid" in config.FEW_TEST_PHOTOS
+    strong = min(round(config.gate_for("maize_aphid") + 0.15, 2), 0.97)
+    s = LiveSession(crop="maize", lang="en", can_classify=True)
+    walk(s, lambda img: [("maize_aphid", strong), ("maize_healthy", 0.02), ("maize_common_rust", 0.01)])
+    f = s.findings(kb)
+    assert not f["seen"]
+    aphid = next(x for x in f["possible"] if x["target"] == "maize_aphid")
+    assert aphid["reason"] == "FEW_TEST_PHOTOS" and aphid["strong_views"] >= 2
+    assert live._escalation_reason("FEW_TEST_PHOTOS") == "FEW_TEST_PHOTOS"
+    assert live._escalation_reason("MINORITY_VIEWS") == "LIVE_FEW_VIEWS"
+
+
+def test_the_farmers_answer_settles_a_class_with_too_few_test_photos():
+    """As the photo gate asks FEW_TEST_PHOTOS_CONFIRM: when a field check tells
+    it from the runner-up, the walk asks, and the answer is what lets it be seen."""
+    assert "rice_white_stem_borer" in config.FEW_TEST_PHOTOS
+    strong = min(round(config.gate_for("rice_white_stem_borer") + 0.15, 2), 0.97)
+
+    def classify(img):
+        return [("rice_white_stem_borer", strong), ("rice_yellow_stem_borer", 0.03), ("rice_healthy", 0.01)]
+
+    s = LiveSession(crop="rice", lang="en", can_classify=True)
+    walk(s, classify)
+    cue = s.pending_question(kb)  # far apart, so only the few-photos rule asks
+    assert cue and set(cue["pair"]) == {"rice_white_stem_borer", "rice_yellow_stem_borer"}
+    s.on_answer(cue["id"], "no" if cue["yes_means"] != "rice_white_stem_borer" else "yes")
+    assert [x["target"] for x in s.findings(kb)["seen"]] == ["rice_white_stem_borer"]
+
+    other = LiveSession(crop="rice", lang="en", can_classify=True)
+    walk(other, classify)
+    cue = other.pending_question(kb)
+    other.on_answer(cue["id"], "yes" if cue["yes_means"] != "rice_white_stem_borer" else "no")
+    f = other.findings(kb)
+    assert "rice_white_stem_borer" not in [x["target"] for x in f["seen"]]
+    assert next(x for x in f["possible"] if x["target"] == "rice_white_stem_borer")["reason"] == "FEW_TEST_PHOTOS"
+
+
+def test_a_walk_of_a_class_with_too_few_test_photos_goes_to_an_expert_with_that_reason(client, monkeypatch):
+    with SessionLocal() as db:
+        db.get(Farm, 1).crop = "maize"
+        db.commit()
+    monkeypatch.setattr(live, "classify", lambda img: [("maize_aphid", 0.9), ("maize_healthy", 0.05),
+                                                       ("maize_common_rust", 0.02)])
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "en"})
+        assert ws.receive_json()["type"] == "ready"
+        seq, done = 0, False
+        while not done and seq < 120:
+            ws.send_json({"type": "frame", "seq": seq, "data": base64.b64encode(jpeg(leaf(700 + seq))).decode()})
+            m = ws.receive_json()
+            while m["type"] != "frame":
+                done = done or m["type"] == "steps_done"
+                m = ws.receive_json()
+            seq += 1
+            if not m["guide"]["step"]:
+                done = True
+        ws.send_json({"type": "finish"})
+        m = ws.receive_json()
+        while m["type"] != "summary":
+            m = ws.receive_json()
+        s = m["summary"]
+    assert not s["seen"] and [x["target"] for x in s["possible"]] == ["maize_aphid"]
+    with SessionLocal() as db:
+        p = db.query(Problem).one()
+        assert {d.gate_reason for d in p.diagnoses} == {"FEW_TEST_PHOTOS"}
+        assert {d.gate_outcome for d in p.diagnoses} == {"escalate"}
+        assert db.query(Case).filter_by(problem_id=p.id).one().reason == "FEW_TEST_PHOTOS"
 
 
 def test_a_lab_trained_class_needs_its_own_higher_bar_in_the_live_walk():
