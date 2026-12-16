@@ -103,6 +103,15 @@ def test_no_memory_file_marks_a_line_reviewed_without_a_person_behind_it():
     ("native speaker", False), ("Native Bengali speaker", False), ("reviewer", False), ("  ", False),
     ("Claude (AI review with back-translation)", False), ("GPT-4 machine check", False),
     ("S. Murugan, native Tamil speaker, KVK Madurai", True), ("ਹਰਪ੍ਰੀਤ ਕੌਰ", True), ("Meena Patil", True),
+    # The engines this project translates with, and other machines: an
+    # engine's name in --reviewer is the likeliest way a machine pass gets in.
+    ("Sarvam-Translate", False), ("IndicTrans2", False), ("bhashini", False), ("Groq llama-3", False),
+    ("OpenAI o3", False), ("Google Translate", False), ("DeepL", False), ("Mistral", False),
+    ("translation model", False), ("review bot", False), ("auto-translated", False),
+    # A language code says which language, not who.
+    ("native speaker (ta)", False), ("pa reviewer", False),
+    # Whole words only: a surname that starts like a machine word is a person.
+    ("Ramesh Botre", True), ("Anil Automkar", True),
 ])
 def test_a_review_counts_only_when_it_names_a_person(by, counts):
     """"native speaker" was the old default written on every import, whoever
@@ -149,13 +158,18 @@ def test_importing_an_ai_filled_sheet_marks_nothing_reviewed(tmp_path, monkeypat
         w = csv.writer(f)
         w.writerow(["where", "english", "machine", "correction", "already_reviewed"])
         w.writerow(["kb", line, "", "இதை தெளிக்க வேண்டாம்", ""])
-    rt.apply(sheet, "Claude, AI review")
+    rt.apply(sheet, "Claude, AI review", attested=True)
     out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
     assert out["strings"][line] == "இதை தெளிக்க வேண்டாம்" and not out.get("reviewed")
-    rt.apply(sheet, "native speaker")
+    for machine in ("native speaker", "IndicTrans2", "Sarvam-Translate"):
+        rt.apply(sheet, machine, attested=True)
+        out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
+        assert not out.get("reviewed"), machine
+    # A person's name, but nobody said that person read the lines.
+    rt.apply(sheet, "S. Murugan")
     out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
     assert not out.get("reviewed")
-    rt.apply(sheet, "S. Murugan")
+    rt.apply(sheet, "S. Murugan", attested=True)
     out = json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
     assert out["reviewed"] == [line] and out["reviewed_by"] == {line: "S. Murugan"}
 
