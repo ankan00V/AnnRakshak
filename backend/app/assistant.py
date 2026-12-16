@@ -437,6 +437,11 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm,
         if not hits:
             return {"error": f"no pest or disease called '{pest}' in the app's knowledge"}
         if f is not None and not cropqa.crop_named(pest) and kb.targets[hits[0][0]]["crop"] != f.crop:
+            # Another crop's name for a problem this crop has too ("rust",
+            # "डाउनी मिल्ड्यू" are in soybean's names): this crop's own advice,
+            # as the fixed answer gives (cropqa.same_problem_here).
+            hits = cropqa.same_problem_here(kb, hits, f.crop) or hits
+        if f is not None and not cropqa.crop_named(pest) and kb.targets[hits[0][0]]["crop"] != f.crop:
             # Another crop's pest, asked on this field: whose it is and a
             # photo, never that crop's chemicals (cropqa.other_crop_answer).
             out = cropqa.other_crop_answer(kb, hits, f.crop, lang)

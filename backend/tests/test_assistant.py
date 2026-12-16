@@ -398,6 +398,21 @@ def test_the_assistants_pest_lookup_never_gives_another_crops_chemicals_for_this
     assert "listed for Cotton" in got["text"] and "Chemical" not in said and "acre" not in said
 
 
+def test_the_assistants_pest_lookup_gives_this_crops_own_advice_for_another_crops_word(world, scripted):
+    """"रस्ट" is in soybean's names only. The fixed answer gives a maize field
+    maize's common rust; the assistant's lookup said "listed for soybean, no
+    advice on maize"."""
+    replies, sent = scripted
+    replies += [{"content": "", "tool_calls": [call("pest_advice", pest="रस्ट")]},
+                {"content": json.dumps({"text": "ok", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        assistant.krishi(db, kb, question="rust on my maize, what to do", lang="en", user=user, farms=farms,
+                         farm=farms[0])
+    got = _tool_result(sent)
+    assert got["pest"] == "Common rust" and "listed for" not in got["text"], got
+
+
 def test_the_assistants_symptom_lookup_never_offers_one_name(world, scripted, monkeypatch):
     from app import cropqa
     replies, sent = scripted
