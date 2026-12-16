@@ -367,6 +367,7 @@ def test_a_spray_or_medicine_question_still_gets_the_ipm_ladder_in_order(crop, l
 
 @pytest.mark.parametrize("crop, lang, text, theirs", [
     ("soybean", "en", "whitefly", "cotton_whitefly"),
+    ("rice", "en", "white fly", "cotton_whitefly"),
     ("soybean", "mr", "पांढरी माशी", "cotton_whitefly"),
     ("soybean", "en", "tudtude", "rice_brown_planthopper"),
     ("soybean", "en", "mahu", "maize_aphid"),
@@ -679,6 +680,35 @@ def test_a_product_already_used_is_not_taken_for_a_spray_check(crop, lang, text,
 def test_a_product_asked_about_still_gets_the_spray_check(text, tid):
     out = ask(text, "hi" if not text.isascii() else "en", farm=field("cotton"))
     assert out["topic"] == (f"crop:{tid}:product" if tid else "crop:product"), (text, out["topic"])
+
+
+@pytest.mark.parametrize("crop, lang, text, targets", [
+    ("maize", "hi", "मक्का में सुंडी लगी है क्या करें", {"maize_fall_armyworm", "maize_stem_borer"}),
+    ("maize", "hi", "sundi lagi hai", {"maize_fall_armyworm", "maize_stem_borer"}),
+    ("maize", "mr", "मक्यावर अळी आली आहे काय करावे", {"maize_fall_armyworm", "maize_stem_borer"}),
+    ("rice", "hi", "धान में सुंडी", {"rice_yellow_stem_borer", "rice_leaf_folder"}),
+    ("cotton", "hi", "सुंडी", {"cotton_pink_bollworm", "cotton_american_bollworm"}),
+])
+def test_a_word_for_any_caterpillar_is_this_crops_caterpillars_and_a_photo(crop, lang, text, targets):
+    """"सुंडी" is any caterpillar; it was cotton's bollworms on every field, so
+    a maize farmer was told the app has no advice for pink bollworm on maize.
+    Two of this crop's, side by side, and a photo to tell which."""
+    out = ask(text, lang, farm=field(crop))
+    assert out["topic"].endswith(":symptoms"), (text, out["topic"])
+    assert {c["id"].split(":")[1] for c in out["suggestions"]} == targets
+
+
+def test_a_word_for_any_caterpillar_on_soybean_is_its_leaf_eaters():
+    out = ask("सोयाबीन में सुंडी", "hi", farm=field("soybean"))
+    assert out["topic"] == "crop:soybean_tobacco_caterpillar:control", out["topic"]
+
+
+def test_a_word_for_any_caterpillar_with_no_crop_asks_which_crop():
+    assert ask("सुंडी", "hi")["topic"] == "crop:need_crop"
+
+
+def test_a_named_caterpillar_of_another_crop_is_still_said_to_be_that_crops():
+    assert ask("गुलाबी सुंडी", "hi", farm=field("maize"))["topic"] == "crop:cotton_pink_bollworm:other_crop"
 
 
 @pytest.mark.parametrize("text", ["downy mildew", "bacterial blight", "aphid", "sheath blight"])

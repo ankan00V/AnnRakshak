@@ -117,7 +117,6 @@ COMMON = {
     "bollworm": ["cotton_pink_bollworm", "cotton_american_bollworm"],
     "boll worm": ["cotton_pink_bollworm", "cotton_american_bollworm"],
     "बोंडअळी": ["cotton_pink_bollworm", "cotton_american_bollworm"],
-    "सुंडी": ["cotton_pink_bollworm", "cotton_american_bollworm"],
     "planthopper": ["rice_brown_planthopper"],
     "plant hopper": ["rice_brown_planthopper"],
     "bph": ["rice_brown_planthopper"],
@@ -140,6 +139,23 @@ COMMON = {
     "तुडतुडे": ["cotton_jassid", "rice_brown_planthopper"],
     "माहू": ["cotton_aphid", "maize_aphid"],
     "sheath blight": ["rice_sheath_blight", "maize_banded_leaf_sheath_blight"],
+}
+
+# Words for any caterpillar: Hindi's "सुंडी" and "इल्ली", Marathi's "अळी".
+# Which caterpillar is meant is the crop's to say (CATERPILLARS). "सुंडी" was
+# cotton's bollworms wherever it was asked, so a maize farmer asking "मक्का में
+# सुंडी लगी है" was told the app has no advice for pink bollworm on maize.
+CATERPILLAR_WORDS = frozenset("""
+सुंडी सुंडियाँ सुंडियां सुंडियों इल्ली इल्लियाँ इल्लियां इल्लियों अळी अळ्या अळ्यांचा अळ्यांनी अळीचा अळीने
+sundi sundiyan sundiya sundiyon illi illiyan illiyon iliyan
+""".split())
+# Each crop's caterpillars, as the knowledge base has them: the ones a farmer
+# on that crop means by the word, the commonest first.
+CATERPILLARS = {
+    "cotton": ["cotton_pink_bollworm", "cotton_american_bollworm"],
+    "maize": ["maize_fall_armyworm", "maize_stem_borer"],
+    "soybean": ["soybean_tobacco_caterpillar"],
+    "rice": ["rice_yellow_stem_borer", "rice_leaf_folder"],
 }
 
 # Latin spellings of a Marathi word that is part of many names: "karpa" means
@@ -255,7 +271,7 @@ TEXT = {
     "s_sure": {"en": "Not sure it is {name}? Photograph the plant and the app will check.",
                "hi": "पक्का नहीं कि यह {name} है? पौधे की फोटो लें, ऐप जाँच करेगा।",
                "mr": "हे {name} आहे याची खात्री नाही? रोपाचा फोटो घ्या, ॲप तपासेल."},
-    "s_also": {"en": "It could also be: {names}.", "hi": "यह यह भी हो सकता है: {names}।",
+    "s_also": {"en": "It could also be: {names}.", "hi": "यह भी हो सकता है: {names}।",
                "mr": "हे असेही असू शकते: {names}."},
     "s_spray_check": {"en": "Before buying, check the bottle in Spray check.",
                       "hi": "खरीदने से पहले, 'छिड़काव जाँच' में बोतल जाँच लें।",
@@ -556,8 +572,10 @@ def _name_score(alias: str, q_words: list[str], q_padded: str) -> float:
 def distinctive(kb: KB, tid: str, text: str) -> bool:
     """Whether the question names `tid` by a word only its names use, not just
     by common words that also describe ("brown spots" is a description as
-    much as it is the disease Brown spot)."""
-    q_words = _norm(text).split()
+    much as it is the disease Brown spot). "white fly" is "whitefly", as in
+    `find`: split, it was two words that describe, and on a rice field got
+    nothing where "whitefly" got whose pest it is."""
+    q_words = _joined(_norm(text).split())
     for alias in _aliases(_register(kb))[tid]:
         if f" {alias} " in f" {' '.join(q_words)} " and len(alias.split()) == 1 and alias not in GENERIC:
             return True
@@ -571,20 +589,31 @@ def without_name(kb: KB, tid: str, text: str) -> str:
     """The question with `tid`'s name taken out: what is left is what the
     farmer says about it ("what to do", or "leaves with grey centres")."""
     name_words = {w for a in _aliases(_register(kb))[tid] for w in a.split()}
-    return " ".join(q for q in _norm(text).split()
-                    if not any(q == w or (len(w) >= 4 and _same_word(q, w)) for w in name_words))
+    words = _norm(text).split()
+    # "white fly": both halves go when together they are the name's word.
+    paired = {i + k for i, (a, b) in enumerate(zip(words, words[1:]))
+              if a.isascii() and b.isascii() and a + b in name_words for k in (0, 1)}
+    return " ".join(q for i, q in enumerate(words) if i not in paired
+                    and not any(q == w or (len(w) >= 4 and _same_word(q, w)) for w in name_words))
 
 
-def find(kb: KB, text: str, crop: str | None = None) -> list[tuple[str, float]]:
+def _joined(q_words: list[str]) -> list[str]:
+    """The words, and each pair of English words as one: "white fly" is
+    "whitefly", "stem borer" is "stemborer"."""
+    return q_words + [a + b for a, b in zip(q_words, q_words[1:]) if a.isascii() and b.isascii()]
+
+
+def find(kb: KB, text: str, crop: str | None = None, generic: bool = True) -> list[tuple[str, float]]:
     """Targets the question names, best first. `crop` keeps only that crop's,
     and lets a word that is only part of its names count (_loose: "karpa" on
     cotton is cotton's blight; asked with no crop, it is rice blast, whose own
-    short name it is)."""
+    short name it is). A word for any caterpillar ("सुंडी") that names nothing
+    more is the crop's own caterpillars, or every crop's with no crop, so
+    Krishi asks which crop (`generic`: allow that)."""
     q = _norm(text)
-    q_words = q.split()
     # "white fly" is "whitefly", "stem borer" is "stemborer": each pair of
     # English words is also tried as one.
-    q_words += [a + b for a, b in zip(q_words, q_words[1:]) if a.isascii() and b.isascii()]
+    q_words = _joined(q.split())
     q_padded = f" {' '.join(q_words)} "
     found: dict[str, tuple[float, str]] = {}
     loose = _loose(_register(kb)) if crop else {}
@@ -604,6 +633,11 @@ def find(kb: KB, text: str, crop: str | None = None) -> list[tuple[str, float]]:
     whole = [a for score, a in found.values() if score >= 1.0 and f" {a} " in q_padded]
     scores = [(tid, score) for tid, (score, a) in found.items()
               if not any(a != w and f" {a} " in f" {w} " for w in whole)]
+    if not scores and generic and any(w in CATERPILLAR_WORDS for w in q_words) and not (
+            crop and find(kb, text, None, generic=False)):
+        # Only a word for any caterpillar: not when it is part of a name the
+        # question says ("गुलाबी सुंडी" on maize is cotton's, and is said so).
+        scores = [(t, LOOSE) for c, ts in CATERPILLARS.items() if crop in (None, c) for t in ts if t in kb.targets]
     return sorted(scores, key=lambda x: -x[1])
 
 
@@ -1241,6 +1275,13 @@ def answer(kb: KB, text: str, lang: str, farm=None, app_score: float = 0.0) -> d
         tid = best[0]
         if top < 1.0 and app_score >= 0.45:
             return None  # a partial name inside a plain app question
+        if len(best) > 1 and crop is not None and not find(kb, text, crop, generic=False):
+            # Only a word for any caterpillar ("मक्का में सुंडी"): it says a
+            # caterpillar, not which. Both of this crop's, and a photo; a
+            # product asked about is checked once the pest is said.
+            if product:
+                return product_answer(kb, product, None, lang)
+            return _symptoms_or_photo(kb, text, best, lang)
         if product:
             return product_answer(kb, product, tid, lang)
         also = [b for b in best[1:3] if kb.targets[b]["crop"] == kb.targets[tid]["crop"]]
