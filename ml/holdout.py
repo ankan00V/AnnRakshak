@@ -26,3 +26,14 @@ def target_of(folder: str, class_to_target: dict[str, str]) -> str | None:
     if merged in class_to_target:
         return class_to_target[merged]
     return merged if merged in targets else None
+
+
+def source_of(path: str) -> str:
+    """The dataset a photo came from: its data/processed folder (icar_640 ->
+    icar, paddy_640 -> paddy), or the data/raw/ood_plants set it belongs to."""
+    parts = path.replace("\\", "/").split("/")
+    if "ood_plants" in parts:
+        return parts[parts.index("ood_plants") + 1]
+    if "processed" in parts and parts.index("processed") + 1 < len(parts):
+        return parts[parts.index("processed") + 1].removesuffix("_640")
+    return "unknown"

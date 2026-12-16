@@ -351,10 +351,12 @@ class Classifier:
         cheap first pass over the parts of a photo, and the pass the offline
         measurements (ml/scan.py) make over thousands of held-out photos —
         the same arithmetic the app runs, so what they measure is what serves."""
-        x = torch.stack([self.tf(im.convert("RGB")) for im in imgs])
+        device = next(self.model.parameters()).device  # the server's is the CPU; ml/scan.py may move it
+        x = torch.stack([self.tf(im.convert("RGB")) for im in imgs]).to(device)
         with torch.no_grad():
             feat = self.model.pooled(x)
-            probs = torch.softmax(self.model.head(feat) / self.temperature, dim=1).numpy()
+            probs = torch.softmax(self.model.head(feat) / self.temperature, dim=1).cpu().numpy()
+            feat = feat.cpu()
         return [Reading(self._ranked(p, k), self.familiarity(f), F.normalize(f, dim=0))
                 for p, f in zip(probs, feat)]
 

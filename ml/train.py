@@ -58,7 +58,10 @@ from app.engine.model import Net, best_device, gradcam, test_transform, train_tr
 from app.kb import get_kb  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import deploy_checks  # noqa: E402
 from composite import composite  # noqa: E402
+from damage import VARIANTS, damaged, in_sample  # noqa: E402
+from splits import NEAR_DUPLICATE_BITS, dataset_description, hold_out_source, near_duplicate_groups, split_groups  # noqa: E402,E501
 
 MANIFEST = ROOT / "data" / "processed" / "icar_images.csv"
 EXTRA_MANIFEST = ROOT / "data" / "processed" / "extra_images.csv"
@@ -194,6 +197,17 @@ def load_split():
 WORKERS = int(os.environ.get("ANNRAKSHAK_WORKERS", "2"))
 
 
+class Damaged:
+    """A test transform that first damages the photo as a hurried phone would
+    (ml/damage.py). A class, not a closure, so loader workers can pickle it."""
+
+    def __init__(self, tf, variant: str):
+        self.tf, self.variant = tf, variant
+
+    def __call__(self, im):
+        return self.tf(damaged(im, self.variant))
+
+
 def loader(rows, class_idx, tf, shuffle, bs=16, sampler=None, **ds):
     # timeout: a worker that the system kills under memory pressure takes the
     # run with it — the parent waits on a queue nothing will ever fill. Twice
@@ -232,9 +246,16 @@ def balanced_sampler(rows, epoch_size, icar_share=0.5):
 
 
 def load_extra_split(manifest=None, cap_new=None, cap_existing=None, known=None):
-    """Extra-source rows split per class (seeded, stratified), capped. A class
-    the ICAR set already covers gets the smaller cap, so ICAR's field photos
-    keep their weight."""
+    """Extra-source rows split per class (seeded), capped. A class the ICAR set
+    already covers gets the smaller cap, so ICAR's field photos keep their
+    weight.
+
+    Split by near-duplicate group, not by photo. Cut photo by photo, a burst of
+    shots of one leaf landed on both sides of the split, and the held-out
+    accuracy behind the cotton and soybean claims was partly the model
+    recognising photos it had nearly seen (2026-12 review: 9-19% of each
+    source's test photos within 6 bits of a training photo). The deployed
+    model's split.json predates this; the next training run uses it."""
     rows = list(csv.DictReader((manifest or EXTRA_MANIFEST).open()))
     icar_classes = known if known is not None else {r["train_class"] for r in csv.DictReader(MANIFEST.open())}
     cap_new, cap_existing = cap_new or EXTRA_CAP_NEW, cap_existing or EXTRA_CAP_EXISTING
@@ -244,12 +265,9 @@ def load_extra_split(manifest=None, cap_new=None, cap_existing=None, known=None)
         by_class.setdefault(r["train_class"], []).append(r)
     out = {"train": [], "val": [], "test": []}
     for cls, items in sorted(by_class.items()):
-        items = sorted(items, key=lambda r: r.get("sha1") or r["dhash"] + r["path"])
-        rng.shuffle(items)
-        n = len(items)
-        cut1, cut2 = int(n * 0.70), int(n * 0.85)
+        parts = split_groups(near_duplicate_groups(items), rng)
         caps = cap_existing if cls in icar_classes else cap_new
-        for split, part in (("train", items[:cut1]), ("val", items[cut1:cut2]), ("test", items[cut2:])):
+        for split, part in zip(("train", "val", "test"), parts):
             out[split] += part[: caps[split]]
     return out["train"], out["val"], out["test"]
 
@@ -523,7 +541,18 @@ def gate_simulation(probs, rows, classes, class_to_target, model_targets=None):
         "escalate_pct": round(100 * out["escalate"] / n, 1),
         "accuracy_when_advised": round(correct_advised / advised, 4) if advised else None,
         "clarify_pair_contains_truth": round(pair_has_truth / clarified, 4) if clarified else None,
+        "advised": advised, "right": correct_advised,
     }
+
+
+def gate_by_crop(probs, rows, classes, class_to_target, model_targets=None) -> dict:
+    """gate_simulation for each crop's photos on its own: one weak crop is
+    not averaged away by three strong ones."""
+    out = {}
+    for crop in sorted({r["crop"] for r in rows}):
+        idx = [i for i, r in enumerate(rows) if r["crop"] == crop]
+        out[crop] = gate_simulation(probs[idx], [rows[i] for i in idx], classes, class_to_target, model_targets)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -622,6 +651,9 @@ def main():
     ap.add_argument("--lr-head", type=float, default=3e-4)
     ap.add_argument("--freeze-backbone", action="store_true",
                     help="train only the head; the deployed model's features are left untouched")
+    ap.add_argument("--hold-out-source", default=None,
+                    help="leave this source out of training and test on all of it (a measurement, never deployed); "
+                         "a data/processed folder (paddy, asdid) or a manifest source (mh_soya)")
     ap.add_argument("--with-extra", action="store_true",
                     help="v2: add the extra sources (blast, rust, field FAW) with background randomisation")
     args = ap.parse_args()
@@ -833,6 +865,9 @@ def main_extra(args):
             print(f"with {len(confirmed)} expert-labelled field photos (ml/export_confirmed.py)")
     i_tr, i_va, i_te = canon(i_tr), canon(i_va), canon(i_te)
     e_tr, e_va, e_te = canon(e_tr), canon(e_va), canon(e_te)
+    if getattr(args, "hold_out_source", None):
+        e_tr, e_va, e_te = hold_out_source(args.hold_out_source, e_tr, e_va, e_te)
+        print(f"leaving {args.hold_out_source} out: {len(e_te)} of its photos are the test set")
     train, val = i_tr + e_tr, i_va + e_va
     classes = sorted({r["train_class"] for r in train + val + i_te + e_te})
     class_idx = {c: i for i, c in enumerate(classes)}
@@ -902,8 +937,9 @@ def main_extra(args):
     lv, yv = logits_of(net, dl_va, device)
     T = fit_temperature(lv, yv)
 
-    def evaluate(rows, backgrounds=None):
-        dl = loader(rows, class_idx, test_transform(IMG), shuffle=False, backgrounds=backgrounds, deterministic=True)
+    def evaluate(rows, backgrounds=None, damage=None):
+        tf = Damaged(test_transform(IMG), damage) if damage else test_transform(IMG)
+        dl = loader(rows, class_idx, tf, shuffle=False, backgrounds=backgrounds, deterministic=True)
         lt, yt = logits_of(net, dl, device)
         return torch.softmax(lt, 1).numpy(), torch.softmax(lt / T, 1).numpy(), yt.numpy()
 
@@ -926,28 +962,37 @@ def main_extra(args):
                                "per_class": per_class_recall(ys, ps_cal.argmax(1), classes)},
         "gate_original": gate_simulation(pe_cal, e_te, classes, class_to_target, model_targets),
         "gate_swapped": gate_simulation(ps_cal, plain_te, classes, class_to_target, model_targets),
+        "gate_by_crop": gate_by_crop(pe_cal, e_te, classes, class_to_target, model_targets),
     }
+    # The same held-out photos a cheap phone would have taken in a hurry: one
+    # in five, chosen by path (ml/damage.py), each blurred three ways and
+    # squeezed to JPEG 10. Every variant pooled per crop.
+    sample = [r for r in e_te if in_sample(r["path"])]
+    pd_rows, pd_probs = [], []
+    for variant in VARIANTS:
+        _, p_dmg, _ = evaluate(sample, damage=variant)
+        pd_rows += sample
+        pd_probs.append(p_dmg)
+    extra["gate_damaged_by_crop"] = gate_by_crop(np.concatenate(pd_probs), pd_rows, classes, class_to_target,
+                                                 model_targets)
     new_classes = [c for c in classes if prev_meta and c not in prev_meta["classes"]]
 
-    # Deploy only if the ICAR field test does not get worse and the new classes
-    # survive the background swap (i.e. the model learnt the leaf, not the backdrop).
-    checks = []
-    if prev_meta:
-        pa, pg = prev_meta["test"]["accuracy"], prev_meta["gate_on_test"]["accuracy_when_advised"] or 0
-        checks.append(("ICAR test top-1 within 2 points of deployed", icar_test["accuracy"] >= pa - 0.02,
-                       f"{icar_test['accuracy']:.3f} vs {pa:.3f}"))
-        checks.append(("ICAR accuracy-when-advised within 1 point of deployed",
-                       (gate["accuracy_when_advised"] or 0) >= pg - 0.01,
-                       f"{gate['accuracy_when_advised']} vs {pg}"))
-    MIN_SWAP_ROWS = 10
-    for c in new_classes:
-        swapped = extra["plain_rows_swapped"]["per_class"].get(c, {})
-        if swapped.get("n", 0) >= MIN_SWAP_ROWS:  # enough lab-backdrop photos to swap the backdrop
-            r = swapped.get("recall", 0)
-            checks.append((f"{c} recall after background swap >= 0.70", r >= 0.70, f"{r:.3f}"))
-        else:  # a class learnt from field photos: judge it on its own held-out photos
-            r = extra["original_background"]["per_class"].get(c, {}).get("recall", 0)
-            checks.append((f"{c} recall on held-out photos >= 0.70", r >= 0.70, f"{r:.3f}"))
+    # Deploy only if nothing measured got worse beyond what the photo counts
+    # explain — the ICAR field test, every class, every crop, and the damaged
+    # photos — and the new classes survive the background swap (the model
+    # learnt the leaf, not the backdrop). ml/deploy_checks.py says how.
+    checks = deploy_checks.build(
+        (icar_test | {"n": len(i_te)}, gate) if prev_meta else None, prev_meta,
+        extra["original_background"]["per_class"], extra["plain_rows_swapped"]["per_class"], new_classes,
+        {c: v for c, v in extra["gate_by_crop"].items()},
+        {c: v for c, v in extra["gate_damaged_by_crop"].items()})
+    unguarded = deploy_checks.crops_without_checks(
+        [{"check": n, "passed": ok, "value": v} for n, ok, v in checks], list(crops))
+    if prev_meta and unguarded:
+        checks.append((f"every crop has a measured check ({', '.join(unguarded)} has none)", False, "0"))
+    if getattr(args, "hold_out_source", None):
+        checks.append((f"leave-one-source-out run ({args.hold_out_source} held out) is a measurement",
+                       False, "never deployed"))
     deploy = not args.quick and all(ok for _, ok, _ in checks)
 
     version = (f"icar+extra{'+more' if getattr(args, 'with_more', False) else ''}"
@@ -964,11 +1009,11 @@ def main_extra(args):
         "model_version": version, "backbone": "efficientnet_v2_s", "head": "finetune", "img_size": IMG,
         "classes": classes, "class_to_target": class_to_target, "model_targets": model_targets,
         "temperature": round(T, 4), "trained_at": datetime.now(UTC).isoformat(),
-        "dataset": ("ICAR rice & maize images (835 unique) + Crop Diseases compilation (rice blast, brown spot, "
-                    "healthy; PlantVillage maize rust, northern leaf blight, healthy) + CCMT field maize "
-                    "(fall armyworm, healthy); lab-backdrop photos trained with background randomisation"),
+        "dataset": dataset_description(train + val + i_te + e_te),
         "split": {"train": len(train), "val": len(val), "test": len(i_te), "extra_test": len(e_te),
-                  "seed": SEED, "stratified": True, "icar_split": "same as previous deployed model"},
+                  "seed": SEED, "stratified": True, "icar_split": "same as previous deployed model",
+                  "extra_split": f"by near-duplicate group (dHash within {NEAR_DUPLICATE_BITS} bits)",
+                  **({"held_out_source": args.hold_out_source} if getattr(args, "hold_out_source", None) else {})},
         "test": icar_test, "gate_on_test": gate, "extra_test": extra,
         "deploy_checks": [{"check": n, "passed": ok, "value": v} for n, ok, v in checks],
         "deployed": deploy,

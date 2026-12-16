@@ -52,7 +52,7 @@ from PIL import Image  # noqa: E402
 from app.engine import vision  # noqa: E402
 from app.engine.model import Classifier  # noqa: E402
 from damage import VARIANTS, damaged, in_sample  # noqa: E402
-from holdout import target_of  # noqa: E402
+from holdout import source_of, target_of  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
 OOD = ROOT / "data" / "raw" / "ood_plants"
@@ -60,24 +60,19 @@ OUT = ROOT / "ml" / "reports" / "scan.npz"
 BATCH = 32
 
 
-def source_of(path: str) -> str:
-    """The dataset a photo came from: its data/processed folder (icar_640 ->
-    icar), or the ood_plants set."""
-    parts = Path(path).parts
-    if "ood_plants" in parts:
-        return parts[parts.index("ood_plants") + 1]
-    return parts[2].removesuffix("_640")
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="photos per part, for a quick look")
     args = ap.parse_args()
-    torch.set_num_threads(max(1, (os.cpu_count() or 4) - 2))  # an offline pass: use the machine
     meta = json.loads((ART / "meta.json").read_text())
     split = json.loads((ART / "split.json").read_text())
     c2t = meta["class_to_target"]
     clf = Classifier(ART, meta)
+    # The forward pass on the laptop's GPU when there is one: the features
+    # agree with the server's CPU to about 1e-5 and the pass takes minutes,
+    # not hours. Everything after the forward pass runs on the CPU as served.
+    if torch.backends.mps.is_available():
+        clf.model.to("mps")
 
     rows: list[tuple[str, str]] = []  # (path relative to ROOT, part)
     for part, keys in (("tune", ("val", "extra_val")), ("report", ("test", "extra_test"))):
