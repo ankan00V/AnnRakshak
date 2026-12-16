@@ -613,6 +613,8 @@ const en = {
   trapArrival: 'first moths = alert',
   trapArrived: 'The moths have arrived. Walk the field and look for egg masses and young larvae.',
   perTrapNight: 'per trap per night',
+  trapNightsRun: '{n} nights in a row',
+  trapAboveOnce: "Recorded. Tonight's catch is at the level. If it stays there {n} nights in a row, we alert you and your officer.",
   answered: 'Answered',
   trapNoEtl: 'No published action level for this pest yet — the count goes to your expert, not an automatic alert.',
   sensorTitle: 'Field sensor / rain gauge',

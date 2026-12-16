@@ -69,8 +69,9 @@ export interface TargetView {
   confidence?: number
   trap_etl?: number | null
   /** This pest's trap rule: an action level per trap per night or per week,
-   *  or 'arrival' (the first moths raise a watch). None: no published level. */
-  trap?: { per: 'night' | 'week' | 'arrival'; etl: number | null } | null
+   *  or 'arrival' (the first moths raise a watch). None: no published level.
+   *  A nightly level alerts only after `nights` nights in a row at or above it. */
+  trap?: { per: 'night' | 'week' | 'arrival'; etl: number | null; nights?: number } | null
 }
 
 export interface LadderRung {
