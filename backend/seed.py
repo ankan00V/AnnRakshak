@@ -129,13 +129,18 @@ PRESENTER_OFFICE = {
     "block": "Sakoli",
     "state": "Maharashtra",
     "pincode": "441802",
-    "office_phone": "07184255033",
+    # No phone, and contacts only at the reserved domain: this record sits
+    # among real officers', and a made-up number or a gov.in-looking address
+    # could be somebody's, and would be dialled or written to.
+    "office_phone": None,
     "joined_service_on": date(2015, 7, 1),
     "posted_since": date(2021, 6, 1),
     "reporting_name": "District Superintending Agriculture Officer",
     "reporting_designation": "District Superintending Agriculture Officer",
-    "reporting_contact": "dsao.bhandara@example.gov.in",
+    "reporting_contact": f"{PRESENTER_TAG}dsao@{PRESENTER_DOMAIN}",
 }
+PRESENTER_EMPLOYEE_ID = "PRESENTER-001"
+"""Plainly not a service number, where a real officer's list shows it."""
 
 
 # --------------------------------------------------------------------------
@@ -286,7 +291,7 @@ def seed_presenters(db, today: date, season_day: int | None, base_email: str | N
         db.flush()
         db.add(ExpertProfile(
             user_id=u.id, designation="kvk_scientist", organisation="KVK Sakoli, Bhandara",
-            employee_id="MH-KVK-0418", qualification="phd", experience_years=12,
+            employee_id=PRESENTER_EMPLOYEE_ID, qualification="phd", experience_years=12,
             districts=sorted({r[4] for r in PRESENTER_FARMS}), crops=["rice", "maize", "cotton", "soybean"],
             specialities=["plant_pathology", "entomology"], languages=["mr", "hi", "en"],
             verified=True, declared_at=datetime.now(),

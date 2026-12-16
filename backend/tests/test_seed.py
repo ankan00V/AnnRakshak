@@ -306,3 +306,12 @@ def test_a_database_with_no_host_named_is_refused_with_no_way_through(monkeypatc
         seed.refuse_shared_database(seed.parse(["--reset"]), make_url("postgresql:///annrakshak"))
     assert "None" not in str(stop.value) and "host in ANNRAKSHAK_DB_URL" in str(stop.value)
 
+
+def test_the_presenter_officers_record_has_no_contact_anyone_could_reach(seeded):
+    """It sits among real officers' records: a made-up phone number or a
+    gov.in-looking address there could be somebody's."""
+    officer = seeded.scalar(select(User).where(User.email == "presenter-officer@annrakshak.test"))
+    profile = seeded.get(ExpertProfile, officer.id)
+    assert profile.office_phone is None
+    assert profile.reporting_contact.endswith("@annrakshak.test")
+    assert not re.search(r"\d{4}", profile.employee_id)
