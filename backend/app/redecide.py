@@ -103,6 +103,10 @@ MODEL_REASONS = frozenset({
     # out-of-scope readings, engine/vision.py)...
     "CROP_MISMATCH", "BELOW_FLOOR", "AMBIGUOUS_NO_CUE", "BELOW_GATE", "LAB_CLASS_BELOW_GATE",
     "NOT_PHOTO_DIAGNOSABLE", "NO_KB_ENTRY", "OUT_OF_SCOPE", "UNFAMILIAR_PHOTO", "NOT_A_CROP_PHOTO",
+    # ...a class scored on too few test photos to answer alone (a newer model
+    # may have been scored on enough), and photos no screened model read: the
+    # screens were missing or the weights failed to load...
+    "FEW_TEST_PHOTOS", "PHOTO_CHECKS_MISSING",
     # ...a crop that had no photo model when the photo came (it may have one now)...
     "CROP_NOT_SUPPORTED",
     # ...and what an earlier pass of this module left on a case.
