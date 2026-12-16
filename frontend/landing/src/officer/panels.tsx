@@ -765,6 +765,16 @@ export function ModelPanel({ m }: { m: ModelCard }) {
               </div>
             </div>
           )}
+          {x.below_target && Object.keys(x.below_target).length > 0 && (
+            <div className="mt-3">
+              <p className="text-[12px] font-medium text-soil-dark/75">Answered on its own, but right less than 95% of the time on test photos (its bar was chosen on other photos):</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {Object.entries(x.below_target).map(([k, v]) => (
+                  <Pill key={k} tone="ember" className="!py-0.5">{labelName(k)} · {v.right} of {v.advised}</Pill>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

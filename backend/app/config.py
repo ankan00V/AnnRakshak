@@ -168,6 +168,12 @@ ml/fit_photo_checks.py (2026-12-16) below all but 1% of genuine validation
 photos (0.8% of test photos); a genuine photo meets it only if it is also
 unfamiliar."""
 
+TARGET_PRECISION = 0.95
+"""How often a class the app answers on its own should be right. ml/tune_gate.py
+chooses each class's bar to reach it on the validation photos; a class that
+falls short on the test photos at that bar is named on the model card and in
+the README (gate.short_of_target), not averaged away into the pooled figure."""
+
 TARGET_GATE = {
     "cotton_alternaria_leaf_spot": 0.75,
     "maize_maydis_leaf_blight": 0.75,

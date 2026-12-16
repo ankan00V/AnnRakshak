@@ -500,6 +500,11 @@ def test_the_readme_block_is_written_from_the_record_and_only_between_its_marker
     assert "| rice | 3 | 66.7% | 66.7% | **50.0%** (" in block
     assert "advice on **1 of 2** (50.0%), down from 73 of 295" in block
     assert "not as this model's score" in block and "paddy 30%" in block
+    # A class answered alone that fell short on test is named with its count, from per_class
+    # when the record predates below_target.
+    old = meta | {"measured": {k: v for k, v in meta["measured"].items() if k != "below_target"}
+                  | {"per_class": {"rice_sheath_blight": {"advised": 71, "right": 61, "learning": False}}}}
+    assert "rice sheath blight (61 of 71)" in ev.readme_block(old)
     readme = tmp_path / "README.md"
     readme.write_text(f"# Title\n\nbefore\n{ev.START}\nstale 89.7% best\n{ev.END}\nafter\n")
     ev.write_readme(block, readme)

@@ -20,6 +20,7 @@ from app import auth, config, geo, office, services
 from app.limits import limit
 from app.db import get_db
 from app.engine import vision
+from app.engine.gate import short_of_target
 from app.kb import KB, get_kb, tr
 from app.models import Advisory, Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, Problem, User
 
@@ -383,8 +384,10 @@ def model_card():
     keep = ("model_version", "backbone", "head", "img_size", "classes", "temperature", "trained_at",
             "dataset", "split", "test", "gate_on_test", "benchmark", "benchmark_note", "quick")
     measured = meta.get("measured")
-    if measured:  # per class is for the training machine; the card names the classes still learning
-        measured = {k: v for k, v in measured.items() if k != "per_class"}
+    if measured:  # per class is for the training machine; the card names the classes still
+        # learning and those answered on their own that fell short on the test photos
+        short = measured.get("below_target") or short_of_target(measured.get("per_class") or {})
+        measured = {k: v for k, v in measured.items() if k != "per_class"} | {"below_target": short}
     return {"is_stub": False, **{k: meta.get(k) for k in keep}, "measured": measured,
             "deploy_checks": len(meta.get("deploy_checks") or []),
             "photo_checks": {k: status[k] for k in ("familiarity_enabled", "other_plant_check_enabled")}}

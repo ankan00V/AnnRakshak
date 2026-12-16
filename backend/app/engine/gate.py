@@ -39,7 +39,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
-from app.config import FEW_TEST_PHOTOS, FLOOR, GATE, MARGIN, gate_for, lookalike_for
+from app.config import FEW_TEST_PHOTOS, FLOOR, GATE, MARGIN, TARGET_PRECISION, gate_for, lookalike_for
 
 Outcome = Literal["advise", "clarify", "escalate", "retake"]
 """'retake' is only for a photo nobody could answer from — an expert's time is
@@ -82,6 +82,17 @@ class GateDecision:
 
 def crop_of(target: str) -> str:
     return target.split("_", 1)[0]
+
+
+def short_of_target(per_class: dict[str, dict]) -> dict[str, dict[str, int]]:
+    """Classes the app answers on its own that were right less often than
+    TARGET_PRECISION on the test photos, with the count behind each:
+    {class: {"advised": n, "right": k}}. per_class is ml/evaluate.py's
+    measured.per_class. Each bar was chosen on validation photos, so a class
+    can miss on test; the pooled figure hides that, this names it. Classes
+    still learning are left out: they are never answered on their own."""
+    return {t: {"advised": v["advised"], "right": v["right"]} for t, v in sorted(per_class.items())
+            if v.get("advised") and not v.get("learning") and v["right"] / v["advised"] < TARGET_PRECISION}
 
 
 def is_healthy(target: str) -> bool:

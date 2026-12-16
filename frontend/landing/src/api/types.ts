@@ -716,6 +716,9 @@ export interface ModelMeasured {
   by_crop: Record<string, MeasuredTally>
   /** Classes with fewer than config.MIN_TEST_PHOTOS test photos: never advised on their own. */
   learning: Record<string, number>
+  /** Classes answered on their own that were right less than 95% of the time
+   *  on the test photos at the bar chosen for them on validation photos. */
+  below_target?: Record<string, { advised: number; right: number }>
   /** Photos of plants that are none of the four crops. */
   other_plants: MeasuredTally
   other_plants_before?: { n: number; advise: number } | null

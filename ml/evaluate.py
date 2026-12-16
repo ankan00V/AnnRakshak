@@ -57,8 +57,8 @@ from deploy_checks import OTHER_PLANT_ADVISE_MAX  # noqa: E402
 from holdout import target_of  # noqa: E402
 from splits import NEAR_DUPLICATE_BITS, dataset_description, near_duplicate_share, with_dhash  # noqa: E402
 
-from app.config import FEW_TEST_PHOTOS, MIN_TEST_PHOTOS  # noqa: E402
-from app.engine.gate import crop_of  # noqa: E402
+from app.config import FEW_TEST_PHOTOS, MIN_TEST_PHOTOS, TARGET_PRECISION  # noqa: E402
+from app.engine.gate import crop_of, short_of_target  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
 README = ROOT / "README.md"
@@ -110,6 +110,7 @@ def measure(s: replay.Scan, model, kb, icar_paths: set[str]) -> dict:
                     if any(crop[i] == c for i, _ in rows)},
         "per_class": per_class,
         "learning": {t: v["n"] for t, v in per_class.items() if v["learning"]},
+        "below_target": short_of_target(per_class),
         "other_plants": tally(s, replay.decide_all(model, kb, s, replay.is_ood_report(s))),
         "damaged": damaged,
     }
@@ -289,6 +290,12 @@ def readme_block(meta: dict) -> str:
         lines += ["", f"**Still learning** — fewer than {MIN_TEST_PHOTOS} test photos, so never advised on their "
                       "own (the farmer is asked one field question, or an expert looks): "
                   + ", ".join(f"{k.replace('_', ' ')} ({n})" for k, n in m["learning"].items()) + "."]
+    short = m.get("below_target") or short_of_target(m.get("per_class") or {})
+    if short:
+        lines += ["", f"**Answered on their own, but right less than {TARGET_PRECISION:.0%} of the time on the test "
+                      "photos** (each bar was chosen on validation photos; the pooled figure above hides these): "
+                  + ", ".join(f"{k.replace('_', ' ')} ({v['right']} of {v['advised']})" for k, v in short.items())
+                  + "."]
     near = m.get("near_duplicates") or {}
     if near:
         worst = sorted(((v["share"] or 0, k) for k, v in near.items() if v["n"] >= 50), reverse=True)[:4]

@@ -45,6 +45,14 @@ describe('the officer model card', () => {
     expect(screen.getByText(/rice and maize only; cotton and soybean are not in this figure/)).toBeInTheDocument()
   })
 
+  it('names a class answered alone that fell short on the test photos, with its count', () => {
+    show({ ...CARD, measured: { ...CARD.measured!, below_target: { rice_sheath_blight: { advised: 71, right: 61 } } } })
+    expect(screen.getByText(/right less than 95% of the time on test photos/)).toBeInTheDocument()
+    expect(screen.getByText(/61 of 71/)).toBeInTheDocument()
+    show({ ...CARD })
+    expect(screen.getAllByText(/right less than 95%/)).toHaveLength(1)
+  })
+
   it('warns when the photo checks are not loaded', () => {
     show({ ...CARD, photo_checks: { familiarity_enabled: false, other_plant_check_enabled: true } })
     expect(screen.getByText(/every photo is going to an expert/)).toBeInTheDocument()

@@ -55,16 +55,15 @@ os.environ.pop("ANNRAKSHAK_VISION", None)  # the real model's screens, not the s
 sys.path.insert(0, str(ROOT / "ml"))
 
 import replay  # noqa: E402  sets up the app's environment
-from app.config import MIN_TEST_PHOTOS  # noqa: E402
+from app.config import MIN_TEST_PHOTOS, TARGET_PRECISION  # noqa: E402
 from app.engine import vision  # noqa: E402
 from app.engine.model import Classifier  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
 BARS = (0.70, 0.75, 0.80, 0.85, 0.90, 0.95)
-TARGET_PRECISION = 0.95
-"""The bar the two measured entries were chosen to reach: rice blast went from
-0.868 precision at 0.70 to 0.957 at 0.90. A class already above it at the
-global gate needs no entry of its own."""
+# TARGET_PRECISION (app.config): the bar the two measured entries were chosen
+# to reach — rice blast went from 0.868 precision at 0.70 to 0.957 at 0.90. A
+# class already above it at the global gate needs no entry of its own.
 
 MIN_CONFIRM_ERRORS = 5
 """How many held-out mistakes one look-alike must account for before a class is
@@ -147,7 +146,8 @@ def out_of_sample(held: list, needs: dict[str, float], few: dict[str, int]) -> N
         adv = [(tt, p) for tt, p, c in held if p == t and c >= bar]
         if adv:
             r = sum(1 for tt, p in adv if tt == p)
-            print(f"    {t}: {r}/{len(adv)} at {bar:.2f} ({r / len(adv):.3f})")
+            short = "  below target: named on the model card" if r / len(adv) < TARGET_PRECISION else ""
+            print(f"    {t}: {r}/{len(adv)} at {bar:.2f} ({r / len(adv):.3f}){short}")
 
 
 def report(said: list, args) -> None:

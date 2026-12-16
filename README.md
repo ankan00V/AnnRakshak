@@ -103,6 +103,8 @@ Blurred photos are sent back for a retake instead of read: of test photos blurre
 
 **Still learning** — fewer than 30 test photos, so never advised on their own (the farmer is asked one field question, or an expert looks): cotton alternaria leaf spot (28), maize aphid (7), maize curvularia leaf spot (7), maize downy mildew (8), maize maydis leaf blight (23), rice false smut (22), rice skipper (7), rice white stem borer (7).
 
+**Answered on their own, but right less than 95% of the time on the test photos** (each bar was chosen on validation photos; the pooled figure above hides these): maize ear rot (36 of 38), maize turcicum leaf blight (52 of 55), rice bacterial panicle blight (47 of 53), rice downy mildew (57 of 62), rice sheath blight (61 of 71), rice tungro (312 of 330), soybean septoria brown spot (21 of 23).
+
 **Read the extra-source rows with care.** This model's test split was cut photo by photo, before near-duplicates were grouped: 1,656 of its 6,583 extra test photos (25%) have a training photo within 8 bits of dHash — extra 53%, dhan 40%, mendeley2 32%, paddy 30%. The next training run splits by near-duplicate group (`ml/splits.py`) and keeps every group holding a photo this model trained on in training, so its test photos are unseen by both models and both are scored on them; `ml/train.py --hold-out-source`, from ImageNet weights only, measures a whole source it never trained on.
 
 On the 126 ICAR photos: macro-F1 0.69, calibration error 0.115 → 0.062 after temperature scaling.
