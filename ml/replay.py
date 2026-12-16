@@ -124,6 +124,46 @@ def summary(s: Scan, decided: list[tuple[int, Decision]]) -> dict:
             "right": right, "reasons": dict(Counter(d.reason for _, d in decided).most_common())}
 
 
+def simulate(rows: list[tuple[list[tuple[str, float]], str, str]], model_targets=None) -> dict:
+    """The gate alone over ranked guesses, as a training run scores a model:
+    no photo checks (a candidate has no screens yet), and every class the
+    model was trained on treated as photo-diagnosable even where the knowledge
+    base still lists it for inspection. rows: (top three (target, confidence),
+    farm crop, true target). ml/train.py scores a candidate with this and
+    ml/evaluate.py the deployed model, so the per-crop deploy checks compare
+    two models counted the same way."""
+    from app.kb import get_kb  # noqa: PLC0415
+
+    kb = get_kb()
+    covered = set(model_targets or ())
+
+    def tier_of(t):
+        return "diagnosable" if t in covered else kb.targets.get(t, {}).get("tier")
+
+    out = Counter()
+    advised = correct_advised = clarified = pair_has_truth = 0
+    for ranked, crop, truth in rows:
+        d = decide(TopK([Prediction(t, c) for t, c in ranked], "eval", False), farm_crop=crop,
+                   tier_of=tier_of, has_advisory=lambda t: t in kb.advisories, cue_for=kb.cue_for)
+        out[d.outcome] += 1
+        if d.outcome == "advise":
+            advised += 1
+            correct_advised += ranked[0][0] == truth
+        elif d.outcome == "clarify":
+            clarified += 1
+            pair_has_truth += truth in (ranked[0][0], ranked[1][0] if len(ranked) > 1 else None)
+    n = max(1, len(rows))
+    return {
+        "n": len(rows),
+        "advise_pct": round(100 * out["advise"] / n, 1),
+        "clarify_pct": round(100 * out["clarify"] / n, 1),
+        "escalate_pct": round(100 * out["escalate"] / n, 1),
+        "accuracy_when_advised": round(correct_advised / advised, 4) if advised else None,
+        "clarify_pair_contains_truth": round(pair_has_truth / clarified, 4) if clarified else None,
+        "advised": advised, "right": correct_advised,
+    }
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
     """95% Wilson interval for k of n: honest at the edges, where 7 of 7 is
     not 100% but somewhere above 0.65."""

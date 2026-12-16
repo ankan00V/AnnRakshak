@@ -75,51 +75,54 @@ offer only what the signed-in desk can actually do.
 
 ## The model, measured
 
-Held-out ICAR test set (126 photos never seen in training, duplicates removed
-before splitting). Full report: `ml/reports/MODEL_REPORT.md`, written by the training
-run — like every other `.md` outside this file it is kept on the machine that made
-it rather than committed, so the numbers below are the published record.
+Everything in this section is written by `ml/evaluate.py --write` from
+`ml/artifacts/meta.json` — the same record the officer's model card reads — so
+the two cannot disagree. The full training report (`ml/reports/MODEL_REPORT.md`)
+is kept on the machine that made it, like every other `.md` outside this file.
+
+<!-- model-measured:start (written by ml/evaluate.py --write; edit that, not this) -->
+Deployed: `icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117` (trained 2026-11-17), **46 classes over 45 advisory targets across all four crops**. Measured 2026-12-16 by `ml/evaluate.py`: the app's own decision — photo checks, then the gate — replayed on test photos that no training step, confidence bar or photo check ever used (bars and checks are fitted on the validation photos). 95% intervals in brackets.
+
+| Test photos | n | Top-1 | Answered directly | Right when answered |
+|---|---|---|---|---|
+| rice | 2,753 | 82.8% | 54.8% | **95.6%** (94.5–96.5) of 1,509 |
+| maize | 1,017 | 96.3% | 87.9% | **98.4%** (97.4–99.1) of 894 |
+| cotton | 891 | 96.7% | 88.8% | **98.4%** (97.2–99.0) of 791 |
+| soybean | 2,048 | 93.7% | 87.4% | **97.8%** (97.0–98.4) of 1,790 |
+| **all four crops** | 6,709 | 90.0% | 74.3% | **97.3%** (96.9–97.7) of 4,984 |
+| ICAR field photos alone (rice, maize) | 126 | 88.9% | 46.8% | **96.6%** (88.5–99.1) of 59 |
+
+Photos that are **none of our crops** (beans, weeds, PlantVillage's other crops; the half the other-plant check was not built from): advice on **3 of 295** (1.0%), down from 73 of 295 before the check; 290 were sent back for a photo of the farmer's own crop.
+A kind of plant the check has never seen does worse — advice on beans 40 of 200, plantvillage 25 of 200, weeds 36 of 200 with that set left out of its bank — so the bank should grow with every expert-confirmed "something else".
+
+Blurred photos are sent back for a retake instead of read: of test photos blurred by 4 px, 84% are; by 6 px, 100%. Lightly blurred (2 px) photos that get through are answered right 96.5% of the time.
+
+**Still learning** — fewer than 30 test photos, so never advised on their own (the farmer is asked one field question, or an expert looks): cotton alternaria leaf spot (28), maize aphid (7), maize curvularia leaf spot (7), maize downy mildew (8), maize maydis leaf blight (23), rice false smut (22), rice skipper (7), rice white stem borer (7).
+
+**Read the extra-source rows with care.** This model's test split was cut photo by photo, before near-duplicates were grouped: 1,656 of its 6,583 extra test photos (25%) have a training photo within 8 bits of dHash — extra 53%, dhan 40%, mendeley2 32%, paddy 30%. The next training run splits by near-duplicate group (`ml/splits.py`), and `ml/train.py --hold-out-source` measures a whole source it never trained on.
+
+On the 126 ICAR photos: macro-F1 0.69, calibration error 0.115 → 0.062 after temperature scaling.
+
+This model went live after 2 recorded deploy check(s), all passed. Every retrain from here is compared with it on every class, every crop and blurred photos (`ml/deploy_checks.py`), and is refused if any is worse beyond what the photo counts explain, or if it advises on more than 5% of the other-plant photos.
+
+An earlier comparison of approaches, on ICAR photos only, from the two-crop model this one was grown from — kept for the method, not as this model's score:
 
 | Method | Test accuracy | Macro-F1 |
 |---|---|---|
-| DenseNet201 + ANN head, frozen (paper 2's approach) | 81.7% | 0.818 |
-| EfficientNetV2-S + ANN head, frozen | 82.5% | 0.823 |
-| MobileNetV3 + ANN head, frozen | 79.4% | 0.791 |
-| **EfficientNetV2-S fine-tuned (paper 1's approach)** | **89.7%** | **0.896** |
+| densenet201 + ANN (frozen) | 81.8% | 0.818 |
+| efficientnet v2 s + ANN (frozen) | 82.5% | 0.823 |
+| mobilenet v3 large + ANN (frozen) | 79.4% | 0.791 |
+| efficientnet v2 s fine-tuned | 89.7% | 0.895 |
+<!-- model-measured:end -->
 
-Deployed (8 Oct 2026):
-`icar+extra+more+paddy+asdid+local+cotton+thin-efficientnet_v2_s-warmstart` —
-continual learning from the model above, now **46 classes over 45 advisory
-targets across all four crops**. On the same 126 held-out ICAR photos: **88.9%**
-top-1, macro-F1 0.64 (many newer classes have only a handful of test photos
-each, which is what pulls the macro average down). Calibration error
-**0.102 → 0.056**. The gate advises on **87.3%** and is **right 97.3%** of those
-times; 12.7% come to an expert. All **14 deploy checks** passed, including the
-background-swap recall bar each lab-trained class must clear.
-
-**End to end, as a farmer uses it** (`ml/live_eval.py` → `ml/reports/LIVE_EVAL.md`;
-real API, real gate, held-out images only; last run 17 Oct 2026):
-
-| | Result |
-|---|---|
-| Photo diagnosis, 2,329 held-out photos | advised 65%, **right on 96.0%** of those; the rest get one field question, a retake, or an expert |
-| — ICAR field photos alone (126) | advised 80%, **right on 98.0%** |
-| — the newer lab-sourced classes (2,203) | advised 65%, right on 95.9% |
-| Live video call, one full walk per class (47 classes) | **45 right, 2 cautious, 0 wrong** |
-
-**How that number was earned.** The run before it advised on 74% and was right
-on 89.4%: the model had grown from 20 classes to 46 and the per-class bars in
-`config.TARGET_GATE` had not been measured since. `ml/tune_gate.py` puts all
-6,254 held-out images through the deployed model and asks, for each class, the
-lowest confidence bar that reaches 0.95 precision and what recall that costs.
-Fifteen classes now carry a bar of their own — rice downy mildew went
-0.692 → 0.863, rice blast 0.807 → 0.975 — and the file records the numbers
-behind every entry. The app advises less often and is right far more of the
-time when it does.
-
-~50 photos per class for the ICAR set, fewer for some newer classes — treat
-per-class numbers as indicative. Field accuracy is tracked separately, from
-expert verdicts.
+**How the bars were set, and why the numbers are honest.** `ml/tune_gate.py`
+chooses each class's confidence bar (`config.TARGET_GATE`) on the validation
+photos only, as the lowest bar reaching 0.95 precision; `ml/fit_photo_checks.py`
+fits the familiarity, other-plant, blur and hue checks on the same validation
+photos. The table above is measured on the test photos, which none of those
+choices saw. The bars used to be chosen on the test photos and reported on
+them too, which flattered every figure. Field accuracy is tracked separately,
+from expert verdicts.
 
 ## Layout
 
@@ -138,8 +141,10 @@ backend/            FastAPI app (port 8010)
   demo_story.py     plays a history through the real API on held-out ICAR photos
 frontend/landing/   React 19 + Vite: landing (/), farmer PWA (/app),
                     district office and case queue (/officer)
-ml/                 train.py, tune_gate.py, live_eval.py, build_familiarity.py,
-                    composite.py, reports/ (model report, live eval, confusion, Grad-CAM)
+ml/                 train.py, then for a deployed model: build_familiarity.py, scan.py,
+                    fit_photo_checks.py, tune_gate.py, evaluate.py (the numbers above),
+                    model_release.py (the checksummed weights; model_release.json pins
+                    them), deploy_checks.py, splits.py, composite.py, reports/
 data/               ingest_*.py per source (raw data, and the dataset write-ups
                     themselves, are gitignored)
 docs/               not published: only READMEs are committed (.gitignore), so the
@@ -154,7 +159,8 @@ python3.12 -m venv .venv
 .venv/bin/pip install -r ml/requirements.txt   # API + training/ingest deps (API alone: backend/requirements.txt)
 cp .env.example .env              # add SARVAM_API_KEY for voice
 .venv/bin/python data/ingest.py   # needs the datasets in data/raw — see data/DATASETS.md (local)
-.venv/bin/python ml/train.py      # ~1 h on an M-series Mac (MPS); writes ml/artifacts/
+.venv/bin/python ml/model_release.py fetch   # the deployed weights and photo checks, checked byte for byte
+.venv/bin/python ml/train.py      # or train your own: ~1 h on an M-series Mac (MPS); writes ml/artifacts/
 .venv/bin/python ml/sample_outcomes.py   # tags demo photos with the path the gate takes
 .venv/bin/python backend/seed.py --reset
 .venv/bin/uvicorn app.main:app --port 8010 --app-dir backend

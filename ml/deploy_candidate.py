@@ -31,7 +31,9 @@ The photo screens are built for one model version (ml/build_familiarity.py,
 ml/fit_photo_checks.py), and the server will not answer a photo without them.
 They used to be left as a "next:" line to remember; a deploy now builds both
 for the new model, and if either fails the deploy is rolled back rather than
-left serving every photo to an expert.
+left serving every photo to an expert. So is a model whose checks, once built,
+give disease advice on more than deploy_checks.OTHER_PLANT_ADVISE_MAX of the
+held-out photos of other plants.
 """
 
 from __future__ import annotations
@@ -60,7 +62,7 @@ pass over the held-out photos with it, then the other-plant screen and the
 blur bar fitted on that pass."""
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from deploy_checks import crops_without_checks  # noqa: E402
+from deploy_checks import crops_without_checks, other_plant_check  # noqa: E402
 
 
 def load(p: Path) -> dict:
@@ -93,6 +95,13 @@ def build_screens(run=subprocess.run) -> list[str]:
             failed.append(script)
             break  # each needs the one before it
     return failed
+
+
+def screens_check(art: Path = ART) -> tuple[str, bool, str]:
+    """The new model's photo checks on photos of other plants, once they are
+    built: the one deploy check that needs the screens, so it runs after them."""
+    p = art / "other_plants.json"
+    return other_plant_check(load(p).get("measured") if p.exists() else None)
 
 
 def set_photo_diagnosis(on: set[str]) -> dict[str, bool]:
@@ -133,9 +142,15 @@ def deploy(crops: list[str]) -> None:
         rollback()
         sys.exit(f"not deployed: {failed[0]} failed for the new model, and without its photo screens it would "
                  "answer no photo on its own; rolled back")
+    name, ok, value = screens_check()
+    if not ok:
+        rollback()
+        sys.exit(f"not deployed: {name} failed ({value}) — its photo checks let other plants through to disease "
+                 "advice; rolled back")
     print(f"deployed {live['model_version']} for {', '.join(sorted(crops))}")
     print(f"photo_diagnosis now: {load_switches()}")
     print(f"previous model kept in {PREV.relative_to(ROOT)}; undo with --rollback")
+    print(f"photos of other plants: {value}")
     print("next: .venv/bin/python ml/tune_gate.py --write, ml/evaluate.py --write and ml/model_release.py pack, "
           "then restart the backend")
 

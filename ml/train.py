@@ -53,15 +53,21 @@ from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler  # noqa:
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.engine.gate import Prediction, TopK, decide  # noqa: E402
 from app.engine.model import Net, best_device, gradcam, test_transform, train_transform  # noqa: E402
-from app.kb import get_kb  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import deploy_checks  # noqa: E402
+import replay  # noqa: E402
 from composite import composite  # noqa: E402
 from damage import VARIANTS, damaged, in_sample  # noqa: E402
-from splits import NEAR_DUPLICATE_BITS, dataset_description, hold_out_source, near_duplicate_groups, split_groups  # noqa: E402,E501
+from splits import (  # noqa: E402
+    NEAR_DUPLICATE_BITS,
+    dataset_description,
+    hold_out_source,
+    near_duplicate_groups,
+    split_groups,
+    with_dhash,
+)
 
 MANIFEST = ROOT / "data" / "processed" / "icar_images.csv"
 EXTRA_MANIFEST = ROOT / "data" / "processed" / "extra_images.csv"
@@ -265,7 +271,7 @@ def load_extra_split(manifest=None, cap_new=None, cap_existing=None, known=None)
         by_class.setdefault(r["train_class"], []).append(r)
     out = {"train": [], "val": [], "test": []}
     for cls, items in sorted(by_class.items()):
-        parts = split_groups(near_duplicate_groups(items), rng)
+        parts = split_groups(near_duplicate_groups(with_dhash(items)), rng)
         caps = cap_existing if cls in icar_classes else cap_new
         for split, part in zip(("train", "val", "test"), parts):
             out[split] += part[: caps[split]]
@@ -509,40 +515,17 @@ def ece(probs: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
 def gate_simulation(probs, rows, classes, class_to_target, model_targets=None):
     """model_targets: targets this model was trained on — treated as
     photo-diagnosable even if the KB still lists them as inspection-only
-    (the KB tier is updated when such a model is deployed)."""
-    kb = get_kb()
-    covered = set(model_targets or ())
-
-    def tier_of(t):
-        return "diagnosable" if t in covered else kb.targets.get(t, {}).get("tier")
-
-    out = Counter()
-    advised = correct_advised = clarified = pair_has_truth = 0
+    (the KB tier is updated when such a model is deployed). The tally itself
+    is replay.simulate, shared with ml/evaluate.py, which scores the deployed
+    model the same way for the next candidate to be compared with."""
+    ranked_rows = []
     for p, r in zip(probs, rows):
         by_t: dict[str, float] = {}
         for c, v in zip(classes, p):
             by_t[class_to_target[c]] = by_t.get(class_to_target[c], 0.0) + float(v)
         ranked = sorted(by_t.items(), key=lambda kv: kv[1], reverse=True)[:3]
-        d = decide(TopK([Prediction(t, c) for t, c in ranked], "eval", False), farm_crop=r["crop"],
-                   tier_of=tier_of, has_advisory=lambda t: t in kb.advisories, cue_for=kb.cue_for)
-        out[d.outcome] += 1
-        truth = r["target"]
-        if d.outcome == "advise":
-            advised += 1
-            correct_advised += ranked[0][0] == truth
-        elif d.outcome == "clarify":
-            clarified += 1
-            pair_has_truth += truth in (ranked[0][0], ranked[1][0])
-    n = len(rows)
-    return {
-        "n": n,
-        "advise_pct": round(100 * out["advise"] / n, 1),
-        "clarify_pct": round(100 * out["clarify"] / n, 1),
-        "escalate_pct": round(100 * out["escalate"] / n, 1),
-        "accuracy_when_advised": round(correct_advised / advised, 4) if advised else None,
-        "clarify_pair_contains_truth": round(pair_has_truth / clarified, 4) if clarified else None,
-        "advised": advised, "right": correct_advised,
-    }
+        ranked_rows.append((ranked, r["crop"], r["target"]))
+    return replay.simulate(ranked_rows, model_targets)
 
 
 def gate_by_crop(probs, rows, classes, class_to_target, model_targets=None) -> dict:

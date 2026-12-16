@@ -10,6 +10,7 @@ from __future__ import annotations
 import random
 import sys
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 
@@ -21,6 +22,36 @@ shot. The ingest scripts drop pairs within 3-5 bits; between that and 10 bits
 27-50% of one source's held-out photos had a training photo (the same leaf a
 second later, the same field the same morning). At 8 bits a group holds those
 and not merely two leaves of one disease."""
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def dhash_of(path: str | Path) -> str:
+    """A photo's 64-bit difference hash, as the ingest scripts store it
+    (data/ingest_more.dhash): 9x8 grey, each pixel brighter than its left
+    neighbour or not."""
+    from PIL import Image  # noqa: PLC0415  only when a manifest lacks the column
+
+    with Image.open(ROOT / path) as im:
+        g = np.asarray(im.convert("L").resize((9, 8), Image.BILINEAR), dtype=np.int16)
+    bits = (g[:, 1:] > g[:, :-1]).flatten()
+    return f"{int(''.join('1' if b else '0' for b in bits), 2):016x}"
+
+
+def with_dhash(rows: list[dict]) -> list[dict]:
+    """Every row with a dHash. Two manifests were written before the ingest
+    scripts kept one (extra_images.csv, icar_images.csv), and a row without
+    one used to stand alone — so the crop_diseases set, the largest rice and
+    maize source, was still cut photo by photo. Computed from the photo
+    itself when missing; a photo that cannot be read keeps standing alone."""
+    for r in rows:
+        if not r.get("dhash"):
+            try:
+                r["dhash"] = dhash_of(r["path"])
+            except OSError:
+                pass
+    return rows
 
 
 def _dhash_bits(rows: list[dict]) -> np.ndarray:
@@ -70,6 +101,24 @@ def split_groups(groups: list[list[dict]], rng: random.Random, shares=(0.70, 0.1
         out[k].extend(g)
         done += len(g)
     return out
+
+
+def near_duplicate_share(test: list[dict], train: list[dict], bits: int = NEAR_DUPLICATE_BITS) -> dict[str, dict]:
+    """Per source, how many test photos have a training photo within `bits`:
+    how much of a held-out figure is the model recognising a photo it has
+    nearly seen. Zero for a split made by split_groups; the deployed model's
+    split predates it, and this says by how much its figures flatter it."""
+    train_bits = _dhash_bits([r for r in train if r.get("dhash")])
+    out: dict[str, dict] = {}
+    for r in test:
+        if not r.get("dhash"):
+            continue
+        v = out.setdefault(source_of(r["path"]), {"n": 0, "near": 0})
+        v["n"] += 1
+        if len(train_bits):
+            diff = np.unpackbits(_dhash_bits([r])[0] ^ train_bits, axis=1).sum(axis=1)
+            v["near"] += bool((diff <= bits).any())
+    return dict(sorted(out.items()))
 
 
 def hold_out_source(source: str, tr: list, va: list, te: list) -> tuple[list, list, list]:

@@ -143,6 +143,26 @@ def build(icar: tuple[dict, dict] | None, prev_meta: dict | None, per_class: dic
     return checks
 
 
+OTHER_PLANT_ADVISE_MAX = 0.05
+"""The most of the held-out other-plant photos (data/raw/ood_plants, the half
+the other-plant check was not built from) a deployed model may give disease
+advice on. Before that check existed it was about one in four: a weed called
+cotton wilt, with the spray ladder."""
+
+
+def other_plant_check(measured: dict | None) -> tuple[str, bool, str]:
+    """A model's photo checks, judged on photos of plants that are none of our
+    crops: ml/fit_photo_checks.py's count for the held-out half. A model whose
+    checks were never measured there fails it — nothing shows a weed is not
+    advised on."""
+    name = f"advice on at most {OTHER_PLANT_ADVISE_MAX:.0%} of photos of other plants"
+    held = (measured or {}).get("other_plants_held_out_half")
+    if not held or not held.get("n"):
+        return (name, False, "not measured: run ml/fit_photo_checks.py")
+    rate = held["advise"] / held["n"]
+    return (name, rate <= OTHER_PLANT_ADVISE_MAX, f"{held['advise']} of {held['n']} ({rate:.1%})")
+
+
 ICAR_CROPS = ("rice", "maize")
 """The crops the ICAR field photos are of: an ICAR check guards these two."""
 

@@ -240,3 +240,175 @@ def test_the_dataset_line_is_written_from_the_photos():
             _row("data/processed/cotton_640/z.jpg", "0", "cotton")]
     line = splits.dataset_description(rows)
     assert line.startswith("cotton 2 photos (cotton 2); rice 1 photos (icar 1)")
+
+
+def test_a_manifest_without_a_dhash_is_grouped_by_the_photos_themselves(tmp_path):
+    """extra_images.csv was written before the ingest scripts kept a dHash, and
+    a row without one stood alone: the crop_diseases set was still cut photo
+    by photo, a burst of one leaf on both sides of the split."""
+    from PIL import Image, ImageDraw
+
+    splits = load("splits")
+    paths = []
+    for i, shade in enumerate((10, 12, 14)):  # one leaf, three shots a moment apart
+        im = Image.new("RGB", (90, 80), (40, 140, 60))
+        ImageDraw.Draw(im).ellipse((20 + i, 15, 70 + i, 65), fill=(shade, 90, 30))
+        im.save(tmp_path / f"shot{i}.jpg")
+        paths.append(str(tmp_path / f"shot{i}.jpg"))
+    other = Image.new("RGB", (90, 80), (200, 200, 40))
+    ImageDraw.Draw(other).rectangle((0, 0, 45, 80), fill=(20, 20, 20))
+    other.save(tmp_path / "other.jpg")
+    rows = [{"path": p, "sha1": p} for p in paths] + [{"path": str(tmp_path / "other.jpg"), "sha1": "o"}]
+    groups = splits.near_duplicate_groups(splits.with_dhash(rows))
+    assert sorted(len(g) for g in groups) == [1, 3]
+    # A photo that cannot be read keeps standing alone rather than failing the run.
+    assert splits.with_dhash([{"path": str(tmp_path / "gone.jpg")}]) == [{"path": str(tmp_path / "gone.jpg")}]
+
+
+def test_the_share_of_test_photos_with_a_near_twin_in_training_is_counted_per_source():
+    splits = load("splits")
+    train = [_row("data/processed/paddy_640/a/t.jpg", f"{0xF0F0F0F0F0F0F0F0:016x}")]
+    test = [_row("data/processed/paddy_640/a/1.jpg", f"{0xF0F0F0F0F0F0F0F1:016x}"),  # one bit away
+            _row("data/processed/paddy_640/a/2.jpg", f"{0x0F0F0F0F0F0F0F0F:016x}"),  # every bit differs
+            _row("data/processed/asdid_640/b/3.jpg", f"{0x0F0F0F0F0F0F0F0F:016x}")]
+    assert splits.near_duplicate_share(test, train) == {"asdid": {"n": 1, "near": 0}, "paddy": {"n": 2, "near": 1}}
+
+
+# --- photos of other plants, as a deploy check ----------------------------------
+
+def test_a_model_whose_checks_let_weeds_through_is_not_deployed(tmp_path):
+    """Before the other-plant check about one photo of a weed, a bean or a
+    tomato in four got disease advice. A model is deployed only if its checks,
+    once built, advise on at most one in twenty — and a model whose checks
+    were never measured there fails rather than passes by having no number."""
+    dc = load("deploy_checks")
+    dcand = load("deploy_candidate")
+    ok = {"other_plants_held_out_half": {"n": 295, "advise": 3}}
+    leaky = {"other_plants_held_out_half": {"n": 295, "advise": 73}}
+    assert dc.other_plant_check(ok)[1] and dc.other_plant_check(ok)[2] == "3 of 295 (1.0%)"
+    assert not dc.other_plant_check(leaky)[1]
+    assert not dc.other_plant_check(None)[1]
+    (tmp_path / "other_plants.json").write_text(json.dumps({"measured": leaky}))
+    assert not dcand.screens_check(tmp_path)[1]
+    assert not dcand.screens_check(tmp_path / "nowhere")[1]
+
+
+# --- the published numbers, from one replay of the app's own decision -----------
+
+class _Screens:
+    """The two photo screens, decided by the stored familiarity and the first
+    feature: above 0.5 is "nearer other plants than our crops"."""
+
+    screens_ready = True
+
+    def is_familiar(self, fam):
+        return fam is not None and fam >= 0.5
+
+    def other_plant(self, feat, fam):
+        return float(feat[0]) > 0.5
+
+
+def _ood_path(half: str) -> str:
+    replay = load("replay")
+    return next(p for p in (f"data/raw/ood_plants/weeds/{i}.jpg" for i in range(100)) if replay.ood_half(p) == half)
+
+
+def _scan(rows):
+    """A replay.Scan from (part, path, truth, variant, top, conf, sharp, fam, other) tuples."""
+    replay = load("replay")
+    from app.config import BLUR_BAR
+
+    cols = list(zip(*rows))
+    n = len(rows)
+    feat = np.zeros((n, 4), dtype=np.float16)
+    feat[:, 0] = [1.0 if o else 0.0 for o in cols[8]]
+    return replay.Scan(
+        path=np.array(cols[1]), part=np.array(cols[0]), source=np.array(["x"] * n), truth=np.array(cols[2]),
+        variant=np.array(cols[3]), top=np.array([list(t) + [""] * (3 - len(t)) for t in cols[4]]),
+        conf=np.array([list(c) + [0.0] * (3 - len(c)) for c in cols[5]]),
+        fam=np.array(cols[7], dtype=float), feat=feat,
+        sharp=np.array([BLUR_BAR + 50 if s else BLUR_BAR / 2 for s in cols[6]]),
+        veg=np.full(n, 0.6), hue=np.full(n, 12.0), model_version="test-0")
+
+
+def _evaluated():
+    ev = load("evaluate")
+    from app.kb import get_kb
+
+    rows = [
+        ("report", "data/processed/icar_640/rice_brown_spot/a.jpg", "rice_brown_spot", "",
+         ("rice_brown_spot", "rice_blast"), (0.97, 0.02), True, 0.9, False),            # right
+        ("report", "data/processed/paddy_640/rice_brown_spot/b.jpg", "rice_brown_spot", "",
+         ("rice_leaf_folder", "rice_brown_spot"), (0.97, 0.02), True, 0.9, False),      # wrong
+        ("report", "data/processed/paddy_640/rice_brown_spot/c.jpg", "rice_brown_spot", "",
+         ("rice_brown_spot",), (0.97,), False, 0.9, False),                              # blurred: retake
+        ("report", "data/processed/cotton_640/cotton_wilt/d.jpg", "cotton_wilt", "",
+         ("cotton_wilt", "cotton_healthy"), (0.96, 0.02), True, 0.9, False),            # right
+        ("report", "data/processed/cotton_640/cotton_wilt/d.jpg", "cotton_wilt", "blur6",
+         ("cotton_wilt",), (0.96,), False, 0.9, False),                                  # its blurred copy
+        ("tune", "data/processed/cotton_640/cotton_wilt/e.jpg", "cotton_wilt", "",
+         ("cotton_wilt",), (0.99,), True, 0.9, False),                                   # never reported
+        ("ood", _ood_path("report"), "", "", ("cotton_wilt",), (0.95,), True, 0.9, True),   # turned away
+        ("ood", _ood_path("report"), "", "", ("cotton_wilt",), (0.95,), True, 0.9, False),  # slipped through
+        ("ood", _ood_path("fit"), "", "", ("cotton_wilt",), (0.95,), True, 0.9, False),     # the bank's half
+    ]
+    s = _scan(rows)
+    return ev, s, ev.measure(s, _Screens(), get_kb(), {"data/processed/icar_640/rice_brown_spot/a.jpg"})
+
+
+def test_the_published_numbers_are_the_apps_own_decision_on_test_photos_only():
+    """Top-1, answered and right-when-answered per crop, with the count and a
+    95% interval: rice's three test photos give one right answer, one wrong
+    one and one retake; the validation photo the bars were fitted on is in no
+    figure at all."""
+    _, _, m = _evaluated()
+    rice, cotton = m["by_crop"]["rice"], m["by_crop"]["cotton"]
+    assert (rice["n"], rice["advise"], rice["right"], rice["retake"], rice["top1"]) == (3, 2, 1, 1, 2)
+    assert rice["precision"] == 0.5 and rice["precision_ci"][0] < 0.5 < rice["precision_ci"][1]
+    assert (cotton["n"], cotton["advise"], cotton["right"]) == (1, 1, 1)
+    assert m["overall"]["n"] == 4 and m["icar_field"]["n"] == 1
+    assert m["damaged"]["blur6"]["retake"] == 1 and m["damaged"]["blur2"]["n"] == 0
+    # Other plants: only the half the check was not built from is reported.
+    assert (m["other_plants"]["n"], m["other_plants"]["advise"]) == (2, 1)
+    # Few test photos: every class here is still learning, and says so.
+    assert m["learning"] == {"cotton_wilt": 1, "rice_brown_spot": 3}
+
+
+def test_the_readme_block_is_written_from_the_record_and_only_between_its_markers(tmp_path):
+    ev, _, m = _evaluated()
+    meta = {"model_version": "test-0", "trained_at": "2026-11-17T20:32:35", "classes": ["a", "b"],
+            "model_targets": ["a", "b"], "test": {"f1": 0.69, "ece_before": 0.115, "ece_after": 0.062},
+            "deploy_checks": [{"check": "x", "passed": True, "value": "1"}],
+            "benchmark": [{"model": "efficientnet_v2_s fine-tuned", "accuracy": 0.897, "f1": 0.896}],
+            "measured": m | {"date": "2026-12-16", "other_plants_before": {"advise": 73, "n": 295},
+                             "near_duplicates": {"paddy": {"n": 100, "near": 30, "share": 0.3}}}}
+    block = ev.readme_block(meta)
+    assert "| rice | 3 | 66.7% | 66.7% | **50.0%** (" in block
+    assert "advice on **1 of 2** (50.0%), down from 73 of 295" in block
+    assert "not as this model's score" in block and "paddy 30%" in block
+    readme = tmp_path / "README.md"
+    readme.write_text(f"# Title\n\nbefore\n{ev.START}\nstale 89.7% best\n{ev.END}\nafter\n")
+    ev.write_readme(block, readme)
+    text = readme.read_text()
+    assert "stale" not in text and block in text and text.startswith("# Title\n\nbefore\n") and text.endswith(
+        "after\n")
+    plain = tmp_path / "plain.md"
+    plain.write_text("# nothing to write into\n")
+    with pytest.raises(SystemExit):
+        ev.write_readme(block, plain)
+
+
+def test_the_deployed_model_is_counted_for_the_next_candidate_as_a_training_run_counts_it():
+    """The per-crop deploy checks compare a candidate's tally (ml/train.py)
+    with the deployed model's (ml/evaluate.py). Both are replay.simulate: the
+    gate alone, no photo checks — so the blurred rice photo, retaken by the
+    app, is counted as advised here exactly as a training run would."""
+    ev, s, _ = _evaluated()
+    replay = load("replay")
+    extra = {str(p) for p in s.path if "icar_640" not in p}
+    by_crop = ev.simulated_by_crop(s, {"model_targets": None}, extra, ("",))
+    assert set(by_crop) == {"rice", "cotton"}
+    assert (by_crop["rice"]["n"], by_crop["rice"]["advised"], by_crop["rice"]["right"]) == (2, 2, 1)
+    same = replay.simulate([([("rice_leaf_folder", 0.97), ("rice_brown_spot", 0.02)], "rice", "rice_brown_spot"),
+                            ([("rice_brown_spot", 0.97)], "rice", "rice_brown_spot")])
+    assert {k: same[k] for k in ("n", "advised", "right")} == {k: by_crop["rice"][k] for k in ("n", "advised", "right")}
