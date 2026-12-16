@@ -390,6 +390,55 @@ def test_the_indent_never_stocks_what_the_farmers_spray_check_refuses(client):
         assert mr["maize_fall_armyworm"]["withheld"][0]["why"] != faw["withheld"][0]["why"]
 
 
+def test_the_outlook_and_the_referral_never_offer_what_the_spray_check_refuses(client):
+    """The indent withheld Bt NBAIR-BT25, Metarhizium Ma-35 and SpfrNPV for
+    maize fall armyworm, but the officer's outlook (the screen that says when
+    to order) still listed all three with "order ahead", and the expert's
+    referral still sent the farmer to them. Every screen that lists ICAR
+    products for a problem now asks the register the same question."""
+    from app.engine import labelcheck
+
+    officer = _officer(demo=False, name="Dr. Live")
+    with SessionLocal() as db:
+        db.add(Farm(farmer_name="Maize", crop="maize", sowing_date=SOWN, district="Bhandara",
+                    lat=21.21, lon=79.71, area_acres=3, is_demo=False))
+        db.commit()
+        kb = get_kb()
+        office.issue(db, kb, target="maize_fall_armyworm", crop="maize", districts=[], kind="advisory",
+                     level="high", note=None, officer=officer, demo=False)
+    refused = {"Bt NBAIR-BT25", "Metarhizium Ma-35", "SpfrNPV virus"}
+
+    rows = {r["target"]: r for r in client.get("/api/officials/outlook").json()}
+    faw = rows["maize_fall_armyworm"]
+    assert not {x["short"] for x in faw["icar_inputs"]} & refused
+    assert refused <= {w["input"] for w in faw["icar_withheld"]}
+    assert all("CIB&RC" in w["why"] for w in faw["icar_withheld"])
+    for row in rows.values():
+        for item in row["icar_inputs"]:
+            tech = next(t for t in kb.technologies if t["id"] == item["id"])
+            assert not (labelcheck.tech_verdict(kb, tech, row["target"]) or {}).get("is_veto"), item["short"]
+
+    referral = services.icar_referral(kb, ["maize_fall_armyworm"], "maize", "en")
+    assert not {x["short"] for x in referral} & refused
+    assert "Faw_ipm app" in {x["short"] for x in referral}  # not a pesticide: still referred
+    # On cotton bollworm the register carries Bt, so the referral keeps it.
+    cotton = services.icar_referral(kb, ["cotton_american_bollworm"], "cotton", "en")
+    assert "Bt NBAIR-BTG4" in {x["short"] for x in cotton}
+
+
+def test_every_microbial_pesticide_in_the_icar_catalogue_names_its_problem():
+    """The referral's crop-level entries skip the register question because
+    they name no problem. That holds only while every catalogued microbial
+    pesticide is linked to a target, so it is pinned here."""
+    from app.engine import labelcheck
+
+    kb = get_kb()
+    for t in kb.technologies:
+        if t["type"] == "biocontrol" and (t.get("ingredient") or t.get("pesticide")):
+            assert t["targets"], t["id"]
+            assert labelcheck.tech_verdict(kb, t, t["targets"][0]) is not None
+
+
 def test_the_farmers_card_leaves_out_an_icar_product_the_spray_check_would_refuse():
     from app.engine import advisory
 

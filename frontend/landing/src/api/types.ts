@@ -716,6 +716,9 @@ export interface OutlookRow {
   found: number
   inspected: number
   icar_inputs: IcarTech[]
+  /** Catalogued for this problem but not on the register for its crop: the
+   *  farmer's spray check refuses it, so it is not to be ordered. */
+  icar_withheld?: { input: string; why: string }[]
 }
 
 // --- Live field walk ----------------------------------------------------------

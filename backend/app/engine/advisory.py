@@ -279,9 +279,10 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None,
         "citations": adv["citations"],
         # ICAR-released products and tools for this problem, with who to call.
         # A biocontrol the register does not carry for this crop and problem
-        # is left out: the farmer's spray check would veto it (labelcheck.tech_verdict).
-        "icar_options": [kb.tech_view(x, lang) for x in kb.technologies_for(target=target, audience="farmer")
-                         if not (labelcheck.tech_verdict(kb, x, target) or {}).get("is_veto")],
+        # is left out: the farmer's spray check would veto it (labelcheck.split_by_register).
+        "icar_options": [kb.tech_view(x, lang) for x in
+                         labelcheck.split_by_register(kb, kb.technologies_for(target=target, audience="farmer"),
+                                                      target)[0]],
     }
 
 

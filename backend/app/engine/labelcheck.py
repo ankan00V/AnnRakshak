@@ -306,3 +306,18 @@ def tech_verdict(kb: KB, tech: dict, target: str) -> dict | None:
     query = kb.pesticides[ing]["name"] if ing in kb.pesticides else tech["short"]
     return check(kb, query, kb.targets[target]["crop"], target, "en")
 
+
+
+def split_by_register(kb: KB, techs: list[dict], target: str) -> tuple[list[dict], list[dict]]:
+    """ICAR technologies for one problem, split into what the farmer's spray
+    check lets through and what it refuses, in catalogue order.
+
+    Four screens list ICAR products for a problem: the farmer's card, the
+    office indent, the officer's outlook and the expert's referral. When only
+    two of them asked the register, the outlook still said "order Bt NBAIR-BT25
+    for fall armyworm" while the indent withheld it and the farmer's spray
+    check refused it. One helper, so a fifth screen cannot forget."""
+    kept, refused = [], []
+    for x in techs:
+        (refused if (tech_verdict(kb, x, target) or {}).get("is_veto") else kept).append(x)
+    return kept, refused

@@ -333,14 +333,15 @@ def risk_outlook(request: Request, lang: str = "en",
         if a.outcome in ("found", "nothing_found"):
             g["inspected"] += 1
             g["found"] += a.outcome == "found"
-    rows = [
-        {**g, "farms": len(g["farms"]), "districts": sorted(g["districts"]), "triggers": dict(g["triggers"]),
-         # What to stock: ICAR biocontrols/varieties/lures for this target. Some
-         # (NRRI Tricho-cards) need a 45-day indent, so the outlook is when to order.
-         "icar_inputs": [kb.tech_view(x, lang) for x in kb.technologies_for(target=g["target"])
-                         if x["type"] in ("biocontrol", "variety", "monitoring")]}
-        for g in groups.values()
-    ]
+    rows = []
+    for g in groups.values():
+        # What to stock: ICAR biocontrols/varieties/lures for this target. Some
+        # (NRRI Tricho-cards) need a 45-day indent, so the outlook is when to
+        # order. The same list as the indent: a product the farmer's spray
+        # check refuses on this crop is shown withheld, not "order ahead".
+        inputs, withheld = office.stock_for(kb, g["target"], lang)
+        rows.append({**g, "farms": len(g["farms"]), "districts": sorted(g["districts"]),
+                     "triggers": dict(g["triggers"]), "icar_inputs": inputs, "icar_withheld": withheld})
     return sorted(rows, key=lambda r: (-r["high"], -r["farms"]))
 
 
