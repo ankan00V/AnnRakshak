@@ -2,14 +2,12 @@
 tap on one opens: named in the visitor's language, credited to the dataset
 they really came from, and checked without a word of it saved."""
 
-import io
 import json
 from datetime import date, timedelta
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from PIL import Image
 from sqlalchemy import func, select
 
 from app import config
@@ -21,6 +19,7 @@ from app.main import app
 from app.models import Advisory, Case, Diagnosis, Farm, FollowUp, Observation, Problem
 from app.routers import auth as auth_router
 from app.routers import farmer as farmer_router
+from tests.photos import leaf_jpeg
 
 # (folder under data/processed, class): one of each kind of place a sample can be.
 PHOTOS = [
@@ -33,9 +32,10 @@ PHOTOS = [
 
 
 def _leaf(i: int) -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (96, 96), (50 + 10 * i, 130, 45)).save(buf, "JPEG")
-    return buf.getvalue()
+    """A sharp, textured leaf, a different one for each i. Not one flat green:
+    the photo path sends a picture with no detail in it back as blurred, and
+    these samples are meant to be read."""
+    return leaf_jpeg(i, size=(96, 96))
 
 
 @pytest.fixture()

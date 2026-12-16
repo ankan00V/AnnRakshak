@@ -2,12 +2,10 @@
 same functions a farmer's photo and an officer's verdict go through, and
 nowhere else."""
 
-import io
 from datetime import date
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
 from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 
@@ -16,6 +14,7 @@ from app import config, mailer
 from app.engine import vision
 from app.kb import get_kb
 from app.models import Alert, Confirmation, Farm, OfficerAction, Problem
+from tests.photos import leaf_jpeg
 
 CLASSES = {
     "rice": ["rice_brown_spot", "rice_bacterial_leaf_blight", "rice_sheath_blight"],
@@ -26,12 +25,12 @@ CLASSES = {
 
 
 def _photo(tmp_path, cls: str, i: int) -> str:
-    """A leaf-green JPEG in a folder named for its class, as split.json lists them."""
+    """A textured leaf JPEG in a folder named for its class, as split.json lists
+    them. Textured, not one flat green: the photo path sends a picture with no
+    detail in it back as blurred, and the story's photos must be read."""
     path = tmp_path / "processed" / "test_640" / cls / f"{i}.jpg"
     path.parent.mkdir(parents=True, exist_ok=True)
-    buf = io.BytesIO()
-    Image.new("RGB", (320, 240), (40 + 9 * i, 120 + 5 * i, 40)).save(buf, "JPEG")
-    path.write_bytes(buf.getvalue())
+    path.write_bytes(leaf_jpeg(i))
     return str(path)
 
 

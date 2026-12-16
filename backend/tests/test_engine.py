@@ -761,11 +761,11 @@ def test_leaf_and_straw_colours_pass_the_vegetation_check(rgb):
 
 
 def _leafy_jpeg() -> bytes:
-    from PIL import Image
+    """A sharp, textured leaf: one flat green is what an unfocused phone sees,
+    and the photo path rightly sends that back as blurred before any gate."""
+    from tests.photos import leaf_jpeg
 
-    buf = io.BytesIO()
-    Image.new("RGB", (64, 64), (70, 130, 50)).save(buf, "JPEG")
-    return buf.getvalue()
+    return leaf_jpeg()
 
 
 @pytest.mark.parametrize("crop", sorted(kb.crops))
