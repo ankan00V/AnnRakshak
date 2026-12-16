@@ -7,8 +7,10 @@ Three kinds of photo, kept apart because they answer different questions:
   tune     the validation splits (split.json val + extra_val). Every bar the
            app applies — the per-class gate, the familiarity threshold, the
            other-plant check, the blur bar — is fitted on these and nothing else.
-  report   the test splits (test + extra_test). Never used to choose a number;
-           every figure the README and the model card quote comes from here.
+  report   the test splits (test + extra_test, and field_test: farmers' photos
+           an expert confirmed, from farms never trained on). Never used to
+           choose a number; every figure the README and the model card quote
+           comes from here.
   ood      plants that are not our crops (data/raw/ood_plants: beans, weeds,
            PlantVillage's other crops). Half of each set is fitted on, the other
            half reported on; see ml/build_familiarity.py.
@@ -76,7 +78,7 @@ def main() -> None:
         clf.model.to("mps")
 
     rows: list[tuple[str, str]] = []  # (path relative to ROOT, part)
-    for part, keys in (("tune", ("val", "extra_val")), ("report", ("test", "extra_test"))):
+    for part, keys in (("tune", ("val", "extra_val")), ("report", ("test", "extra_test", "field_test"))):
         paths = [p for k in keys for p in split.get(k, [])]
         rows += [(p, part) for p in (paths[: args.limit] if args.limit else paths)]
     ood = sorted(p for p in OOD.glob("*/*") if p.suffix.lower() in (".jpg", ".jpeg", ".png"))

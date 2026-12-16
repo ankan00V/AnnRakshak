@@ -398,6 +398,52 @@ def test_the_readme_block_is_written_from_the_record_and_only_between_its_marker
         ev.write_readme(block, plain)
 
 
+def test_farmers_confirmed_photos_are_split_by_farm_and_stay_on_their_side():
+    """The field test: whole farms, chosen by a hash of the farm so a farm does
+    not change sides as confirmations accumulate, and a near-duplicate that
+    reaches a test farm goes to the test with it."""
+    splits = load("splits")
+
+    def row(farm, n, dhash):
+        return {"path": f"data/processed/confirmed/rice_blast/c{n}_d{n}.jpg", "farm_id": str(farm), "dhash": dhash}
+
+    rng = np.random.default_rng(3)
+
+    def far() -> str:  # a photo unlike any other: 64 random bits
+        return f"{int(rng.integers(0, 1 << 62)) * 4 + int(rng.integers(0, 4)):016x}"
+
+    rows = [row(f, 100 * f + k, far()) for f in range(1, 31) for k in range(3)]
+    train, test = splits.field_test_split(rows)
+    assert len(train) + len(test) == len(rows) and train and test
+    test_farms = {r["farm_id"] for r in test}
+    assert not test_farms & {r["farm_id"] for r in train}  # a farm is wholly on one side
+
+    # More confirmations later: every farm keeps its side.
+    more = rows + [row(f, 100 * f + 9, far()) for f in range(1, 31)]
+    _, test2 = splits.field_test_split(more)
+    assert {r["farm_id"] for r in test2} == test_farms
+
+    # The same leaf uploaded from a training farm and a test farm is not learnt and then scored.
+    t, a = next(iter(test_farms)), next(r["farm_id"] for r in train)
+    twin = [row(int(a), 1, "00000000000000ff"), row(int(t), 2, "00000000000000fe")]
+    tr, te = splits.field_test_split(twin)
+    assert not tr and len(te) == 2
+
+    # An export from before farm_id was kept falls back to the case.
+    assert splits.field_of({"path": "data/processed/confirmed/rice_blast/c42_d7.jpg"}) == "c42"
+
+
+def test_the_farmers_own_photos_get_their_own_row_once_there_are_any():
+    ev, _, m = _evaluated()
+    meta = {"model_version": "test-0", "trained_at": "2026-11-17", "classes": ["a"], "model_targets": ["a"],
+            "measured": m | {"date": "2026-12-16"}}
+    assert m["farmer_field"]["n"] == 0
+    assert "None of these test photos is yet a farmer's own" in ev.readme_block(meta)
+    farmers = m["icar_field"]  # any tally will do: a farmer's photo counted the same way
+    block = ev.readme_block(meta | {"measured": meta["measured"] | {"farmer_field": farmers}})
+    assert "| farmers' own photos, expert-confirmed | 1 |" in block and "None of these" not in block
+
+
 def test_the_end_to_end_run_is_quoted_only_while_the_model_it_ran_on_serves():
     """ml/live_eval.py's photos and walks, counted the way LIVE_EVAL.md judges
     them. A walk that reports the true problem and another one as seen is

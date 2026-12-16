@@ -7,6 +7,9 @@ the data the model most lacks. This exports them for the next training run.
     .venv/bin/python ml/train.py --with-extra --warm-start --with-confirmed
 
 The label is the expert's final label (a correction overrides the model).
+Not all of it is trained on: train.py keeps one farm in three out as the field
+test (ml/splits.field_test_split), the only test photos that are farmers'
+phones in their own fields, so each photo carries the farm it came from.
 Targets the model has no class for (inspection-tier pests) are counted, not
 exported. A retrained model still goes live only through train.py's
 deploy-if-not-worse gate.
@@ -97,7 +100,8 @@ def main() -> None:
                 rows.append({"path": str(dst.relative_to(ROOT)), "train_class": cls, "target": conf.final_label,
                              "crop": cls.split("_")[0], "source": "confirmed", "bg": "field",
                              "verdict": conf.verdict, "model_label": conf.model_label or "",
-                             "district": farm.district if farm else "", "confirmed_at": conf.created_at.isoformat()})
+                             "district": farm.district if farm else "", "farm_id": str(farm.id) if farm else "",
+                             "confirmed_at": conf.created_at.isoformat()})
     MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     with MANIFEST.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ["path"])

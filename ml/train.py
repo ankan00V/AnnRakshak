@@ -65,6 +65,7 @@ from splits import (  # noqa: E402
     dataset_description,
     hold_out_source,
     near_duplicate_groups,
+    field_test_split,
     split_groups,
     with_dhash,
 )
@@ -808,6 +809,7 @@ def main_extra(args):
     else:
         i_tr, i_va, i_te = load_split()
     e_tr, e_va, e_te = load_extra_split()
+    field_test: list[dict] = []  # farmers' photos an expert confirmed, from farms never trained on
     if getattr(args, "with_more", False):
         known = {r["train_class"] for r in list(icar.values()) + e_tr + e_va + e_te}
         m_tr, m_va, m_te = load_extra_split(MORE_MANIFEST, MORE_CAP_NEW, MORE_CAP_EXISTING, known)
@@ -844,8 +846,14 @@ def main_extra(args):
         if conf_csv.exists():
             known = {r["train_class"] for r in list(icar.values()) + e_tr}
             confirmed = [r for r in csv.DictReader(conf_csv.open()) if r["train_class"] in known]
-            e_tr = e_tr + confirmed  # all to training: the held-out sets stay comparable across runs
-            print(f"with {len(confirmed)} expert-labelled field photos (ml/export_confirmed.py)")
+            # To training, except one farm in three: the field test, the only
+            # test photos from farmers' own phones and fields. Kept out of
+            # extra_test so that set stays comparable from run to run.
+            c_tr, field_test = field_test_split(confirmed)
+            e_tr = e_tr + c_tr
+            print(f"with {len(confirmed)} expert-labelled field photos (ml/export_confirmed.py): "
+                  f"{len(c_tr)} to training, {len(field_test)} from {len({r.get('farm_id') for r in field_test})} "
+                  "farm(s) kept as the field test")
     i_tr, i_va, i_te = canon(i_tr), canon(i_va), canon(i_te)
     e_tr, e_va, e_te = canon(e_tr), canon(e_va), canon(e_te)
     if getattr(args, "hold_out_source", None):
@@ -1008,7 +1016,8 @@ def main_extra(args):
     }
     split_out = {"train": [r["path"] for r in i_tr], "val": [r["path"] for r in i_va],
                  "test": [r["path"] for r in i_te], "extra_train": [r["path"] for r in e_tr],
-                 "extra_val": [r["path"] for r in e_va], "extra_test": [r["path"] for r in e_te]}
+                 "extra_val": [r["path"] for r in e_va], "extra_test": [r["path"] for r in e_te],
+                 "field_test": [r["path"] for r in canon(field_test)]}
     torch.save({k: v.detach().cpu() for k, v in net.state_dict().items()}, cand_dir / "model.pt")
     (cand_dir / "meta.json").write_text(json.dumps(meta, indent=1))
     (cand_dir / "split.json").write_text(json.dumps(split_out, indent=0))

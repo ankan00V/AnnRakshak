@@ -7,6 +7,7 @@ on their own.
 
 from __future__ import annotations
 
+import hashlib
 import random
 import sys
 from collections import Counter
@@ -101,6 +102,37 @@ def split_groups(groups: list[list[dict]], rng: random.Random, shares=(0.70, 0.1
         out[k].extend(g)
         done += len(g)
     return out
+
+
+FIELD_TEST_EVERY = 3
+"""One farm in this many sends its expert-confirmed photos to the field test
+instead of to training."""
+
+
+def field_of(row: dict) -> str:
+    """The farm a confirmed photo came from (ml/export_confirmed.py's farm_id);
+    for an export written before it kept one, the case (c<id>_d<id>.jpg)."""
+    return row.get("farm_id") or Path(row["path"]).stem.split("_")[0]
+
+
+def field_test_split(rows: list[dict], every: int = FIELD_TEST_EVERY) -> tuple[list[dict], list[dict]]:
+    """Farmers' photos an expert labelled, as (train, field test).
+
+    Every other test photo comes from a public dataset; none is a Maharashtra
+    farmer's phone in a Maharashtra field, which is what the app is for. These
+    are. A whole farm goes one way — chosen by a hash of the farm, not a
+    shuffle, so a farm stays on its side as confirmations accumulate run after
+    run — and the test is fields the model never trained on. A near-duplicate
+    group that reaches a test farm goes to the test with it: the same leaf
+    photographed from two farms' accounts must not be learnt and then scored."""
+    def tested(r: dict) -> bool:
+        return int(hashlib.sha1(field_of(r).encode()).hexdigest(), 16) % every == 0
+
+    train: list[dict] = []
+    test: list[dict] = []
+    for g in near_duplicate_groups(with_dhash(rows)):
+        (test if any(tested(r) for r in g) else train).extend(g)
+    return train, test
 
 
 def near_duplicate_share(test: list[dict], train: list[dict], bits: int = NEAR_DUPLICATE_BITS) -> dict[str, dict]:

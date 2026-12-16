@@ -101,6 +101,10 @@ def measure(s: replay.Scan, model, kb, icar_paths: set[str]) -> dict:
     return {
         "overall": tally(s, rows),
         "icar_field": tally(s, [(i, d) for i, d in rows if s.path[i] in icar_paths]),
+        # Farmers' own phones in their own fields (split.json field_test), the
+        # one test the public datasets cannot be: empty until experts confirm
+        # cases and a training run keeps a share of them out.
+        "farmer_field": tally(s, [(i, d) for i, d in rows if s.source[i] == "confirmed"]),
         "by_crop": {c: tally(s, [(i, d) for i, d in rows if crop[i] == c]) for c in CROPS
                     if any(crop[i] == c for i, _ in rows)},
         "per_class": per_class,
@@ -247,6 +251,14 @@ def readme_block(meta: dict) -> str:
     lines += [_row(c, m["by_crop"][c]) for c in CROPS if c in m["by_crop"]]
     lines.append(_row("**all four crops**", m["overall"]))
     lines.append(_row("ICAR field photos alone (rice, maize)", m["icar_field"]))
+    farmers = m.get("farmer_field") or {}
+    if farmers.get("n"):
+        lines.append(_row("farmers' own photos, expert-confirmed", farmers))
+    else:
+        lines += ["", "None of these test photos is yet a farmer's own phone in their own field: every row is a "
+                      "public dataset. As experts confirm cases, `ml/export_confirmed.py` exports them and the next "
+                      "training run keeps one farm in three out of training as that test (`ml/splits.py`), and it "
+                      "is added here as its own row."]
     o = m["other_plants"]
     before = m.get("other_plants_before")
     lines += [

@@ -92,6 +92,8 @@ Deployed: `icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s
 | **all four crops** | 6,709 | 90.0% | 74.3% | **97.3%** (96.9–97.7) of 4,984 |
 | ICAR field photos alone (rice, maize) | 126 | 88.9% | 46.8% | **96.6%** (88.5–99.1) of 59 |
 
+None of these test photos is yet a farmer's own phone in their own field: every row is a public dataset. As experts confirm cases, `ml/export_confirmed.py` exports them and the next training run keeps one farm in three out of training as that test (`ml/splits.py`), and it is added here as its own row.
+
 Photos that are **none of our crops** (beans, weeds, PlantVillage's other crops; the half the other-plant check was not built from): advice on **3 of 295** (1.0%), down from 73 of 295 before the check; 290 were sent back for a photo of the farmer's own crop.
 A kind of plant the check has never seen does worse — advice on beans 40 of 200, plantvillage 25 of 200, weeds 36 of 200 with that set left out of its bank — so the bank should grow with every expert-confirmed "something else".
 
