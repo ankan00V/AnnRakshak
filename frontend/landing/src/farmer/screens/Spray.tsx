@@ -233,7 +233,9 @@ export default function Spray() {
                     {v.title ?? (v.tone === 'stop' ? t('vetoTitle') : v.tone === 'caution' ? t('cautionTitle') : v.tone === 'unknown' ? t('unknownTitle') : t('noObjectionTitle'))}
                   </h2>
                   {v.product && <p className={`mt-1 text-[14px] ${tone.sub}`}>{v.product}</p>}
-                  {!v.is_veto && <p className={`mt-1 text-[14px] font-medium ${tone.sub}`}>{t('noObjectionNotApproval')}</p>}
+                  {/* A kitchen preparation has no printed label to decide its dose:
+                      the card's recipe and strength do. */}
+                  {!v.is_veto && <p className={`mt-1 text-[14px] font-medium ${tone.sub}`}>{t(v.homemade ? 'homemadeNotApproval' : 'noObjectionNotApproval')}</p>}
                 </div>
                 <ListenButton text={v.message} lang={v.in_english ? 'en' : lang} label={t('listen')} stopLabel={t('stop')} compact tone={v.tone === 'stop' ? 'light' : 'dark'} />
               </div>

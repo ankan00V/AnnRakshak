@@ -584,6 +584,7 @@ const en = {
   vetoTitle: 'Do not spray this',
   noObjectionTitle: 'No objection found',
   noObjectionNotApproval: 'Not a safety approval. The printed label decides the dose.',
+  homemadeNotApproval: 'Not a safety approval. Make it as the card says.',
   cautionTitle: 'Read this warning first',
   neverSafeNote: 'We only warn about wrong sprays. We never call a pesticide "safe" — the printed label decides the dose.',
   sprayInEnglish: 'This warning is in English until someone who speaks your language has checked its translation.',
