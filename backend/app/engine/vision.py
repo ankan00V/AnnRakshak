@@ -60,7 +60,9 @@ STUB_SCENARIOS = {
         "unsure": [("cotton_wilt", 0.33), ("cotton_alternaria_leaf_spot", 0.27), ("cotton_jassid", 0.20)],
     },
     "soybean": {
-        "clear": [("soybean_rust", 0.88), ("soybean_frogeye_leaf_spot", 0.06), ("soybean_healthy", 0.03)],
+        # Soybean rust has a bar of its own (config.TARGET_GATE, 0.90): a
+        # "clear" stub answer under it was sent to an expert, not advised.
+        "clear": [("soybean_rust", 0.93), ("soybean_frogeye_leaf_spot", 0.04), ("soybean_healthy", 0.02)],
         "torn": [("soybean_target_spot", 0.51), ("soybean_frogeye_leaf_spot", 0.40), ("soybean_septoria_brown_spot", 0.05)],
         "unsure": [("soybean_cercospora_leaf_blight", 0.34), ("soybean_downy_mildew", 0.27), ("soybean_bacterial_blight", 0.21)],
     },
