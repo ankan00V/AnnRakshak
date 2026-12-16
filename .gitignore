@@ -48,6 +48,13 @@ backend/reviews/
 # Raw per-image scores behind a gate decision (ml/tune_gate.py): a derived
 # measurement, regenerated from the model and the split whenever it is needed.
 ml/reports/*.json
+# One pass of the deployed model over every held-out photo (ml/scan.py): tens
+# of megabytes of features, rebuilt from the model and the split in an hour.
+ml/reports/*.npz
+
+# Model release archives (ml/model_release.py pack). Published as a release
+# asset, never committed; ml/model_release.json pins which one serves.
+ml/release/
 
 # Local dev certificates (mkcert). Never committed.
 frontend/*/.certs/

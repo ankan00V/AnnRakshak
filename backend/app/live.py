@@ -161,8 +161,10 @@ def restore_session(kb: KB, state: dict) -> LiveSession:
 def classify(img) -> list[tuple[str, float]]:
     """Top-3 targets for one close-up, calibrated — the same model as the photo path."""
     model = vision._real_model()
-    preds, _, fam = model.analyse(img, with_heatmap=False)
-    return preds if model.is_familiar(fam) else []  # not a crop view: nothing to record
+    look = model.look(img, with_heatmap=False)
+    if not model.screens_ready or model.other_plant(look.feature, look.familiarity):
+        return []  # no screens to trust, or a weed in view: nothing to record
+    return look.preds if model.is_familiar(look.familiarity) else []  # not a crop view
 
 
 MIN_HEALTHY_VIEWS = 2

@@ -21,29 +21,9 @@ from app.engine.weather import Day, Window
 from app.kb import get_kb
 from app.main import app
 from app.models import Farm, LiveScan, Problem
+from tests.photos import jpeg, leaf
 
 kb = get_kb()
-
-
-def leaf(seed: int, *, blur: float = 0, dark: bool = False, grey: bool = False) -> Image.Image:
-    """A sharp, green, textured frame; each seed is a different view."""
-    rng = np.random.default_rng(seed)
-    base = np.array([128, 128, 128] if grey else [70, 150, 55], dtype=np.float32)
-    # large-scale shading (differs per view) + fine texture (makes it sharp)
-    coarse = np.asarray(Image.fromarray(rng.uniform(0, 255, (4, 5)).astype(np.uint8)).resize((320, 240),
-                                                                                             Image.BICUBIC))
-    shade = (coarse.astype(np.float32) - 128)[..., None] * 0.35
-    a = np.clip(base + shade + rng.normal(0, 6 if grey else 38, (240, 320, 3)), 0, 255)
-    if dark:
-        a *= 0.15
-    im = Image.fromarray(a.astype(np.uint8))
-    return im.filter(ImageFilter.GaussianBlur(blur)) if blur else im
-
-
-def jpeg(im: Image.Image) -> bytes:
-    buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=85)
-    return buf.getvalue()
 
 
 # --- what the call says -------------------------------------------------------

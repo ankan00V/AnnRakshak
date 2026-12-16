@@ -115,6 +115,31 @@ MESSAGES = {
         "hi": "यह फसल की फोटो नहीं लगती। प्रभावित पत्ती की पास से, दिन की रोशनी में फोटो लें।",
         "mr": "हा पिकाचा फोटो वाटत नाही. बाधित पानाचा जवळून, दिवसाच्या उजेडात फोटो घ्या.",
     },
+    "BLURRY": {
+        "en": "This photo is too blurred to read. Hold the phone still, tap the leaf on the screen to focus, and take it again.",
+        "hi": "यह फोटो इतनी धुंधली है कि पहचान नहीं हो सकती। फ़ोन स्थिर रखें, स्क्रीन पर पत्ती को छूकर फ़ोकस करें और फिर से फोटो लें।",
+        "mr": "हा फोटो इतका अस्पष्ट आहे की ओळख होऊ शकत नाही. फोन स्थिर धरा, स्क्रीनवर पानाला स्पर्श करून फोकस करा आणि पुन्हा फोटो घ्या.",
+    },
+    "OTHER_PLANT": {
+        "en": "This looks like another plant, not rice, maize, cotton or soybean. Photograph a leaf of your own crop.",
+        "hi": "यह कोई दूसरा पौधा लगता है — धान, मक्का, कपास या सोयाबीन नहीं। अपनी फसल की पत्ती की फोटो लें।",
+        "mr": "हे दुसरेच झाड दिसते — भात, मका, कापूस किंवा सोयाबीन नाही. तुमच्या पिकाच्या पानाचा फोटो घ्या.",
+    },
+    "PHOTO_CHECKS_MISSING": {
+        "en": "My photo checks are not ready right now, so I will not guess. An expert will look at your photo.",
+        "hi": "अभी मेरी फोटो जाँच तैयार नहीं है, इसलिए मैं अंदाज़ा नहीं लगाऊँगा। विशेषज्ञ आपकी फोटो देखेंगे।",
+        "mr": "सध्या माझी फोटो तपासणी तयार नाही, म्हणून मी अंदाज लावणार नाही. तज्ज्ञ तुमचा फोटो पाहतील.",
+    },
+    "FEW_TEST_PHOTOS": {
+        "en": "I have learnt this problem from too few checked photos to advise on it by myself yet. An expert will confirm.",
+        "hi": "यह समस्या मैंने अभी बहुत कम जाँची गई फोटो से सीखी है, इसलिए अकेले सलाह नहीं दूँगा। विशेषज्ञ पुष्टि करेंगे।",
+        "mr": "ही समस्या मी अजून खूप कमी तपासलेल्या फोटोंवरून शिकलो आहे, म्हणून एकट्याने सल्ला देणार नाही. तज्ज्ञ खात्री करतील.",
+    },
+    "FEW_TEST_PHOTOS_CONFIRM": {
+        "en": "I have learnt this problem from only a few checked photos, so I want one quick check in your field before advising.",
+        "hi": "यह समस्या मैंने अभी कुछ ही जाँची गई फोटो से सीखी है, इसलिए सलाह से पहले खेत में एक छोटी जाँच चाहिए।",
+        "mr": "ही समस्या मी अजून थोड्याच तपासलेल्या फोटोंवरून शिकलो आहे, म्हणून सल्ल्यापूर्वी शेतात एक छोटी तपासणी हवी.",
+    },
     "UNFAMILIAR_PHOTO": {
         "en": "This is a crop photo, but not like the ones I have been taught on, so I will not guess. An expert will look at it.",
         "hi": "यह फसल की फोटो है, पर जिन फोटो पर मैंने सीखा है उनसे अलग है, इसलिए मैं अंदाज़ा नहीं लगाऊँगा। विशेषज्ञ इसे देखेंगे।",

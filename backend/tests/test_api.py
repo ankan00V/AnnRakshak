@@ -16,12 +16,11 @@ from app.engine import phenology
 from app.engine.weather import Day, Window
 from app.main import app
 from app.models import Alert, Case, Farm, OfficerAction, Problem, Season, User
+from tests.photos import leaf_jpeg
 
 
 def _leaf_jpeg() -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (320, 240), (60, 140, 50)).save(buf, "JPEG")
-    return buf.getvalue()
+    return leaf_jpeg()
 
 
 def _grey_jpeg() -> bytes:

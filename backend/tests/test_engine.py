@@ -1,5 +1,6 @@
 """The guarantees the product rests on, tested at the function level."""
 
+import contextlib
 import copy
 import io
 from datetime import date, datetime, timedelta
@@ -83,40 +84,142 @@ def test_gate_sends_an_unfamiliar_crop_photo_to_an_expert_not_back_to_the_farmer
     assert (d.outcome, d.reason) == ("escalate", "UNFAMILIAR_PHOTO")
 
 
-def test_vegetation_decides_retake_versus_expert_for_an_unfamiliar_photo():
-    from PIL import Image
+class FakeModel:
+    """A Classifier with no weights: says what it is told, with both photo
+    screens loaded unless a test takes one away. Each test sets what the
+    photo reads as."""
 
-    from app.config import CLEARLY_VEGETATION
-    from app.engine import vision
+    version, temperature = "test-0", 1.0
+    preds = [("maize_fall_armyworm", 0.25), ("maize_aphid", 0.23)]
+    fam = 0.1
+    familiar_min, plant_floor = 0.5, 0.3
+    other = False
+    bank = other_bank = object()
 
-    class Unfamiliar:
-        version, temperature = "test-0", 1.0
+    def __init__(self, **kw):
+        for k, v in kw.items():
+            setattr(self, k, v)
 
-        def analyse(self, img, k=3, with_heatmap=True):
-            return [("maize_fall_armyworm", 0.25), ("maize_aphid", 0.23)], {"grid": []}, 0.1
+    @property
+    def screens_ready(self):
+        return self.bank is not None and self.other_bank is not None
 
-        def survey(self, imgs, k=3):  # no part of it is familiar either
-            return [([("maize_fall_armyworm", 0.25), ("maize_aphid", 0.23)], 0.1) for _ in imgs]
+    def look(self, img, k=3, with_heatmap=True):
+        from app.engine.model import Reading
+        return Reading(self.preds, self.fam, None, {"grid": [[0.0]]} if with_heatmap else None)
 
-        def is_familiar(self, fam):
-            return False
+    def survey(self, imgs, k=3):  # no part of it is familiar either
+        return [(self.preds, self.fam) for _ in imgs]
 
+    def is_familiar(self, fam):
+        return fam is not None and fam >= self.familiar_min
+
+    def other_plant(self, feat, fam):
+        return self.other
+
+    def plant_like(self, fam):
+        return fam is not None and fam >= self.plant_floor
+
+
+@contextlib.contextmanager
+def serving(model):
     vision._real_model.cache_clear()
     try:
-        vision._real_model = lambda: Unfamiliar()  # type: ignore[assignment]
-        leafy = Image.new("RGB", (64, 64), (70, 130, 50))
-        assert vision.vegetation_fraction(leafy) >= CLEARLY_VEGETATION
-        buf = io.BytesIO()
-        leafy.save(buf, format="JPEG")
-        assert vision.classify(buf.getvalue(), "maize").oos_reason == "UNFAMILIAR_PHOTO"
-
-        grey = Image.new("RGB", (64, 64), (128, 128, 128))
-        buf = io.BytesIO()
-        grey.save(buf, format="JPEG")
-        assert vision.classify(buf.getvalue(), "maize").oos_reason == "NOT_A_CROP_PHOTO"
+        vision._real_model = lambda: model  # type: ignore[assignment]
+        yield
     finally:
         vision._real_model = _REAL_MODEL
         vision._real_model.cache_clear()
+
+
+def _jpeg(im) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
+
+def test_vegetation_decides_retake_versus_expert_for_an_unfamiliar_photo():
+    from app.config import CLEARLY_VEGETATION
+    from tests.photos import leaf
+
+    with serving(FakeModel(fam=0.35)):  # unfamiliar, but as familiar as a plant photo gets
+        leafy = leaf(size=(64, 64))
+        assert vision.vegetation_fraction(leafy) >= CLEARLY_VEGETATION
+        assert vision.classify(_jpeg(leafy), "maize").oos_reason == "UNFAMILIAR_PHOTO"
+        assert vision.classify(_jpeg(leaf(size=(64, 64), grey=True)), "maize").oos_reason == "NOT_A_CROP_PHOTO"
+
+
+def test_green_that_is_not_a_plant_is_sent_back_not_to_an_expert():
+    """Green cloth, a painted wall, a phone screen showing green: plenty of
+    plant colour, but nowhere near any plant the model knows. Those used to
+    land in the district's expert queue as 'unfamiliar crop photos'."""
+    import numpy as np
+    from PIL import Image
+
+    rng = np.random.default_rng(3)
+    noise = np.clip(np.array([40, 160, 60]) + rng.normal(0, 40, (120, 120, 3)), 0, 255).astype("uint8")
+    gradient = np.zeros((120, 120, 3), dtype="uint8")
+    gradient[..., 1] = np.linspace(90, 220, 120, dtype="uint8")[None, :]
+    with serving(FakeModel(fam=0.12)):  # far below the least familiar genuine photo
+        assert vision.classify(_jpeg(Image.fromarray(noise)), "rice").oos_reason == "NOT_A_CROP_PHOTO"
+        # No detail at all: what a phone sees when it never focused.
+        assert vision.classify(_jpeg(Image.new("RGB", (120, 120), (40, 160, 60))), "rice").oos_reason == "BLURRY"
+        assert vision.classify(_jpeg(Image.fromarray(gradient)), "rice").oos_reason == "BLURRY"
+    for reason in ("NOT_A_CROP_PHOTO", "BLURRY"):
+        assert run_gate(topk(("rice_brown_spot", 0.9), out_of_scope=True, oos_reason=reason)).outcome == "retake"
+
+
+def test_a_blurred_photo_is_retaken_not_read():
+    """Out of focus, the model's mistakes pile onto a few classes at high
+    confidence. The same leaf, sharp, is read; blurred, the farmer is asked to
+    hold steady and take it again — even though the model would have answered."""
+    from tests.photos import leaf
+
+    with serving(FakeModel(preds=[("rice_brown_spot", 0.97), ("rice_blast", 0.01)], fam=0.9)):
+        sharp = vision.classify(_jpeg(leaf(size=(640, 480))), "rice")
+        assert not sharp.out_of_scope
+        blurred = vision.classify(_jpeg(leaf(size=(640, 480), blur=12)), "rice")
+        assert (blurred.out_of_scope, blurred.oos_reason) == (True, "BLURRY")
+    d = run_gate(blurred)
+    assert (d.outcome, d.reason) == ("retake", "BLURRY")
+
+
+def test_the_stub_refuses_a_blurred_photo_too():
+    """The image checks are real in both modes: the labelled stub never turns
+    a smear into a canned scenario."""
+    from tests.photos import leaf
+
+    blurred = vision.classify(_jpeg(leaf(size=(640, 480), blur=12)), "rice")
+    assert blurred.is_stub and blurred.oos_reason == "BLURRY"
+
+
+def test_another_plant_is_sent_back_before_it_can_be_advised():
+    """A weed, a bean or a tomato leaf the model finds perfectly familiar still
+    gets no disease name: it is nearer the photos of other plants than our
+    crops, and the farmer is asked for a leaf of their own crop."""
+    from tests.photos import leaf
+
+    cotton_wilt = [("cotton_wilt", 0.97), ("cotton_healthy", 0.01)]
+    with serving(FakeModel(preds=cotton_wilt, fam=0.9, other=True)):
+        t = vision.classify(_jpeg(leaf()), "cotton")
+    assert (t.out_of_scope, t.oos_reason) == (True, "OTHER_PLANT")
+    assert run_gate(t, crop="cotton").outcome == "retake"
+    with serving(FakeModel(preds=cotton_wilt, fam=0.9)):
+        assert not vision.classify(_jpeg(leaf()), "cotton").out_of_scope
+
+
+@pytest.mark.parametrize("missing", ["bank", "other_bank"])
+def test_a_missing_photo_screen_sends_every_photo_to_an_expert(missing):
+    """Without a screen nothing tells a weed or a face from a crop photo. The
+    model used to answer anyway (familiarity said yes to everything); now no
+    photo is answered by the model alone, and it is not a retake either — the
+    farmer's photo may be fine."""
+    from tests.photos import leaf
+
+    with serving(FakeModel(preds=[("rice_brown_spot", 0.97), ("rice_blast", 0.01)], fam=0.9, **{missing: None})):
+        t = vision.classify(_jpeg(leaf()), "rice")
+    assert t.oos_reason == "PHOTO_CHECKS_MISSING"
+    assert (run_gate(t).outcome, run_gate(t).reason) == ("escalate", "PHOTO_CHECKS_MISSING")
 
 
 def test_an_unfamiliar_wide_photo_marks_the_part_to_photograph_up_close():
@@ -125,37 +228,22 @@ def test_an_unfamiliar_wide_photo_marks_the_part_to_photograph_up_close():
     # a green canopy. That part is marked for a close-up. It does not answer for
     # the photo, which still goes to an expert: read from a part, held-out
     # photos were advised wrongly more often than rightly.
-    from PIL import Image
-
-    from app.engine import vision
+    from tests.photos import leaf
 
     familiar_part = 4  # the middle of the 3x3 grid of half-size squares
 
-    class WideShot:
-        version, temperature = "test-0", 1.0
-
-        def analyse(self, img, k=3, with_heatmap=True):
-            return [("rice_bacterial_leaf_blight", 0.5), ("rice_false_smut", 0.3)], {"grid": [[0.0]]}, 0.2
+    class WideShot(FakeModel):
+        preds = [("rice_bacterial_leaf_blight", 0.5), ("rice_false_smut", 0.3)]
+        fam = 0.4
 
         def survey(self, imgs, k=3):
             return [([("rice_false_smut", 0.9)], 0.8 if i == familiar_part else 0.3) for i in range(len(imgs))]
 
-        def is_familiar(self, fam):
-            return fam >= 0.5
-
-    vision._real_model.cache_clear()
-    try:
-        vision._real_model = lambda: WideShot()  # type: ignore[assignment]
-        field = Image.new("RGB", (200, 200), (70, 130, 50))
-        buf = io.BytesIO()
-        field.save(buf, format="JPEG")
-        topk = vision.classify(buf.getvalue(), "rice")
+    with serving(WideShot()):
+        topk = vision.classify(_jpeg(leaf(size=(200, 200))), "rice")
         assert (topk.out_of_scope, topk.oos_reason) == (True, "UNFAMILIAR_PHOTO")
         assert topk.predictions[0].target == "rice_bacterial_leaf_blight"  # the whole photo's, not the part's
         assert topk.heatmap["closer_region"] == [0.25, 0.25, 0.75, 0.75]
-    finally:
-        vision._real_model = _REAL_MODEL
-        vision._real_model.cache_clear()
 
 
 def test_gate_healthy_is_advise_without_treatment():
@@ -200,6 +288,45 @@ def test_prior_cap_cannot_cross_a_band():
     low = prior.apply_prior(topk(("rice_brown_spot", FLOOR - 0.01), ("rice_false_smut", 0.0)),
                             {"rice_brown_spot": (999, 0)})
     assert run_gate(low).outcome == "escalate"
+
+
+@pytest.mark.parametrize(("crop", "pair", "was"), [
+    # Below its own 0.95 bar: an expert's, or the look-alike question.
+    ("soybean", (("soybean_yellow_mosaic", 0.91), ("soybean_healthy", 0.03)), {"escalate", "clarify"}),
+    # Below the global gate: an expert's.
+    ("maize", (("maize_common_rust", 0.67), ("maize_healthy", 0.05)), {"escalate"}),
+    # Two guesses 0.12 apart: a question, not a clear call.
+    ("rice", (("rice_brown_spot", 0.80), ("rice_bacterial_leaf_blight", 0.68)), {"clarify", "escalate"}),
+])
+def test_history_never_carries_a_photo_across_a_bar(crop, pair, was):
+    """Ten net confirmations in the district add the full nudge (+0.05). That
+    used to lift 0.91 over a 0.95 bar and 0.67 over the 0.70 gate, turning an
+    expert's case into direct advice; the gate now judges the model's own
+    confidence, so history changes nothing about how sure the app is."""
+    tk = topk(*pair)
+    before = run_gate(tk, crop=crop)
+    after = run_gate(prior.apply_prior(tk, {pair[0][0]: (10, 0)}), crop=crop)
+    assert before.outcome in was
+    assert (after.outcome, after.reason) == (before.outcome, before.reason)
+    assert after.confidence == pytest.approx(pair[0][1])  # what the photo showed, not the nudge
+
+
+def test_history_against_a_label_still_makes_the_gate_careful():
+    """A label experts keep correcting is pushed down, and that is kept: it
+    can only send a photo to a person, never towards a confident answer."""
+    tk = topk(("rice_brown_spot", 0.72), ("rice_false_smut", 0.05))
+    assert run_gate(tk).outcome == "advise"
+    corrected = run_gate(prior.apply_prior(tk, {"rice_brown_spot": (0, 10)}))
+    assert (corrected.outcome, corrected.reason) == ("escalate", "BELOW_GATE")
+
+
+def test_history_may_reorder_two_close_guesses_but_not_settle_them():
+    """The nudge decides which of two close guesses is asked about first; the
+    question is still asked."""
+    tk = topk(("rice_bacterial_leaf_blight", 0.47), ("rice_brown_spot", 0.45))
+    biased = prior.apply_prior(tk, {"rice_brown_spot": (10, 0)})
+    assert biased.predictions[0].target == "rice_brown_spot"
+    assert run_gate(biased).reason in ("AMBIGUOUS", "AMBIGUOUS_NO_CUE")
 
 
 def test_prior_is_reported():
@@ -533,8 +660,28 @@ def test_familiarity_rejects_what_is_far_from_every_training_photo():
     near = clf.familiarity(torch.tensor([1.0, 0.05, 0.0]))
     far = clf.familiarity(torch.tensor([0.0, 0.0, 1.0]))
     assert clf.is_familiar(near) and not clf.is_familiar(far)
-    clf.bank = None
-    assert clf.is_familiar(clf.familiarity(torch.tensor([0.0, 0.0, 1.0])))  # no bank: no opinion
+    clf.bank = clf.familiar_min = None
+    # No bank: no evidence the photo is the kind the model knows. It used to
+    # count as familiar (the gate failed open); now it does not.
+    assert not clf.is_familiar(clf.familiarity(torch.tensor([1.0, 0.05, 0.0])))
+
+
+def test_the_other_plant_screen_compares_both_neighbourhoods():
+    import torch
+
+    from app.engine.model import Classifier
+    clf = Classifier.__new__(Classifier)
+    clf.bank = torch.nn.functional.normalize(torch.tensor([[1.0, 0, 0], [0.9, 0.1, 0]]), dim=1)
+    clf.familiar_k = 2
+    clf.other_bank = torch.nn.functional.normalize(torch.tensor([[0.0, 1.0, 0], [0.1, 0.9, 0]]), dim=1)
+    clf.other_k, clf.other_margin = 2, 0.0
+    crop_like, weed_like = torch.tensor([1.0, 0.05, 0.0]), torch.tensor([0.05, 1.0, 0.0])
+    assert not clf.other_plant(crop_like, clf.familiarity(crop_like))
+    assert clf.other_plant(weed_like, clf.familiarity(weed_like))
+    clf.other_margin = 2.0  # no photo is that much nearer other plants
+    assert not clf.other_plant(weed_like, clf.familiarity(weed_like))
+    clf.other_bank = None
+    assert clf.other_plant(crop_like, clf.familiarity(crop_like))  # no bank: fails closed
 
 
 def test_translation_memory_refuses_broken_placeholders(tmp_path, monkeypatch):

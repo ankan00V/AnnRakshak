@@ -33,11 +33,11 @@ from PIL import Image
 
 from app.config import FLOOR, MARGIN, gate_for
 from app.engine.gate import crop_of, is_healthy
-from app.engine.vision import MAX_PIXELS, vegetation_fraction
+from app.engine.vision import MAX_PIXELS, SHARP_WORK, sharpness, vegetation_fraction
 from app.kb import tr
 
 # --- frame quality -----------------------------------------------------------
-WORK = 256                 # px, long side used for measuring
+WORK = SHARP_WORK          # px, long side used for measuring (the photo path's too)
 DARK, GLARE = 45.0, 235.0  # mean brightness (0-255) outside which a frame is unusable
 # Laplacian variance at WORK px. Calibrated on real photos: sharp field close-ups
 # (CCMT, ICAR) score >= 26 at the 5th percentile; the same photos blurred by a
@@ -839,15 +839,6 @@ class LiveSession:
 
 def _thumb(img: Image.Image) -> np.ndarray:
     return np.asarray(img.convert("L").resize((THUMB_SIDE, THUMB_SIDE)), dtype=np.float32)
-
-
-def sharpness(gray: np.ndarray) -> float:
-    """Variance of the Laplacian — the standard blur measure."""
-    g = gray.astype(np.float32)
-    if g.shape[0] < 3 or g.shape[1] < 3:
-        return 0.0  # too small to have edges (and var() of nothing is NaN, which is not JSON)
-    lap = (-4 * g[1:-1, 1:-1] + g[:-2, 1:-1] + g[2:, 1:-1] + g[1:-1, :-2] + g[1:-1, 2:])
-    return float(lap.var())
 
 
 def measure(img: Image.Image, kind: str, last_thumb: np.ndarray | None) -> Quality:

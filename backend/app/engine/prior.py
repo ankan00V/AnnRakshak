@@ -3,9 +3,15 @@
 Each expert confirmation or correction updates a (district, crop, label)
 counter. Before the gate, a label's confidence gets a small additive nudge
 proportional to its net confirmations in that district, capped at
-PRIOR_MAX_BIAS. The cap is below MARGIN and below GATE - FLOOR (asserted in
-config), so history alone can never move a prediction across a gate band: the
-system cannot become confident because of history rather than evidence.
+PRIOR_MAX_BIAS, and the guesses are re-ranked by it.
+
+What the nudge may do is decide which of two close guesses is asked about
+first, and make the gate more careful (a label experts keep correcting is
+pushed down). What it may not do is make the gate more confident: gate.decide
+takes a favourable nudge off again before comparing a confidence with FLOOR,
+GATE or a class's own bar, and judges a gap on the smaller of the nudged and
+the model's own. An addition alone could not promise that — 0.91 plus 0.05
+clears a 0.95 bar — so the promise is kept where the bars are compared.
 
 This is not fine-tuning and not reinforcement learning. It is inspectable
 arithmetic, and the bias applied is returned with every diagnosis.

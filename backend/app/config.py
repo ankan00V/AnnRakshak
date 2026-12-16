@@ -147,6 +147,11 @@ another" is the worst answer the app can give, so above this bar an unfamiliar
 photo goes to an expert instead of back to the farmer. Measured on the 44
 out-of-scope photos in the familiarity check: 32 of them fall below it."""
 
+BLUR_BAR = 12.0
+"""Below this sharpness (variance of the Laplacian at vision.SHARP_WORK px) a
+photo is too blurred to read, and the farmer is asked to hold steady and take
+it again (BLURRY). Placeholder until ml/fit_photo_checks.py measures it."""
+
 TARGET_GATE = {
     "cotton_alternaria_leaf_spot": 0.95,
     "maize_ear_rot": 0.95,
@@ -197,6 +202,27 @@ def gate_for(target: str) -> float:
     return TARGET_GATE.get(target, GATE)
 
 
+MIN_TEST_PHOTOS = 30
+"""Held-out photos a class must have been scored on before the app advises it
+on its own. Seven photos all right is still a 95% lower bound near 0.59: no
+bar measured on so few means anything. Below this a class is asked about
+(when a field question separates it from the runner-up) or sent to an expert,
+and the model card shows it as still learning."""
+
+FEW_TEST_PHOTOS: dict[str, int] = {
+    "maize_aphid": 7,
+    "maize_curvularia_leaf_spot": 7,
+    "maize_downy_mildew": 8,
+    "rice_skipper": 7,
+    "rice_white_stem_borer": 7,
+}
+"""Classes the deployed model was scored on fewer than MIN_TEST_PHOTOS held-out
+photos of, with the count. Written by ml/tune_gate.py from the report split
+(ml/artifacts/split.json test + extra_test); every one of these lives only in
+the ICAR set. Drop an entry once more photos (or expert confirmations) take it
+past the minimum."""
+
+
 CONFIRM_LOOKALIKE: dict[str, str] = {
     "rice_blast": "rice_brown_spot",
     "rice_sheath_blight": "rice_bacterial_leaf_blight",
@@ -226,9 +252,10 @@ PRIOR_MAX_BIAS = 0.05
 """Cap on the additive nudge a label's local confirmation history may apply to
 a model confidence before the gate sees it."""
 
-# The nudge must never move a prediction across a gate band on its own:
-# smaller than MARGIN, it cannot turn an ambiguous pair into a clear one;
-# smaller than GATE - FLOOR, it cannot carry an escalation to advice.
+# The nudge re-ranks close guesses; gate.decide judges every bar and every gap
+# on the model's own confidence when the nudge would raise it (gate.evidence),
+# so history never carries a prediction across a bar. Keeping the cap well
+# under MARGIN also keeps the re-ranking to guesses that were close anyway.
 assert PRIOR_MAX_BIAS < MARGIN
 assert PRIOR_MAX_BIAS < GATE - FLOOR
 

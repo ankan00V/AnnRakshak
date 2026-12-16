@@ -5,7 +5,9 @@ It is plain code comparing numbers to constants — the "never give a confident
 wrong answer" promise is something you can point at, not a hope in a prompt.
 
 Order matters:
-  1. not a crop photo                     → retake
+  1. not a crop photo, too blurry to read,
+     or a plant that is none of our crops → retake
+     unlike the photos it learnt from     → escalate
      not our crop                         → escalate
   2. top-1 below FLOOR                    → escalate
   3. top-1 and top-2 within MARGIN        → clarify if a cue separates them,
@@ -13,6 +15,8 @@ Order matters:
   4. clear but below GATE                 → escalate
      a lab-trained class below its own     → clarify if a cue separates it from
      higher bar (config.TARGET_GATE)          the runner-up, else escalate
+     a class scored on too few held-out    → clarify if a cue separates it from
+     photos (config.FEW_TEST_PHOTOS)          the runner-up, else escalate
   5. top-1 is inspection-tier             → escalate (a photo can't settle it)
   6. no advisory in the knowledge base    → escalate
   7. a class no bar makes reliable        → clarify with the cue for the class it
@@ -22,6 +26,11 @@ Order matters:
 Ambiguity (3) is checked before the absolute gate (4): 0.52 vs 0.44 is worth a
 question even though neither clears the gate, while 0.66 vs 0.10 is clear but
 not confident enough, and goes to a human.
+
+Every bar is judged against the model's own evidence. The learnt district
+prior (engine/prior.py) may reorder close guesses and may make the gate more
+careful, but it can never carry a confidence up across a bar or widen a gap
+into a clear call: history is not evidence about this photo.
 """
 
 from __future__ import annotations
@@ -30,11 +39,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
-from app.config import FLOOR, GATE, MARGIN, gate_for, lookalike_for
+from app.config import FEW_TEST_PHOTOS, FLOOR, GATE, MARGIN, gate_for, lookalike_for
 
 Outcome = Literal["advise", "clarify", "escalate", "retake"]
-"""'retake' is only for a photo that is not a crop at all — an expert's time is
+"""'retake' is only for a photo nobody could answer from — an expert's time is
 the scarcest thing in the system and should not be spent on a blurry shoe."""
+
+RETAKE_REASONS = frozenset({"NOT_A_CROP_PHOTO", "BLURRY", "OTHER_PLANT"})
+"""Out-of-scope reasons the farmer can fix with another photo, and should be
+told so: not a crop at all, too blurred to read, or a plant that is none of
+the four crops (a weed, a bean, a tomato). Every other out-of-scope photo is
+a crop photo the model cannot read, and goes to an expert."""
 
 
 @dataclass(frozen=True)
@@ -82,6 +97,8 @@ def threshold_of(reason: str, top_target: str | None) -> float:
         return MARGIN
     if reason in ("LAB_CLASS_CONFIRM", "LAB_CLASS_BELOW_GATE", "LOOKALIKE_CONFIRM") and top_target:
         return gate_for(top_target)
+    if reason in ("FEW_TEST_PHOTOS", "FEW_TEST_PHOTOS_CONFIRM") and top_target:
+        return gate_for(top_target)
     if reason == "CROP_NOT_SUPPORTED":
         return 0.0
     return GATE
@@ -93,12 +110,26 @@ def clarify_cue(reason: str, top1: str, top2: str, cue_for: Callable[[str, str],
     runner-up. Above its bar, a class no bar makes reliable is told apart from
     the class it is usually mistaken for. Shared with services.result_view,
     which shows a stored result again and has only its reason and guesses."""
-    if reason in ("AMBIGUOUS", "LAB_CLASS_CONFIRM"):
+    if reason in ("AMBIGUOUS", "LAB_CLASS_CONFIRM", "FEW_TEST_PHOTOS_CONFIRM"):
         return cue_for(top1, top2)
     if reason == "LOOKALIKE_CONFIRM":
         partner = lookalike_for(top1)
         return cue_for(top1, partner) if partner else None
     return None
+
+
+def unbiased(topk: TopK, p: Prediction) -> float:
+    """What the model itself said, before the district prior's nudge."""
+    return p.confidence - topk.prior_bias.get(p.target, 0.0)
+
+
+def evidence(topk: TopK, p: Prediction) -> float:
+    """The confidence a bar is judged against: the model's own for this photo,
+    or lower, never higher. A district's history that favours a label is
+    taken off again here, so it can rank close guesses but cannot lift a
+    label over FLOOR, GATE or its own bar; history against a label is kept,
+    so it can only make the gate more careful."""
+    return min(p.confidence, unbiased(topk, p))
 
 
 def decide(
@@ -113,36 +144,45 @@ def decide(
     top1 = preds[0]
     top2 = preds[1] if len(preds) > 1 else Prediction(top1.target, 0.0)
     alts = list(preds)
+    # Ranked as the prior left them; judged on the photo's own evidence.
+    c1 = evidence(topk, top1)
+    gap = min(top1.confidence - top2.confidence, unbiased(topk, top1) - unbiased(topk, top2))
 
     def out(outcome: Outcome, reason: str, threshold: float, cue_id: str | None = None):
-        return GateDecision(outcome, reason, top1.confidence, threshold, alts, cue_id)
+        return GateDecision(outcome, reason, c1, threshold, alts, cue_id)
 
     if topk.out_of_scope:
-        if topk.oos_reason == "NOT_A_CROP_PHOTO":
-            return out("retake", "NOT_A_CROP_PHOTO", GATE)
+        if topk.oos_reason in RETAKE_REASONS:
+            return out("retake", topk.oos_reason, GATE)
         return out("escalate", topk.oos_reason or "OUT_OF_SCOPE", GATE)
 
     if crop_of(top1.target) != farm_crop:
         return out("escalate", "CROP_MISMATCH", GATE)
 
-    if top1.confidence < FLOOR:
+    if c1 < FLOOR:
         return out("escalate", "BELOW_FLOOR", FLOOR)
 
-    if top1.confidence - top2.confidence < MARGIN:
+    if gap < MARGIN:
         cue = cue_for(top1.target, top2.target)
         if cue is None:
             return out("escalate", "AMBIGUOUS_NO_CUE", MARGIN)
         return out("clarify", "AMBIGUOUS", MARGIN, cue["id"])
 
-    if top1.confidence < GATE:
+    if c1 < GATE:
         return out("escalate", "BELOW_GATE", GATE)
 
     bar = gate_for(top1.target)
-    if top1.confidence < bar:  # a lab-trained class, between the global gate and its own
+    if c1 < bar:  # a lab-trained class, between the global gate and its own
         cue = clarify_cue("LAB_CLASS_CONFIRM", top1.target, top2.target, cue_for)
         if cue is not None:
             return out("clarify", "LAB_CLASS_CONFIRM", bar, cue["id"])
         return out("escalate", "LAB_CLASS_BELOW_GATE", bar)
+
+    if top1.target in FEW_TEST_PHOTOS:  # right on every photo it was scored on, but too few to know
+        cue = clarify_cue("FEW_TEST_PHOTOS_CONFIRM", top1.target, top2.target, cue_for)
+        if cue is not None:
+            return out("clarify", "FEW_TEST_PHOTOS_CONFIRM", bar, cue["id"])
+        return out("escalate", "FEW_TEST_PHOTOS", bar)
 
     if is_healthy(top1.target):
         return out("advise", "HEALTHY", GATE)
