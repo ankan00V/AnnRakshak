@@ -23,18 +23,41 @@ they reached the farmer with the same "wear gloves and a mask" as neem.
 
     .venv/bin/python data/who_hazard.py            writes who_class into pesticides.json
     .venv/bin/python data/who_hazard.py --check    checks the table below against the WHO text
+    .venv/bin/python data/who_hazard.py --fetch    downloads the WHO PDF and makes the text --check reads
+
+The PDF is WHO's own (CC BY-NC-SA 3.0 IGO), from its repository at
+https://iris.who.int/handle/10665/332193. --fetch checks the file is the one
+the table was read from (SHA-256 below) and turns it into text with poppler's
+`pdftotext -layout`, which keeps the index's two columns on one line. Where
+the download is refused, do it by hand: open that page, save
+9789240005662-eng.pdf as data/raw/who/who2019.pdf, and run --fetch again; it
+uses the file already there.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import shutil
+import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KB = ROOT / "backend" / "kb"
-RAW = ROOT / "data" / "raw" / "who" / "who2019.txt"
+RAW_DIR = ROOT / "data" / "raw" / "who"
+RAW = RAW_DIR / "who2019.txt"
+RAW_PDF = RAW_DIR / "who2019.pdf"
+
+ISBN = "978-92-4-000566-2"
+SOURCE_PAGE = "https://iris.who.int/handle/10665/332193"
+PDF_URL = "https://iris.who.int/server/api/core/bitstreams/36c193cd-2362-46d1-be00-fef570d80037/content"
+PDF_SHA256 = "2af7e8a4344ef1ab60f153a899e6759c25ba50652140e94a998d16de3d41e23b"
+"""The 2,305,396-byte 9789240005662-eng.pdf every class below was read from.
+WHO has issued corrigenda to this edition; a different file is a different
+text, and the table would have to be read against it again, not assumed."""
 
 # Active ingredient -> class, as the WHO 2019 index gives it. Read by hand and
 # checked by --check against the index text.
@@ -137,7 +160,41 @@ def read_index(text: str) -> dict[str, str]:
     return out
 
 
+def _download(url: str) -> bytes:
+    """The PDF's bytes. A plain browser-like agent: the repository answers
+    scripts that name none with an error page."""
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310  a fixed https URL
+        return r.read()
+
+
+def fetch() -> None:
+    """Put the WHO text where --check reads it: the PDF (downloaded unless it
+    is already there), checked against PDF_SHA256, then pdftotext -layout."""
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    if RAW_PDF.exists():
+        pdf = RAW_PDF.read_bytes()
+    else:
+        try:
+            pdf = _download(PDF_URL)
+        except OSError as e:
+            raise SystemExit(f"could not download the WHO PDF ({e}). Save it by hand from {SOURCE_PAGE} "
+                             f"as {RAW_PDF} and run --fetch again.") from e
+    got = hashlib.sha256(pdf).hexdigest()
+    if got != PDF_SHA256:
+        raise SystemExit(f"this is not the WHO 2019 PDF the table was read from (SHA-256 {got}, expected "
+                         f"{PDF_SHA256}). Nothing written: read the table against the new text first.")
+    RAW_PDF.write_bytes(pdf)
+    tool = shutil.which("pdftotext")
+    if not tool:
+        raise SystemExit("pdftotext not found: install poppler (brew install poppler, apt install poppler-utils)")
+    subprocess.run([tool, "-layout", str(RAW_PDF), str(RAW)], check=True)
+    print(f"{RAW}  from WHO 2019, ISBN {ISBN}")
+
+
 def check() -> list[str]:
+    if not RAW.exists():
+        raise SystemExit(f"{RAW} is missing: run data/who_hazard.py --fetch")
     index = read_index(RAW.read_text(encoding="utf-8"))
     problems = [f"{a}: we say {c}, WHO 2019 says {index.get(a)}" for a, c in WHO_2019.items() if index.get(a) != c]
     problems += [f"{a}: we say unlisted, WHO 2019 says {index[a]}" for a in UNLISTED if a in index]
@@ -145,6 +202,9 @@ def check() -> list[str]:
 
 
 def main() -> None:
+    if "--fetch" in sys.argv:
+        fetch()
+        return
     if "--check" in sys.argv:
         problems = check()
         print("\n".join(problems) or "the table agrees with the WHO 2019 index")
