@@ -346,6 +346,44 @@ def test_a_neonicotinoid_on_whitefly_quotes_the_cards_own_warning():
     assert ta["in_english"] and ta["message"].startswith("Our records list")
 
 
+def test_a_reviewed_warning_frame_around_an_unreviewed_warning_reads_whole_in_english(tmp_path, monkeypatch):
+    """A native speaker approved the CAUTION frame in Tamil, but not the card's
+    warning it quotes. The message was half Tamil and half English and said
+    it was not in English. Now it is all English and says so, until the
+    warning is approved too; the sheet a reviewer gets carries that warning."""
+    import json
+
+    import review_translations as rt
+    from app import i18n
+
+    warning = next(c["avoid"] for c in kb.advisories["cotton_whitefly"]["spray_cautions"])
+    assert warning in rt.safety_strings()
+    frame = labelcheck.VERDICTS["CAUTION"]["en"]
+    tamil_frame = "எங்கள் பதிவுகளில் இது உள்ளது, ஆனால் எச்சரிக்கை: {warning}"
+    memory = {"strings": {frame: tamil_frame, warning: "வெள்ளை ஈ மீண்டும் பெருகும்"},
+              "reviewed": [frame], "reviewed_by": {frame: "S. Murugan"}}
+    monkeypatch.setattr(i18n, "MEMORY_DIR", tmp_path)
+    try:
+        (tmp_path / "ta.json").write_text(json.dumps(memory), encoding="utf-8")
+        i18n.reviewed.cache_clear()
+        i18n.memory.cache_clear()
+        v = labelcheck.check(kb, "imidacloprid", "cotton", "cotton_whitefly", "ta")
+        assert v["message"].startswith("Our records list") and v["message"].endswith(warning)
+        assert v["in_english"] is True
+        # Both approved: the whole message is in Tamil.
+        memory["reviewed"].append(warning)
+        memory["reviewed_by"][warning] = "S. Murugan"
+        (tmp_path / "ta.json").write_text(json.dumps(memory), encoding="utf-8")
+        i18n.reviewed.cache_clear()
+        i18n.memory.cache_clear()
+        v = labelcheck.check(kb, "imidacloprid", "cotton", "cotton_whitefly", "ta")
+        assert v["message"] == tamil_frame.format(warning="வெள்ளை ஈ மீண்டும் பெருகும்")
+        assert v["in_english"] is False
+    finally:
+        i18n.reviewed.cache_clear()
+        i18n.memory.cache_clear()
+
+
 def test_a_seed_treatment_is_called_one_not_a_spray():
     """Trichoderma on soybean leaf spot was "not listed for Soybean" while the
     same card said to coat the seed with it; carboxin on cotton bacterial

@@ -131,9 +131,17 @@ SAFETY_UI = ("neverSafeNote",)
 
 
 def safety_strings() -> list[str]:
-    from app.engine.labelcheck import CLASS_WORDS, PROBLEM_KIND, TITLES, VERDICTS  # noqa: PLC0415
+    """Every line the spray check can show, frames and the words that fill them.
 
-    return [d["en"] for group in (TITLES, VERDICTS, CLASS_WORDS, PROBLEM_KIND) for d in group.values()]
+    The card's own warnings that a CAUTION verdict quotes ("whitefly resurges
+    after both") are among them: with only the frame on the sheet, a reviewed
+    frame around an unreviewable warning could never show in the language."""
+    from app.engine.labelcheck import CLASS_WORDS, PROBLEM_KIND, TITLES, VERDICTS  # noqa: PLC0415
+    from app.kb import get_kb  # noqa: PLC0415
+
+    lines = [d["en"] for group in (TITLES, VERDICTS, CLASS_WORDS, PROBLEM_KIND) for d in group.values()]
+    lines += [c["avoid"] for adv in get_kb().advisories.values() for c in adv.get("spray_cautions") or []]
+    return list(dict.fromkeys(lines))
 
 
 def export_safety(lang: str) -> Path:

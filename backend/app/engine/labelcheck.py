@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import re
 
-from app.i18n import AUTHORED
 from app.kb import KB, tr, tr_reviewed
 
 VERDICTS = {
@@ -257,7 +256,14 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
     # Reviewed translations only: an unchecked machine translation of a
     # pesticide warning is worse than the English (app.i18n.lookup_reviewed).
     raw = tr_reviewed(VERDICTS[code], lang)
-    text = raw.format(**{k: f(lang) for k, f in fmt.items()}) if fmt else raw
+    parts = {k: f(lang) for k, f in fmt.items()}
+    # A frame a native speaker approved can still be filled with a part that
+    # is not: the card's own warning, or a crop name with no translation.
+    # Half a sentence in Tamil and half in English is neither, so the whole
+    # message goes back to English and says so.
+    if lang != "en" and any(v == fmt[k]("en") for k, v in parts.items()):
+        raw, parts = VERDICTS[code]["en"], {k: f("en") for k, f in fmt.items()}
+    text = raw.format(**parts) if fmt else raw
     tone = TONES.get(code, "stop")
     return {
         "code": code,
@@ -280,7 +286,7 @@ def check(kb: KB, query: str, crop: str, target: str | None, lang: str) -> dict:
         # The warning is still the English, in a language a native speaker
         # has not yet checked it in. Said, so the screen can tell the
         # farmer why, rather than look like a missed translation.
-        "in_english": lang not in AUTHORED and raw == VERDICTS[code]["en"],
+        "in_english": lang != "en" and raw == VERDICTS[code]["en"],
     }
 
 
