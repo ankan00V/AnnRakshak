@@ -11,8 +11,9 @@ tested with.
 
     .venv/bin/python ml/model_release.py pack [--url URL]
         record checksums, write ml/release/<version>.tar and the pin
-    .venv/bin/python ml/model_release.py fetch [--url URL]
-        download the pinned archive, check it, unpack it into ml/artifacts
+    .venv/bin/python ml/model_release.py fetch [--url URL-or-path]
+        download the pinned archive (or copy it from a path on this machine),
+        check it, unpack it into ml/artifacts
     .venv/bin/python ml/model_release.py verify
         check ml/artifacts against the pin, file by file
 
@@ -146,11 +147,18 @@ def unpack(data: bytes, expected: dict, art: Path = ART) -> None:
 
 
 def fetch(url: str | None = None, pin: Path = PIN, art: Path = ART) -> dict:
+    """Install the pinned archive into `art`, from its published URL or from
+    `url`: another URL, or the archive's path on this machine — another
+    checkout's ml/release/<archive>.tar, until it has been published. Checked
+    against the pin either way, so a local copy is held to the same bar."""
     expected = json.loads(pin.read_text())
     url = url or expected.get("url")
     if not url:
         raise ReleaseError(f"{pin.name} records no URL for {expected['archive']}: publish the archive from "
-                           "ml/release/ and run `ml/model_release.py pack --url <where it is>`")
+                           "ml/release/ and run `ml/model_release.py pack --url <where it is>`, or install a "
+                           "copy on this machine with `ml/model_release.py fetch --url <path to the .tar>`")
+    if "://" not in url:
+        url = Path(url).expanduser().resolve().as_uri()
     with urllib.request.urlopen(url, timeout=600) as r:  # noqa: S310  the pin's own URL, checked below
         data = r.read()
     unpack(data, expected, art)
@@ -177,7 +185,7 @@ def main() -> None:
     p = sub.add_parser("pack")
     p.add_argument("--url", help="where the archive has been published")
     f = sub.add_parser("fetch")
-    f.add_argument("--url", help="download from here instead of the pinned URL")
+    f.add_argument("--url", help="download from here instead of the pinned URL, or a path to the archive")
     sub.add_parser("verify")
     args = ap.parse_args()
     try:

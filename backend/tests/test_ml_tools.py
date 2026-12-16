@@ -94,6 +94,21 @@ def test_fetch_without_a_published_url_says_how_to_publish(release):
         mr.fetch(pin=tmp / "pin.json", art=tmp / "fresh")
 
 
+def test_an_unpublished_archive_is_installed_from_another_checkout_and_checked(release):
+    """Until the archive is published, the only copy is the ml/release/ of the
+    checkout that packed it: fetch takes its path and holds it to the pin."""
+    mr, art, tmp = release
+    rec = mr.pack(art, tmp / "out", tmp / "pin.json")
+    with pytest.raises(mr.ReleaseError, match="fetch --url <path"):
+        mr.fetch(pin=tmp / "pin.json", art=tmp / "fresh")
+    mr.fetch(str(tmp / "out" / rec["archive"]), pin=tmp / "pin.json", art=tmp / "fresh")
+    assert mr.verify(tmp / "pin.json", tmp / "fresh") == []
+    tampered = tmp / "tampered.tar"
+    tampered.write_bytes((tmp / "out" / rec["archive"]).read_bytes()[:-1] + b"x")
+    with pytest.raises(mr.ReleaseError, match="not the pinned archive"):
+        mr.fetch(str(tampered), pin=tmp / "pin.json", art=tmp / "other")
+
+
 def test_verify_names_a_changed_file(release):
     mr, art, tmp = release
     mr.pack(art, tmp / "out", tmp / "pin.json")
