@@ -126,6 +126,19 @@ class Private:
             text = text.replace(marker, value)
         return text
 
+    def joined(self, other: "Private") -> "Private":
+        """Both sets of markers. One answer must mask and fill with the same
+        set: Krishi masked the question with the villages (`own`) and filled
+        the answer from the field sheet's markers (`krishi.facts`), so a model
+        repeating "<<village 1>>" from the question reached the farmer as it was."""
+        return Private({**self.values, **other.values})
+
+    def unfilled(self, *texts: str) -> bool:
+        """Whether a marker is left in `texts` once filled: one the model made
+        up, or "<<phone hidden>>" for a number nobody's to send. An answer
+        with one is refused; the farmer never reads a marker."""
+        return any(grounding.MARKER.search(self.fill(t or "")) for t in texts)
+
 
 NO_PRIVATE = Private({})
 
@@ -297,8 +310,11 @@ KCC_LINE = "Kisan Call Centre: 1800-180-1551, free."
 SPRAY_WORDS = ("spray", "छिड़क", "छिडक", "फवार", "chhidak", "chidak", "favar")
 
 
-def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> dict | None:
-    """Krishi's answer to `question` from this farmer's own fields, or None."""
+def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm,
+           private: Private | None = None) -> dict | None:
+    """Krishi's answer to `question` from this farmer's own fields, or None.
+    `private` is the answer's own markers (krishi.answer): the ones the
+    question was masked with, which the answer is filled from."""
     from app import cropqa, krishi as k  # noqa: PLC0415  (krishi imports this module)
     from app.engine import labelcheck  # noqa: PLC0415
     from app import services  # noqa: PLC0415
@@ -403,10 +419,11 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
                 "worked_out_from": h.basis}
 
     if user is not None:
-        fields, private = k.facts(db, kb, user, own, lang)
+        fields, sheet_private = k.facts(db, kb, user, own, lang)
     else:
-        fields, private = "\n".join(f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}, {f.area_acres} acres, "
-                                    f"{f.district}" for i, f in enumerate(own, 1)), NO_PRIVATE
+        fields, sheet_private = "\n".join(f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}, {f.area_acres} "
+                                          f"acres, {f.district}" for i, f in enumerate(own, 1)), NO_PRIVATE
+    private = sheet_private if private is None else sheet_private.joined(private)
     fields = fields or "No field registered yet."
     F = {"field_no": {"type": "integer", "description": "the field number; leave out for the field on screen"}}
     tools = [
@@ -439,7 +456,7 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm) -> 
                                   language=llm.LANG_NAME.get(lang, "English"))
     out = run(kb, system=system, question=question, tools=tools, shape="farmer",
               facts=f"{fields}\n{KCC_LINE}", private=private)
-    if out is None:
+    if out is None or private.unfilled(out["text"], *out["steps"]):
         return None
     # When to spray is the app's to say, not the model's. If the answer talks
     # about spraying at all, the spray window's own sentence for this field

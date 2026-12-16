@@ -501,3 +501,81 @@ def test_nothing_krishi_sends_the_model_carries_the_farmers_details_their_questi
     assert "Asha" not in to_model and "Wadgaon" not in to_model and "9800000001" not in to_model
     # Outside an answer nothing is withheld: the translation jobs send their text as it is.
     assert llm._withheld_from([{"role": "user", "content": "Asha"}])[0]["content"] == "Asha"
+
+
+def _village(name: str, variety: str | None = None) -> None:
+    with SessionLocal() as db:
+        farm = db.query(Farm).filter_by(farmer_name="Asha").one()
+        farm.village = name
+        farm.variety = variety
+        db.commit()
+
+
+def test_a_marker_the_model_repeats_from_the_question_is_filled_for_the_farmer(world, scripted):
+    """The question went out as "will it rain in <<village 1>>", masked with
+    the farmer's villages, but the answer was filled only from the field
+    sheet's markers: the farmer read "Your field is at <<village 1>>."."""
+    _village("Wadgaon")
+    replies, sent = scripted
+    replies += [{"content": json.dumps({"text": "Your field is at <<village 1>>.", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        out = krishi.answer(db, kb, text="will it rain in Wadgaon this week and should I water my maize field there",
+                            topic=None, screen="home", lang="en", farm=farms[0], user=user, farms=farms)
+    assert "Wadgaon" not in json.dumps(sent, ensure_ascii=False)
+    assert out["topic"] == "assistant" and out["text"] == "Your field is at Wadgaon."
+
+
+def test_a_variety_named_after_the_village_reads_whole(world, scripted):
+    """Asha Meshram of Sakoli grows "Sakoli-8": the sheet goes out as
+    "<<village 1>>-8", and the farmer must read "Sakoli-8" back."""
+    _village("Sakoli", variety="Sakoli-8")
+    replies, sent = scripted
+    replies += [{"content": json.dumps({"text": "Field 1 is maize, variety <<village 1>>-8.", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        out = krishi.answer(db, kb, text="which variety is in my field and when do i water it",
+                            topic=None, screen="home", lang="en", farm=farms[0], user=user, farms=farms)
+    assert "Sakoli" not in json.dumps(sent, ensure_ascii=False)
+    assert out["text"] == "Field 1 is maize, variety Sakoli-8."
+
+
+def test_a_personal_answer_fills_the_markers_the_question_was_masked_with(world, monkeypatch):
+    _village("Wadgaon")
+    seen = []
+
+    def say(question, facts, lang):
+        seen.append(question + facts)
+        return "Your maize field is at <<village 1>>.", []
+
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "say", say)
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        out = krishi.answer(db, kb, text=None, topic=krishi.PERSONAL, screen="home", lang="en",
+                            farm=farms[0], user=user, farms=farms)
+    assert seen and "Wadgaon" not in seen[0]
+    assert out["topic"] == krishi.PERSONAL and out["text"] == "Your maize field is at Wadgaon."
+
+
+@pytest.mark.parametrize("said", [
+    "Call <<phone hidden>> for help.",    # a number nobody's to send
+    "Your field is at <<village 7>>.",    # a marker it was never given
+])
+def test_an_answer_with_a_marker_nothing_fills_never_reaches_the_farmer(world, scripted, said):
+    replies, _ = scripted
+    replies += [{"content": json.dumps({"text": said, "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        out = krishi.answer(db, kb, text="who do i call about my field 9812345678 and what is the weather",
+                            topic=None, screen="home", lang="en", farm=farms[0], user=user, farms=farms)
+    assert "<<" not in " ".join([out["text"], *out["steps"]]) and out["topic"] != "assistant"
+
+
+def test_the_romanised_rewrite_may_not_add_a_marker_it_was_not_given(monkeypatch):
+    monkeypatch.setattr(llm, "restyle", lambda q, lines, lang: ["Aapka khet <<village 3>> mein hai."])
+    assert krishi._restyle_keeping_names(kb, "mera khet kahan hai", ["आपका खेत <<place of field 1>> में है।"],
+                                         "hi") is None
+    monkeypatch.setattr(llm, "restyle", lambda q, lines, lang: ["Aapka khet <<place of field 1>> mein hai."])
+    assert krishi._restyle_keeping_names(kb, "mera khet kahan hai", ["आपका खेत <<place of field 1>> में है।"],
+                                         "hi") == ["Aapka khet <<place of field 1>> mein hai."]

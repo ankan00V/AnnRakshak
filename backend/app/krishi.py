@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import logging
 import unicodedata
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -43,6 +44,8 @@ from app.i18n import LANGS
 from app.kb import KB, tr, trl
 from app.models import Alert, Farm, FarmerProfile, FollowUp, Problem
 from app import clock
+
+log = logging.getLogger("annrakshak.krishi")
 
 MATCH_MIN = 0.14
 """Below this similarity Krishi says it didn't understand instead of guessing."""
@@ -485,33 +488,49 @@ def answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: 
     letters. `speak` keeps the proper-script text for the voice.
 
     Nothing the model is sent while answering carries the farmer's name,
-    phone, email or village, whoever typed it (assistant.own)."""
-    with llm.withholding(assistant.own(db, user, farms).mask):
+    phone, email or village, whoever typed it. One set of markers serves the
+    whole answer (`withheld`): what the question is masked with is what the
+    answer is filled from."""
+    private = withheld(db, kb, user, farms or [], lang)
+    with llm.withholding(private.mask):
         return _answer_in_their_words(db, kb, text=text, topic=topic, screen=screen, lang=lang, farm=farm,
-                                      user=user, farms=farms, prev_text=prev_text, prev_topic=prev_topic)
+                                      user=user, farms=farms, prev_text=prev_text, prev_topic=prev_topic,
+                                      private=private)
+
+
+def withheld(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> assistant.Private:
+    """Every detail of this farmer's that the model is not sent while
+    answering them, as markers: their name, phone, email and villages
+    (assistant.own) and what the field sheet holds back (facts). With no
+    model nothing is sent, and the sheet is not read for nothing."""
+    if user is None or not llm.enabled():
+        return assistant.own(db, user, farms)
+    return facts(db, kb, user, farms, lang)[1]
 
 
 def _answer_in_their_words(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: str | None,
                            lang: str, farm: Farm | None, user, farms: list[Farm] | None,
-                           prev_text: str | None, prev_topic: str | None) -> dict:
+                           prev_text: str | None, prev_topic: str | None,
+                           private: assistant.Private = assistant.NO_PRIVATE) -> dict:
     said, roman = register(text, lang)
     before = None
     if prev_text or prev_topic:  # the chat so far, for a follow-up ("no, it's not that")
         before = (f'the farmer asked "{" ".join((prev_text or "").split())[:200]}"' if prev_text else "the farmer tapped a question") + \
                  (f" and was answered with topic {prev_topic}" if prev_topic else "")
     out = _answer(db, kb, text=text, topic=topic, screen=screen, lang=said, farm=farm, user=user, farms=farms,
-                  before=before)
+                  before=before, private=private)
+    fixed = out
     # The assistant takes the questions the fixed answers cannot: one with two
     # parts, one nothing matched, one matched only loosely. It looks things up
     # in the same functions and is checked against them (app.assistant); when
     # it cannot answer, the fixed answer above stands.
     if (text or "").strip() and topic is None and _wants_assistant(text or "", out) and llm.enabled():
         helped = assistant.krishi(db, kb, question=(f"{before}. Now: " if before else "") + (text or ""),
-                                  lang=said, user=user, farms=farms or [], farm=farm)
+                                  lang=said, user=user, farms=farms or [], farm=farm, private=private)
         if helped is not None:
             out = {**helped, "suggestions": out.get("suggestions", [])}
     out["lang"] = said
-    private = out.pop("private", None) or assistant.NO_PRIVATE
+    out.pop("private", None)
     if roman and said != "en":
         native = [out.get("text") or "", *(out.get("steps") or [])]
         styled = _restyle_keeping_names(kb, text or "", native, said)
@@ -523,6 +542,13 @@ def _answer_in_their_words(db: Session, kb: KB, *, text: str | None, topic: str 
                          for g in out.get("go") or []]
     # The farmer's own details go back in last, after every model has seen
     # the answer (the romanised rewrite is a model too).
+    if private.unfilled(out.get("text") or "", out.get("speak") or "", *(out.get("steps") or [])) \
+            and out is not fixed:
+        # Each model step is checked where it answers; this is the last
+        # line: a marker never reaches the farmer, the fixed answer does.
+        log.warning("krishi answer with an unfilled marker dropped")
+        out = {**fixed, "lang": said}
+        out.pop("private", None)
     for key in ("text", "speak"):
         if out.get(key):
             out[key] = private.fill(out[key])
@@ -574,8 +600,11 @@ def _restyle_keeping_names(kb: KB, question: str, lines: list[str], lang: str) -
     joined = "\n".join(styled)
     if any(joined.count(f"<<{i}>>") < 1 for i in range(len(held))):
         return None
-    if any(m not in joined for m in set(re.findall(r"<<[^<>]+>>", "\n".join(lines)))):
+    given = set(re.findall(r"<<[^<>]+>>", "\n".join(marked)))
+    if any(m not in joined for m in given - {f"<<{i}>>" for i in range(len(held))}):
         return None  # the farmer's own name or village was dropped
+    if set(re.findall(r"<<[^<>]+>>", joined)) - given:
+        return None  # a marker it was not given: nothing would fill it
     for i, english in enumerate(held):
         styled = [x.replace(f"<<{i}>>", english) for x in styled]
     return styled
@@ -592,7 +621,8 @@ def _english_label(to: str, topic: str | None = None) -> str | None:
 
 
 def _answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: str | None, lang: str,
-            farm: Farm | None, user=None, farms: list[Farm] | None = None, before: str | None = None) -> dict:
+            farm: Farm | None, user=None, farms: list[Farm] | None = None, before: str | None = None,
+            private: assistant.Private | None = None) -> dict:
     """`user` and `farms` are the signed-in farmer and their own fields, and are
     the only place a personal answer may come from."""
     idx = index_for(lang)
@@ -649,7 +679,7 @@ def _answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen:
             elif routed is None and score < MATCH_MIN:
                 best = None  # off topic, or nothing we have an authored answer for
     if best == PERSONAL:
-        out = _personal(db, kb, user, farms or [], text or "", lang, screen)
+        out = _personal(db, kb, user, farms or [], text or "", lang, screen, private)
         if out is not None:
             return out
         best, score = (ranked[0] if ranked else (None, 0.0))
@@ -848,7 +878,9 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> tuple[str,
     phone, home village and each field's village, and the names of the experts
     who answered them, are markers in it ("<<name>>"); the second value holds
     what each stands for, and the server fills it in after the answer has been
-    checked (assistant.Private)."""
+    checked (assistant.Private). It holds the farmer's own villages and the
+    names on their fields too (assistant.own), as the question is masked
+    with them: a model repeating "<<village 1>>" from the question is filled."""
     if user is None:
         return "", assistant.NO_PRIVATE
     out: list[str] = []
@@ -904,7 +936,7 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> tuple[str,
                 out.append(f"  Field {i} problem: {name} — waiting for an expert.")
             else:
                 out.append(f"  Field {i} problem: {name} — {p['status']}.")
-    return "\n".join(out), assistant.Private(private)
+    return "\n".join(out), assistant.own(db, user, farms).joined(assistant.Private(private))
 
 
 def grounded(kb: KB, reply: str, source: str, question: str = "") -> bool:
@@ -920,19 +952,22 @@ def grounded(kb: KB, reply: str, source: str, question: str = "") -> bool:
     return assistant.grounded(kb, reply, source, question)
 
 
-def _personal(db: Session, kb: KB, user, farms: list[Farm], question: str, lang: str, screen: str | None) -> dict | None:
-    """Answer a question about the farmer's own field from their own rows."""
+def _personal(db: Session, kb: KB, user, farms: list[Farm], question: str, lang: str, screen: str | None,
+              private: assistant.Private | None = None) -> dict | None:
+    """Answer a question about the farmer's own field from their own rows.
+    `private` is the answer's own markers (krishi.answer)."""
     if user is None or not llm.enabled():
         return None
-    sheet, private = facts(db, kb, user, farms, lang)
+    sheet, sheet_private = facts(db, kb, user, farms, lang)
     if not sheet:
         return None
+    private = sheet_private if private is None else sheet_private.joined(private)
     asked = private.mask(question)
     said = llm.say(asked, sheet, lang)
     if said is None:
         return None
     text, steps = said
-    if not grounded(kb, " ".join([text, *steps]), sheet, asked):
+    if not grounded(kb, " ".join([text, *steps]), sheet, asked) or private.unfilled(text, *steps):
         return None
     return {"topic": PERSONAL, "score": 1.0, "text": text, "steps": steps, "go": _go([GO["home"]], lang),
             "suggestions": suggestions(screen, lang), "private": private}
