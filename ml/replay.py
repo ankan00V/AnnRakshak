@@ -129,9 +129,9 @@ def simulate(rows: list[tuple[list[tuple[str, float]], str, str]], model_targets
     no photo checks (a candidate has no screens yet), and every class the
     model was trained on treated as photo-diagnosable even where the knowledge
     base still lists it for inspection. rows: (top three (target, confidence),
-    farm crop, true target). ml/train.py scores a candidate with this and
-    ml/evaluate.py the deployed model, so the per-crop deploy checks compare
-    two models counted the same way."""
+    farm crop, true target). ml/train.py scores a candidate and the deployed
+    model with this on the same photos, and ml/evaluate.py the deployed model's
+    record, so every per-crop figure is counted the same way."""
     from app.kb import get_kb  # noqa: PLC0415
 
     kb = get_kb()

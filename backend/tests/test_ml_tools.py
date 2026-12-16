@@ -130,7 +130,29 @@ PREV = {
 def _checks(per_class, by_crop, icar_acc=0.889, advised_acc=0.9732):
     dc = load("deploy_checks")
     icar = ({"accuracy": icar_acc, "n": 126}, {"n": 126, "advise_pct": 88.9, "accuracy_when_advised": advised_acc})
-    return dc, dc.build(icar, PREV, per_class, {}, [], by_crop, {})
+    # The deployed model's figures as train.score_deployed measures them on the
+    # candidate's own test photos.
+    baseline = {"per_class": PREV["extra_test"]["original_background"]["per_class"],
+                "gate_by_crop": PREV["extra_test"]["gate_by_crop"], "gate_damaged_by_crop": {}}
+    return dc, dc.build(icar, PREV, per_class, {}, [], by_crop, {}, baseline)
+
+
+def test_the_deployed_model_is_compared_only_on_the_candidates_own_photos():
+    """Its recorded figures are from its own, older split (a quarter of those
+    photos had a near-twin in its training): a candidate measured on other
+    photos is not compared with them, and without a fresh score it is refused."""
+    dc = load("deploy_checks")
+    icar = ({"accuracy": 0.889, "n": 126}, {"n": 126, "advise_pct": 88.9, "accuracy_when_advised": 0.9732})
+    per_class = {"cotton_wilt": {"n": 200, "recall": 0.80}}  # far below the recorded 0.95
+    checks = dc.build(icar, PREV, per_class, {}, [], {"cotton": {"advised": 700, "right": 600}}, {},
+                      None, "not compared: the deployed weights are not in ml/artifacts")
+    assert [n for n, ok, _ in checks if not ok] == [dc.BASELINE_CHECK]
+    assert not any("cotton" in n for n, _, _ in checks)  # nothing read from the old record
+    # On the candidate's photos the deployed model also scores 0.80: no regression.
+    same = {"per_class": {"cotton_wilt": {"n": 200, "recall": 0.80}},
+            "gate_by_crop": {"cotton": {"advised": 700, "right": 600}}, "gate_damaged_by_crop": {}}
+    checks = dc.build(icar, PREV, per_class, {}, [], {"cotton": {"advised": 700, "right": 600}}, {}, same)
+    assert all(ok for _, ok, _ in checks)
 
 
 def test_a_retrain_that_hurts_a_class_the_deployed_model_knew_is_refused():
@@ -219,6 +241,83 @@ def test_near_duplicates_land_on_one_side_of_the_split():
     sides = [side for side in (tr, va, te) if any(r in burst for r in side)]
     assert len(sides) == 1
     assert len(tr) + len(va) + len(te) == 46
+
+
+def _far(rng) -> str:
+    """A photo unlike any other: 64 random bits."""
+    return f"{int(rng.integers(0, 1 << 62)) * 4 + int(rng.integers(0, 4)):016x}"
+
+
+def test_a_photo_the_deployed_model_trained_on_and_its_near_twins_stay_in_training():
+    """The deployed split was cut photo by photo; a fresh grouped cut would put
+    some of its training photos, and their near-twins, in the next test, where
+    a warm-started candidate and the deployed model it is compared with have
+    both already seen them."""
+    splits = load("splits")
+    rng = np.random.default_rng(5)
+    rows = [_row(f"data/processed/paddy_640/x/{i}.jpg", _far(rng)) for i in range(200)]
+    burst = [_row(f"data/processed/paddy_640/b/{i}.jpg", f"{0xF0F0F0F0F0F0F0F0 ^ (1 << i):016x}") for i in range(4)]
+    rows += burst
+    _, _, fresh_test = splits.split_by_class(rows, set(), {"train": 999, "val": 999, "test": 999},
+                                             {"train": 999, "val": 999, "test": 999})
+    # The deployed model trained on every photo this fresh cut would test, and on one shot of the burst.
+    trained = frozenset(r["path"] for r in fresh_test) | {burst[0]["path"]}
+    tr, va, te = splits.split_by_class(rows, set(), {"train": 999, "val": 999, "test": 999},
+                                       {"train": 999, "val": 999, "test": 999}, trained)
+    assert te and splits.in_sample(te + va, trained) == []
+    assert all(r in tr for r in burst)  # the whole burst, not only the shot it learnt
+    assert len(tr) + len(va) + len(te) == len(rows)
+    # Without the deployed model's photos the split is the one it always was.
+    again = splits.split_by_class(rows, set(), {"train": 999, "val": 999, "test": 999},
+                                  {"train": 999, "val": 999, "test": 999})
+    assert again[2] == fresh_test
+
+
+def test_a_warm_started_run_whose_test_holds_a_photo_it_trained_on_is_refused(tmp_path):
+    splits = load("splits")
+    art = tmp_path / "split.json"
+    art.write_text(json.dumps({"train": ["icar/a.jpg"], "extra_train": ["paddy/b.jpg"], "extra_test": ["paddy/c.jpg"]}))
+    trained = splits.trained_paths(art, tmp_path / "missing.json")
+    assert trained == {"icar/a.jpg", "paddy/b.jpg"}  # val and test photos were never learnt
+    splits.refuse_in_sample([{"path": "paddy/c.jpg"}], trained, "the deployed model")
+    with pytest.raises(SystemExit, match="trained on by the deployed model"):
+        splits.refuse_in_sample([{"path": "paddy/c.jpg"}, {"path": "paddy/b.jpg"}], trained, "the deployed model")
+
+
+def test_a_farm_photo_the_deployed_model_learnt_is_not_moved_to_the_field_test():
+    splits = load("splits")
+    rows = [{"path": f"data/processed/confirmed/rice_blast/c{f}_d{f}.jpg", "farm_id": str(f),
+             "dhash": f"{f:016x}" if f < 3 else f"{(f * 0x9E3779B97F4A7C15) % (1 << 64):016x}"} for f in range(1, 31)]
+    _, test = splits.field_test_split(rows)
+    learnt = frozenset({test[0]["path"]})
+    _, test2 = splits.field_test_split(rows, trained=learnt)
+    assert test[0] not in test2 and splits.in_sample(test2, learnt) == []
+
+
+def test_a_source_left_out_is_measured_only_by_a_model_that_never_trained_on_it():
+    splits = load("splits")
+    assert splits.held_out_conflict("paddy", False, False) is None
+    assert splits.held_out_conflict(None, True, True, {}) is None
+    assert "--warm-start" in splits.held_out_conflict("paddy", True, False)
+    assert "--from-candidate" in splits.held_out_conflict("paddy", False, True)
+    # A checkpoint may be resumed only if it is itself that run from ImageNet weights.
+    assert "checkpoint" in splits.held_out_conflict("paddy", False, False, {})
+    assert "checkpoint" in splits.held_out_conflict("paddy", False, False,
+                                                    {"start": "deployed", "hold_out_source": None})
+    assert "checkpoint" in splits.held_out_conflict("paddy", False, False,
+                                                    {"start": "imagenet", "hold_out_source": "asdid"})
+    assert splits.held_out_conflict("paddy", False, False, {"start": "imagenet", "hold_out_source": "paddy"}) is None
+
+
+def test_train_stops_a_warm_started_leave_one_source_out_run_before_touching_data():
+    for mod in ("torch", "torchvision", "sklearn", "matplotlib"):
+        pytest.importorskip(mod)
+    import subprocess
+
+    done = subprocess.run([sys.executable, str(ML / "train.py"), "--with-extra", "--hold-out-source", "paddy",
+                           "--warm-start"], capture_output=True, text=True, timeout=300)
+    assert done.returncode != 0
+    assert "--hold-out-source paddy cannot be combined with --warm-start" in done.stderr
 
 
 def test_leaving_a_source_out_makes_it_the_whole_test_set():
@@ -472,10 +571,10 @@ def test_the_end_to_end_run_is_quoted_only_while_the_model_it_ran_on_serves():
 
 
 def test_the_deployed_model_is_counted_for_the_next_candidate_as_a_training_run_counts_it():
-    """The per-crop deploy checks compare a candidate's tally (ml/train.py)
-    with the deployed model's (ml/evaluate.py). Both are replay.simulate: the
-    gate alone, no photo checks — so the blurred rice photo, retaken by the
-    app, is counted as advised here exactly as a training run would."""
+    """The deployed model's per-crop record (ml/evaluate.py) is counted as a
+    training run counts a candidate: replay.simulate, the gate alone, no photo
+    checks — so the blurred rice photo, retaken by the app, is counted as
+    advised here exactly as a training run would."""
     ev, s, _ = _evaluated()
     replay = load("replay")
     extra = {str(p) for p in s.path if "icar_640" not in p}

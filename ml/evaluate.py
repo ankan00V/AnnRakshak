@@ -26,9 +26,10 @@ was fitted on val + extra_val (ml/tune_gate.py, ml/fit_photo_checks.py), so
 none of these numbers is in-sample.
 
 It also writes, under "extra_test", what the gate alone makes of the deployed
-model per crop (replay.simulate, the tally a training run keeps), so the next
-candidate's per-crop deploy checks have the deployed model's figure to be
-compared with; and the "dataset" line, from the split itself.
+model per crop on its own test split (replay.simulate, the tally a training run
+keeps), as a record; and the "dataset" line, from the split itself. The next
+candidate is not compared with that record: ml/train.py scores the deployed
+weights again on the candidate's own test photos (train.score_deployed).
 
     .venv/bin/python ml/evaluate.py            # print
     .venv/bin/python ml/evaluate.py --write    # also meta.json and the README block
@@ -297,8 +298,10 @@ def readme_block(meta: dict) -> str:
                       f"before near-duplicates were grouped: {k:,} of its {n:,} extra test photos "
                       f"({_share(k, n)}) have a training photo within {NEAR_DUPLICATE_BITS} bits of dHash — "
                   + ", ".join(f"{src} {100 * sh:.0f}%" for sh, src in worst)
-                  + ". The next training run splits by near-duplicate group (`ml/splits.py`), and "
-                    "`ml/train.py --hold-out-source` measures a whole source it never trained on."]
+                  + ". The next training run splits by near-duplicate group (`ml/splits.py`) and keeps every "
+                    "group holding a photo this model trained on in training, so its test photos are unseen by "
+                    "both models and both are scored on them; `ml/train.py --hold-out-source`, from ImageNet "
+                    "weights only, measures a whole source it never trained on."]
     if t:
         lines += ["", f"On the 126 ICAR photos: macro-F1 {t['f1']:.2f}, calibration error "
                       f"{t['ece_before']:.3f} → {t['ece_after']:.3f} after temperature scaling."]

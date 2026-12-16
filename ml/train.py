@@ -64,10 +64,11 @@ from splits import (  # noqa: E402
     NEAR_DUPLICATE_BITS,
     dataset_description,
     hold_out_source,
-    near_duplicate_groups,
     field_test_split,
-    split_groups,
-    with_dhash,
+    held_out_conflict,
+    refuse_in_sample,
+    split_by_class,
+    trained_paths,
 )
 
 MANIFEST = ROOT / "data" / "processed" / "icar_images.csv"
@@ -252,7 +253,7 @@ def balanced_sampler(rows, epoch_size, icar_share=0.5):
     return WeightedRandomSampler(torch.tensor(w, dtype=torch.double), num_samples=epoch_size, replacement=True)
 
 
-def load_extra_split(manifest=None, cap_new=None, cap_existing=None, known=None):
+def load_extra_split(manifest=None, cap_new=None, cap_existing=None, known=None, trained=frozenset()):
     """Extra-source rows split per class (seeded), capped. A class the ICAR set
     already covers gets the smaller cap, so ICAR's field photos keep their
     weight.
@@ -261,22 +262,17 @@ def load_extra_split(manifest=None, cap_new=None, cap_existing=None, known=None)
     shots of one leaf landed on both sides of the split, and the held-out
     accuracy behind the cotton and soybean claims was partly the model
     recognising photos it had nearly seen (2026-12 review: 9-19% of each
-    source's test photos within 6 bits of a training photo). The deployed
-    model's split.json predates this; the next training run uses it."""
+    source's test photos within 6 bits of a training photo).
+
+    `trained`: the photos the deployed model learnt (splits.trained_paths). Its
+    split was cut photo by photo, so a fresh grouped cut would put some of them,
+    and their near-twins, in this run's test — in-sample for a warm start, and
+    in-sample for the deployed model the candidate is compared with. Every
+    group that holds one stays in training (splits.split_by_class)."""
     rows = list(csv.DictReader((manifest or EXTRA_MANIFEST).open()))
     icar_classes = known if known is not None else {r["train_class"] for r in csv.DictReader(MANIFEST.open())}
-    cap_new, cap_existing = cap_new or EXTRA_CAP_NEW, cap_existing or EXTRA_CAP_EXISTING
-    rng = random.Random(SEED)
-    by_class: dict[str, list] = {}
-    for r in rows:
-        by_class.setdefault(r["train_class"], []).append(r)
-    out = {"train": [], "val": [], "test": []}
-    for cls, items in sorted(by_class.items()):
-        parts = split_groups(near_duplicate_groups(with_dhash(items)), rng)
-        caps = cap_existing if cls in icar_classes else cap_new
-        for split, part in zip(("train", "val", "test"), parts):
-            out[split] += part[: caps[split]]
-    return out["train"], out["val"], out["test"]
+    return split_by_class(rows, icar_classes, cap_new or EXTRA_CAP_NEW, cap_existing or EXTRA_CAP_EXISTING,
+                          trained, SEED)
 
 
 @torch.no_grad()
@@ -368,7 +364,10 @@ def warm_start(net, state: dict, old_classes: list[str], class_idx: dict[str, in
 
 
 def finetune(backbone, train, val, class_idx, device, quick, epochs, backgrounds=None, val_backgrounds=None,
-             epoch_size=None, init=None, icar_share=0.5, freeze_all=False, lr_override=None):
+             epoch_size=None, init=None, icar_share=0.5, freeze_all=False, lr_override=None, provenance=None):
+    """provenance: where the run's weights started and which source it leaves
+    out, kept in the checkpoint so a --resume or --score-only of it knows
+    whether its test is still unseen (splits.held_out_conflict)."""
     net = Net(backbone, len(class_idx), "finetune").to(device)
     lr_feat, lr_head, warm = 1.5e-4, 1e-3, 3
     if init is not None:  # (state_dict, class list) of the deployed model
@@ -463,7 +462,7 @@ def finetune(backbone, train, val, class_idx, device, quick, epochs, backgrounds
         # worker, a stray signal. The best weights so far are written after
         # every epoch so the next crash costs one epoch, not the day.
         CKPT.parent.mkdir(parents=True, exist_ok=True)
-        torch.save({"epoch": epoch + 1, "best_f1": best, "history": history,
+        torch.save({"epoch": epoch + 1, "best_f1": best, "history": history, "provenance": provenance,
                     "classes": sorted(class_idx, key=class_idx.get),
                     "state": {k: v.cpu() for k, v in best_state.items()}}, CKPT)
         if device.type == "mps":  # a 16 GB laptop swaps without this
@@ -537,6 +536,51 @@ def gate_by_crop(probs, rows, classes, class_to_target, model_targets=None) -> d
         idx = [i for i, r in enumerate(rows) if r["crop"] == crop]
         out[crop] = gate_simulation(probs[idx], [rows[i] for i in idx], classes, class_to_target, model_targets)
     return out
+
+
+def probabilities(net, T, class_idx, rows, device, backgrounds=None, damage=None):
+    """(raw, calibrated, labels) for `rows` through `net` at temperature T,
+    the photo optionally damaged as a hurried phone would (ml/damage.py)."""
+    tf = Damaged(test_transform(IMG), damage) if damage else test_transform(IMG)
+    dl = loader(rows, class_idx, tf, shuffle=False, backgrounds=backgrounds, deterministic=True)
+    lt, yt = logits_of(net, dl, device)
+    return torch.softmax(lt, 1).numpy(), torch.softmax(lt / T, 1).numpy(), yt.numpy()
+
+
+def known_to(meta: dict, rows: list[dict]) -> np.ndarray:
+    """Which rows are of a class this model was trained on: the only photos
+    it can be scored on, and so the only ones a comparison with it can use."""
+    known = set(meta["classes"])
+    return np.array([r["train_class"] in known for r in rows], dtype=bool)
+
+
+def score_deployed(prev_meta: dict, rows: list[dict], damaged_rows: list[dict], device) -> dict:
+    """The deployed model scored on this candidate's own test photos, as the
+    app serves it: its weights, its classes, its temperature.
+
+    The deploy checks used to read the figures the deployed model recorded on
+    its own test split, an older and leakier set of photos (a quarter of them
+    had a near-twin in its training). A candidate could be refused, or passed,
+    for the photos rather than the model. Now both are counted on the same
+    photos the same way. `rows` and `damaged_rows` must already be cut to the
+    classes it knows (known_to); damaged_rows is the damage sample once per
+    ml/damage.py variant, in VARIANTS order."""
+    classes = prev_meta["classes"]
+    idx = {c: i for i, c in enumerate(classes)}
+    c2t = prev_meta["class_to_target"]
+    targets = prev_meta.get("model_targets")
+    net = Net(prev_meta.get("backbone", "efficientnet_v2_s"), len(classes), prev_meta.get("head", "finetune"),
+              pretrained=False)
+    net.load_state_dict(torch.load(ART / "model.pt", map_location="cpu"))
+    net.to(device)
+    T = float(prev_meta.get("temperature") or 1.0)
+    _, p, y = probabilities(net, T, idx, rows, device)
+    per_variant = len(damaged_rows) // len(VARIANTS)
+    dmg = [probabilities(net, T, idx, damaged_rows[:per_variant], device, damage=v)[1] for v in VARIANTS]
+    return {"model_version": prev_meta.get("model_version"), "n": len(rows),
+            "per_class": per_class_recall(y, p.argmax(1), classes),
+            "gate_by_crop": gate_by_crop(p, rows, classes, c2t, targets),
+            "gate_damaged_by_crop": gate_by_crop(np.concatenate(dmg), damaged_rows, classes, c2t, targets)}
 
 
 # --------------------------------------------------------------------------
@@ -792,6 +836,12 @@ def per_class_recall(y, pred, classes):
 
 
 def main_extra(args):
+    held_out = getattr(args, "hold_out_source", None)
+    resumes = (getattr(args, "resume", False) or getattr(args, "score_only", False)) and CKPT.exists()
+    ck_provenance = (torch.load(CKPT, map_location="cpu").get("provenance") or {}) if resumes else None
+    conflict = held_out_conflict(held_out, args.warm_start, args.from_candidate, ck_provenance)
+    if conflict:
+        sys.exit(conflict)
     seed_all()
     device = best_device()
     cand_dir = ART / "candidate"
@@ -808,21 +858,28 @@ def main_extra(args):
         i_tr, i_va, i_te = ([icar[p] for p in sp[k]] for k in ("train", "val", "test"))
     else:
         i_tr, i_va, i_te = load_split()
-    e_tr, e_va, e_te = load_extra_split()
+    # Every photo the deployed model learnt (and the model it was warm-started
+    # from, kept in previous/ by ml/deploy_candidate.py), plus the candidate's
+    # when continuing it: these and their near-twins stay in training, so the
+    # test below is unseen by the starting weights and by the deployed model
+    # the candidate is compared with.
+    trained = trained_paths(split_file, ART / "previous" / "split.json",
+                            *((cand_dir / "split.json",) if args.from_candidate else ()))
+    e_tr, e_va, e_te = load_extra_split(trained=trained)
     field_test: list[dict] = []  # farmers' photos an expert confirmed, from farms never trained on
     if getattr(args, "with_more", False):
         known = {r["train_class"] for r in list(icar.values()) + e_tr + e_va + e_te}
-        m_tr, m_va, m_te = load_extra_split(MORE_MANIFEST, MORE_CAP_NEW, MORE_CAP_EXISTING, known)
+        m_tr, m_va, m_te = load_extra_split(MORE_MANIFEST, MORE_CAP_NEW, MORE_CAP_EXISTING, known, trained)
         e_tr, e_va, e_te = e_tr + m_tr, e_va + m_va, e_te + m_te
         print(f"with cotton, soybean and more maize/rice: {len(m_tr)}/{len(m_va)}/{len(m_te)} "
               f"images over {len({r['train_class'] for r in m_tr})} classes (data/ingest_more.py)")
     if getattr(args, "with_paddy", False) and PADDY_MANIFEST.exists():
-        p_tr, p_va, p_te = load_extra_split(PADDY_MANIFEST, PADDY_CAP, PADDY_CAP, set())
+        p_tr, p_va, p_te = load_extra_split(PADDY_MANIFEST, PADDY_CAP, PADDY_CAP, set(), trained)
         e_tr, e_va, e_te = e_tr + p_tr, e_va + p_va, e_te + p_te
         print(f"with Paddy Doctor field rice: {len(p_tr)}/{len(p_va)}/{len(p_te)} images over "
               f"{len({r['train_class'] for r in p_tr})} classes (data/ingest_paddy.py)")
     if getattr(args, "with_asdid", False) and ASDID_MANIFEST.exists():
-        a_tr, a_va, a_te = load_extra_split(ASDID_MANIFEST, ASDID_CAP, ASDID_CAP, set())
+        a_tr, a_va, a_te = load_extra_split(ASDID_MANIFEST, ASDID_CAP, ASDID_CAP, set(), trained)
         e_tr, e_va, e_te = e_tr + a_tr, e_va + a_va, e_te + a_te
         print(f"with ASDID field soybean: {len(a_tr)}/{len(a_va)}/{len(a_te)} images over "
               f"{len({r['train_class'] for r in a_tr})} classes (data/ingest_asdid.py)")
@@ -837,7 +894,7 @@ def main_extra(args):
             ("with_mendeley2", MENDELEY2_MANIFEST, THIN_CAP, "Bangladesh maize and cotton aphid (data/ingest_mendeley2.py)"),
             ("with_cds", CDS_MANIFEST, THIN_CAP, "CD&S northern leaf blight (data/ingest_cds.py)")):
         if getattr(args, flag, False) and manifest.exists():
-            x_tr, x_va, x_te = load_extra_split(manifest, cap, cap, set())
+            x_tr, x_va, x_te = load_extra_split(manifest, cap, cap, set(), trained)
             e_tr, e_va, e_te = e_tr + x_tr, e_va + x_va, e_te + x_te
             print(f"with {what}: {len(x_tr)}/{len(x_va)}/{len(x_te)} images over "
                   f"{len({r['train_class'] for r in x_tr})} classes")
@@ -849,16 +906,21 @@ def main_extra(args):
             # To training, except one farm in three: the field test, the only
             # test photos from farmers' own phones and fields. Kept out of
             # extra_test so that set stays comparable from run to run.
-            c_tr, field_test = field_test_split(confirmed)
+            c_tr, field_test = field_test_split(confirmed, trained=trained)
             e_tr = e_tr + c_tr
             print(f"with {len(confirmed)} expert-labelled field photos (ml/export_confirmed.py): "
                   f"{len(c_tr)} to training, {len(field_test)} from {len({r.get('farm_id') for r in field_test})} "
                   "farm(s) kept as the field test")
     i_tr, i_va, i_te = canon(i_tr), canon(i_va), canon(i_te)
     e_tr, e_va, e_te = canon(e_tr), canon(e_va), canon(e_te)
-    if getattr(args, "hold_out_source", None):
-        e_tr, e_va, e_te = hold_out_source(args.hold_out_source, e_tr, e_va, e_te)
-        print(f"leaving {args.hold_out_source} out: {len(e_te)} of its photos are the test set")
+    if held_out:
+        e_tr, e_va, e_te = hold_out_source(held_out, e_tr, e_va, e_te)
+        print(f"leaving {held_out} out: {len(e_te)} of its photos are the test set")
+    elif args.warm_start or args.from_candidate or resumes:
+        # Kept out by construction above; checked here so a split cut any other
+        # way stops the run instead of publishing in-sample figures.
+        refuse_in_sample(e_te + field_test, trained,
+                         "the candidate" if args.from_candidate else "the deployed model")
     train, val = i_tr + e_tr, i_va + e_va
     classes = sorted({r["train_class"] for r in train + val + i_te + e_te})
     class_idx = {c: i for i, c in enumerate(classes)}
@@ -878,9 +940,11 @@ def main_extra(args):
           f"backgrounds train={ {c: len(v) for c, v in bgs['train'].items()} }")
 
     init, icar_share = None, 0.5
+    provenance = {"start": "imagenet", "hold_out_source": held_out}
     if getattr(args, "resume", False) and CKPT.exists():
         ck = torch.load(CKPT, map_location="cpu")
         init, icar_share = (ck["state"], ck["classes"]), 0.75
+        provenance = ck.get("provenance") or {"start": "unknown"}
         print(f"resuming from epoch {ck['epoch']} of the run that stopped (val F1 {ck['best_f1']:.3f})")
     elif args.warm_start or args.from_candidate:
         # --from-candidate continues a candidate that did not pass the deploy gate,
@@ -890,6 +954,7 @@ def main_extra(args):
         if not src_meta or not (src / "model.pt").exists():
             sys.exit(f"warm start needs a model in {src}")
         init = (torch.load(src / "model.pt", map_location="cpu"), src_meta["classes"])
+        provenance = {"start": "candidate" if args.from_candidate else "deployed", "hold_out_source": None}
         # The ICAR field photos anchor the classes both sources share. Raised
         # from 0.75 on 24 Sep: the week's imports took the training set from
         # 21k images to 47k, all of it rice, soybean and cotton, and inside a
@@ -922,17 +987,15 @@ def main_extra(args):
         net, f1, hist = finetune("efficientnet_v2_s", train, val, class_idx, device, args.quick, args.epochs,
                                  backgrounds=bgs["train"], val_backgrounds=bgs["val"], epoch_size=epoch_size or None,
                                  init=init, icar_share=icar_share, freeze_all=args.freeze_backbone,
-                                 lr_override=(args.lr_feat, args.lr_head) if args.lr_feat else None)
+                                 lr_override=(args.lr_feat, args.lr_head) if args.lr_feat else None,
+                                 provenance=provenance)
 
     dl_va = loader(val, class_idx, test_transform(IMG), shuffle=False, backgrounds=bgs["val"], deterministic=True)
     lv, yv = logits_of(net, dl_va, device)
     T = fit_temperature(lv, yv)
 
     def evaluate(rows, backgrounds=None, damage=None):
-        tf = Damaged(test_transform(IMG), damage) if damage else test_transform(IMG)
-        dl = loader(rows, class_idx, tf, shuffle=False, backgrounds=backgrounds, deterministic=True)
-        lt, yt = logits_of(net, dl, device)
-        return torch.softmax(lt, 1).numpy(), torch.softmax(lt / T, 1).numpy(), yt.numpy()
+        return probabilities(net, T, class_idx, rows, device, backgrounds, damage)
 
     p_raw, p_cal, y = evaluate(i_te)
     pred = p_cal.argmax(1)
@@ -968,6 +1031,26 @@ def main_extra(args):
                                                  model_targets)
     new_classes = [c for c in classes if prev_meta and c not in prev_meta["classes"]]
 
+    # The deployed model on these same test photos: the only fair thing to
+    # compare with. A crop is compared over the classes both models know, so
+    # neither is credited or blamed for photos the other could not answer.
+    baseline, cmp_by_crop, cmp_damaged, why = None, extra["gate_by_crop"], extra["gate_damaged_by_crop"], ""
+    if prev_meta and held_out:
+        why = f"not compared: the deployed model trained on {held_out}"
+    elif prev_meta and not (ART / "model.pt").exists():
+        why = "not compared: the deployed weights are not in ml/artifacts"
+    elif prev_meta:
+        known, known_dmg = known_to(prev_meta, e_te), known_to(prev_meta, pd_rows)
+        shared = [r for r, k in zip(e_te, known) if k]
+        shared_dmg = [r for r, k in zip(pd_rows, known_dmg) if k]
+        print(f"scoring the deployed model on this run's {len(shared)} test photos of classes it knows")
+        baseline = score_deployed(prev_meta, shared, shared_dmg, device)
+        cmp_by_crop = gate_by_crop(pe_cal[known], shared, classes, class_to_target, model_targets)
+        cmp_damaged = gate_by_crop(np.concatenate(pd_probs)[known_dmg], shared_dmg, classes, class_to_target,
+                                   model_targets)
+        extra["deployed_on_these_photos"] = baseline | {"candidate_gate_by_crop": cmp_by_crop,
+                                                        "candidate_gate_damaged_by_crop": cmp_damaged}
+
     # Deploy only if nothing measured got worse beyond what the photo counts
     # explain — the ICAR field test, every class, every crop, and the damaged
     # photos — and the new classes survive the background swap (the model
@@ -975,14 +1058,13 @@ def main_extra(args):
     checks = deploy_checks.build(
         (icar_test | {"n": len(i_te)}, gate) if prev_meta else None, prev_meta,
         extra["original_background"]["per_class"], extra["plain_rows_swapped"]["per_class"], new_classes,
-        {c: v for c, v in extra["gate_by_crop"].items()},
-        {c: v for c, v in extra["gate_damaged_by_crop"].items()})
+        cmp_by_crop, cmp_damaged, baseline, why)
     unguarded = deploy_checks.crops_without_checks(
         [{"check": n, "passed": ok, "value": v} for n, ok, v in checks], list(crops))
     if prev_meta and unguarded:
         checks.append((f"every crop has a measured check ({', '.join(unguarded)} has none)", False, "0"))
-    if getattr(args, "hold_out_source", None):
-        checks.append((f"leave-one-source-out run ({args.hold_out_source} held out) is a measurement",
+    if held_out:
+        checks.append((f"leave-one-source-out run ({held_out} held out) is a measurement",
                        False, "never deployed"))
     deploy = not args.quick and all(ok for _, ok, _ in checks)
 
@@ -1003,8 +1085,10 @@ def main_extra(args):
         "dataset": dataset_description(train + val + i_te + e_te),
         "split": {"train": len(train), "val": len(val), "test": len(i_te), "extra_test": len(e_te),
                   "seed": SEED, "stratified": True, "icar_split": "same as previous deployed model",
-                  "extra_split": f"by near-duplicate group (dHash within {NEAR_DUPLICATE_BITS} bits)",
-                  **({"held_out_source": args.hold_out_source} if getattr(args, "hold_out_source", None) else {})},
+                  "extra_split": (f"by near-duplicate group (dHash within {NEAR_DUPLICATE_BITS} bits); every group "
+                                  f"holding one of the {len(trained):,} photos the deployed model trained on "
+                                  "kept in training"),
+                  **({"held_out_source": held_out} if held_out else {})},
         "test": icar_test, "gate_on_test": gate, "extra_test": extra,
         "deploy_checks": [{"check": n, "passed": ok, "value": v} for n, ok, v in checks],
         "deployed": deploy,

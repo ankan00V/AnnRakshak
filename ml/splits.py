@@ -8,6 +8,7 @@ on their own.
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 import sys
 from collections import Counter
@@ -89,19 +90,57 @@ def near_duplicate_groups(rows: list[dict], bits: int = NEAR_DUPLICATE_BITS) -> 
     return list(groups.values())
 
 
-def split_groups(groups: list[list[dict]], rng: random.Random, shares=(0.70, 0.15)) -> tuple[list, list, list]:
+def split_groups(groups: list[list[dict]], rng: random.Random, shares=(0.70, 0.15),
+                 trained: frozenset[str] | set[str] = frozenset()) -> tuple[list, list, list]:
     """Whole groups to train, val and test in a seeded order, filling each
-    share of the photos in turn: a near-duplicate never sits on both sides."""
-    groups = sorted(groups, key=lambda g: min(r.get("sha1") or r["dhash"] + r["path"] for r in g))
-    rng.shuffle(groups)
+    share of the photos in turn: a near-duplicate never sits on both sides.
+
+    `trained` is every photo the starting weights already learnt (the deployed
+    model's extra_train, see trained_paths). A group holding one of them goes
+    to train before anything is shuffled: a warm-started run continues from
+    weights that have seen those photos, and the deployed model they are
+    compared with has too, so neither the photo nor its near-twin may be
+    scored as held out. The rest fill what is left of each share; when the
+    pinned groups alone pass the training share, val and test split the rest
+    evenly as before."""
+    def key(g):
+        return min(r.get("sha1") or r["dhash"] + r["path"] for r in g)
+
+    pinned = [g for g in groups if any(r["path"] in trained for r in g)]
+    free = sorted((g for g in groups if not any(r["path"] in trained for r in g)), key=key)
+    rng.shuffle(free)
     n = sum(len(g) for g in groups)
     out: tuple[list, list, list] = ([], [], [])
-    done = 0
-    for g in groups:
-        k = 0 if done < shares[0] * n else 1 if done < (shares[0] + shares[1]) * n else 2
+    for g in sorted(pinned, key=key):
+        out[0].extend(g)
+    done = len(out[0])
+    to_train = max(shares[0] * n, done)
+    to_val = to_train + (n - to_train) * shares[1] / (1 - shares[0])
+    for g in free:
+        k = 0 if done < to_train else 1 if done < to_val else 2
         out[k].extend(g)
         done += len(g)
     return out
+
+
+def split_by_class(rows: list[dict], known: set[str], cap_new: dict, cap_existing: dict,
+                   trained: frozenset[str] | set[str] = frozenset(), seed: int = 42) -> tuple[list, list, list]:
+    """One manifest's rows split per class by near-duplicate group (seeded),
+    then capped. A class in `known` (one the ICAR set already covers) gets the
+    smaller cap so ICAR's field photos keep their weight. A photo the starting
+    weights trained on is never cut into val or test (split_groups); if the
+    cap leaves it out of train it is simply not used."""
+    rng = random.Random(seed)
+    by_class: dict[str, list] = {}
+    for r in rows:
+        by_class.setdefault(r["train_class"], []).append(r)
+    out: dict[str, list] = {"train": [], "val": [], "test": []}
+    for cls, items in sorted(by_class.items()):
+        parts = split_groups(near_duplicate_groups(with_dhash(items)), rng, trained=trained)
+        caps = cap_existing if cls in known else cap_new
+        for split, part in zip(("train", "val", "test"), parts):
+            out[split] += part[: caps[split]]
+    return out["train"], out["val"], out["test"]
 
 
 FIELD_TEST_EVERY = 3
@@ -115,7 +154,8 @@ def field_of(row: dict) -> str:
     return row.get("farm_id") or Path(row["path"]).stem.split("_")[0]
 
 
-def field_test_split(rows: list[dict], every: int = FIELD_TEST_EVERY) -> tuple[list[dict], list[dict]]:
+def field_test_split(rows: list[dict], every: int = FIELD_TEST_EVERY,
+                     trained: frozenset[str] | set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Farmers' photos an expert labelled, as (train, field test).
 
     Every other test photo comes from a public dataset; none is a Maharashtra
@@ -124,14 +164,17 @@ def field_test_split(rows: list[dict], every: int = FIELD_TEST_EVERY) -> tuple[l
     shuffle, so a farm stays on its side as confirmations accumulate run after
     run — and the test is fields the model never trained on. A near-duplicate
     group that reaches a test farm goes to the test with it: the same leaf
-    photographed from two farms' accounts must not be learnt and then scored."""
+    photographed from two farms' accounts must not be learnt and then scored.
+    A group holding a photo the starting weights already trained on (`trained`)
+    stays in training whatever its farm, for the same reason."""
     def tested(r: dict) -> bool:
         return int(hashlib.sha1(field_of(r).encode()).hexdigest(), 16) % every == 0
 
     train: list[dict] = []
     test: list[dict] = []
     for g in near_duplicate_groups(with_dhash(rows)):
-        (test if any(tested(r) for r in g) else train).extend(g)
+        learnt = any(r["path"] in trained for r in g)
+        (test if not learnt and any(tested(r) for r in g) else train).extend(g)
     return train, test
 
 
@@ -165,6 +208,60 @@ def hold_out_source(source: str, tr: list, va: list, te: list) -> tuple[list, li
     if not held:
         sys.exit(f"--hold-out-source {source}: no photos from that source in this run")
     return [r for r in tr if not theirs(r)], [r for r in va if not theirs(r)], held
+
+
+TRAINED_KEYS = ("train", "extra_train")
+"""The keys of a split.json whose photos that model learnt from. Val only
+chose the epoch and the temperature, so a val photo may be tested."""
+
+
+def trained_paths(*split_files: Path) -> frozenset[str]:
+    """Every photo the models these split files describe trained on. Missing
+    files add nothing: a first run starts from ImageNet and has seen none."""
+    out: set[str] = set()
+    for f in split_files:
+        if f.exists():
+            sp = json.loads(f.read_text())
+            for k in TRAINED_KEYS:
+                out.update(sp.get(k, []))
+    return frozenset(out)
+
+
+def in_sample(test: list[dict], trained: frozenset[str] | set[str]) -> list[str]:
+    """Test photos the starting weights already trained on."""
+    return sorted(r["path"] for r in test if r["path"] in trained)
+
+
+def refuse_in_sample(test: list[dict], trained: frozenset[str] | set[str], start: str) -> None:
+    """Stop a run whose test would score photos its starting weights learnt.
+    split_by_class and field_test_split keep those photos in training, so this
+    fires only if a split was cut some other way: better no numbers than
+    in-sample ones published as held out."""
+    leaked = in_sample(test, trained)
+    if leaked:
+        sys.exit(f"{len(leaked)} test photo(s) were trained on by {start} (first: {leaked[0]}); "
+                 "the figures would be in-sample. Start from ImageNet weights or keep the deployed split.")
+
+
+def held_out_conflict(hold_out_source: str | None, warm_start: bool, from_candidate: bool,
+                      checkpoint: dict | None = None) -> str | None:
+    """Why a leave-one-source-out run cannot start from these weights, or None.
+
+    The deployed model and a candidate both trained on that source, so a run
+    that continues them is tested on photos it has learnt, and its "never saw
+    this source" figure would be false while being published as one. A
+    checkpoint (--resume, --score-only; `checkpoint` is its provenance, {} for
+    one written before it kept any) may be continued only if it is itself a
+    run that left this same source out from ImageNet weights."""
+    if not hold_out_source:
+        return None
+    started = [flag for flag, on in (("--warm-start", warm_start), ("--from-candidate", from_candidate)) if on]
+    if checkpoint is not None and checkpoint != {"start": "imagenet", "hold_out_source": hold_out_source}:
+        started.append("a checkpoint that is not a run leaving it out from ImageNet weights")
+    if not started:
+        return None
+    return (f"--hold-out-source {hold_out_source} cannot be combined with {' or '.join(started)}: those weights "
+            f"trained on {hold_out_source}, so its photos would not be unseen. Start from ImageNet weights.")
 
 
 def dataset_description(rows: list[dict]) -> str:

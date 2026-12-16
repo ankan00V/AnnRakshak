@@ -8,7 +8,12 @@ one photo is 0.9 points — a real improvement was refused over two photos.
 
 Now every class and every crop is compared with the deployed model on the same
 held-out photos, and "worse" means worse beyond what the photo counts can
-explain: a one-sided test at ALPHA, not a fixed margin. A crop with no check at
+explain: a one-sided test at ALPHA, not a fixed margin. "The same photos" is
+meant literally: ml/train.py scores the deployed weights on the candidate's own
+test split (train.score_deployed) and hands those figures in as the baseline.
+They used to be read from what the deployed model recorded on its own, older
+split, which a quarter of its photos' near-twins had leaked into, so a model
+could be refused or passed for the photos rather than for itself. A crop with no check at
 all cannot be deployed for (ml/deploy_candidate.py), and the photos a cheap
 phone takes in a hurry (ml/damage.py) are compared too.
 
@@ -113,8 +118,8 @@ def class_checks(per_class: dict, prev_per_class: dict, new_classes: list[str], 
 def crop_checks(by_crop: dict, prev_by_crop: dict | None, label: str = "accuracy-when-advised") -> list:
     """Per crop, how often the gate's direct answers are right, against the
     deployed model's on the same photos. by_crop: {crop: {"advised": n,
-    "right": k}}. A crop the deployed model has no record for is recorded,
-    not compared."""
+    "right": k}}. A crop the deployed model has no figure for (no test photo
+    of a class it knows) is recorded, not compared."""
     out = []
     for crop, v in sorted(by_crop.items()):
         old = (prev_by_crop or {}).get(crop)
@@ -127,18 +132,28 @@ def crop_checks(by_crop: dict, prev_by_crop: dict | None, label: str = "accuracy
     return out
 
 
+BASELINE_CHECK = "deployed model scored on this candidate's test photos"
+
+
 def build(icar: tuple[dict, dict] | None, prev_meta: dict | None, per_class: dict, swapped: dict,
-          new_classes: list[str], by_crop: dict, damaged_by_crop: dict) -> list[tuple[str, bool, str]]:
-    """Every deploy check for one candidate, in the order the report lists them."""
+          new_classes: list[str], by_crop: dict, damaged_by_crop: dict, baseline: dict | None = None,
+          why_no_baseline: str = "not measured") -> list[tuple[str, bool, str]]:
+    """Every deploy check for one candidate, in the order the report lists them.
+
+    baseline: the deployed model on this candidate's test photos
+    ({"per_class", "gate_by_crop", "gate_damaged_by_crop"}), by_crop and
+    damaged_by_crop the candidate on those same photos. With a deployed model
+    and no baseline nothing is compared and the candidate is refused: figures
+    from another set of photos are not a comparison."""
     if not prev_meta:
         return [(f"{c} recall on held-out photos >= {NEW_CLASS_RECALL:.2f}", v["recall"] >= NEW_CLASS_RECALL,
                  f"{v['recall']:.3f} (n={v['n']})") for c, v in sorted(per_class.items())]
-    prev_extra = prev_meta.get("extra_test", {})
     checks = icar_checks(*icar, prev_meta) if icar else []
-    checks += class_checks(per_class, prev_extra.get("original_background", {}).get("per_class", {}),
-                           new_classes, swapped)
-    checks += crop_checks(by_crop, prev_extra.get("gate_by_crop"))
-    checks += crop_checks(damaged_by_crop, prev_extra.get("gate_damaged_by_crop"),
+    if baseline is None:
+        return [*checks, (BASELINE_CHECK, False, why_no_baseline)]
+    checks += class_checks(per_class, baseline.get("per_class", {}), new_classes, swapped)
+    checks += crop_checks(by_crop, baseline.get("gate_by_crop"))
+    checks += crop_checks(damaged_by_crop, baseline.get("gate_damaged_by_crop"),
                           "accuracy-when-advised on blurred and JPEG-damaged photos")
     return checks
 
