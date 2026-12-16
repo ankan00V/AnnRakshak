@@ -191,7 +191,10 @@ def hue_spread(img: Image.Image) -> float:
     if coloured.sum() < 10:
         return 0.0
     angle = hsv[..., 0][coloured] * (2 * np.pi / 256)
-    r = float(np.hypot(np.cos(angle).mean(), np.sin(angle).mean()))
+    # The mean direction's length is at most 1, but every pixel on one hue
+    # rounds it a hair over, and the log of that under a square root is NaN —
+    # which no bar is ever above, so one-dye cloth passed as many colours.
+    r = min(1.0, float(np.hypot(np.cos(angle).mean(), np.sin(angle).mean())))
     return float(np.sqrt(-2 * np.log(max(r, 1e-9))) * 256 / (2 * np.pi))
 
 

@@ -182,6 +182,29 @@ def test_hue_spread_tells_one_flat_green_from_a_leaf():
     assert vision.hue_spread(leaf()) > 5
 
 
+def test_cloth_of_exactly_one_hue_is_sent_back_not_queued_for_an_expert():
+    """Every pixel on one hue makes the mean direction's length come out a hair
+    over 1 in floating point, and the spread came out NaN. NaN is never below
+    the bar, so a sharp green cloth of one dye reached the district's expert
+    queue as an 'unfamiliar crop photo' instead of going back for a retake."""
+    import numpy as np
+    from PIL import Image
+
+    from app.config import MIN_HUE_SPREAD
+
+    weave = np.sign(np.sin(np.arange(160) / 2))
+    shade = 1 + 0.3 * weave[None, :, None] * weave[:, None, None]   # light and dark, one hue
+    cloth = Image.fromarray(np.clip(np.array([58, 130, 40]) * shade, 0, 255).astype("uint8"))
+    assert len(np.unique(np.asarray(cloth.convert("HSV"))[..., 0])) == 1
+    for im in (cloth, Image.new("RGB", (64, 64), (58, 130, 40))):
+        spread = vision.hue_spread(im)
+        assert spread == spread and 0.0 <= spread < MIN_HUE_SPREAD   # a number, and a small one
+    png = io.BytesIO()
+    cloth.save(png, format="PNG")   # lossless: a JPEG would add hues of its own
+    with serving(FakeModel(fam=0.35)):  # unfamiliar
+        assert vision.classify(png.getvalue(), "rice").oos_reason == "NOT_A_CROP_PHOTO"
+
+
 def test_a_blurred_photo_is_retaken_not_read():
     """Out of focus, the model's mistakes pile onto a few classes at high
     confidence. The same leaf, sharp, is read; blurred, the farmer is asked to
