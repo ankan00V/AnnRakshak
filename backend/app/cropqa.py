@@ -192,7 +192,18 @@ SYMPTOM_CUES = ["leaf", "leaves", "spot", "spots", "patch", "patches", "yellow",
                 "patta", "patte", "patti", "pila", "peela", "peele", "bhura", "bhure", "sukh", "sukh rahe", "chhed",
                 "daag", "dhabba", "dhabbe", "keede", "keeda", "illi", "pane", "panavar", "thipke", "pivle", "pivli",
                 "पत्ते", "पत्ती", "पत्तों", "पान", "पाने", "पानांवर", "पीला", "पीले", "पिवळी", "पिवळे", "भूरे", "भुरे",
-                "धब्बे", "ठिपके", "सूख", "सुक", "छेद", "छिद्र", "डाग", "मुरड", "गुंडाळ"]
+                "धब्बे", "ठिपके", "सूख", "सुक", "छेद", "छिद्र", "डाग", "मुरड", "गुंडाळ",
+                # Wilting, as farmers say it: "पौधे मुरझा रहे हैं", "रोपे कोमेजली".
+                "murjha", "murjhana", "murjhaye", "komejle", "malul", "मुरझा", "कोमेज", "मलूल"]
+
+# The parts of a plant: a description that names one is about the crop ("my
+# plants are wilting"), not about the field or the app ("is my field dry").
+PLANT_PARTS = ["plant", "plants", "leaf", "leaves", "stem", "stems", "root", "roots", "boll", "bolls", "cob",
+               "cobs", "pod", "pods", "tiller", "tillers", "panicle", "ear", "ears", "flower", "flowers",
+               "patta", "patte", "patti", "paudha", "paudhe", "pane", "panavar", "ropa", "rope",
+               "पौधा", "पौधे", "पौधों", "पत्ता", "पत्ते", "पत्ती", "पत्तियाँ", "पत्तियों", "तना", "जड़", "टिंडे",
+               "बाली", "भुट्टा", "फली", "फलियाँ", "रोप", "रोपे", "पान", "पाने", "पानांवर", "खोड",
+               "मूळ", "मुळे", "बोंड", "बोंडे", "कणीस", "शेंग", "शेंगा", "फुले"]
 
 MIN_NAME = 0.6
 """A name match below this share of the name's words is not a name match."""
@@ -1197,6 +1208,13 @@ def answer(kb: KB, text: str, lang: str, farm=None, app_score: float = 0.0) -> d
             own_list = [tid for tid, t in kb.targets.items() if t["crop"] == crop and t.get("signature")]
             picked = _model_pick(text, own_list, kb)
             if not picked:
+                # With no model, a plant described ("my plants are wilting",
+                # "leaves twisted after weedicide spray") got "Sorry, I didn't
+                # understand". It was understood: there is no telling which
+                # problem from those words, and a photo can. With a model that
+                # found nothing, the assistant may still read it.
+                if not llm.enabled() and _has(text, PLANT_PARTS):
+                    return _symptoms_or_photo(kb, text, [], lang)
                 return None
             # A second reading, so the farmer sees what else it could be.
             second = _model_pick(text, [t for t in own_list if t != picked], kb)

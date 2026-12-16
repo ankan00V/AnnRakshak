@@ -509,6 +509,33 @@ def test_a_description_never_names_exactly_one_problem(crop, text):
         assert len(out["suggestions"]) >= 2
     elif topic == "crop:need_photo":
         assert not out["suggestions"] and "photo" in out["text"].lower()
+    else:
+        # Anything else is an app topic or nothing; never one problem's advice,
+        # which is a diagnosis from words however it is worded.
+        assert not topic.startswith("crop:") and not topic.startswith("prep:"), (text, topic)
+
+
+@pytest.mark.parametrize("crop, lang, text", [
+    ("rice", "en", "my plants are wilting"),
+    ("cotton", "en", "leaves twisted after weedicide spray"),
+    ("soybean", "hi", "पौधे मुरझा रहे हैं"),
+])
+def test_a_plant_described_with_no_model_is_sent_to_a_photo_not_misunderstood(crop, lang, text):
+    """With no language model these got "Sorry, I didn't understand": the
+    words matched no sign, so nothing named anything. They were understood;
+    only a photo can say which problem it is. Hindi's "मुरझा" (wilting) used
+    to be no sign at all; it now reads against the signs, which list two."""
+    out = ask(text, lang, farm=field(crop))
+    topic = out["topic"] or ""
+    assert topic == "crop:need_photo" or (topic.endswith(":symptoms") and len(out["suggestions"]) >= 2), (
+        text, topic)
+
+
+@pytest.mark.parametrize("text", ["the weather is drying", "सब सूख रहा है"])
+def test_words_about_no_plant_are_not_sent_to_a_photo(text):
+    """Only a plant described goes to the photo: "drying" said of the weather
+    stays with the app's own topics."""
+    assert cropqa.answer(kb, text, "en", field("rice")) is None
 
 
 def test_a_lone_candidate_is_not_named():
