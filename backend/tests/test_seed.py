@@ -3,10 +3,12 @@ confirmed case can warn, and presenter accounts that sign in like anyone's."""
 
 import re
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 
 import seed
 from app import auth, config, mailer, services
@@ -66,10 +68,39 @@ def test_season_day_puts_every_crop_on_that_day(monkeypatch, tmp_path):
         assert {(date.today() - f.sowing_date).days for f in demo} == {40}
 
 
-@pytest.mark.parametrize("day", ["0", "101", "150"])
-def test_season_day_past_maturity_is_refused(day):
+@pytest.mark.parametrize("day", ["0", "1", "2", "3", "92", "100", "101", "150"])
+def test_season_day_that_sows_a_neighbour_ahead_or_past_maturity_is_refused(day):
+    """The bound was the anchor's alone: 1 and 2 sowed a neighbour after
+    today, and 100 put six neighbours at maturity."""
     with pytest.raises(SystemExit):
         seed.parse(["--season-day", day])
+
+
+def test_the_season_day_range_comes_from_the_neighbours():
+    """Neighbours sow up to 3 days after their field and 9 before; soybean
+    reaches maturity on day 101, the earliest of the four crops."""
+    assert seed.season_day_range(get_kb()) == (4, 91)
+
+
+@pytest.mark.parametrize("day", ["4", "91"])
+def test_every_season_day_allowed_leaves_every_field_sown_and_growing(monkeypatch, tmp_path, day):
+    monkeypatch.setattr(mailer, "OUTBOX", tmp_path / "outbox")
+    assert seed.main(["--reset", "--presenter", "--season-day", day]) == 0
+    with SessionLocal() as db:
+        farms = seed.showcase_farms(db)
+        assert len(farms) == 32 and all(f.sowing_date < date.today() for f in farms)
+        assert seed.not_growing(db, get_kb(), farms, date.today()) == []
+
+
+def test_the_check_catches_a_field_sown_in_the_future(seeded):
+    """The app reads a future sowing as the first stage, so --check used to
+    pass a neighbour sown two days ahead as growing."""
+    farms = seed.showcase_farms(seeded)
+    neighbour = next(f for f in farms if f.crop == "maize" and f.is_demo and f.user_id is not None)
+    neighbour.sowing_date = date.today() + timedelta(days=2)
+    problems = seed.not_growing(seeded, get_kb(), farms, date.today())
+    assert len(problems) == 1 and f"#{neighbour.id} " in problems[0] and "future" in problems[0]
+    seeded.rollback()
 
 
 def test_every_field_has_neighbours_a_confirmed_case_warns(seeded):
@@ -200,3 +231,87 @@ def test_the_presenter_officer_signs_in_and_is_answered_on_a_real_districts_reco
         hello = c.get("/api/darpan/hello")
         assert hello.status_code == 200, hello.text
         assert "demo account" not in hello.json()["greeting"]
+
+
+CLOUD = "postgresql+psycopg://postgres.abc:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres"
+
+
+@pytest.fixture()
+def on_the_cloud_database(monkeypatch):
+    """seed.py pointed at a shared database, on a laptop whose .env says
+    nothing about the environment: config.PROD is off. Any write is a failure."""
+    monkeypatch.setattr(config, "PROD", False)
+    monkeypatch.setattr(seed, "engine", SimpleNamespace(url=make_url(CLOUD)))
+    monkeypatch.setattr(seed.Base.metadata, "drop_all", lambda **kw: pytest.fail("the shared database was wiped"))
+    monkeypatch.setattr(seed, "init_db", lambda: pytest.fail("the shared database was written to"))
+
+
+@pytest.mark.parametrize("switches", [["--reset"], ["--presenter"], ["--reset", "--presenter"]])
+def test_a_shared_database_is_neither_wiped_nor_given_presenters(on_the_cloud_database, switches, capsys):
+    """PROD reads ANNRAKSHAK_ENV, which this laptop's .env never set while its
+    ANNRAKSHAK_DB_URL pointed at the cloud: --reset dropped every table there."""
+    with pytest.raises(SystemExit) as stop:
+        seed.main(switches)
+    said = str(stop.value)
+    assert "aws-0-ap-south-1.pooler.supabase.com" in said and "secret" not in said
+    assert "--on-shared-database aws-0-ap-south-1.pooler.supabase.com" in said
+
+
+@pytest.mark.parametrize("host", [None, "", "localhost", "aws-0-ap-south-1.pooler.supabase.co"])
+def test_only_the_databases_own_host_lets_a_shared_database_through(on_the_cloud_database, host):
+    args = seed.parse(["--reset", "--presenter"] + ([] if host is None else ["--on-shared-database", host]))
+    with pytest.raises(SystemExit):
+        seed.refuse_shared_database(args, make_url(CLOUD))
+
+
+def test_naming_the_host_lets_a_shared_database_through(on_the_cloud_database, capsys):
+    args = seed.parse(["--reset", "--on-shared-database", "AWS-0-ap-south-1.pooler.supabase.com"])
+    seed.refuse_shared_database(args, make_url(CLOUD))
+    assert "aws-0-ap-south-1.pooler.supabase.com:6543/postgres" in capsys.readouterr().out
+
+
+def test_production_refuses_presenters_even_on_a_named_host(monkeypatch):
+    monkeypatch.setattr(config, "PROD", True)
+    args = seed.parse(["--presenter", "--on-shared-database", "aws-0-ap-south-1.pooler.supabase.com"])
+    with pytest.raises(SystemExit):
+        seed.refuse_shared_database(args, make_url(CLOUD))
+
+
+@pytest.mark.parametrize("url", ["sqlite:///backend/.data/demo.db", "sqlite://",
+                                 "postgresql://postgres:postgres@localhost:5432/annrakshak_test",
+                                 "postgresql://127.0.0.1/demo"])
+def test_a_database_on_this_machine_may_be_reset(monkeypatch, url):
+    monkeypatch.setattr(config, "PROD", False)
+    seed.refuse_shared_database(seed.parse(["--reset", "--presenter"]), make_url(url))
+
+
+def test_seeding_the_demo_line_alone_is_not_stopped(on_the_cloud_database):
+    """No --reset, no --presenter: the shared demo fields, which a hosted
+    "Try the demo" needs, still go wherever the database is."""
+    seed.refuse_shared_database(seed.parse([]), make_url(CLOUD))
+
+
+@pytest.mark.parametrize("typo", [["--season_day", "60"], ["--presenter-emial", "me@example.com"], ["--keep"]])
+def test_a_switch_the_seed_does_not_know_stops_it(typo):
+    """A typo used to reseed with the defaults and report success."""
+    with pytest.raises(SystemExit):
+        seed.parse(typo)
+
+
+def test_a_database_with_no_host_named_is_refused_with_no_way_through(monkeypatch):
+    """postgresql:///db reaches whatever server the driver's defaults say,
+    which nobody can type as a host to let it through."""
+    monkeypatch.setattr(config, "PROD", False)
+    with pytest.raises(SystemExit) as stop:
+        seed.refuse_shared_database(seed.parse(["--reset"]), make_url("postgresql:///annrakshak"))
+    assert "None" not in str(stop.value) and "host in ANNRAKSHAK_DB_URL" in str(stop.value)
+
+
+def test_the_presenter_officers_record_has_no_contact_anyone_could_reach(seeded):
+    """It sits among real officers' records: a made-up phone number or a
+    gov.in-looking address there could be somebody's."""
+    officer = seeded.scalar(select(User).where(User.email == "presenter-officer@annrakshak.test"))
+    profile = seeded.get(ExpertProfile, officer.id)
+    assert profile.office_phone is None
+    assert profile.reporting_contact.endswith("@annrakshak.test")
+    assert not re.search(r"\d{4}", profile.employee_id)

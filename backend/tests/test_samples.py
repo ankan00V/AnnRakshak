@@ -7,11 +7,13 @@ import json
 from datetime import date, timedelta
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import func, select
 
 from app import config
+from app.limits import limit as real_limit
 from app.db import Base, SessionLocal, engine
 from app.engine import vision
 from app.kb import get_kb, tr
@@ -243,3 +245,28 @@ def test_a_neighbours_field_on_the_demo_line_gives_no_example(demo):
     for path in (f"/api/farms/{fid}/example?url=/samples/rice_brown_spot/0.jpg",
                  f"/api/farms/{fid}/example/answer?cue_id=x&answer=yes"):
         assert demo.get(path).status_code in (403, 404)
+
+
+def test_one_demo_visitors_examples_do_not_spend_anothers(demo, monkeypatch):
+    """Every "Try the demo" visitor is the same demo user. Counted per user,
+    the allowance was one bucket for the whole stall, so one busy visitor
+    turned everybody else's taps into 429s."""
+    monkeypatch.setattr(farmer_router, "limit", real_limit)
+    url = demo.get("/api/samples?crop=rice").json()[0]["url"]
+    path = f"/api/farms/{farm_id('rice')}/example"
+    # Counted before the sample list is read, so even taps on nothing count.
+    codes = [demo.get(path, params={"url": "/samples/none.jpg"}).status_code for _ in range(31)]
+    assert codes[:30] == [404] * 30 and codes[30] == 429
+    assert demo.get(path, params={"url": url}).status_code == 429
+    with TestClient(app) as other:
+        assert other.post("/api/auth/demo", json={"role": "farmer"}).status_code == 200
+        assert other.get(path, params={"url": url}).status_code == 200
+
+
+def test_the_example_limit_is_counted_before_the_sample_list_is_read(demo, monkeypatch):
+    def full(*a, **k):
+        raise HTTPException(429, "too many")
+
+    monkeypatch.setattr(farmer_router, "limit", full)
+    monkeypatch.setattr(farmer_router, "sample_items", lambda *a, **k: pytest.fail("read every sample first"))
+    assert demo.get(f"/api/farms/{farm_id('rice')}/example", params={"url": "/samples/x.jpg"}).status_code == 429

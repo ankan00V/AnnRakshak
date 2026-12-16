@@ -4,7 +4,13 @@
     .venv/bin/python backend/demo_story.py --presenter   # the same, and seed the presenter accounts
     .venv/bin/python backend/demo_story.py --keep        # play on top of the current DB
 
-Any other switch goes on to backend/seed.py (--season-day, --presenter-email).
+Any other switch goes on to backend/seed.py (--season-day, --presenter-email),
+which refuses one it does not know. The reset runs only against a database on
+this machine (seed.refuse_shared_database), so point ANNRAKSHAK_DB_URL at a
+demonstration database of its own:
+
+    export ANNRAKSHAK_DB_URL=sqlite:///$PWD/backend/.data/demo.db
+    .venv/bin/python backend/demo_story.py --presenter
 
 What it does:
   1. seeds the demo farms (backend/seed.py) and runs a risk sweep over them;
@@ -152,9 +158,15 @@ def record_inspections(db, rng: random.Random, stats: Counter) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    keep, to_seed = "--keep" in argv, [a for a in argv if a != "--keep"]
+    if keep and to_seed:
+        # With --keep nothing is reseeded, so a switch meant for the seed
+        # would be dropped without a word and the run would look as asked.
+        sys.exit(f"--keep plays on the database as it is; {' '.join(to_seed)} is for a reseed, "
+                 "so leave out one or the other")
     if vision.model_status()["is_stub"]:
         sys.exit("No trained model in ml/artifacts — run ml/train.py first (the story would only replay the stub).")
-    if "--keep" not in argv and (code := seed.main(["--reset", *argv])):
+    if not keep and (code := seed.main(["--reset", *to_seed])):
         # seed.py has just printed which fields are NOT READY. A story played
         # on a field out of season raises alerts no real field would get, and
         # a zero exit under those lines is easy to miss before going on stage.

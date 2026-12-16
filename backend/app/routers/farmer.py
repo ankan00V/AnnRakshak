@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app import auth, bodylimit, cache, config, geo, llm, services, voice
 from app.db import get_db
-from app.limits import limit
+from app.limits import client_ip, limit
 from app.engine import labelcheck, vision
 from app.kb import KB, get_kb, tr
 from app.models import Alert, Farm, FollowUp, Problem, SensorReading, TrapReading
@@ -274,10 +274,14 @@ def example(farm_id: int, url: str, request: Request, lang: Lang = "en",
     farm = _farm(db, farm_id)
     if not (user and user.is_demo and farm.is_demo):
         raise HTTPException(404, "no example here")
+    # Every demo visitor is the one demo user, so the allowance is counted per
+    # sign-in (or per address, with sign-in off) or one stall's visitors would
+    # spend each other's. Counted before the sample list, which reads every
+    # file of the crop on disk, so the limit also caps that.
+    limit(f"example:{user.id}:{auth.session_key(request) or client_ip(request)}", 30, 60)
     item = next((s for s in sample_items(farm.crop, per_class=10_000) if s["url"] == url), None)
     if item is None:
         raise HTTPException(404, "not a sample photo")
-    limit(f"example:{user.id}", 30, 60)
     try:
         out = services.example_result(db, kb, farm, _sample_file(url).read_bytes(), url, lang)
     except vision.UnreadableImage as exc:

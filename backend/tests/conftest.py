@@ -115,3 +115,14 @@ def _alert_delivery_in_line(monkeypatch):
     from app import notify
 
     monkeypatch.setattr(notify, "_spawn", notify.deliver_in_background)
+
+
+if _requested and not _requested.startswith("sqlite") and _host not in ("localhost", "127.0.0.1", "::1"):
+    @pytest.fixture(autouse=True)
+    def _seed_may_reset_the_test_database(monkeypatch):
+        """seed.py resets only a database on this machine. A test database on
+        another host (a compose service called `db`, say) has passed the
+        disposable check above, so the seed tests may reset it too."""
+        import seed  # noqa: PLC0415
+
+        monkeypatch.setattr(seed, "LOCAL_HOSTS", (*seed.LOCAL_HOSTS, _host))
