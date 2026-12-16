@@ -177,25 +177,59 @@ running the real flows.
 
 **Giving a demonstration.** "Try the demo" is read-only: four shared fields that
 every visitor is handed, where a sample photo opens as an unsaved example and
-Krishi and Darpan send the visitor to register. A live demonstration is given
-from presenter accounts instead — ordinary, verified accounts (one farmer per
-crop, and a supervisor officer for their districts) that sign in with an
-emailed code like anyone's:
+Krishi and Darpan send the visitor to register. Do not present from it. A live
+demonstration is given from presenter accounts instead — ordinary, verified
+accounts (one farmer per crop, and a supervisor officer for their districts)
+that sign in with an emailed code like anyone's.
+
+Give the demonstration a database of its own. The seed below resets the
+database, and `seed.py` refuses `--reset` and `--presenter` on anything but a
+SQLite file or a server on this machine: a `.env` pointing at the shared cloud
+database would otherwise lose every table, and real farmers' cases could be
+routed to a presenter officer nobody is (`--on-shared-database HOST`, typing
+that database's host, is the only way past it). Export the variable once, in
+the shell that runs the seed, the backend and `--code` (it wins over `.env`):
 
 ```bash
+export ANNRAKSHAK_DB_URL=sqlite:///$PWD/backend/.data/demo.db
 .venv/bin/python backend/demo_story.py --presenter   # reseed, story on the demo line, presenter accounts
-.venv/bin/python backend/seed.py --check             # every demo and presenter field growing, with neighbours?
+.venv/bin/python backend/seed.py --check             # on the morning: every field growing, with neighbours?
+.venv/bin/uvicorn app.main:app --port 8010 --app-dir backend
 .venv/bin/python backend/seed.py --code presenter-rice@annrakshak.test   # the code just asked for
 ```
 
 Sowing dates count back from the day of the seed (`--season-day N` puts every
-crop N days in), and every field has three same-crop neighbours within 2
-km, so a confirmed case warns somebody. `--presenter-email you@example.com`
-sends the codes to one real inbox, plus-addressed per account, instead of the
-outbox. Production refuses to seed presenter accounts. Give each presenter
-account its own device, or its own browser on the laptop: a browser holds one
-sign-in for every ordinary window it has open, so signing a second account in
-to another window turns the first one into it too.
+crop N days in; `seed.py --help` says which N keep every neighbour sown and
+short of maturity), and every field has three same-crop neighbours within 2 km, so a
+confirmed case warns somebody. `--presenter-email you@example.com` sends the
+codes to one real inbox, plus-addressed per account, instead of the outbox.
+Production refuses to seed presenter accounts. Give each presenter account its
+own device, or its own browser on the laptop: a browser holds one sign-in for
+every ordinary window it has open, so signing a second account in to another
+window turns the first one into it too. Sign in on the morning: a presenter
+session lasts a working day.
+
+The live field check has two routes, and both are rehearsed end to end, once,
+offline on your own hotspot (venue Wi-Fi often keeps devices from seeing each
+other) before going on stage:
+
+- **On the phone, the real route.** The phone walks a real plant with the
+  camera, so the frontend must be on HTTPS on the LAN: make the mkcert
+  certificate above with the laptop's LAN IP, install mkcert's root CA on the
+  phone (`mkcert -CAROOT`, copy `rootCA.pem` over, trust it in the phone's
+  settings), open `https://<laptop LAN IP>:5173` and check the camera opens.
+  Sign the rice presenter in there.
+- **On the laptop, if the phone fails.** The laptop has no camera walk; its
+  live check reads an uploaded clip. Record 20–30 s on the phone of a real leaf
+  with a visible problem (top, underside, a second spot), copy it to the
+  laptop, and upload it from a presenter farmer signed in to a second browser.
+  Say what it is: the same engine reading a recording.
+
+For the photo check, copy three or four held-out test photos (from
+`ml/artifacts/split.json`, never a training photo) into the phone's gallery: one
+that advises, one that asks a question and one that goes to an expert
+(`ml/artifacts/sample_outcomes.json` says which). A webcam pointed at a leaf on
+the laptop is not a route: there is no camera walk there.
 
 Tests: `cd backend && ../.venv/bin/python -m pytest -q` — always on the
 deterministic stub, never the paid voice API.
