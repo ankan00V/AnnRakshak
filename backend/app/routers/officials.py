@@ -366,15 +366,28 @@ def kcc(month: int | None = None, kb: KB = Depends(get_kb)):
 
 @router.get("/model")
 def model_card():
-    """Test-set report of the deployed model, straight from ml/artifacts/meta.json."""
+    """Test-set report of the deployed model, straight from ml/artifacts/meta.json.
+
+    The card used to pass on only the 126 ICAR photos — rice and maize — and
+    headline them as the model's score, while every cotton and soybean figure
+    sat unread in the same file. "measured" is what ml/evaluate.py wrote: per
+    crop, on test photos no bar was chosen on, with the count and a 95%
+    interval behind each rate. The photo screens' state is passed on too: a
+    model serving without them sends every photo to an expert, and an officer
+    should see why the queue filled up."""
     status = vision.model_status()
     meta_path = vision.ARTIFACTS / "meta.json"
     if status["is_stub"] or not meta_path.exists():
         return {"is_stub": True, "model_version": status["model_version"]}
     meta = json.loads(meta_path.read_text())
     keep = ("model_version", "backbone", "head", "img_size", "classes", "temperature", "trained_at",
-            "dataset", "split", "test", "gate_on_test", "benchmark", "quick")
-    return {"is_stub": False, **{k: meta.get(k) for k in keep}}
+            "dataset", "split", "test", "gate_on_test", "benchmark", "benchmark_note", "quick")
+    measured = meta.get("measured")
+    if measured:  # per class is for the training machine; the card names the classes still learning
+        measured = {k: v for k, v in measured.items() if k != "per_class"}
+    return {"is_stub": False, **{k: meta.get(k) for k in keep}, "measured": measured,
+            "deploy_checks": len(meta.get("deploy_checks") or []),
+            "photo_checks": {k: status[k] for k in ("familiarity_enabled", "other_plant_check_enabled")}}
 
 
 @router.get("/workload", dependencies=[Depends(auth.require_supervisor)])

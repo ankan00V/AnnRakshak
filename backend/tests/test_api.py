@@ -1473,3 +1473,30 @@ def test_startup_waits_for_a_database_that_is_not_reachable_yet(monkeypatch):
     monkeypatch.setattr(main.asyncio, "sleep", lambda s: real_sleep(0))
     asyncio.run(main._init_db_when_reachable())
     assert len(calls) == 3
+
+
+def test_the_model_card_shows_every_crop_measured_not_the_icar_photos_alone(client, monkeypatch, tmp_path):
+    """The card headlined 97% from 126 ICAR photos of rice and maize and let it
+    stand for cotton and soybean, which it never measured. It now passes on
+    ml/evaluate.py's record: every crop, the count and interval behind each
+    rate, the classes still learning, and whether the photo screens are on."""
+    import json
+
+    from app.engine import vision
+
+    tally = {"n": 891, "advise": 791, "right": 778, "precision": 0.9836, "precision_ci": [0.9721, 0.9904]}
+    meta = {"model_version": "m-1", "classes": ["cotton_wilt"], "test": {"accuracy": 0.889},
+            "benchmark": [{"model": "old", "accuracy": 0.897}], "benchmark_note": "not a score of this model",
+            "deploy_checks": [{"check": "x", "passed": True, "value": "1"}],
+            "measured": {"by_crop": {"cotton": tally}, "overall": tally, "learning": {"maize_aphid": 7},
+                         "per_class": {"cotton_wilt": {"n": 891}}}}
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    monkeypatch.setattr(vision, "ARTIFACTS", tmp_path)
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": "m-1",
+                                                         "familiarity_enabled": True,
+                                                         "other_plant_check_enabled": False})
+    card = client.get("/api/officials/model").json()
+    assert card["measured"]["by_crop"]["cotton"]["precision_ci"] == [0.9721, 0.9904]
+    assert card["measured"]["learning"] == {"maize_aphid": 7} and "per_class" not in card["measured"]
+    assert card["benchmark_note"] == "not a score of this model" and card["deploy_checks"] == 1
+    assert card["photo_checks"] == {"familiarity_enabled": True, "other_plant_check_enabled": False}

@@ -28,6 +28,9 @@ const REASON_LABEL: Record<string, string> = {
   LAB_CLASS_BELOW_GATE: 'Lab-class, not confident',
   NOT_A_CROP_PHOTO: 'Not a crop photo',
   UNFAMILIAR_PHOTO: 'Unfamiliar photo',
+  FEW_TEST_PHOTOS: 'Too few test photos to answer alone',
+  FEW_TEST_PHOTOS_CONFIRM: 'Too few test photos, asked to confirm',
+  PHOTO_CHECKS_MISSING: 'Photo checks not loaded',
   BELOW_GATE_LIVE: 'Live call: not confident',
 }
 
