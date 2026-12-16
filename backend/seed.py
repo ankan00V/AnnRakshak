@@ -2,7 +2,7 @@
 the presenter accounts a live demonstration is given from.
 
     .venv/bin/python backend/seed.py                  # demo farms, if there are none yet
-    .venv/bin/python backend/seed.py --reset          # wipe the database first
+    .venv/bin/python backend/seed.py --reset          # wipe the database first (a local one only)
     .venv/bin/python backend/seed.py --presenter      # + presenter accounts (see below)
     .venv/bin/python backend/seed.py --season-day 60  # every crop 60 days after sowing
     .venv/bin/python backend/seed.py --check          # is every demo and presenter field growing?
@@ -23,6 +23,11 @@ a leaf, answer the Doubt Doctor, walk the field live, check a bottle, ask Krishi
 confirm a case and warn the neighbours. Codes go to <name>+presenter-<crop>@...
 when --presenter-email gives an address, and to the email outbox otherwise
 (DATA_DIR/outbox, read with --code). Production refuses to seed them.
+
+--reset and --presenter only run against a database on this machine: a SQLite
+file, or a server on the loopback. A .env that points ANNRAKSHAK_DB_URL at the
+shared cloud database would otherwise have them wipe it, or put a made-up
+supervisor among the real officers (refuse_shared_database).
 
 Sowing dates are counted back from today, not written down. A date fixed in
 June had every field past its season by December, and a field past its season
@@ -54,9 +59,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sqlalchemy import func, select  # noqa: E402
+from sqlalchemy.engine import URL  # noqa: E402
 
 from app import config, services  # noqa: E402
-from app.config import DB_URL, SPREAD_RADIUS_KM  # noqa: E402
+from app.config import SPREAD_RADIUS_KM  # noqa: E402
 from app.db import SUPERVISOR_DESIGNATIONS, Base, SessionLocal, engine, init_db  # noqa: E402
 from app.services import haversine_km  # noqa: E402
 from app.kb import get_kb  # noqa: E402
@@ -365,17 +371,73 @@ def last_code(address: str) -> str | None:
 
 
 # --------------------------------------------------------------------------
+# Which database this may wipe
+# --------------------------------------------------------------------------
+
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def database_host(url: URL) -> str:
+    """The database a URL names, said without its password: what a person
+    has to recognise before agreeing to change it."""
+    if url.get_backend_name() == "sqlite":
+        return f"the sqlite file {url.database}" if url.database not in (None, "", ":memory:") else "sqlite in memory"
+    return f"{url.host or 'an unnamed host'}{f':{url.port}' if url.port else ''}/{url.database or '?'}"
+
+
+def is_local(url: URL) -> bool:
+    """A database on this machine: a SQLite file, or a server on the loopback
+    (the throwaway Postgres the test suite and CI run against)."""
+    return url.get_backend_name() == "sqlite" or (url.host or "").lower() in LOCAL_HOSTS
+
+
+def refuse_shared_database(args: argparse.Namespace, url: URL) -> None:
+    """Stop --reset and --presenter before they touch a database that is not
+    this machine's own, unless the person running it names that database's host.
+
+    config.PROD alone cannot tell. It reads ANNRAKSHAK_ENV, and a laptop whose
+    .env points ANNRAKSHAK_DB_URL at the shared cloud database and says nothing
+    about the environment is "not production" while holding every real
+    farmer's record. --reset drops every table there. --presenter writes a
+    verified supervisor and sixteen fields onto the real line, where routing
+    would hand real farmers' cases to an officer nobody is, and the district
+    totals would count fields nobody sowed. Where the database is decides it.
+    Typing its host (--on-shared-database HOST) is the way through for somebody
+    who really means it: a stray .env cannot type it for them."""
+    if args.presenter and config.PROD:
+        raise SystemExit("presenter accounts are for a demonstration machine, not production")
+    asked = [s for s, on in (("--reset", args.reset), ("--presenter", args.presenter)) if on]
+    if not asked or is_local(url):
+        return
+    if (args.on_shared_database or "").strip().lower() == (url.host or "").lower() != "":
+        print(f"{' and '.join(asked)} on {database_host(url)}, as --on-shared-database says")
+        return
+    # With no host in the URL the server is wherever the driver's defaults
+    # say, which is nothing a person can name, so there is no way through.
+    through = (f"or, if that really is the database to change, say so: --on-shared-database {url.host}"
+               if url.host else "or put the server's host in ANNRAKSHAK_DB_URL, so it can be named")
+    raise SystemExit(
+        f"{' and '.join(asked)} would change {database_host(url)}, which is not a database on this machine "
+        "(ANNRAKSHAK_DB_URL, from .env or the shell).\nGive the demonstration a database of its own, "
+        f"for example:\n  export ANNRAKSHAK_DB_URL=sqlite:///$PWD/backend/.data/demo.db\n{through}")
+
+
+# --------------------------------------------------------------------------
 
 def parse(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--reset", action="store_true", help="drop every table first")
-    ap.add_argument("--presenter", action="store_true", help="add the presenter accounts (not in production)")
+    ap.add_argument("--reset", action="store_true", help="drop every table first (a local database only)")
+    ap.add_argument("--presenter", action="store_true",
+                    help="add the presenter accounts (a local database only, never production)")
     ap.add_argument("--presenter-email", help="send presenter codes to this inbox, plus-addressed per account")
     ap.add_argument("--season-day", type=int, help="days after sowing for every crop, instead of each crop's own")
     ap.add_argument("--check", action="store_true", help="only check that every demo and presenter field is growing")
     ap.add_argument("--code", metavar="EMAIL", help="print the last sign-in code the outbox holds for EMAIL")
-    # demo_story.py passes its own switches through; they are not ours to refuse.
-    args, _ = ap.parse_known_args(argv)
+    ap.add_argument("--on-shared-database", metavar="HOST",
+                    help="let --reset or --presenter change a database that is not on this machine, named by host")
+    # Every switch is ours: a typo such as --season_day 60 must stop the run,
+    # not reseed with the defaults and report success.
+    args = ap.parse_args(argv)
     if args.season_day is not None:
         shortest = min(get_kb().crops[c]["stages"][-1]["das"][0] for c in SEASON_DAY)
         if not 0 < args.season_day < shortest:
@@ -395,8 +457,7 @@ def main(argv: list[str] | None = None) -> int:
         init_db()
         with SessionLocal() as db:
             return check(db, kb, today)
-    if args.presenter and config.PROD:
-        raise SystemExit("presenter accounts are for a demonstration machine, not production")
+    refuse_shared_database(args, engine.url)
     if args.reset:
         Base.metadata.drop_all(bind=engine)
     init_db()
@@ -406,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             farms = seed_demo(db, today, args.season_day)
             print(f"seeded {len(FARMS)} demo farms, {len(farms) - len(FARMS)} neighbours and 1 officer "
-                  f"across {len({f[4] for f in FARMS})} districts into {DB_URL}")
+                  f"across {len({f[4] for f in FARMS})} districts into {database_host(engine.url)}")
         if args.presenter:
             made = seed_presenters(db, today, args.season_day, args.presenter_email)
             for m in made:

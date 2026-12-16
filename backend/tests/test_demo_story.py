@@ -4,13 +4,15 @@ nowhere else."""
 
 import io
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 from sqlalchemy import func, select
+from sqlalchemy.engine import make_url
 
 import demo_story
-from app import mailer
+from app import config, mailer
 from app.engine import vision
 from app.kb import get_kb
 from app.models import Alert, Confirmation, Farm, OfficerAction, Problem
@@ -114,3 +116,28 @@ def test_the_story_refuses_to_replay_the_stub(monkeypatch):
     monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": True, "model_version": "stub-0"})
     with pytest.raises(SystemExit):
         demo_story.main(["--keep"])
+
+
+def test_keep_with_a_switch_for_the_seed_stops_instead_of_dropping_it(monkeypatch):
+    """--keep reseeds nothing, so --keep --presenter used to play the story and
+    say nothing of the presenter accounts it never made."""
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": "test"})
+    monkeypatch.setattr(demo_story, "sweep", lambda db, kb: pytest.fail("the story was played"))
+    with pytest.raises(SystemExit) as stop:
+        demo_story.main(["--keep", "--presenter"])
+    assert "--presenter" in str(stop.value)
+
+
+def test_the_story_does_not_wipe_a_shared_database(monkeypatch):
+    """The README's demonstration step is demo_story.py --presenter, which
+    resets the database. On a laptop whose .env points at the cloud it must
+    stop before the reset, whatever ANNRAKSHAK_ENV says."""
+    monkeypatch.setattr(config, "PROD", False)
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": "test"})
+    monkeypatch.setattr(demo_story.seed, "engine",
+                        SimpleNamespace(url=make_url("postgresql://u:p@db.example.supabase.co:5432/postgres")))
+    monkeypatch.setattr(demo_story.seed.Base.metadata, "drop_all", lambda **kw: pytest.fail("wiped"))
+    monkeypatch.setattr(demo_story, "sweep", lambda db, kb: pytest.fail("the story was played"))
+    with pytest.raises(SystemExit) as stop:
+        demo_story.main(["--presenter"])
+    assert "db.example.supabase.co" in str(stop.value)

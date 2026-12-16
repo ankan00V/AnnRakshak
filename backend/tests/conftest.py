@@ -66,3 +66,15 @@ if _requested:
 else:
     os.environ["ANNRAKSHAK_DB_URL"] = f"sqlite:///{Path(_tmp) / 'test.db'}"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pytest  # noqa: E402
+
+if _requested and not _requested.startswith("sqlite") and _host not in ("localhost", "127.0.0.1", "::1"):
+    @pytest.fixture(autouse=True)
+    def _seed_may_reset_the_test_database(monkeypatch):
+        """seed.py resets only a database on this machine. A test database on
+        another host (a compose service called `db`, say) has passed the
+        disposable check above, so the seed tests may reset it too."""
+        import seed  # noqa: PLC0415
+
+        monkeypatch.setattr(seed, "LOCAL_HOSTS", (*seed.LOCAL_HOSTS, _host))
