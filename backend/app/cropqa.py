@@ -186,6 +186,21 @@ REMEDY = ["spray", "spraying", "dawa", "dawai", "dava", "davai", "aushadh", "aus
 PRODUCT_CUES = ["can i use", "can i spray", "should i use", "is it safe", "safe to use", "kya daal", "kya dal",
                 "daal sakte", "dal sakte", "chhidak sakte", "vapru shakto", "favaru shakto",
                 "डाल सकते", "छिड़क सकते", "इस्तेमाल कर सकते", "वापरू शकतो", "फवारू शकतो"]
+# Words that say a product was already used. "after spraying imidacloprid my
+# leaves turned red", "mancozeb spray kiya phir bhi dhabbe", "whitefly is
+# still there after spraying imidacloprid": the product is what was done, and
+# the question is about what is seen now or what else to do, not a spray
+# check of the product (product_asked).
+USED_CUES = ["sprayed", "after spraying", "after spray", "already used", "already sprayed", "already applied",
+             "already put", "used", "applied", "have tried", "tried", "even after", "still there", "still not",
+             "still coming", "still spreading",
+             "spray kiya", "spray kar diya", "use kiya", "istemal kiya", "chhidkav kiya", "kiya tha", "kiya hai",
+             "dala tha", "daala tha", "dali thi", "daali thi", "dala hai", "daala hai", "daal diya", "dal diya",
+             "chhidka", "chidka", "chhidak diya", "phir bhi", "fir bhi", "ke baad bhi",
+             "favarle", "favarli", "favarni keli", "vaparle", "takle", "marle", "tari pan", "nantar pan",
+             "छिड़का", "छिड़की", "छिड़काव किया", "छिड़क दिया", "स्प्रे किया", "इस्तेमाल किया", "डाला था",
+             "डाली थी", "डाला है", "डाल दिया", "किया था", "फिर भी", "के बाद भी",
+             "फवारले", "फवारली", "फवारणी केली", "वापरले", "टाकले", "मारले", "तरीही", "तरी पण", "नंतरही"]
 # Signs of a description rather than a name.
 SYMPTOM_CUES = ["leaf", "leaves", "spot", "spots", "patch", "patches", "yellow", "brown", "white", "black",
                 "hole", "holes", "dry", "drying", "wilting", "wilt", "curl", "curling", "stripe", "streak",
@@ -1035,7 +1050,19 @@ def _unknown_asked(kb: KB, q: str) -> str | None:
     return None
 
 
-def product_asked(kb: KB, text: str, names_target: bool = True) -> str | None:
+# "can imidacloprid be used on whitefly", "can it be sprayed with neem oil".
+BE_USED = re.compile(r"\b(?:can|could|should|may|shall)\b.*\bbe\s+(?:used|sprayed|applied|mixed|given)\b")
+
+
+def asks_about_product(text: str) -> bool:
+    """Whether the question asks about using a product: "can I use", "is X
+    good for", "X daal sakte", "can X be used"."""
+    q = _norm(text)
+    return _has(text, PRODUCT_CUES) or bool(BE_USED.search(q)) or any(
+        p.search(q) for p in (*ASKED_PRODUCT, *ASKED_BEFORE_VERB))
+
+
+def product_asked(kb: KB, text: str, names_target: bool = True, describes: bool = False) -> str | None:
     """The product a question asks about, whether or not it says "can I use":
     one the spray check knows (product_named), any pesticide India has a
     record of — a banned one or a trade name (app.grounding's lexicon) — or,
@@ -1047,8 +1074,16 @@ def product_asked(kb: KB, text: str, names_target: bool = True) -> str | None:
     when or how to spray, and for "neem" or "bio" asked without "can I use" —
     those ask for the organic options. `names_target`: the question names a
     pest or disease; only then is an unknown word after "can I use" a product
-    ("can I spray now" is not)."""
-    cued = _has(text, PRODUCT_CUES)
+    ("can I spray now" is not).
+
+    A product named with no "can I use" is the question only when nothing
+    else is asked (`describes`: the question describes what is seen and names
+    no pest; or it says the product was already used, USED_CUES): "after
+    spraying imidacloprid my cotton leaves turned red" got "which pest do you
+    want to use imidacloprid for?" instead of what the red leaves could be."""
+    cued = asks_about_product(text)
+    if not cued and (describes or _has(text, USED_CUES)):
+        return None
     known = product_named(kb, text)
     if known and (cued or not _has(known, CUES["organic"])):
         return known
@@ -1060,6 +1095,23 @@ def product_asked(kb: KB, text: str, names_target: bool = True) -> str | None:
         return None
     x = _unknown_asked(kb, _norm(text))
     return _as_written(text, x) if x else None
+
+
+def _what_is_seen(kb: KB, text: str) -> str:
+    """A description without the product already used and the words saying
+    so: "after spraying imidacloprid my cotton leaves turned red" is read for
+    its signs as "my cotton leaves turned red". The product's name and
+    "sprayed" are no sign, and matched against the signs they pushed every
+    candidate but one below the bar, and one alone is never named."""
+    if not _has(text, USED_CUES):
+        return text
+    from app import grounding  # noqa: PLC0415  grounding reads this module's names
+    q = f" {_norm(text)} "
+    used = [product_named(kb, text), *grounding.pesticides_named(kb, text, near=False), *USED_CUES]
+    for phrase in sorted((_norm(x) for x in used if x), key=len, reverse=True):
+        while f" {phrase} " in q:
+            q = q.replace(f" {phrase} ", " ")
+    return " ".join(q.split())
 
 
 def _as_written(text: str, phrase: str) -> str:
@@ -1162,13 +1214,14 @@ def answer(kb: KB, text: str, lang: str, farm=None, app_score: float = 0.0) -> d
             if not hits:
                 return other_crop_answer(kb, elsewhere, crop, lang)
 
-    product = product_asked(kb, text, names_target=bool(hits))
+    product = product_asked(kb, text, names_target=bool(hits), describes=not hits and _has(text, SYMPTOM_CUES))
+    seen = _what_is_seen(kb, text)  # the signs, without a product already used
 
     if hits and read_as_description(hits[0][0]):
         # ...and keep the name's own target among the candidates.
         if crop is None:
             return _need_crop(lang)
-        cands = [tid for tid, _ in symptoms(kb, text, crop)[:4]]
+        cands = [tid for tid, _ in symptoms(kb, seen, crop)[:4]]
         cands += [t for t, _ in hits if t not in cands and kb.targets[t]["crop"] == crop]
         return _symptoms_or_photo(kb, text, cands, lang)
 
@@ -1199,9 +1252,9 @@ def answer(kb: KB, text: str, lang: str, farm=None, app_score: float = 0.0) -> d
     # No name: a description of what the farmer sees.
     if describing:
         if crop is None:
-            cands = symptoms(kb, text, None)
+            cands = symptoms(kb, seen, None)
             return _need_crop(lang) if cands else None
-        cands = [tid for tid, _ in symptoms(kb, text, crop)[:4]]
+        cands = [tid for tid, _ in symptoms(kb, seen, crop)[:4]]
         if not cands:
             # Nothing in the signs matched the words — Hindi or Marathi in Latin
             # letters, say. The model reads it against this crop's own list.

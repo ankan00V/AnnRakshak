@@ -498,9 +498,14 @@ def test_american_bollworm_is_not_also_the_pink_one():
     ("rice", "dead heart in the plants"),
     ("maize", "holes in the leaves and sawdust in the whorl"),
 ])
-def test_a_description_never_names_exactly_one_problem(crop, text):
+def test_a_description_never_names_exactly_one_problem(crop, text, monkeypatch):
     """One name under "many look alike" reads as a diagnosis from words. A
-    description gets two or more candidates, or none and a photo."""
+    description gets two or more candidates, or none and a photo. The signs
+    are made to give one candidate only, as they did for "leaves twisted
+    after weedicide spray": most of these phrases match several, and would
+    pass whether or not a lone candidate is named."""
+    signs = cropqa.symptoms
+    monkeypatch.setattr(cropqa, "symptoms", lambda kb, text, crop: signs(kb, text, crop)[:1])
     out = ask(text, farm=field(crop))
     topic = out.get("topic") or ""
     if topic.endswith(":symptoms"):
@@ -635,6 +640,45 @@ def test_a_product_nobody_has_a_record_of_still_gets_the_spray_checks_verdict(la
     assert out["topic"] == "crop:cotton_whitefly:product", (text, out["topic"])
     assert cropqa.product_asked(kb, text) == asked
     assert out["steps"][0] == labelcheck.check(kb, asked, "cotton", "cotton_whitefly", lang)["message"]
+
+
+@pytest.mark.parametrize("crop, lang, text, wanted", [
+    ("cotton", "en", "after spraying imidacloprid my cotton leaves turned red", "symptoms"),
+    ("cotton", "en", "I sprayed chlorpyrifos last week, now the leaves are yellow with spots", "symptoms"),
+    ("rice", "hi", "mancozeb spray kiya phir bhi patte par dhabbe", "photo"),
+    ("rice", "en", "I already used tricyclazole for blast, what else can I do", "crop:rice_blast:control"),
+    ("cotton", "en", "whitefly is still there after spraying imidacloprid, what to do", "crop:cotton_whitefly:control"),
+    ("cotton", "hi", "कपास पर इमिडाक्लोप्रिड छिड़का फिर भी सफेद मक्खी है", "crop:cotton_whitefly:control"),
+    ("cotton", "mr", "इमिडाक्लोप्रिड फवारले तरीही पांढरी माशी आहे", "crop:cotton_whitefly:control"),
+])
+def test_a_product_already_used_is_not_taken_for_a_spray_check(crop, lang, text, wanted):
+    """Any product named, with no "can I use", became the question: "after
+    spraying imidacloprid my cotton leaves turned red" got "which pest do you
+    want to use imidacloprid for?", and "I already used tricyclazole for
+    blast, what else" a spray check of tricyclazole. The farmer said what was
+    done; the answer is about what is seen now, or the ladder."""
+    out = ask(text, lang, farm=field(crop))
+    topic = out["topic"] or ""
+    assert not topic.endswith(":product") and topic != "crop:product", (text, topic)
+    if wanted == "symptoms":
+        assert topic.endswith(":symptoms") and len(out["suggestions"]) >= 2, (text, topic)
+    elif wanted == "photo":
+        assert topic in ("crop:need_photo",) or topic.endswith(":symptoms"), (text, topic)
+    else:
+        assert topic == wanted, (text, topic)
+
+
+@pytest.mark.parametrize("text, tid", [
+    ("imidacloprid", None),
+    ("imidacloprid for whitefly", "cotton_whitefly"),
+    ("is imidacloprid good for whitefly", "cotton_whitefly"),
+    ("can imidacloprid be used on whitefly", "cotton_whitefly"),
+    ("can I use imidacloprid, I already sprayed neem", None),
+    ("इमिडाक्लोप्रिड सफेद मक्खी पर डाल सकते हैं", "cotton_whitefly"),
+])
+def test_a_product_asked_about_still_gets_the_spray_check(text, tid):
+    out = ask(text, "hi" if not text.isascii() else "en", farm=field("cotton"))
+    assert out["topic"] == (f"crop:{tid}:product" if tid else "crop:product"), (text, out["topic"])
 
 
 @pytest.mark.parametrize("text", ["downy mildew", "bacterial blight", "aphid", "sheath blight"])
