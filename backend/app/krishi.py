@@ -1,12 +1,20 @@
 """Krishi, the in-app helper.
 
 Krishi answers questions about the app itself — how to check a plant, what a
-screen or an alert means — and a few about the farmer's own field right now
-(can I spray, will it rain, should I water, what did the expert say). It is
-grounded, not generative: every answer is either an authored topic from
-kb/krishi.json or a sentence built from the same data the screens show. When a
-question matches nothing well enough it says so and offers the Kisan Call
-Centre, rather than inventing an answer. It never names a pesticide.
+screen or an alert means — about the farmer's own field right now (can I
+spray, will it rain, should I water, what did the expert say), and about a pest,
+a disease, a product or a home preparation (app.cropqa). Without a language
+model every answer is an authored topic from kb/krishi.json, a sentence built
+from the same data the screens show, or the advisory's own words in a template.
+
+With one, it is grounded generation, not a free chatbot: the model reads the
+question and phrases what the app's own lookups returned (app.assistant), and
+the answer is checked in code before the farmer sees it (app.grounding) —
+any number, amount, pesticide or trade name, or pest or disease name no lookup
+gave sends it back for the fixed answer. A pesticide reaches the farmer only
+from the advisory's ladder (CIB&RC-checked, chemical last) or the spray check's
+verdict. When a question matches nothing well enough Krishi says so and offers
+the Kisan Call Centre, rather than inventing an answer.
 
 Matching is TF-IDF over word and character-trigram features of each topic's
 example questions and keywords in every language (so "spray kab karu" and
@@ -19,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import logging
 import unicodedata
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -35,6 +44,8 @@ from app.i18n import LANGS
 from app.kb import KB, tr, trl
 from app.models import Alert, Farm, FarmerProfile, FollowUp, Problem
 from app import clock
+
+log = logging.getLogger("annrakshak.krishi")
 
 MATCH_MIN = 0.14
 """Below this similarity Krishi says it didn't understand instead of guessing."""
@@ -487,24 +498,52 @@ def answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: 
            prev_text: str | None = None, prev_topic: str | None = None) -> dict:
     """Answer in the language and letters the farmer used: a Tamil question gets
     Tamil, English gets English, and "aj ka weather kya h" gets Hindi in English
-    letters. `speak` keeps the proper-script text for the voice."""
+    letters. `speak` keeps the proper-script text for the voice.
+
+    Nothing the model is sent while answering carries the farmer's name,
+    phone, email or village, whoever typed it. One set of markers serves the
+    whole answer (`withheld`): what the question is masked with is what the
+    answer is filled from."""
+    private = withheld(db, kb, user, farms or [], lang)
+    with llm.withholding(private.mask):
+        return _answer_in_their_words(db, kb, text=text, topic=topic, screen=screen, lang=lang, farm=farm,
+                                      user=user, farms=farms, prev_text=prev_text, prev_topic=prev_topic,
+                                      private=private)
+
+
+def withheld(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> assistant.Private:
+    """Every detail of this farmer's that the model is not sent while
+    answering them, as markers: their name, phone, email and villages
+    (assistant.own) and what the field sheet holds back (facts). With no
+    model nothing is sent, and the sheet is not read for nothing."""
+    if user is None or not llm.enabled():
+        return assistant.own(db, user, farms)
+    return facts(db, kb, user, farms, lang)[1]
+
+
+def _answer_in_their_words(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: str | None,
+                           lang: str, farm: Farm | None, user, farms: list[Farm] | None,
+                           prev_text: str | None, prev_topic: str | None,
+                           private: assistant.Private = assistant.NO_PRIVATE) -> dict:
     said, roman = register(text, lang)
     before = None
     if prev_text or prev_topic:  # the chat so far, for a follow-up ("no, it's not that")
         before = (f'the farmer asked "{" ".join((prev_text or "").split())[:200]}"' if prev_text else "the farmer tapped a question") + \
                  (f" and was answered with topic {prev_topic}" if prev_topic else "")
     out = _answer(db, kb, text=text, topic=topic, screen=screen, lang=said, farm=farm, user=user, farms=farms,
-                  before=before)
+                  before=before, private=private)
+    fixed = out
     # The assistant takes the questions the fixed answers cannot: one with two
     # parts, one nothing matched, one matched only loosely. It looks things up
     # in the same functions and is checked against them (app.assistant); when
     # it cannot answer, the fixed answer above stands.
     if (text or "").strip() and topic is None and _wants_assistant(text or "", out) and llm.enabled():
         helped = assistant.krishi(db, kb, question=(f"{before}. Now: " if before else "") + (text or ""),
-                                  lang=said, user=user, farms=farms or [], farm=farm)
+                                  lang=said, user=user, farms=farms or [], farm=farm, private=private)
         if helped is not None:
             out = {**helped, "suggestions": out.get("suggestions", [])}
     out["lang"] = said
+    out.pop("private", None)
     if roman and said != "en":
         native = [out.get("text") or "", *(out.get("steps") or [])]
         styled = _restyle_keeping_names(kb, text or "", native, said)
@@ -514,6 +553,19 @@ def answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: 
             # Buttons in the same letters as the answer: the English labels.
             out["go"] = [{"to": g["to"], "label": _english_label(g["to"], out.get("topic")) or g["label"]}
                          for g in out.get("go") or []]
+    # The farmer's own details go back in last, after every model has seen
+    # the answer (the romanised rewrite is a model too).
+    if private.unfilled(out.get("text") or "", out.get("speak") or "", *(out.get("steps") or [])) \
+            and out is not fixed:
+        # Each model step is checked where it answers; this is the last
+        # line: a marker never reaches the farmer, the fixed answer does.
+        log.warning("krishi answer with an unfilled marker dropped")
+        out = {**fixed, "lang": said}
+        out.pop("private", None)
+    for key in ("text", "speak"):
+        if out.get(key):
+            out[key] = private.fill(out[key])
+    out["steps"] = [private.fill(x) for x in out.get("steps") or []]
     return out
 
 
@@ -561,6 +613,11 @@ def _restyle_keeping_names(kb: KB, question: str, lines: list[str], lang: str) -
     joined = "\n".join(styled)
     if any(joined.count(f"<<{i}>>") < 1 for i in range(len(held))):
         return None
+    given = set(re.findall(r"<<[^<>]+>>", "\n".join(marked)))
+    if any(m not in joined for m in given - {f"<<{i}>>" for i in range(len(held))}):
+        return None  # the farmer's own name or village was dropped
+    if set(re.findall(r"<<[^<>]+>>", joined)) - given:
+        return None  # a marker it was not given: nothing would fill it
     for i, english in enumerate(held):
         styled = [x.replace(f"<<{i}>>", english) for x in styled]
     return styled
@@ -577,7 +634,8 @@ def _english_label(to: str, topic: str | None = None) -> str | None:
 
 
 def _answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: str | None, lang: str,
-            farm: Farm | None, user=None, farms: list[Farm] | None = None, before: str | None = None) -> dict:
+            farm: Farm | None, user=None, farms: list[Farm] | None = None, before: str | None = None,
+            private: assistant.Private | None = None) -> dict:
     """`user` and `farms` are the signed-in farmer and their own fields, and are
     the only place a personal answer may come from."""
     idx = index_for(lang)
@@ -585,7 +643,7 @@ def _answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen:
     area = getattr(farm, "area_acres", None)
     # A tapped follow-up about a pest ("Organic options only") or a recipe.
     if topic and (topic.startswith("crop:") or topic.startswith("prep:")):
-        out = cropqa.from_topic(kb, topic, lang, area, getattr(farm, "state", None))
+        out = cropqa.from_topic(kb, topic, lang, area, getattr(farm, "state", None), getattr(farm, "crop", None))
         if out is not None:
             return out
         topic = None
@@ -634,7 +692,7 @@ def _answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen:
             elif routed is None and score < MATCH_MIN:
                 best = None  # off topic, or nothing we have an authored answer for
     if best == PERSONAL:
-        out = _personal(db, kb, user, farms or [], text or "", lang, screen)
+        out = _personal(db, kb, user, farms or [], text or "", lang, screen, private)
         if out is not None:
             return out
         best, score = (ranked[0] if ranked else (None, 0.0))
@@ -837,32 +895,50 @@ def _cases(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
 # read another farmer's rows — there is no query here that could.
 # --------------------------------------------------------------------------
 
-def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> str:
-    """Everything Krishi may say about this farmer, as plain lines. Nothing
-    here is generated: each line is a column of their own rows."""
+def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> tuple[str, assistant.Private]:
+    """Everything Krishi may say about this farmer, as plain lines, and the
+    details the model is not sent. Nothing here is generated: each line is a
+    column of their own rows.
+
+    The sheet goes to the language model, so the farmer's name, sign-in email,
+    phone, home village and each field's village, and the names of the experts
+    who answered them, are markers in it ("<<name>>"); the second value holds
+    what each stands for, and the server fills it in after the answer has been
+    checked (assistant.Private). It holds the farmer's own villages and the
+    names on their fields too (assistant.own), as the question is masked
+    with them: a model repeating "<<village 1>>" from the question is filled."""
     if user is None:
-        return ""
+        return "", assistant.NO_PRIVATE
     out: list[str] = []
+    private: dict[str, str] = {}
+
+    def hide(marker: str, value: str | None) -> str:
+        private[f"<<{marker}>>"] = value or ""
+        return f"<<{marker}>>"
+
     prof = db.get(FarmerProfile, user.id)
     place = ", ".join(x for x in (prof.village, prof.taluka, prof.district, prof.state) if x) if prof else ""
-    out.append(f"Farmer's name: {user.name}")
+    if user.name:
+        out.append(f"Farmer's name: {hide('name', user.name)}")
     if user.email:
-        out.append(f"Sign-in email: {user.email}")
+        out.append(f"Sign-in email: {hide('email', user.email)}")
     if user.phone:
-        out.append(f"Phone on the account: {user.phone}")
+        out.append(f"Phone on the account: {hide('phone', user.phone)}")
     if place:
-        out.append(f"Home village/district: {place}")
+        out.append(f"Home village/district: {hide('home', place)}")
     if prof and prof.total_land_acres:
         out.append(f"Total land: {prof.total_land_acres} acres")
     out.append(f"App language: {lang}")
     out.append(f"Number of fields registered: {len(farms)}")
 
     today = clock.today()
+    experts: dict[str, str] = {}
     for i, f in enumerate(farms, 1):
         stage, das = kb.stage_of(f, today)
         where = ", ".join(x for x in (f.village, f.taluka, f.district, f.state) if x)
         line = (f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}"
-                f"{f' variety {f.variety}' if f.variety else ''}, {f.area_acres} acres, at {where}. "
+                f"{f' variety {f.variety}' if f.variety else ''}, {f.area_acres} acres, at "
+                f"{hide(f'place of field {i}', where)}. "
                 f"{'Transplanted' if f.date_basis == 'transplanted' else 'Sown'} "
                 f"{f.sowing_date.strftime('%d %b %Y')}, {das} days after sowing, now at the "
                 f"{kb.stage_name(f.crop, stage, 'en')} stage.")
@@ -878,57 +954,49 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> str:
                 select(Problem).where(Problem.farm_id == f.id).order_by(Problem.id.desc())).all()[:3], "en"):
             name = p["name"] or "an unidentified problem"
             if p["expert"]:
-                out.append(f"  Field {i} problem: {name} — the expert {p['expert']['expert_name']} "
+                who = p["expert"]["expert_name"]
+                marker = experts.setdefault(who, hide(f"expert {len(experts) + 1}", who))
+                out.append(f"  Field {i} problem: {name} — the expert {marker} "
                            f"{p['expert']['verdict']} it.")
             elif p["case"] and p["case"]["status"] == "open":
                 out.append(f"  Field {i} problem: {name} — waiting for an expert.")
             else:
                 out.append(f"  Field {i} problem: {name} — {p['status']}.")
-    return "\n".join(out)
+    return "\n".join(out), assistant.own(db, user, farms).joined(assistant.Private(private))
 
 
-NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-
-
-def _values(text: str) -> set[float]:
-    out = set()
-    for n in NUMBER.findall(text or ""):
-        try:
-            out.add(float(n.replace(",", ".")))
-        except ValueError:
-            continue
-    return out
-
-
-def grounded(reply: str, source: str) -> bool:
-    """True when every number in `reply` is one of the farmer's own.
+def grounded(kb: KB, reply: str, source: str, question: str = "") -> bool:
+    """True when `reply` says nothing the farmer's own rows do not (app.grounding).
 
     A model asked to answer from facts mostly does, and occasionally rounds an
-    acre or invents a day. Numbers are what a farmer acts on, so any number not
-    in their own rows sends the answer back and the templated one is shown.
+    acre, invents a day, or adds a pesticide or a disease of its own. Any of
+    those sends the answer back and the templated one is shown.
 
-    Compared by value, not by spelling: "3 acres" is a fair way to say "3.0
-    acres" and "6 July" to say "06 Jul", and rejecting those would throw away
-    good answers. An invented 5 acres still has no 5 to match."""
-    have = _values(source)
-    return _values(reply) <= have
+    Numbers are compared by value, not by spelling: "3 acres" is a fair way to
+    say "3.0 acres" and "6 July" to say "06 Jul", and rejecting those would
+    throw away good answers. An invented 5 acres still has no 5 to match."""
+    return assistant.grounded(kb, reply, source, question)
 
 
-def _personal(db: Session, kb: KB, user, farms: list[Farm], question: str, lang: str, screen: str | None) -> dict | None:
-    """Answer a question about the farmer's own field from their own rows."""
+def _personal(db: Session, kb: KB, user, farms: list[Farm], question: str, lang: str, screen: str | None,
+              private: assistant.Private | None = None) -> dict | None:
+    """Answer a question about the farmer's own field from their own rows.
+    `private` is the answer's own markers (krishi.answer)."""
     if user is None or not llm.enabled():
         return None
-    sheet = facts(db, kb, user, farms, lang)
+    sheet, sheet_private = facts(db, kb, user, farms, lang)
     if not sheet:
         return None
-    said = llm.say(question, sheet, lang)
+    private = sheet_private if private is None else sheet_private.joined(private)
+    asked = private.mask(question)
+    said = llm.say(asked, sheet, lang)
     if said is None:
         return None
     text, steps = said
-    if not grounded(" ".join([text, *steps]), sheet):
+    if not grounded(kb, " ".join([text, *steps]), sheet, asked) or private.unfilled(text, *steps):
         return None
     return {"topic": PERSONAL, "score": 1.0, "text": text, "steps": steps, "go": _go([GO["home"]], lang),
-            "suggestions": suggestions(screen, lang)}
+            "suggestions": suggestions(screen, lang), "private": private}
 
 
 def _english(text: str, lang: str) -> str | None:

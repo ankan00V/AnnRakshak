@@ -182,6 +182,9 @@ export interface Advisory {
   expert_trigger: string
   citations: Citation[]
   icar_options: IcarTech[]
+  /** Some pesticide, dose or what-not-to-spray line is the English: no native
+   *  speaker has approved its translation into this language yet. */
+  in_english?: boolean
 }
 
 export interface CaseBrief {

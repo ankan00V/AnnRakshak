@@ -181,13 +181,27 @@ def test_never_names_a_pesticide():
 # --------------------------------------------------------------------------
 
 def test_a_number_that_is_not_in_the_farmer_s_own_rows_is_refused():
+    from app.kb import get_kb
+    kb = get_kb()
     sheet = "Field 1: Rice, 3.0 acres, sown 01 Jul 2026, 80 days ago."
-    assert krishi.grounded("You have 3.0 acres of rice, sown 80 days ago.", sheet)
-    assert krishi.grounded("You have 3 acres of rice.", sheet)         # same number, said plainly
-    assert krishi.grounded("Sown on 1 July 2026.", sheet)              # "1" for "01"
-    assert not krishi.grounded("You have 5 acres of rice.", sheet)     # invented area
-    assert not krishi.grounded("It was sown 45 days ago.", sheet)      # invented age
-    assert krishi.grounded("Your rice is doing well.", sheet)          # no numbers to check
+    assert krishi.grounded(kb, "You have 3.0 acres of rice, sown 80 days ago.", sheet)
+    assert krishi.grounded(kb, "You have 3 acres of rice.", sheet)         # same number, said plainly
+    assert krishi.grounded(kb, "Sown on 1 July 2026.", sheet)              # "1" for "01"
+    assert not krishi.grounded(kb, "You have 5 acres of rice.", sheet)     # invented area
+    assert not krishi.grounded(kb, "It was sown 45 days ago.", sheet)      # invented age
+    assert krishi.grounded(kb, "Your rice is doing well.", sheet)          # no numbers to check
+
+
+def test_a_personal_answer_may_not_add_a_pesticide_or_a_disease():
+    """The personal answer's check used to compare numbers only, so
+    "Spray imidacloprid in field 1" passed against a sheet that names no
+    pesticide, and so did a diagnosis the farmer's rows do not hold."""
+    from app.kb import get_kb
+    kb = get_kb()
+    sheet = "Field 1: Rice, 3.0 acres. Field 1 problem: Rice blast — waiting for an expert."
+    assert not krishi.grounded(kb, "Spray imidacloprid in field 1.", sheet)
+    assert not krishi.grounded(kb, "Your rice has brown spot.", sheet)
+    assert krishi.grounded(kb, "Field 1 has rice blast, waiting for an expert.", sheet)
 
 
 def test_the_facts_sheet_holds_only_the_signed_in_farmer_s_fields(monkeypatch):
@@ -216,11 +230,14 @@ def test_the_facts_sheet_holds_only_the_signed_in_farmer_s_fields(monkeypatch):
         ])
         db.commit()
         mine_farms = list(db.scalars(select(Farm).where(Farm.user_id == mine.id)).all())
-        sheet = krishi.facts(db, get_kb(), db.get(User, mine.id), mine_farms, "en")
+        sheet, private = krishi.facts(db, get_kb(), db.get(User, mine.id), mine_farms, "en")
 
-    assert "Sunita" in sheet and "Pauni" in sheet and "2.0 acres" in sheet
+    assert "<<name>>" in sheet and "2.0 acres" in sheet
+    for own in ("Sunita", "sunita@example.com", "9800000001", "Pauni"):
+        assert own not in sheet, f"the farmer's {own} would be sent to the model"
+    assert private.fill("<<name>> of <<place of field 1>>") == "Sunita of Pauni, Bhandara"
     for leak in ("Ramesh", "Yavatmal", "Ner", "9.0 acres", "ramesh@example.com", "9800000002"):
-        assert leak not in sheet, f"another farmer's {leak} reached the answer"
+        assert leak not in sheet and leak not in private.values.values(), f"another farmer's {leak} reached the answer"
 
 
 def test_no_personal_answer_without_a_signed_in_farmer():
@@ -228,7 +245,7 @@ def test_no_personal_answer_without_a_signed_in_farmer():
     from app.db import SessionLocal
 
     with SessionLocal() as db:
-        assert krishi.facts(db, get_kb(), None, [], "en") == ""
+        assert krishi.facts(db, get_kb(), None, [], "en")[0] == ""
         assert krishi._personal(db, get_kb(), None, [], "how much land do I have", "en", "home") is None
 
 
@@ -336,3 +353,47 @@ def test_a_romanised_answer_keeps_disease_names_exact(monkeypatch):
     monkeypatch.setattr(llm, "_chat", rewrite)
     out = krishi._restyle_keeping_names(kb, "kaunsi bimari aa sakti hai", lines, "hi")
     assert out and out[1].startswith("Maydis leaf blight") and hi_name not in out[1]
+
+
+class _Status:
+    """A Groq reply with only a status code: a refusal, no body worth reading."""
+
+    def __init__(self, code: int):
+        self.status_code = code
+        self.text = ""
+
+    def json(self):
+        return {"error": {"message": "refused"}}
+
+
+@pytest.mark.parametrize("code", [400, 404, 413, 422])
+def test_a_request_groq_refuses_benches_no_key(monkeypatch, code):
+    """A prompt too long, or one Groq will not take, is refused the same way by
+    every key: it is given up after one try, and no key sits out for it. It
+    used to bench all twelve keys in one call and silence Krishi and Darpan
+    for everyone for a minute."""
+    import httpx
+    from app import llm
+    monkeypatch.setattr(llm, "GROQ_API_KEYS", ["k1", "k2", "k3"])
+    monkeypatch.setattr(llm, "_benched", {})
+    calls: list[int] = []
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (calls.append(1), _Status(code))[1])
+    assert llm._chat([{"role": "user", "content": "q"}], max_tokens=5, temperature=0) is None
+    assert calls == [1] and llm._benched == {}
+    calls.clear()
+    tools = [{"type": "function", "function": {"name": "brief", "parameters": {"type": "object", "properties": {}}}}]
+    if code != 400:  # a 400 from the tool loop has its own recovery, tested in test_assistant
+        assert llm.chat_tools([{"role": "user", "content": "q"}], tools) is None
+        assert calls == [1] and llm._benched == {}
+
+
+@pytest.mark.parametrize("code", [401, 429, 500, 503])
+def test_a_key_that_is_limited_or_down_steps_aside_and_the_next_is_tried(monkeypatch, code):
+    import httpx
+    from app import llm
+    monkeypatch.setattr(llm, "GROQ_API_KEYS", ["k1", "k2"])
+    monkeypatch.setattr(llm, "_benched", {})
+    calls: list[int] = []
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (calls.append(1), _Status(code))[1])
+    assert llm._chat([{"role": "user", "content": "q"}], max_tokens=5, temperature=0) is None
+    assert len(calls) == 2 and len(llm._benched) == 2

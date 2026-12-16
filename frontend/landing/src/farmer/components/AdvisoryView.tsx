@@ -61,6 +61,7 @@ export default function AdvisoryView({ advisory }: { advisory: Advisory }) {
             </li>
           ))}
         </ul>
+        {advisory.in_english && <p className="mt-3 text-[13px] leading-snug text-soil-dark/70">{t('adviceInEnglish')}</p>}
       </section>
 
       <section className={`${PANEL} p-5 lg:p-6`}>

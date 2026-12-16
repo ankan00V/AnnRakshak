@@ -265,6 +265,60 @@ def test_dose_scales_with_field_area():
     assert q2 == pytest.approx(2 * q1)
 
 
+def _safety_lines(card: dict) -> list[str]:
+    """Every line of an advice card that names a pesticide or a preparation,
+    gives a dose or says what not to spray."""
+    keys = ("timing", "label_rule", "waiting", "dose", "for_field", "name")
+    out = list(card["what_to_avoid"])
+    for r in [*(r for r in card["ladder"] if r["tier"] == "chemical"), *card["organic"], *card["homemade"]]:
+        out += [r[k] for k in keys if r.get(k)] + list(r.get("recipe") or [])
+        if r.get("hazard"):
+            out.append(r["hazard"]["label"])
+    return out + ([card["chemical_none"]] if card.get("chemical_none") else [])
+
+
+@pytest.mark.parametrize("target", ["cotton_whitefly", "rice_blast", "soybean_tobacco_caterpillar"])
+def test_the_advice_cards_pesticide_lines_in_a_machine_language_are_reviewed_or_english(monkeypatch, target):
+    """Krishi's answers kept pesticide lines to reviewed translations; the
+    advice card its "open advice" button leads to still gave Tamil farmers
+    the machine's "Do not spray ..." and every dose. With nothing approved,
+    the card's safety lines are the English card's, and it says so."""
+    from app import i18n
+    monkeypatch.setattr(advisory, "lookup_reviewed", lambda en, lang: None)
+    ta = advisory.compose(kb, target, "ta", area_acres=2)
+    en = advisory.compose(kb, target, "en", area_acres=2)
+    assert _safety_lines(ta) == _safety_lines(en)
+    assert ta["in_english"] and not en["in_english"]
+    assert i18n.lookup(en["what_to_avoid"][0], "ta")  # there is a machine one, unused
+    # The rest is the ordinary translation: what the problem is.
+    assert ta["name"] != en["name"]
+
+
+def test_the_advice_card_uses_a_line_once_every_part_of_it_is_approved(monkeypatch):
+    """A dose line is a template and a unit: both approved, it is shown in the
+    language; the unit alone unapproved, the whole line is the English, never
+    a Tamil sentence with an English unit in it."""
+    approved = lambda en, lang: f"«{en}»"  # noqa: E731
+    monkeypatch.setattr(advisory, "lookup_reviewed", approved)
+    card = advisory.compose(kb, "cotton_whitefly", "ta", area_acres=2)
+    assert not card["in_english"] and card["what_to_avoid"][0].startswith("«Do not spray")
+    chem = next(r for r in card["ladder"] if r["tier"] == "chemical")
+    assert chem["for_field"].startswith("«For your 2 acre field") and "«ml»" in chem["for_field"]
+
+    monkeypatch.setattr(advisory, "lookup_reviewed", lambda en, lang: None if en == "ml" else approved(en, lang))
+    card = advisory.compose(kb, "cotton_whitefly", "ta", area_acres=2)
+    chem = next(r for r in card["ladder"] if r["tier"] == "chemical")
+    assert card["in_english"] and chem["for_field"] == "For your 2 acre field: about 400 ml in 400 litres of water."
+    assert card["what_to_avoid"][0].startswith("«Do not spray")
+
+
+def test_the_advice_card_in_hindi_and_marathi_is_their_own_words():
+    for lang in ("hi", "mr"):
+        card = advisory.compose(kb, "cotton_whitefly", lang, area_acres=2)
+        assert not card["in_english"]
+        assert card["what_to_avoid"][0] == kb.advisories["cotton_whitefly"]["what_to_avoid"][0][lang]
+
+
 # --- label check -----------------------------------------------------------
 
 ENDORSE = ("safe", "approved", "you can use", "सुरक्षित", "सुरक्षित आहे")
