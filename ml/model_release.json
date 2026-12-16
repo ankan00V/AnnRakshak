@@ -1,0 +1,16 @@
+{
+ "model_version": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117",
+ "archive": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117.tar",
+ "sha256": "5655b23ff1f863a3e813f826a038c1dd11e0d99236b4ab2c9728f459b3585266",
+ "bytes": 162242560,
+ "url": null,
+ "files": {
+  "model.pt": "4a75b9f594c0fd1a194839838d9dae62ce9829a8231a6bca7abd8ea4f9269669",
+  "meta.json": "e371d137c255d3c8ef29bcf787b78c12f901712e337d309eab47e91c50a0dd49",
+  "split.json": "f15e1c43f141ee1c814223c0c89cbedd5989227476666dd5ac1d9e9b1381f9f7",
+  "familiarity.json": "decea25c3bfc4c594a453618b09804883dcf6bf306fe694c23a70a1f9e12401b",
+  "familiarity_bank.npy": "8106d6ddaf924b07ac1d0850dd402c7af9be1095d39774442a95e9ab9c5c5891",
+  "other_plants.json": "3310f272ab33b6dd227399340ed6e73f070b8ac98703d8b8db287e158e11ea5f",
+  "other_plants_bank.npy": "548b02e55c9a4c92279c3a8eae3f71bcb1c46c761edd77b756b71c2a9063e64f"
+ }
+}

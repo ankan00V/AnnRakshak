@@ -181,46 +181,71 @@ another" is the worst answer the app can give, so above this bar an unfamiliar
 photo goes to an expert instead of back to the farmer. Measured on the 44
 out-of-scope photos in the familiarity check: 32 of them fall below it."""
 
+BLUR_BAR = 29.8
+"""Below this sharpness (variance of the Laplacian at vision.SHARP_WORK px) a
+photo is too blurred to read, and the farmer is asked to hold steady and take
+it again (BLURRY). Fitted by ml/fit_photo_checks.py (2026-12-16) to turn away
+1% of genuine validation photos. On the test photos it turns away
+1.4% of genuine ones and, of the same photos damaged as a hurried
+phone would: blur4 79%, blur6 100%, blur2 29%, jpeg10 1%.
+Light blur (2 px) mostly passes: the model still reads it about as well, and
+the gate's own bars handle the rest."""
+
+MIN_HUE_SPREAD = 2.71
+"""A photo the model finds unfamiliar goes to an expert only if it looks like
+a plant: plenty of plant colour (CLEARLY_VEGETATION) and more than one colour
+in it. Green cloth, a painted wall or a phone screen showing green is one hue
+from edge to edge; a field photo, however strange, has yellowing, veins,
+lesions, soil and sky. Below this circular spread of hue (vision.hue_spread)
+an unfamiliar photo is sent back instead of queued for a person. Fitted by
+ml/fit_photo_checks.py (2026-12-16) below all but 1% of genuine validation
+photos (0.8% of test photos); a genuine photo meets it only if it is also
+unfamiliar."""
+
+TARGET_PRECISION = 0.95
+"""How often a class the app answers on its own should be right. ml/tune_gate.py
+chooses each class's bar to reach it on the validation photos; a class that
+falls short on the test photos at that bar is named on the model card and in
+the README (gate.short_of_target), not averaged away into the pooled figure."""
+
 TARGET_GATE = {
-    "cotton_alternaria_leaf_spot": 0.95,
-    "maize_ear_rot": 0.95,
-    "maize_maydis_leaf_blight": 0.85,
+    "cotton_alternaria_leaf_spot": 0.75,
+    "maize_maydis_leaf_blight": 0.75,
     "maize_turcicum_leaf_blight": 0.95,
-    "rice_bacterial_leaf_streak": 0.85,
-    "rice_bacterial_panicle_blight": 0.85,
+    "rice_bacterial_leaf_streak": 0.95,
+    "rice_bacterial_panicle_blight": 0.95,
     "rice_blast": 0.95,
     "rice_downy_mildew": 0.95,
     "rice_hispa": 0.95,
     "rice_sheath_blight": 0.95,
-    "rice_tungro": 0.95,
-    "soybean_frogeye_leaf_spot": 0.75,
-    "soybean_rust": 0.75,
+    "rice_tungro": 0.90,
+    "soybean_rust": 0.90,
     "soybean_septoria_brown_spot": 0.95,
-    "soybean_tobacco_caterpillar": 0.80,
+    "soybean_tobacco_caterpillar": 0.95,
     "soybean_yellow_mosaic": 0.95,
 }
 """Classes the model names less reliably than the rest must clear a higher
 bar before the app advises them — in the photo gate and for a 'strong' view
-in the live walk. Measured by ml/tune_gate.py on held-out images (2026-11-18),
-choosing the lowest bar reaching 0.95 precision, or, where no bar
+in the live walk. Chosen by ml/tune_gate.py on the validation photos (2026-12-16),
+the lowest bar reaching 0.95 precision, or, where no bar
 reaches it, the bar that does best — those are marked (best) and want more
-field photographs rather than more arithmetic:
-cotton alternaria leaf spot 0.833 -> 0.875 at 0.95 (recall 0.875) (best);
-maize ear rot 0.947 -> 0.973 at 0.95 (recall 1.000);
-maize maydis leaf blight 0.917 -> 0.955 at 0.85 (recall 0.913);
-maize turcicum leaf blight 0.908 -> 0.945 at 0.95 (recall 0.776) (best);
-rice bacterial leaf streak 0.932 -> 0.976 at 0.85 (recall 0.976);
-rice bacterial panicle blight 0.810 -> 0.887 at 0.85 (recall 1.000) (best);
-rice blast 0.836 -> 0.937 at 0.95 (recall 0.667) (best);
-rice downy mildew 0.747 -> 0.919 at 0.95 (recall 0.740) (best);
-rice hispa 0.905 -> 0.969 at 0.95 (recall 0.841);
-rice sheath blight 0.827 -> 0.859 at 0.95 (recall 0.824) (best);
-rice tungro 0.917 -> 0.963 at 0.95 (recall 0.799);
-soybean frogeye leaf spot 0.946 -> 0.950 at 0.75 (recall 0.925);
-soybean rust 0.944 -> 0.957 at 0.75 (recall 0.820);
-soybean septoria brown spot 0.673 -> 0.900 at 0.95 (recall 0.587) (best);
-soybean tobacco caterpillar 0.942 -> 0.952 at 0.80 (recall 0.845);
-soybean yellow mosaic 0.884 -> 0.963 at 0.95 (recall 0.631).
+field photographs rather than more arithmetic. Validation precision at the
+global gate -> at the bar, then the same bar on the test photos, which no
+choice looked at:
+cotton alternaria leaf spot 0.938 -> 1.000 at 0.75 (recall 0.789); test 14/17;
+maize maydis leaf blight 0.864 -> 0.905 at 0.75 (recall 0.905) (best); test 20/22;
+maize turcicum leaf blight 0.795 -> 0.879 at 0.95 (recall 0.829) (best); test 52/55;
+rice bacterial leaf streak 0.894 -> 0.974 at 0.95 (recall 0.881); test 37/37;
+rice bacterial panicle blight 0.855 -> 0.902 at 0.95 (recall 0.979) (best); test 47/53;
+rice blast 0.825 -> 0.942 at 0.95 (recall 0.651) (best); test 312/333;
+rice downy mildew 0.753 -> 0.892 at 0.95 (recall 0.763) (best); test 57/62;
+rice hispa 0.879 -> 0.953 at 0.95 (recall 0.823); test 190/196;
+rice sheath blight 0.823 -> 0.930 at 0.95 (recall 0.707) (best); test 61/71;
+rice tungro 0.913 -> 0.951 at 0.90 (recall 0.836); test 312/330;
+soybean rust 0.919 -> 0.954 at 0.90 (recall 0.741); test 222/224;
+soybean septoria brown spot 0.634 -> 0.789 at 0.95 (recall 0.349) (best); test 21/24;
+soybean tobacco caterpillar 0.896 -> 0.953 at 0.95 (recall 0.696); test 215/220;
+soybean yellow mosaic 0.854 -> 0.914 at 0.95 (recall 0.681) (best); test 77/80.
 Between GATE and this bar the gate asks the look-alike question or sends the
 photo to an expert. Drop an entry once expert confirmations show the class
 holds up on farmers' field photos."""
@@ -231,17 +256,38 @@ def gate_for(target: str) -> float:
     return TARGET_GATE.get(target, GATE)
 
 
+MIN_TEST_PHOTOS = 30
+"""Held-out photos a class must have been scored on before the app advises it
+on its own. Seven photos all right is still a 95% lower bound near 0.59: no
+bar measured on so few means anything. Below this a class is asked about
+(when a field question separates it from the runner-up) or sent to an expert,
+and the model card shows it as still learning."""
+
+FEW_TEST_PHOTOS: dict[str, int] = {
+    "cotton_alternaria_leaf_spot": 28,
+    "maize_aphid": 7,
+    "maize_curvularia_leaf_spot": 7,
+    "maize_downy_mildew": 8,
+    "maize_maydis_leaf_blight": 23,
+    "rice_false_smut": 22,
+    "rice_skipper": 7,
+    "rice_white_stem_borer": 7,
+}
+"""Classes the deployed model was scored on fewer than MIN_TEST_PHOTOS test
+photos of, with the count. Counted by ml/tune_gate.py on the test split (2026-12-16).
+Drop an entry once more photos (or expert confirmations) take it past the
+minimum."""
+
+
 CONFIRM_LOOKALIKE: dict[str, str] = {
     "rice_blast": "rice_brown_spot",
-    "rice_sheath_blight": "rice_bacterial_leaf_blight",
 }
 """Classes that stay below the target precision at every bar, and whose
 mistakes are mostly one look-alike that a field question separates. When the
 model names one of these above its bar, the farmer is asked that question
 before the advice (LOOKALIKE_CONFIRM); the answer settles it the way it does
-for two close guesses. Measured by ml/tune_gate.py on held-out images (2026-11-18):
-rice blast: 22 of 349 advised were wrong, 13 of them rice brown spot;
-rice sheath blight: 10 of 71 advised were wrong, 5 of them rice bacterial leaf blight."""
+for two close guesses. Measured by ml/tune_gate.py on the validation photos (2026-12-16):
+rice blast: 12 of 206 advised were wrong, 9 of them rice brown spot."""
 
 
 def lookalike_for(target: str) -> str | None:
@@ -260,9 +306,10 @@ PRIOR_MAX_BIAS = 0.05
 """Cap on the additive nudge a label's local confirmation history may apply to
 a model confidence before the gate sees it."""
 
-# The nudge must never move a prediction across a gate band on its own:
-# smaller than MARGIN, it cannot turn an ambiguous pair into a clear one;
-# smaller than GATE - FLOOR, it cannot carry an escalation to advice.
+# The nudge re-ranks close guesses; gate.decide judges every bar and every gap
+# on the model's own confidence when the nudge would raise it (gate.evidence),
+# so history never carries a prediction across a bar. Keeping the cap well
+# under MARGIN also keeps the re-ranking to guesses that were close anyway.
 assert PRIOR_MAX_BIAS < MARGIN
 assert PRIOR_MAX_BIAS < GATE - FLOOR
 

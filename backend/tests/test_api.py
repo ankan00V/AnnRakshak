@@ -16,12 +16,11 @@ from app.engine import phenology
 from app.engine.weather import Day, Window
 from app.main import app
 from app.models import Alert, Case, Diagnosis, Farm, OfficerAction, Problem, Season, User
+from tests.photos import leaf_jpeg
 
 
 def _leaf_jpeg() -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (320, 240), (60, 140, 50)).save(buf, "JPEG")
-    return buf.getvalue()
+    return leaf_jpeg()
 
 
 def _grey_jpeg() -> bytes:
@@ -1801,3 +1800,52 @@ def test_the_trap_form_is_told_how_many_nights_a_nightly_level_needs(client):
             "target": "cotton_pink_bollworm", "count": 30, "traps": 3, "nights": 1,
             "recorded_on": (date.today() - timedelta(days=back)).isoformat()})
     assert any(f["trigger"] == "trap" and f["target"] == "cotton_pink_bollworm" for f in r.json()["fired"])
+
+
+def test_the_model_card_shows_every_crop_measured_not_the_icar_photos_alone(client, monkeypatch, tmp_path):
+    """The card headlined 97% from 126 ICAR photos of rice and maize and let it
+    stand for cotton and soybean, which it never measured. It now passes on
+    ml/evaluate.py's record: every crop, the count and interval behind each
+    rate, the classes still learning, and whether the photo screens are on."""
+    import json
+
+    from app.engine import vision
+
+    tally = {"n": 891, "advise": 791, "right": 778, "precision": 0.9836, "precision_ci": [0.9721, 0.9904]}
+    meta = {"model_version": "m-1", "classes": ["cotton_wilt"], "test": {"accuracy": 0.889},
+            "benchmark": [{"model": "old", "accuracy": 0.897}], "benchmark_note": "not a score of this model",
+            "deploy_checks": [{"check": "x", "passed": True, "value": "1"}],
+            "measured": {"by_crop": {"cotton": tally}, "overall": tally, "learning": {"maize_aphid": 7},
+                         "per_class": {"cotton_wilt": {"n": 891}}}}
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    monkeypatch.setattr(vision, "ARTIFACTS", tmp_path)
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": "m-1",
+                                                         "familiarity_enabled": True,
+                                                         "other_plant_check_enabled": False})
+    card = client.get("/api/officials/model").json()
+    assert card["measured"]["by_crop"]["cotton"]["precision_ci"] == [0.9721, 0.9904]
+    assert card["measured"]["learning"] == {"maize_aphid": 7} and "per_class" not in card["measured"]
+    assert card["benchmark_note"] == "not a score of this model" and card["deploy_checks"] == 1
+    assert card["photo_checks"] == {"familiarity_enabled": True, "other_plant_check_enabled": False}
+
+
+def test_the_model_card_names_a_class_answered_alone_that_fell_short_on_test(client, monkeypatch, tmp_path):
+    """Rice sheath blight's bar was chosen on validation photos and it was then
+    right 61 of 71 times it answered on test: the pooled 97% hid that."""
+    import json
+
+    from app.engine import vision
+
+    meta = {"model_version": "m-1", "classes": ["rice_sheath_blight"],
+            "measured": {"by_crop": {}, "learning": {"maize_aphid": 7},
+                         "per_class": {"rice_sheath_blight": {"n": 84, "advised": 71, "right": 61, "learning": False},
+                                       "rice_hispa": {"n": 200, "advised": 196, "right": 190, "learning": False},
+                                       "maize_aphid": {"n": 7, "advised": 1, "right": 0, "learning": True},
+                                       "rice_healthy": {"n": 50, "advised": 0, "right": 0, "learning": False}}}}
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    monkeypatch.setattr(vision, "ARTIFACTS", tmp_path)
+    monkeypatch.setattr(vision, "model_status", lambda: {"is_stub": False, "model_version": "m-1",
+                                                         "familiarity_enabled": True,
+                                                         "other_plant_check_enabled": True})
+    card = client.get("/api/officials/model").json()
+    assert card["measured"]["below_target"] == {"rice_sheath_blight": {"advised": 71, "right": 61}}

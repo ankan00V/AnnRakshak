@@ -750,6 +750,48 @@ export interface ModelCard {
     clarify_pair_contains_truth: number | null
   }
   benchmark?: { model: string; val_f1: number; accuracy: number; precision: number; recall: number; f1: number }[]
+  /** Says what the benchmark rows were measured on: an earlier, ICAR-only run. */
+  benchmark_note?: string
+  /** ml/evaluate.py: the app's own decision replayed on test photos that no
+   *  training step, confidence bar or photo check used. */
+  measured?: ModelMeasured | null
+  /** How many deploy checks this model was recorded passing. */
+  deploy_checks?: number
+  /** Whether the two photo screens are loaded; without them every photo goes to an expert. */
+  photo_checks?: { familiarity_enabled: boolean; other_plant_check_enabled: boolean }
+}
+
+/** One set of photos through the photo checks and the gate. */
+export interface MeasuredTally {
+  n: number
+  advise: number
+  right: number
+  retake: number
+  escalate: number
+  clarify: number
+  top1: number
+  advise_pct: number | null
+  /** Right when it answered; null when it answered none. */
+  precision: number | null
+  /** 95% Wilson interval for precision. */
+  precision_ci: [number, number] | null
+}
+
+export interface ModelMeasured {
+  date: string
+  reported_on: string
+  fitted_on: string
+  overall: MeasuredTally
+  icar_field: MeasuredTally
+  by_crop: Record<string, MeasuredTally>
+  /** Classes with fewer than config.MIN_TEST_PHOTOS test photos: never advised on their own. */
+  learning: Record<string, number>
+  /** Classes answered on their own that were right less than 95% of the time
+   *  on the test photos at the bar chosen for them on validation photos. */
+  below_target?: Record<string, { advised: number; right: number }>
+  /** Photos of plants that are none of the four crops. */
+  other_plants: MeasuredTally
+  other_plants_before?: { n: number; advise: number } | null
 }
 
 export interface CropInfo {

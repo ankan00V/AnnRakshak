@@ -15,7 +15,10 @@ when torch or the artifacts are absent.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +27,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from PIL import Image
 from torchvision import models, transforms
+
+log = logging.getLogger("annrakshak.model")
 
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
@@ -167,9 +172,61 @@ def _check_storable(version: str, class_to_target: dict[str, str]) -> None:
                          f"record, so any photo they name would fail to save: {too_long}")
 
 
+def knn_similarity(bank: torch.Tensor, feat: torch.Tensor, k: int) -> float:
+    """Mean cosine similarity of a feature to its k nearest rows of a bank of
+    unit-length features."""
+    sims = bank @ F.normalize(feat, dim=0)
+    return float(sims.topk(min(k, len(sims))).values.mean())
+
+
+class ArtifactMismatch(RuntimeError):
+    """A model file is not the file its record says it is."""
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def verify(path: Path, expected: str | None) -> bool:
+    """True when the file matches the checksum recorded for it, False when no
+    checksum was recorded. A mismatch raises: weights that are not the ones the
+    published numbers were measured on must never answer a farmer."""
+    if not expected:
+        return False
+    got = sha256_of(path)
+    if got != expected:
+        raise ArtifactMismatch(f"{path.name} is not the file its record names: sha256 {got[:12]}..., "
+                               f"recorded {expected[:12]}... Fetch the release again (ml/model_release.py fetch).")
+    return True
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One image as the model reads it, before any gate."""
+
+    preds: list[tuple[str, float]]
+    """Top-k advisory targets, calibrated confidence, descending."""
+    familiarity: float | None
+    feature: torch.Tensor
+    """Pooled features, unit length: what familiarity and the other-plant check compare."""
+    heatmap: dict | None = None
+
+
 class Classifier:
-    """Loads ml/artifacts/{model.pt,meta.json}. predict() returns top-3 KB
-    targets with calibrated confidences plus a Grad-CAM grid."""
+    """Loads ml/artifacts/{model.pt,meta.json}. look() returns top-3 KB
+    targets with calibrated confidences, a Grad-CAM grid, and what the two
+    photo screens make of the image.
+
+    The screens are part of the model, not an extra: a softmax always picks a
+    class, so without them a weed or a face gets a disease name. Each is
+    built for one model version (ml/build_familiarity.py, ml/fit_photo_checks.py)
+    and a missing or mismatched one is not skipped — `screens_ready` is False,
+    the photo path sends every photo to an expert, the reason is logged at
+    load and production refuses to start (vision.model_problems)."""
 
     def __init__(self, artifacts: Path, meta: dict | None = None):
         meta = meta or json.loads((artifacts / "meta.json").read_text())
@@ -180,23 +237,77 @@ class Classifier:
         _check_storable(self.version, self.class_to_target)
         self.temperature: float = meta.get("temperature", 1.0)
         self.size: int = meta["img_size"]
+        self.problems: list[str] = []
+        """What is wrong with these artifacts, in words; empty when nothing is."""
+        sums = meta.get("sha256") or {}
+        if not verify(artifacts / "model.pt", sums.get("model.pt")):
+            self.problems.append("meta.json records no sha256 for model.pt, so nothing shows these weights "
+                                 "are the ones its numbers were measured on (ml/model_release.py pack)")
         self.model = Net(meta["backbone"], len(self.classes), meta["head"], pretrained=False)
         state = torch.load(artifacts / "model.pt", map_location="cpu", weights_only=True)
         self.model.load_state_dict(state)
         self.model.train(False)  # inference mode: dropout off, batch-norm frozen
         self.tf = test_transform(self.size)
-        # Familiarity: how close a photo's features are to the training photos'.
-        # A softmax always picks a class, even for a face; this says whether the
-        # photo is the kind of thing the model knows at all (ml/build_familiarity.py).
+        self._load_familiarity(artifacts)
+        self._load_other_plants(artifacts)
+        for p in self.problems:
+            log.error("photo model %s: %s", self.version, p)
+
+    def _bound(self, artifacts: Path, cfg_name: str, bank_name: str, built_by: str) -> tuple[dict, np.ndarray] | None:
+        """A screen's settings and bank, when both exist, were built for this
+        model and are the files their settings name; else None, with the
+        reason added to self.problems."""
+        bank, cfg = artifacts / bank_name, artifacts / cfg_name
+        if not (bank.exists() and cfg.exists()):
+            self.problems.append(f"{cfg_name} or {bank_name} is missing: run {built_by}")
+            return None
+        conf = json.loads(cfg.read_text())
+        if conf.get("model_version") != self.version:  # a bank from another model means nothing
+            self.problems.append(f"{cfg_name} was built for {conf.get('model_version')!r}, not this model: "
+                                 f"run {built_by}")
+            return None
+        if not verify(bank, conf.get("bank_sha256")):
+            # The same proof asked of model.pt: a bank nobody recorded could be
+            # any bank of the right shape, and the screen's numbers were
+            # measured on one in particular.
+            self.problems.append(f"{cfg_name} records no bank_sha256 for {bank_name}, so nothing shows this "
+                                 "bank is the one its numbers were measured on (ml/model_release.py pack)")
+        return conf, np.load(bank).astype(np.float32)
+
+    def _load_familiarity(self, artifacts: Path) -> None:
+        """Familiarity: how close a photo's features are to the training photos'.
+        A softmax always picks a class, even for a face; this says whether the
+        photo is the kind of thing the model knows at all (ml/build_familiarity.py)."""
         self.bank = None
         self.familiar_min = None
-        bank, cfg = artifacts / "familiarity_bank.npy", artifacts / "familiarity.json"
-        if bank.exists() and cfg.exists():
-            conf = json.loads(cfg.read_text())
-            if conf.get("model_version") == self.version:  # a bank from another model means nothing
-                self.bank = torch.from_numpy(np.load(bank).astype(np.float32))
-                self.familiar_min = float(conf["threshold"])
-                self.familiar_k = int(conf.get("k", 5))
+        self.familiar_k = 5
+        got = self._bound(artifacts, "familiarity.json", "familiarity_bank.npy", "ml/build_familiarity.py")
+        if got:
+            conf, bank = got
+            self.bank = torch.from_numpy(bank)
+            self.familiar_min = float(conf["threshold"])
+            self.familiar_k = int(conf.get("k", 5))
+
+    def _load_other_plants(self, artifacts: Path) -> None:
+        """The other-plant screen: photos of plants that are none of the four
+        crops (weeds, beans, tomato and the rest of PlantVillage) sit closer to
+        a bank of such photos than to any training photo, by a margin fitted
+        on held-out photos (ml/fit_photo_checks.py). Familiarity alone let
+        about a quarter of them through to disease advice."""
+        self.other_bank = None
+        self.other_margin = None
+        got = self._bound(artifacts, "other_plants.json", "other_plants_bank.npy", "ml/fit_photo_checks.py")
+        if got:
+            conf, bank = got
+            self.other_bank = torch.from_numpy(bank)
+            self.other_margin = float(conf["margin"])
+            self.other_k = int(conf.get("k", 5))
+
+    @property
+    def screens_ready(self) -> bool:
+        """Both photo screens are loaded for this model. Without them the model
+        must not answer on its own."""
+        return self.bank is not None and self.other_bank is not None
 
     def embed(self, img: Image.Image) -> torch.Tensor:
         x = self.tf(img.convert("RGB")).unsqueeze(0)
@@ -207,35 +318,62 @@ class Classifier:
         """Mean cosine similarity to the k nearest training photos (None if no bank)."""
         if self.bank is None:
             return None
-        sims = self.bank @ F.normalize(feat, dim=0)
-        return float(sims.topk(min(self.familiar_k, len(sims))).values.mean())
+        return knn_similarity(self.bank, feat, self.familiar_k)
 
     def is_familiar(self, fam: float | None) -> bool:
-        return fam is None or self.familiar_min is None or fam >= self.familiar_min
+        """Fails closed: with no bank there is no evidence the photo is the
+        kind the model knows, so it is not treated as one."""
+        return fam is not None and self.familiar_min is not None and fam >= self.familiar_min
 
-    def survey(self, imgs: list[Image.Image], k: int = 3) -> list[tuple[list[tuple[str, float]], float | None]]:
-        """(top-k targets, familiarity) for several images in one batch, with no
-        heatmap: the cheap first pass over the parts of a photo."""
-        x = torch.stack([self.tf(im.convert("RGB")) for im in imgs])
+    def other_plant(self, feat: torch.Tensor, fam: float | None) -> bool:
+        """Closer to the photos of other plants than to the training photos, by
+        more than the fitted margin. Fails closed, like familiarity: with no
+        bank every photo counts as possibly another plant."""
+        if self.other_bank is None or fam is None:
+            return True
+        return knn_similarity(self.other_bank, feat, self.other_k) - fam > self.other_margin
+
+    def _ranked(self, probs: np.ndarray, k: int) -> list[tuple[str, float]]:
+        """Class probabilities summed per advisory target, top k."""
+        by_target: dict[str, float] = {}
+        for cls, v in zip(self.classes, probs):
+            t = self.class_to_target[cls]
+            by_target[t] = by_target.get(t, 0.0) + float(v)
+        ranked = sorted(by_target.items(), key=lambda kv: kv[1], reverse=True)[:k]
+        return [(t, round(c, 4)) for t, c in ranked]
+
+    def read(self, imgs: list[Image.Image], k: int = 3) -> list[Reading]:
+        """Several images in one batch, with no heatmap: what the model says,
+        how familiar each image is, and the features both came from. The
+        cheap first pass over the parts of a photo, and the pass the offline
+        measurements (ml/scan.py) make over thousands of held-out photos —
+        the same arithmetic the app runs, so what they measure is what serves."""
+        device = next(self.model.parameters()).device  # the server's is the CPU; ml/scan.py may move it
+        x = torch.stack([self.tf(im.convert("RGB")) for im in imgs]).to(device)
         with torch.no_grad():
             feat = self.model.pooled(x)
-            probs = torch.softmax(self.model.head(feat) / self.temperature, dim=1).numpy()
-        out = []
-        for p, f in zip(probs, feat):
-            by_target: dict[str, float] = {}
-            for cls, v in zip(self.classes, p):
-                t = self.class_to_target[cls]
-                by_target[t] = by_target.get(t, 0.0) + float(v)
-            ranked = sorted(by_target.items(), key=lambda kv: kv[1], reverse=True)[:k]
-            out.append(([(t, round(c, 4)) for t, c in ranked], self.familiarity(f)))
-        return out
+            probs = torch.softmax(self.model.head(feat) / self.temperature, dim=1).cpu().numpy()
+            feat = feat.cpu()
+        return [Reading(self._ranked(p, k), self.familiarity(f), F.normalize(f, dim=0))
+                for p, f in zip(probs, feat)]
+
+    def survey(self, imgs: list[Image.Image], k: int = 3) -> list[tuple[list[tuple[str, float]], float | None]]:
+        """(top-k targets, familiarity) for several images in one batch."""
+        return [(r.preds, r.familiarity) for r in self.read(imgs, k)]
 
     def predict(self, img: Image.Image, k: int = 3, with_heatmap: bool = True) -> tuple[list[tuple[str, float]], dict | None]:
-        preds, heatmap, _ = self.analyse(img, k, with_heatmap)
-        return preds, heatmap
+        r = self.look(img, k, with_heatmap)
+        return r.preds, r.heatmap
 
     def analyse(self, img: Image.Image, k: int = 3, with_heatmap: bool = True):
         """(top-k targets, Grad-CAM grid or None, familiarity or None) from one forward pass."""
+        r = self.look(img, k, with_heatmap)
+        return r.preds, r.heatmap, r.familiarity
+
+    def look(self, img: Image.Image, k: int = 3, with_heatmap: bool = True) -> Reading:
+        """One photo, one forward pass: top-k targets, familiarity, the
+        features the screens compare, and the Grad-CAM grid unless it is not
+        wanted (live frames: the heatmap is never shown)."""
         x = self.tf(img.convert("RGB")).unsqueeze(0)
         with torch.no_grad():
             fmap = self.model.feature_map(x)
@@ -243,22 +381,19 @@ class Classifier:
             logits = self.model.head(feat)[0]
         fam = self.familiarity(feat[0])
         probs = torch.softmax(logits / self.temperature, dim=0).numpy()
-        by_target: dict[str, float] = {}
-        for cls, p in zip(self.classes, probs):
-            t = self.class_to_target[cls]
-            by_target[t] = by_target.get(t, 0.0) + float(p)
-        ranked = sorted(by_target.items(), key=lambda kv: kv[1], reverse=True)[:k]
+        ranked = self._ranked(probs, k)
+        unit = F.normalize(feat[0], dim=0)
+        if not with_heatmap:
+            return Reading(ranked, fam, unit)
         top_class = int(np.argmax(probs))
-        if not with_heatmap:  # live frames: the heatmap is never shown
-            return [(t, round(c, 4)) for t, c in ranked], None, fam
         cam = cam_from_map(self.model, fmap, top_class)
         if cam is None:  # the deep "ann" head has no closed form
             with torch.enable_grad():
                 cam = gradcam(self.model, x.requires_grad_(True), top_class)
-        return [(t, round(c, 4)) for t, c in ranked], {
+        return Reading(ranked, fam, unit, {
             "grid": np.round(cam, 3).tolist(),
             "rows": cam.shape[0],
             "cols": cam.shape[1],
             "method": "grad-cam",
             "class": self.classes[top_class],
-        }, fam
+        })

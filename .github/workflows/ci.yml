@@ -3,6 +3,10 @@
 #   backend    every guarantee the product rests on: the confidence gate, the
 #              AI-note guards, one farmer never reading another's data, the
 #              voice fallback, the closed-form heatmap (needs torch, CPU build)
+#   real-model the trained weights themselves, fetched from the release that
+#              ml/model_release.json pins and checked byte for byte, through
+#              the real photo path (skipped, with a notice, until a release
+#              has been published)
 #   frontend   lint, the unit tests, a type-check and a production build of
 #              every workspace app
 #   hygiene    no secrets anywhere in history, and none of the files that must
@@ -130,6 +134,50 @@ jobs:
           ANNRAKSHAK_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/annrakshak_test
           TZ: Asia/Kolkata
         run: python -m pytest -q
+
+  real-model:
+    name: the trained model, from its pinned release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is the pinned release published?
+        id: pin
+        run: |
+          url=$(python3 -c "import json; print(json.load(open('ml/model_release.json')).get('url') or '')")
+          if [ -z "$url" ]; then
+            echo "::notice::ml/model_release.json has no URL yet: publish the archive and run ml/model_release.py pack --url"
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.pin.outputs.published == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies (CPU torch)
+        if: steps.pin.outputs.published == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.14.0" "torchvision==0.29.0"
+          pip install -r backend/requirements-dev.txt
+
+      - name: Fetch the pinned model and check every file against the pin
+        if: steps.pin.outputs.published == 'true'
+        run: python ml/model_release.py fetch
+
+      - name: The real model on a real photo
+        if: steps.pin.outputs.published == 'true'
+        working-directory: backend
+        env:
+          ANNRAKSHAK_AUTH: "off"
+          ANNRAKSHAK_REAL_MODEL: "1"
+        run: python -m pytest -q tests/test_real_model.py
 
   frontend:
     name: frontend tests and build

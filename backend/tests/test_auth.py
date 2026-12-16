@@ -12,7 +12,7 @@ from app import config, services
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
 from app.main import app
-from tests.test_api import _leaf_jpeg  # the same 1x1 leaf
+from tests.test_api import _leaf_jpeg  # the same textured leaf
 from app.models import (Case, Confirmation, Diagnosis, ExpertProfile, Farm, FarmerProfile, OtpChallenge,
                         Problem, PushSubscription, User, UserSession)
 from app.routers import auth as auth_router

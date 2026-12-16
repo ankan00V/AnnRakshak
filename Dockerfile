@@ -14,8 +14,11 @@
 # which puts HTTPS in front of it and backs it up.
 #
 # The trained model is not in the image: it is 80 MB of weights that change on
-# their own schedule, so it is mounted. Without it the API serves the labelled
-# stub and says so in /health — it starts, it just will not pretend to diagnose.
+# their own schedule, so it is mounted. Get it with `ml/model_release.py fetch`,
+# which checks every file against the release ml/model_release.json pins.
+# Without it, or with weights that fail their checksum or a photo screen
+# missing, production refuses to start; set ANNRAKSHAK_VISION=stub to run the
+# labelled stub on purpose.
 
 # One Node for every build of the app: this image, CI (setup-node reads .nvmrc)
 # and a laptop. CI fails if this default and .nvmrc ever disagree.

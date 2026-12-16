@@ -74,7 +74,9 @@ async def _init_db_when_reachable() -> None:
 async def lifespan(_: FastAPI):
     # A laptop is told; a server that says it is production is stopped. Every
     # item is something a farmer or an officer would pay for.
-    problems = config.start_checks()
+    # The photo model is checked here too: a fresh clone or a wrong mount used
+    # to start on the labelled stub with nothing but /health to say so.
+    problems = config.start_checks() + vision.model_problems()
     if problems and PROD:
         raise RuntimeError("refusing to start in production:\n  - " + "\n  - ".join(problems))
     for p in problems:

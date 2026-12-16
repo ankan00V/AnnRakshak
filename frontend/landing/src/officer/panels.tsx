@@ -642,6 +642,11 @@ const REASON_LABEL: Record<string, string> = {
   LOOKALIKE_CONFIRM: 'Often mistaken for a look-alike, asked to confirm',
   MODEL_NOW_CONFIDENT: 'The new model is sure; waiting for a confirm',
   PHOTOS_DISAGREE: 'The new model reads the photos as different problems',
+  FEW_TEST_PHOTOS: 'Too few test photos to answer alone',
+  FEW_TEST_PHOTOS_CONFIRM: 'Too few test photos, asked to confirm',
+  PHOTO_CHECKS_MISSING: 'Photo checks not loaded on the server',
+  BLURRY: 'Too blurred to read',
+  OTHER_PLANT: 'Another plant, not one of the four crops',
 }
 const reasonLabel = (r: string) =>
   REASON_LABEL[r] ?? r.charAt(0) + r.slice(1).toLowerCase().replace(/_/g, ' ')
@@ -713,6 +718,9 @@ export function GatePanel({ s }: { s: Summary }) {
   )
 }
 
+const CROP_ORDER = ['rice', 'maize', 'cotton', 'soybean'] as const
+const ci = (c: [number, number] | null | undefined) => (c ? `${pct(c[0], 1)}–${pct(c[1], 1)}` : '—')
+
 export function ModelPanel({ m }: { m: ModelCard }) {
   if (m.is_stub) {
     return (
@@ -724,31 +732,112 @@ export function ModelPanel({ m }: { m: ModelCard }) {
   }
   const g = m.gate_on_test
   const t = m.test
-  const best = m.benchmark?.reduce((a, b) => (b.accuracy > a.accuracy ? b : a))
+  const x = m.measured
+  const o = x?.overall
   const trained = m.trained_at ? new Date(m.trained_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null
+  const screensOff = m.photo_checks && !(m.photo_checks.familiarity_enabled && m.photo_checks.other_plant_check_enabled)
 
   return (
     <Card className="p-5 lg:p-6 h-full">
       <CardHead icon={BrainCircuit} title="The model, on photos it has never seen"
-        sub={<>Scored on {m.split?.test ?? '—'} held-out ICAR photographs, kept out of training entirely.
-          {m.classes?.length ? <> It knows {m.classes.length} problems across the four crops.</> : null}</>}
+        sub={o
+          ? <>Scored on {o.n.toLocaleString('en-IN')} test photographs across the four crops — none used to train it or to set any of its bars.
+            {m.classes?.length ? <> It knows {m.classes.length} problems.</> : null}</>
+          : <>Scored on {m.split?.test ?? '—'} held-out ICAR photographs of rice and maize only; cotton and soybean are not in this figure.</>}
         aside={<Pill tone="leaf" className="shrink-0">{(m.backbone ?? '').replace(/_/g, ' ')}{m.head === 'finetune' ? ' · fine-tuned' : ''}</Pill>} />
+
+      {screensOff && (
+        <p className="mt-3 rounded-xl bg-ember/10 px-3 py-2 text-[13px] text-ember">
+          Its photo checks are not loaded, so every photo is going to an expert. Run <code>ml/fit_photo_checks.py</code> for this model.
+        </p>
+      )}
 
       {/* The headline is the gate's number, not top-1: an answer is only ever
           given above the gate, so "how often is it right when it speaks" is the
-          accuracy a farmer actually meets. */}
+          accuracy a farmer actually meets — with the interval the photo count
+          allows, so 59 answers do not read like 5,000. */}
       <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <Figure value={pct(g?.accuracy_when_advised, 1)} label="right when it answers" strong />
-        <Figure value={g ? `${g.advise_pct}%` : '—'} label="answered directly"
-          sub={g ? `${g.escalate_pct}% to an expert` : undefined} />
-        <Figure value={pct(t?.accuracy, 1)} label="top-1 accuracy" sub={t ? `macro-F1 ${t.f1.toFixed(2)}` : undefined} />
+        {o ? (
+          <>
+            <Figure value={pct(o.precision, 1)} label="right when it answers" strong
+              sub={`${ci(o.precision_ci)} · ${o.advise.toLocaleString('en-IN')} answers`} />
+            <Figure value={`${o.advise_pct ?? '—'}%`} label="answered directly"
+              sub={`${pct(o.escalate / o.n)} to an expert`} />
+            <Figure value={pct(o.top1 / o.n, 1)} label="top-1 accuracy" sub={t ? `ICAR macro-F1 ${t.f1.toFixed(2)}` : undefined} />
+          </>
+        ) : (
+          <>
+            <Figure value={pct(g?.accuracy_when_advised, 1)} label="right when it answers" strong />
+            <Figure value={g ? `${g.advise_pct}%` : '—'} label="answered directly"
+              sub={g ? `${g.escalate_pct}% to an expert` : undefined} />
+            <Figure value={pct(t?.accuracy, 1)} label="top-1 accuracy" sub={t ? `macro-F1 ${t.f1.toFixed(2)}` : undefined} />
+          </>
+        )}
         <Figure value={t ? t.ece_after.toFixed(3) : '—'} label="calibration error"
           sub={t ? `${t.ece_before.toFixed(3)} before scaling` : undefined} />
       </div>
 
-      {m.benchmark && m.benchmark.length > 0 && (
+      {x && (
         <div className="mt-5">
-          <h3 className="text-[14px] font-semibold text-soil-dark/85">Approaches compared on the ICAR test set</h3>
+          <h3 className="text-[14px] font-semibold text-soil-dark/85">Crop by crop</h3>
+          <table className="mt-2 w-full text-[13px]">
+            <thead className="text-soil-dark/70">
+              <tr>
+                <th className="text-left font-medium py-1.5">Photos of</th>
+                <th className="text-right font-medium">Test photos</th>
+                <th className="text-right font-medium">Answered</th>
+                <th className="text-right font-medium">Right when it answers</th>
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {[...CROP_ORDER.filter((c) => x.by_crop[c]).map((c) => [c, x.by_crop[c]] as const),
+                ['ICAR field photos', x.icar_field] as const].map(([label, v]) => (
+                <tr key={label} className="border-t border-soil-dark/[0.07]">
+                  <td className="py-1.5 pr-2 capitalize">{label}</td>
+                  <td className="text-right">{v.n.toLocaleString('en-IN')}</td>
+                  <td className="text-right">{v.advise_pct ?? '—'}%</td>
+                  <td className="text-right">
+                    <span className="font-semibold">{pct(v.precision, 1)}</span>
+                    <span className="ml-1.5 text-soil-dark/60">{ci(v.precision_ci)}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2.5 text-[12px] text-soil-dark/70">
+            Photos of other plants (weeds, beans, other crops): advised on{' '}
+            <span className="font-semibold tabular-nums">{x.other_plants.advise} of {x.other_plants.n}</span>
+            {x.other_plants_before ? <>, down from {x.other_plants_before.advise} before the other-plant check</> : null}.
+            {' '}Measured {shortDate(x.date)}; 95% intervals.
+          </p>
+          {Object.keys(x.learning).length > 0 && (
+            <div className="mt-3">
+              <p className="text-[12px] font-medium text-soil-dark/75">Still learning — too few test photos to answer alone, so the farmer is asked one question or an expert looks:</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {Object.entries(x.learning).map(([k, n]) => (
+                  <Pill key={k} tone="ochre" className="!py-0.5">{labelName(k)} · {n}</Pill>
+                ))}
+              </div>
+            </div>
+          )}
+          {x.below_target && Object.keys(x.below_target).length > 0 && (
+            <div className="mt-3">
+              <p className="text-[12px] font-medium text-soil-dark/75">Answered on its own, but right less than 95% of the time on test photos (its bar was chosen on other photos):</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {Object.entries(x.below_target).map(([k, v]) => (
+                  <Pill key={k} tone="ember" className="!py-0.5">{labelName(k)} · {v.right} of {v.advised}</Pill>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {m.benchmark && m.benchmark.length > 0 && (
+        <details className="mt-4 group text-[12px] text-soil-dark/70">
+          <summary className="cursor-pointer select-none hover:text-soil-dark/80">
+            Approaches compared earlier, on ICAR photos only — not this model's score
+          </summary>
           <table className="mt-2 w-full text-[13px]">
             <thead className="text-soil-dark/70">
               <tr>
@@ -758,22 +847,17 @@ export function ModelPanel({ m }: { m: ModelCard }) {
               </tr>
             </thead>
             <tbody>
-              {m.benchmark.map((b) => {
-                const ours = b === best
-                return (
-                  <tr key={b.model} className={`border-t border-soil-dark/[0.07] ${ours ? 'font-semibold' : 'text-soil-dark/75'}`}>
-                    <td className="py-1.5 pr-2">
-                      {b.model.replace(/_/g, ' ')}
-                      {ours && <Pill tone="leaf" className="ml-2 !py-0.5">best</Pill>}
-                    </td>
-                    <td className="text-right tabular-nums">{(b.accuracy * 100).toFixed(1)}%</td>
-                    <td className="text-right tabular-nums">{b.f1.toFixed(3)}</td>
-                  </tr>
-                )
-              })}
+              {m.benchmark.map((b) => (
+                <tr key={b.model} className="border-t border-soil-dark/[0.07] text-soil-dark/75">
+                  <td className="py-1.5 pr-2">{b.model.replace(/_/g, ' ')}</td>
+                  <td className="text-right tabular-nums">{(b.accuracy * 100).toFixed(1)}%</td>
+                  <td className="text-right tabular-nums">{b.f1.toFixed(3)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
-        </div>
+          {m.benchmark_note && <p className="mt-1">{m.benchmark_note}</p>}
+        </details>
       )}
 
       <details className="mt-4 group text-[12px] text-soil-dark/70">
@@ -783,7 +867,7 @@ export function ModelPanel({ m }: { m: ModelCard }) {
         <p className="mt-2 leading-relaxed">{m.dataset}</p>
         {m.split && (
           <p className="mt-1 tabular-nums">
-            {m.split.train.toLocaleString('en-IN')} training · {m.split.val.toLocaleString('en-IN')} validation · {m.split.test} test photographs
+            {m.split.train.toLocaleString('en-IN')} training · {m.split.val.toLocaleString('en-IN')} validation · {(o?.n ?? m.split.test).toLocaleString('en-IN')} test photographs
           </p>
         )}
         <p className="mt-1 break-all text-soil-dark/70">{m.model_version}</p>

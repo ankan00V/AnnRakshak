@@ -162,8 +162,10 @@ def restore_session(kb: KB, state: dict) -> LiveSession:
 def classify(img) -> list[tuple[str, float]]:
     """Top-3 targets for one close-up, calibrated — the same model as the photo path."""
     model = vision._real_model()
-    preds, _, fam = model.analyse(img, with_heatmap=False)
-    return preds if model.is_familiar(fam) else []  # not a crop view: nothing to record
+    look = model.look(img, with_heatmap=False)
+    if not model.screens_ready or model.other_plant(look.feature, look.familiarity):
+        return []  # no screens to trust, or a weed in view: nothing to record
+    return look.preds if model.is_familiar(look.familiarity) else []  # not a crop view
 
 
 MIN_HEALTHY_VIEWS = 2
@@ -227,6 +229,19 @@ def finish(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang: 
         raise
 
 
+def _escalation_reason(finding_reason: str) -> str:
+    """The reason an expert and the officer read for a walk's 'possible'
+    finding. Too few views, a minority of them or a look-alike are all "the
+    walk did not show enough"; a class with too few test photos was shown
+    plainly and is held back for the model's sake, which is the photo gate's
+    FEW_TEST_PHOTOS and is named as that."""
+    if finding_reason == "FEW_TEST_PHOTOS":
+        return "FEW_TEST_PHOTOS"
+    if finding_reason in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE"):
+        return "LIVE_FEW_VIEWS"
+    return "NOT_PHOTO_DIAGNOSABLE"
+
+
 def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang: str,
             send_to_expert: bool, keep: Callable[[bytes], str]) -> dict:
     f = sess.findings(kb)
@@ -260,15 +275,14 @@ def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang:
         problem = Problem(farm_id=farm.id)
         db.add(problem)
         db.flush()
+        reason = _escalation_reason(item["reason"])
         for jpeg in sess.evidence_for(t) or [None]:
             db.add(Diagnosis(
                 problem_id=problem.id, image_path=keep(jpeg) if jpeg else None,
                 topk=[{"target": t, "confidence": item["confidence"]}], gate_outcome="escalate",
-                gate_reason="LIVE_FEW_VIEWS" if item["reason"] in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE") else "NOT_PHOTO_DIAGNOSABLE",
-                confidence=item["confidence"], model_version=model_version, is_stub=False,
+                gate_reason=reason, confidence=item["confidence"], model_version=model_version, is_stub=False,
             ))
-        case = services.escalate(db, problem, "LIVE_FEW_VIEWS" if item["reason"] in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE")
-                                 else "NOT_PHOTO_DIAGNOSABLE")
+        case = services.escalate(db, problem, reason)
         problem_ids.append(problem.id)
         possible_out.append(item | {"name": tr(kb.targets[t]["names"], lang), "problem_id": problem.id,
                                     "case": services.case_brief(db, case)})

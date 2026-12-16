@@ -15,6 +15,9 @@ This deploys per crop, with the same refusals made in code:
   - every ICAR check must have passed: those guard rice and maize, the crops
     the deployed model already serves, against getting worse;
   - every check for each crop being switched on must have passed;
+  - each crop being switched on must have at least one check that actually
+    measured something: a crop whose checks were all "too few photos to
+    compare" (or that had none) used to pass by having nothing to fail;
   - photo diagnosis is switched ON for exactly those crops and OFF for every
     other crop — including any crop the candidate knows but failed on. A
     switched-off crop is never classified: its photos and live checks go to an
@@ -23,6 +26,14 @@ This deploys per crop, with the same refusals made in code:
 
 The live model is copied to ml/artifacts/previous/ first; --rollback restores
 it and the photo_diagnosis switches it ran with.
+
+The photo screens are built for one model version (ml/build_familiarity.py,
+ml/fit_photo_checks.py), and the server will not answer a photo without them.
+They used to be left as a "next:" line to remember; a deploy now builds both
+for the new model, and if either fails the deploy is rolled back rather than
+left serving every photo to an expert. So is a model whose checks, once built,
+give disease advice on more than deploy_checks.OTHER_PLANT_ADVISE_MAX of the
+held-out photos of other plants.
 """
 
 from __future__ import annotations
@@ -30,6 +41,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,7 +54,15 @@ CROPS = ROOT / "backend" / "kb" / "crops.json"
 MODEL_FILES = ("model.pt", "meta.json", "split.json")
 # Built for one model version; the classifier ignores a bank from another, so
 # they are moved aside with the model rather than left to mislead.
-DERIVED = ("familiarity_bank.npy", "familiarity.json", "sample_outcomes.json")
+DERIVED = ("familiarity_bank.npy", "familiarity.json", "other_plants_bank.npy", "other_plants.json",
+           "sample_outcomes.json")
+SCREEN_BUILDERS = ("build_familiarity.py", "scan.py", "fit_photo_checks.py")
+"""Run in this order for a newly deployed model: the familiarity bank, one
+pass over the held-out photos with it, then the other-plant screen and the
+blur bar fitted on that pass."""
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_checks import crops_without_checks, other_plant_check  # noqa: E402
 
 
 def load(p: Path) -> dict:
@@ -60,8 +80,28 @@ def refusals(meta: dict, crops: list[str]) -> list[str]:
         if not any(cls.startswith(crop + "_") for cls in meta["classes"]):
             out.append(f"the candidate has no classes for {crop}")
         out += [f"{crop} check failed: {c['check']} ({c['value']})"
-                for c in checks if c["check"].startswith(crop + "_") and not c["passed"]]
+                for c in checks if (c["check"].startswith(crop + "_") or c["check"].startswith(crop + ":"))
+                and not c["passed"]]
+    out += [f"no check measured anything for {crop}: nothing shows it did not get worse"
+            for crop in crops_without_checks(checks, crops)]
     return out
+
+
+def build_screens(run=subprocess.run) -> list[str]:
+    """Build the new model's photo screens; the scripts that failed, if any."""
+    failed = []
+    for script in SCREEN_BUILDERS:
+        if run([sys.executable, str(ROOT / "ml" / script)], cwd=ROOT).returncode != 0:
+            failed.append(script)
+            break  # each needs the one before it
+    return failed
+
+
+def screens_check(art: Path = ART) -> tuple[str, bool, str]:
+    """The new model's photo checks on photos of other plants, once they are
+    built: the one deploy check that needs the screens, so it runs after them."""
+    p = art / "other_plants.json"
+    return other_plant_check(load(p).get("measured") if p.exists() else None)
 
 
 def set_photo_diagnosis(on: set[str]) -> dict[str, bool]:
@@ -97,10 +137,22 @@ def deploy(crops: list[str]) -> None:
              "deploy_note": "Per-crop deployment (ml/deploy_candidate.py): photo diagnosis is on only for "
                             "deployed_for_crops; the model's other classes are never served."}
     (ART / "meta.json").write_text(json.dumps(live, indent=1) + "\n")
+    failed = build_screens()
+    if failed:
+        rollback()
+        sys.exit(f"not deployed: {failed[0]} failed for the new model, and without its photo screens it would "
+                 "answer no photo on its own; rolled back")
+    name, ok, value = screens_check()
+    if not ok:
+        rollback()
+        sys.exit(f"not deployed: {name} failed ({value}) — its photo checks let other plants through to disease "
+                 "advice; rolled back")
     print(f"deployed {live['model_version']} for {', '.join(sorted(crops))}")
     print(f"photo_diagnosis now: {load_switches()}")
     print(f"previous model kept in {PREV.relative_to(ROOT)}; undo with --rollback")
-    print("next: .venv/bin/python ml/build_familiarity.py, then restart the backend")
+    print(f"photos of other plants: {value}")
+    print("next: .venv/bin/python ml/tune_gate.py --write, ml/evaluate.py --write and ml/model_release.py pack, "
+          "then restart the backend")
 
 
 def load_switches() -> dict[str, bool]:
