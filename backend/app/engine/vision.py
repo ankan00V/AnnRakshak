@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-from app.config import BACKEND_DIR, BLUR_BAR, CLEARLY_VEGETATION, MIN_VEGETATION_FRACTION
+from app.config import BACKEND_DIR, BLUR_BAR, CLEARLY_VEGETATION, MIN_HUE_SPREAD, MIN_VEGETATION_FRACTION
 from app.engine.gate import Prediction, TopK
 
 ARTIFACTS = BACKEND_DIR.parent / "ml" / "artifacts"
@@ -114,6 +114,22 @@ def photo_sharpness(img: Image.Image) -> float:
     small = img.copy()
     small.thumbnail((SHARP_WORK, SHARP_WORK))
     return sharpness(np.asarray(small.convert("L"), dtype=np.float32))
+
+
+def hue_spread(img: Image.Image) -> float:
+    """How many colours a photo has: the circular standard deviation of hue
+    over its coloured pixels, in PIL's 0-255 hue units. One flat green is
+    near 0; a leaf photo has yellowing, veins, lesions and background, and
+    held-out crop photos sit around 12."""
+    small = img.copy()
+    small.thumbnail((160, 160))
+    hsv = np.asarray(small.convert("HSV"), dtype=np.float32)
+    coloured = (hsv[..., 1] >= 40) & (hsv[..., 2] >= 40)
+    if coloured.sum() < 10:
+        return 0.0
+    angle = hsv[..., 0][coloured] * (2 * np.pi / 256)
+    r = float(np.hypot(np.cos(angle).mean(), np.sin(angle).mean()))
+    return float(np.sqrt(-2 * np.log(max(r, 1e-9))) * 256 / (2 * np.pi))
 
 
 def stub_chosen() -> bool:
@@ -241,7 +257,8 @@ def _refused(topk: TopK, reason: str, heatmap: dict | None = None) -> TopK:
                 out_of_scope=True, oos_reason=reason, heatmap=heatmap)
 
 
-def refusal(model, veg: float, sharp: float, feature=None, familiarity: float | None = None) -> str | None:
+def refusal(model, veg: float, sharp: float, hue: float, feature=None,
+            familiarity: float | None = None) -> str | None:
     """Why a photo is not read, or None when the gate may judge what the model
     said. Every check in order, in one place: the server runs it on each photo
     and the offline measurements (ml/fit_photo_checks.py) replay it over
@@ -255,7 +272,9 @@ def refusal(model, veg: float, sharp: float, feature=None, familiarity: float | 
       model                                   -> PHOTO_CHECKS_MISSING (expert)
       nearer other plants than our crops      -> OTHER_PLANT (retake)
       familiar                                -> read
-      unfamiliar, and not clearly a plant     -> NOT_A_CROP_PHOTO (retake)
+      unfamiliar, and not clearly a plant
+      (too little plant colour, or one flat
+      hue: cloth, a wall, a screen)           -> NOT_A_CROP_PHOTO (retake)
       unfamiliar, but plainly a plant photo   -> UNFAMILIAR_PHOTO (expert)
     """
     if veg < MIN_VEGETATION_FRACTION:
@@ -281,9 +300,9 @@ def refusal(model, veg: float, sharp: float, feature=None, familiarity: float | 
     # A photo that is mostly plant is a crop photo unlike the ones the model
     # was trained on — a wide phone shot of a chewed whorl, say — and sending
     # that farmer back to retake it is wrong, so an expert looks at it. Green
-    # alone does not make a plant: the photo must also be at least as familiar
-    # as the least familiar genuine photo held out (plant_like).
-    if veg < CLEARLY_VEGETATION or not model.plant_like(familiarity):
+    # alone does not make a plant: green cloth reached the expert queue as an
+    # "unfamiliar crop photo" until a photo also had to hold more than one hue.
+    if veg < CLEARLY_VEGETATION or hue < MIN_HUE_SPREAD:
         return "NOT_A_CROP_PHOTO"
     return "UNFAMILIAR_PHOTO"
 
@@ -306,7 +325,7 @@ def classify(image_bytes: bytes, farm_crop: str, scenario: str | None = None) ->
         preds = [Prediction(t, c) for t, c in STUB_SCENARIOS[crop][scenario]]
         topk = TopK(preds, "stub-0", is_stub=True)
 
-    why = refusal(model, veg, photo_sharpness(img),
+    why = refusal(model, veg, photo_sharpness(img), hue_spread(img),
                   look.feature if look else None, look.familiarity if look else None)
     if why is None:
         return topk

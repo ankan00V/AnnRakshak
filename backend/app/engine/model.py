@@ -291,14 +291,12 @@ class Classifier:
         about a quarter of them through to disease advice."""
         self.other_bank = None
         self.other_margin = None
-        self.plant_floor = None
         got = self._bound(artifacts, "other_plants.json", "other_plants_bank.npy", "ml/fit_photo_checks.py")
         if got:
             conf, bank = got
             self.other_bank = torch.from_numpy(bank)
             self.other_margin = float(conf["margin"])
             self.other_k = int(conf.get("k", 5))
-            self.plant_floor = float(conf["plant_floor"])
 
     @property
     def screens_ready(self) -> bool:
@@ -329,12 +327,6 @@ class Classifier:
         if self.other_bank is None or fam is None:
             return True
         return knn_similarity(self.other_bank, feat, self.other_k) - fam > self.other_margin
-
-    def plant_like(self, fam: float | None) -> bool:
-        """Familiar enough to be a plant at all, though not a familiar photo.
-        Green cloth, a painted wall or a blank screen is plenty green and far
-        below this: no genuine held-out photo scored as low."""
-        return fam is not None and self.plant_floor is not None and fam >= self.plant_floor
 
     def _ranked(self, probs: np.ndarray, k: int) -> list[tuple[str, float]]:
         """Class probabilities summed per advisory target, top k."""

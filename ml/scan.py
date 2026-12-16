@@ -20,7 +20,8 @@ takes in a hurry, which the blur bar and the deploy checks are measured
 against.
 
 What is stored per photo is what the app itself computes from it
-(vision.open_image, vegetation_fraction, photo_sharpness, Classifier.read), so
+(vision.open_image, vegetation_fraction, photo_sharpness, hue_spread,
+Classifier.read), so
 a check replayed from this file decides exactly as the server would.
 
     .venv/bin/python ml/scan.py            -> ml/reports/scan.npz  (gitignored)
@@ -84,7 +85,7 @@ def main() -> None:
     damaged_of = {i: VARIANTS for i, (path, part) in enumerate(rows) if part != "ood" and in_sample(path)}
 
     out: dict[str, list] = {k: [] for k in ("path", "part", "source", "folder", "truth", "variant", "base",
-                                            "top", "conf", "fam", "feat", "sharp", "veg")}
+                                            "top", "conf", "fam", "feat", "sharp", "veg", "hue")}
     t0 = time.time()
     queue: list[tuple[int, str, Image.Image]] = []
 
@@ -106,6 +107,7 @@ def main() -> None:
             out["feat"].append(r.feature.numpy().astype(np.float16))
             out["sharp"].append(vision.photo_sharpness(im))
             out["veg"].append(vision.vegetation_fraction(im))
+            out["hue"].append(vision.hue_spread(im))
         queue.clear()
 
     for i, (path, _) in enumerate(rows):

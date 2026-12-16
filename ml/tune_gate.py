@@ -8,8 +8,9 @@ gate advised on 74% of held-out photos and was right on 89.4% of those, against
 95.3% on the ICAR field photos alone.
 
 This measures the same thing those two entries were measured with, for every
-class: run the deployed model over the held-out images it has never trained on,
-and for each class ask what precision it would have at each candidate bar —
+class: take the deployed model's reading of held-out images it has never
+trained on (ml/scan.py), and for each class ask what precision it would have
+at each candidate bar —
 
     precision(bar) = right / advised,  advised = top-1 is this class and
                                                  calibrated confidence >= bar
@@ -18,8 +19,23 @@ and pick the lowest bar that reaches TARGET_PRECISION, reporting the recall it
 costs. A class that cannot reach it at any bar is named: no threshold saves it,
 and it wants photos, not arithmetic.
 
+Fitted on one set of photos, reported on another. The bars used to be chosen
+on the test photos and the precision they bought was then reported on those
+same photos — in-sample, optimistic by construction. Now every bar is chosen
+on the validation photos (split.json val + extra_val), and the precision
+quoted for it is measured on the test photos (test + extra_test), which no
+choice ever looked at.
+
+It also counts the test photos each class was scored on. A class with fewer
+than config.MIN_TEST_PHOTOS has no measured precision worth the name (seven of
+seven right is a 95% lower bound near 0.59), and is listed in
+config.FEW_TEST_PHOTOS: the gate asks or sends it to an expert, never
+advises it on its own.
+
+    .venv/bin/python ml/scan.py                 # once per model: the readings
     .venv/bin/python ml/tune_gate.py            # measure and print the table
-    .venv/bin/python ml/tune_gate.py --write    # also rewrite TARGET_GATE
+    .venv/bin/python ml/tune_gate.py --write    # also rewrite TARGET_GATE,
+                                                # CONFIRM_LOOKALIKE, FEW_TEST_PHOTOS
 
 Nothing is written without --write, and what it writes is the dict, the date
 and the numbers behind each entry, in the shape the file already uses.
@@ -31,20 +47,17 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-_tmp = tempfile.mkdtemp(prefix="annrakshak-gate-")
-os.environ.update({"ANNRAKSHAK_DATA_DIR": _tmp, "ANNRAKSHAK_DB_URL": f"sqlite:///{_tmp}/gate.db",
-                   "ANNRAKSHAK_WATCH": "off", "REDIS_URL": ""})
-os.environ.pop("ANNRAKSHAK_VISION", None)  # the real model, not the stub
-sys.path.insert(0, str(ROOT / "backend"))
+os.environ.pop("ANNRAKSHAK_VISION", None)  # the real model's screens, not the stub
 sys.path.insert(0, str(ROOT / "ml"))
 
+import replay  # noqa: E402  sets up the app's environment
+from app.config import MIN_TEST_PHOTOS  # noqa: E402
 from app.engine import vision  # noqa: E402
-from holdout import target_of  # noqa: E402
+from app.engine.model import Classifier  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
 BARS = (0.70, 0.75, 0.80, 0.85, 0.90, 0.95)
@@ -63,57 +76,78 @@ target before it is worth the recall it costs. Below this the bar is noise on a
 handful of held-out images, and the class wants photographs instead."""
 
 
+def readings(s: replay.Scan, model, part: str) -> list[tuple[str, str, float]]:
+    """(true target, predicted target, confidence) for every photo of one part
+    that the photo checks let through to the gate — the only photos a bar is
+    ever compared on."""
+    out = []
+    for i in range(len(s)):
+        if s.part[i] != part or s.variant[i] or not s.truth[i]:
+            continue
+        fam = None if s.fam[i] != s.fam[i] else float(s.fam[i])
+        feat = replay.torch.from_numpy(s.feat[i].astype("float32"))
+        if vision.refusal(model, float(s.veg[i]), float(s.sharp[i]), float(s.hue[i]), feat, fam) is None:
+            out.append((str(s.truth[i]), str(s.top[i][0]), float(s.conf[i][0])))
+    return out
+
+
+def photos_per_class(s: replay.Scan, part: str) -> dict[str, int]:
+    """Photos of each target in one part, whatever the checks made of them."""
+    out: dict[str, int] = defaultdict(int)
+    for i in range(len(s)):
+        if s.part[i] == part and not s.variant[i] and s.truth[i]:
+            out[str(s.truth[i])] += 1
+    return dict(out)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--write", action="store_true", help="rewrite config.TARGET_GATE with what is measured")
-    ap.add_argument("--limit", type=int, default=0, help="images per class, for a quick look")
-    ap.add_argument("--from-scan", action="store_true",
-                    help="reuse ml/reports/gate_scan.json instead of running the model again")
+    ap.add_argument("--write", action="store_true",
+                    help="rewrite config.TARGET_GATE, CONFIRM_LOOKALIKE and FEW_TEST_PHOTOS with what is measured")
     args = ap.parse_args()
 
+    s = replay.load()
     meta = json.loads((ART / "meta.json").read_text())
-    split = json.loads((ART / "split.json").read_text())
-    c2t, targets = meta["class_to_target"], set(meta["class_to_target"].values())
+    if s.model_version != meta["model_version"]:
+        sys.exit(f"ml/reports/scan.npz is of {s.model_version}, not the deployed model: run ml/scan.py")
+    model = Classifier(ART, meta)
+    if not model.screens_ready:
+        sys.exit("the photo screens are not built for this model: run ml/fit_photo_checks.py first "
+                 f"({'; '.join(model.problems)})")
+    tune, held = readings(s, model, "tune"), readings(s, model, "report")
+    print(f"model: {s.model_version}\nbars fitted on {len(tune)} validation photos, "
+          f"reported on {len(held)} test photos the fitting never saw\n")
+    rows, needs, confirm = report(tune, args)
+    few = {t: n for t, n in sorted(photos_per_class(s, "report").items()) if n < MIN_TEST_PHOTOS}
+    print(f"\n{len(few)} class(es) scored on fewer than {MIN_TEST_PHOTOS} test photos — asked about or sent to an "
+          "expert, never advised on their own:")
+    for t, n in few.items():
+        print(f"  {t}: {n}")
+    print("\nOn the test photos, at the bars chosen on validation:")
+    out_of_sample(held, needs, few)
+    if args.write:
+        write_config(needs, rows, held)
+        write_confirm(confirm)
+        write_few(few)
+        print("\nconfig.TARGET_GATE, CONFIRM_LOOKALIKE and FEW_TEST_PHOTOS rewritten.")
 
-    held_out = [ROOT / p for p in split["test"] + split.get("extra_test", [])]
-    by_class: dict[str, list[Path]] = defaultdict(list)
-    for p in held_out:
-        by_class[p.parent.name].append(p)
 
-    scan_path = ROOT / "ml" / "reports" / "gate_scan.json"
-    if args.from_scan:
-        cached = json.loads(scan_path.read_text())
-        said = [(t, p, c) for t, p, c in cached["said"]]
-        print(f"model: {cached['model']} (from {scan_path.relative_to(ROOT)}, {len(said)} predictions)\n")
-        report(said, args)
-        return
+def advised_right(said, bars: dict[str, float], few: dict[str, int], default: float) -> tuple[int, int]:
+    """(advised, right) if every class needed its bar and the thin ones never advised."""
+    adv = [(t, p) for t, p, c in said if c >= bars.get(p, default) and p not in few]
+    return len(adv), sum(1 for t, p in adv if t == p)
 
-    status = vision.model_status()
-    if status["is_stub"]:
-        sys.exit("the real model is not loaded (ml/artifacts/model.pt)")
-    print(f"model: {status['model_version']}\nheld-out images: {len(held_out)}\n")
 
-    # One pass over every held-out image: what the model says, and how sure.
-    said: list[tuple[str, str, float]] = []   # (true target, predicted target, confidence)
-    skipped: dict[str, int] = {}
-    for folder, paths in sorted(by_class.items()):
-        truth = target_of(folder, c2t)
-        if truth is None:
-            skipped[folder] = len(paths)
-            continue
-        crop = folder.split("_")[0]
-        for p in (paths[: args.limit] if args.limit else paths):
-            topk = vision.classify(p.read_bytes(), crop)
-            if topk.out_of_scope:
-                continue        # the gate never reaches a threshold on these
-            top = topk.predictions[0]
-            said.append((truth, top.target, top.confidence))
-    for folder, n in skipped.items():
-        print(f"skipped {folder}: {n} images, no target in this model")
-    scan_path.parent.mkdir(parents=True, exist_ok=True)
-    scan_path.write_text(json.dumps({"model": status["model_version"], "said": said}))
-    print(f"raw scores: {scan_path.relative_to(ROOT)} ({len(said)} predictions)")
-    report(said, args)
+def out_of_sample(held: list, needs: dict[str, float], few: dict[str, int]) -> None:
+    base_n, base_k = advised_right(held, {}, {}, BARS[0])
+    n, k = advised_right(held, needs, few, BARS[0])
+    print(f"  confidence alone at {BARS[0]:.2f}: right on {base_k}/{base_n} ({base_k / max(1, base_n):.3f})")
+    print(f"  with the per-class bars and the thin classes held back: right on {k}/{n} ({k / max(1, n):.3f})")
+    for t, bar in sorted(needs.items()):
+        adv = [(tt, p) for tt, p, c in held if p == t and c >= bar]
+        if adv:
+            r = sum(1 for tt, p in adv if tt == p)
+            print(f"    {t}: {r}/{len(adv)} at {bar:.2f} ({r / len(adv):.3f})")
 
 
 def report(said: list, args) -> None:
@@ -201,13 +235,10 @@ def report(said: list, args) -> None:
     for t, (partner, n, w, a) in confirm.items():
         print(f"  {t}: {w} of {a} advised were wrong, {n} of them {partner}")
 
-    if args.write:
-        write_config(needs, rows)
-        write_confirm(confirm)
-        print("\nconfig.TARGET_GATE and config.CONFIRM_LOOKALIKE rewritten.")
+    return rows, needs, confirm
 
 
-def write_config(needs: dict[str, float], rows: list[dict]) -> None:
+def write_config(needs: dict[str, float], rows: list[dict], held: list) -> None:
     """Rewrite the dict in backend/app/config.py, keeping the shape and the
     docstring's habit of carrying the numbers behind each entry."""
     from datetime import date
@@ -227,15 +258,19 @@ def write_config(needs: dict[str, float], rows: list[dict]) -> None:
         p0 = r["at_gate"][0]
         p1, rec, _ = r["at_bar"][bar]
         mark = "" if p1 >= TARGET_PRECISION else " (best)"
-        detail.append(f"{t.replace('_', ' ')} {p0:.3f} -> {p1:.3f} at {bar:.2f} (recall {rec:.3f}){mark}")
+        adv = [(tt, p) for tt, p, c in held if p == t and c >= bar]
+        test = (f"; test {sum(1 for tt, p in adv if tt == p)}/{len(adv)}" if adv else "; no test photo advised")
+        detail.append(f"{t.replace('_', ' ')} {p0:.3f} -> {p1:.3f} at {bar:.2f} (recall {rec:.3f}){mark}{test}")
     body = ";\n".join(detail) if detail else "nothing above the global gate"
     lines += [
         '"""Classes the model names less reliably than the rest must clear a higher',
         "bar before the app advises them — in the photo gate and for a 'strong' view",
-        f"in the live walk. Measured by ml/tune_gate.py on held-out images ({date.today()}),",
-        f"choosing the lowest bar reaching {TARGET_PRECISION:.2f} precision, or, where no bar",
+        f"in the live walk. Chosen by ml/tune_gate.py on the validation photos ({date.today()}),",
+        f"the lowest bar reaching {TARGET_PRECISION:.2f} precision, or, where no bar",
         "reaches it, the bar that does best — those are marked (best) and want more",
-        "field photographs rather than more arithmetic:",
+        "field photographs rather than more arithmetic. Validation precision at the",
+        "global gate -> at the bar, then the same bar on the test photos, which no",
+        "choice looked at:",
         f"{body}.",
         "Between GATE and this bar the gate asks the look-alike question or sends the",
         "photo to an expert. Drop an entry once expert confirmations show the class",
@@ -262,8 +297,30 @@ def write_confirm(confirm: dict[str, tuple[str, int, int, int]]) -> None:
         "mistakes are mostly one look-alike that a field question separates. When the",
         "model names one of these above its bar, the farmer is asked that question",
         "before the advice (LOOKALIKE_CONFIRM); the answer settles it the way it does",
-        f"for two close guesses. Measured by ml/tune_gate.py on held-out images ({date.today()}):",
+        f"for two close guesses. Measured by ml/tune_gate.py on the validation photos ({date.today()}):",
         (";\n".join(detail) if detail else "none") + '."""',
+        "",
+        "",
+        "",
+    ]
+    cfg.write_text(s[:start] + "\n".join(lines) + s[end:])
+
+
+def write_few(few: dict[str, int]) -> None:
+    from datetime import date
+
+    cfg = ROOT / "backend" / "app" / "config.py"
+    s = cfg.read_text()
+    start = s.index("FEW_TEST_PHOTOS: dict[str, int] = {")
+    end = s.index("CONFIRM_LOOKALIKE: dict[str, str] = {")
+    lines = ["FEW_TEST_PHOTOS: dict[str, int] = {"]
+    lines += [f'    "{t}": {n},' for t, n in few.items()]
+    lines.append("}")
+    lines += [
+        '"""Classes the deployed model was scored on fewer than MIN_TEST_PHOTOS test',
+        f"photos of, with the count. Counted by ml/tune_gate.py on the test split ({date.today()}).",
+        "Drop an entry once more photos (or expert confirmations) take it past the",
+        'minimum."""',
         "",
         "",
         "",

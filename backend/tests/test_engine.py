@@ -92,7 +92,7 @@ class FakeModel:
     version, temperature = "test-0", 1.0
     preds = [("maize_fall_armyworm", 0.25), ("maize_aphid", 0.23)]
     fam = 0.1
-    familiar_min, plant_floor = 0.5, 0.3
+    familiar_min = 0.5
     other = False
     bank = other_bank = object()
 
@@ -116,9 +116,6 @@ class FakeModel:
 
     def other_plant(self, feat, fam):
         return self.other
-
-    def plant_like(self, fam):
-        return fam is not None and fam >= self.plant_floor
 
 
 @contextlib.contextmanager
@@ -151,22 +148,38 @@ def test_vegetation_decides_retake_versus_expert_for_an_unfamiliar_photo():
 
 def test_green_that_is_not_a_plant_is_sent_back_not_to_an_expert():
     """Green cloth, a painted wall, a phone screen showing green: plenty of
-    plant colour, but nowhere near any plant the model knows. Those used to
-    land in the district's expert queue as 'unfamiliar crop photos'."""
+    plant colour and unfamiliar to the model, so they used to land in the
+    district's expert queue as 'unfamiliar crop photos'. One flat hue is not a
+    plant; a leaf photo the model finds unfamiliar still goes to an expert."""
     import numpy as np
     from PIL import Image
 
-    rng = np.random.default_rng(3)
-    noise = np.clip(np.array([40, 160, 60]) + rng.normal(0, 40, (120, 120, 3)), 0, 255).astype("uint8")
+    from app.config import MIN_HUE_SPREAD
+    from tests.photos import leaf
+
+    weave = np.sign(np.sin(np.arange(160) / 2))
+    cloth = np.clip(np.array([40, 150, 60]) + 45 * weave[None, :, None] * weave[:, None, None], 0, 255)
     gradient = np.zeros((120, 120, 3), dtype="uint8")
     gradient[..., 1] = np.linspace(90, 220, 120, dtype="uint8")[None, :]
-    with serving(FakeModel(fam=0.12)):  # far below the least familiar genuine photo
-        assert vision.classify(_jpeg(Image.fromarray(noise)), "rice").oos_reason == "NOT_A_CROP_PHOTO"
+    cloth_im = Image.fromarray(cloth.astype("uint8"))
+    assert vision.hue_spread(cloth_im) < MIN_HUE_SPREAD <= vision.hue_spread(leaf())
+    with serving(FakeModel(fam=0.35)):  # unfamiliar
+        assert vision.classify(_jpeg(cloth_im), "rice").oos_reason == "NOT_A_CROP_PHOTO"
         # No detail at all: what a phone sees when it never focused.
         assert vision.classify(_jpeg(Image.new("RGB", (120, 120), (40, 160, 60))), "rice").oos_reason == "BLURRY"
         assert vision.classify(_jpeg(Image.fromarray(gradient)), "rice").oos_reason == "BLURRY"
     for reason in ("NOT_A_CROP_PHOTO", "BLURRY"):
         assert run_gate(topk(("rice_brown_spot", 0.9), out_of_scope=True, oos_reason=reason)).outcome == "retake"
+
+
+def test_hue_spread_tells_one_flat_green_from_a_leaf():
+    from PIL import Image
+
+    from tests.photos import leaf
+
+    assert vision.hue_spread(Image.new("RGB", (64, 64), (40, 160, 60))) < 0.1
+    assert vision.hue_spread(Image.new("RGB", (64, 64), (128, 128, 128))) == 0.0  # no colour to measure
+    assert vision.hue_spread(leaf()) > 5
 
 
 def test_a_blurred_photo_is_retaken_not_read():
@@ -602,11 +615,12 @@ def test_a_lab_trained_class_must_clear_its_own_higher_bar():
     # above its bar it is advised, unless it is one no bar makes reliable
     # (asked about below, in test_a_class_no_bar_makes_reliable_...)
     steady = next(t for t in config.TARGET_GATE if not config.lookalike_for(t)
+                  and t not in config.FEW_TEST_PHOTOS
                   and kb.targets[t]["tier"] == "diagnosable" and t in kb.advisories)
     assert run_gate(topk((steady, 0.99), ("rice_leaf_folder", 0.005)), crop=steady.split("_")[0]).outcome == "advise"
     # a class on the global gate is unaffected by any of it
-    plain = next(t for t in ("rice_false_smut", "rice_skipper", "soybean_healthy")
-                 if config.gate_for(t) == config.GATE)
+    plain = next(t for t in ("rice_false_smut", "rice_leaf_folder", "rice_brown_spot")
+                 if config.gate_for(t) == config.GATE and t not in config.FEW_TEST_PHOTOS)
     assert run_gate(topk((plain, 0.75), ("rice_blast", 0.05))).outcome == "advise"
 
 
