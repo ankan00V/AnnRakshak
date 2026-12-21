@@ -860,6 +860,10 @@ const en = {
   locAskTitle: 'Where exactly is your field?',
   locAskBody: 'Weather, the spraying window, irrigation advice and warnings about outbreaks within 5 km are all read at your field\'s own spot. Right now we are using the {district} district headquarters, which can be far away.',
   locAskCta: 'Use my field\'s location',
+  locConfirmTitle: 'Are you standing in this field now?',
+  locConfirmBody: 'The spot where your phone is now will be saved as this field.',
+  locConfirmYes: 'Yes, I am in the field',
+  locConfirmNo: 'No, I am elsewhere',
   // App tour (farmer/tour): captions, also voiced (public/tour/<lang>/<step>.mp3)
   tourInviteTitle: "New here? Take a 1-minute spoken tour",
   tourInviteBody: "We'll show you around the app and read it out in your language.",
