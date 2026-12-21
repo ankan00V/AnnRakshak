@@ -324,6 +324,8 @@ export const api = {
   outlook: () => req<OutlookRow[]>('/api/officials/outlook'),
   pesticideBaseline: () => req<PesticideBaseline>('/api/officials/pesticides'),
   kcc: () => req<KccPanel>('/api/officials/kcc'),
+  sensor: (farmId: number) =>
+    req<{ on: string; rain_mm: number | null; t_min: number | null; t_max: number | null; rh_max: number | null }[]>(`/api/farms/${farmId}/sensor`),
   addSensor: (farmId: number, readings: Record<string, unknown>[]) =>
     req<{ stored: number }>(`/api/farms/${farmId}/sensor`, json(readings)),
   runAll: () =>

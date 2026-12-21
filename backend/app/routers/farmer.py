@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from fastapi.concurrency import run_in_threadpool
@@ -646,15 +646,33 @@ class SensorIn(BaseModel):
 def add_sensor(farm_id: int, readings: list[SensorIn], request: Request,
                db: Session = Depends(get_db)):
     farm = _writable_farm(db, farm_id, request)
+    if any(r.on > date.today() for r in readings):
+        raise HTTPException(422, "a reading cannot be for a day that has not come")
     for r in readings:
         row = db.scalar(select(SensorReading).where(SensorReading.farm_id == farm.id, SensorReading.on == r.on))
         if row is None:
             row = SensorReading(farm_id=farm.id, on=r.on)
             db.add(row)
-        for k, v in r.model_dump(exclude={"on"}, exclude_unset=True).items():
-            setattr(row, k, v)  # only what the device sent; a pH-only reading keeps the day's weather
+        # Only what was measured. A blank box arrives as null, and null means
+        # "not read today", never "erase": a rain-only entry used to wipe the
+        # humidity and temperatures a sensor had already given for that day.
+        for k, v in r.model_dump(exclude={"on"}, exclude_unset=True, exclude_none=True).items():
+            setattr(row, k, v)
     db.commit()
     return {"stored": len(readings)}
+
+
+@router.get("/farms/{farm_id}/sensor")
+def list_sensor(farm_id: int, db: Session = Depends(get_db)):
+    """The last week of the farmer's own readings, newest first, so what they
+    typed is there to see the next time rather than vanishing into the risk
+    engine."""
+    farm = _farm(db, farm_id)
+    since = date.today() - timedelta(days=6)
+    rows = db.scalars(select(SensorReading).where(SensorReading.farm_id == farm.id, SensorReading.on >= since)
+                      .order_by(SensorReading.on.desc())).all()
+    return [{"on": r.on.isoformat(), "rain_mm": r.rain_mm, "t_min": r.t_min, "t_max": r.t_max,
+             "rh_max": r.rh_max} for r in rows]
 
 
 class LabelCheckIn(BaseModel):

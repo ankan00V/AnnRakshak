@@ -1518,3 +1518,16 @@ def test_startup_waits_for_a_database_that_is_not_reachable_yet(monkeypatch):
     monkeypatch.setattr(main.asyncio, "sleep", lambda s: real_sleep(0))
     asyncio.run(main._init_db_when_reachable())
     assert len(calls) == 3
+
+
+def test_a_rain_only_reading_keeps_what_the_sensor_gave_that_day(client):
+    """The farmer types today's rain; the blank boxes must not erase the
+    humidity and temperatures a sensor already sent for the same day."""
+    today = date.today().isoformat()
+    assert client.post("/api/farms/1/sensor", json=[{"on": today, "rh_max": 94, "t_min": 21, "t_max": 30}]).status_code == 201
+    assert client.post("/api/farms/1/sensor", json=[{"on": today, "rain_mm": 12, "rh_max": None, "t_min": None,
+                                                      "t_max": None}]).status_code == 201
+    got = client.get("/api/farms/1/sensor").json()
+    assert got == [{"on": today, "rain_mm": 12, "t_min": 21, "t_max": 30, "rh_max": 94}]
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    assert client.post("/api/farms/1/sensor", json=[{"on": tomorrow, "rain_mm": 5}]).status_code == 422
