@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, Bug, CalendarClock, CheckCircle2, CloudRain, Eye, Loader2, Radar, Search } from 'lucide-react'
+import { AlertTriangle, Bug, CalendarClock, CheckCircle2, ClipboardCheck, CloudRain, Eye, Loader2, Megaphone, Radar, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
 import ReportSheet from './ReportSheet'
@@ -10,12 +10,16 @@ import { useFarmer } from '../FarmerContext'
 import { RISK } from '../tokens'
 import { PestPhoto } from '../ui'
 
-const TRIGGER_ICON: Record<string, typeof CloudRain> = {
+export const TRIGGER_ICON: Record<string, typeof CloudRain> = {
   weather: CloudRain,
   'weather+phenology': CloudRain,
   phenology: CalendarClock,
   trap: Bug,
   spread: Radar,
+  // The district office's own messages: an advisory and a request to check.
+  // Without these the card fell back to an eye and printed "trig_officer".
+  officer: Megaphone,
+  inspection: ClipboardCheck,
 }
 
 /** An alert is a task, not a notification: it stays until the farmer records

@@ -2,17 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, FileText, History, Loader2, Megaphone, Plus, Search, Send } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
-import type { AdvisoryDraft, AdvisoryPreview } from '../../api/types'
+import type { AdvisoryDraft, AdvisoryPreview, Lang } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useAsync } from '../../lib/hooks'
 import { MAIN, SIDE, SPLIT } from '../../ui/layout'
-import { Card, ErrorBox, Pill } from '../../ui/kit'
-import { CardHead, many, OutlookPanel, PageHead, Panel, PanelBone, shortDate, targetName } from '../panels'
+import { Card, Pill } from '../../ui/kit'
+import { CardHead, OutlookPanel, PageHead, Panel, PanelBone, targetName } from '../panels'
+import { OError, useOT } from '../lang'
+import { noteLang } from '../../expert/ExpertConsole'
 
 // Every language the app sends in. This list was three, so an officer could
 // check the Marathi, Hindi and English of what they were about to send and had
 // no way to read the Tamil or the Bengali a farmer would actually get.
 import { LANGS as APP_LANGS } from '../../lib/i18n'
+
+/** "Tamil, Bengali" — the languages a note went out in as written. */
+const langNames = (codes: string[]) =>
+  codes.map((c) => APP_LANGS.find((l) => l.code === c)?.label ?? c).join(', ')
 
 /** Maharashtra has issued pest advisories this way since CROPSAP (2009-10):
  *  surveillance comes in, an officer decides, and a location-specific advisory
@@ -23,8 +29,9 @@ import { LANGS as APP_LANGS } from '../../lib/i18n'
 export default function Advisories() {
   const [params] = useSearchParams()
   const { me } = useAuth()
-  const outlook = useAsync(() => api.outlook(), [])
-  const history = useAsync(() => api.advisoryHistory(), [])
+  const { t, tn, date, lang: myLang } = useOT()
+  const outlook = useAsync(() => api.outlook(myLang), [myLang])
+  const history = useAsync(() => api.advisoryHistory(myLang), [myLang])
   const options = useAsync(() => api.authOptions('en'), [])
 
   const [crop, setCrop] = useState(params.get('crop') ?? 'rice')
@@ -34,10 +41,12 @@ export default function Advisories() {
   const [level, setLevel] = useState<'low' | 'medium' | 'high'>('high')
   const [note, setNote] = useState('')
   const [audience, setAudience] = useState<'all' | 'alerted' | 'nearby' | 'stage'>('alerted')
-  const [lang, setLang] = useState('mr')
+  // The preview opens in the officer's own language: the first thing they
+  // check is whether it says what they meant.
+  const [lang, setLang] = useState<Lang>(myLang)
   const [preview, setPreview] = useState<AdvisoryPreview | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sent, setSent] = useState<{ sent: number; skipped: number } | null>(null)
+  const [sent, setSent] = useState<{ sent: number; skipped: number; untranslated: Lang[] } | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const formRef = useRef<HTMLDivElement>(null)
   const [allSent, setAllSent] = useState(false)
@@ -52,8 +61,8 @@ export default function Advisories() {
   }
 
   const draft: AdvisoryDraft = useMemo(
-    () => ({ target, crop, districts, kind, level, note: note || null, audience }),
-    [target, crop, districts, kind, level, note, audience])
+    () => ({ target, crop, districts, kind, level, note: note || null, audience, note_lang: noteLang(myLang) }),
+    [target, crop, districts, kind, level, note, audience, myLang])
 
   /* Every problem this crop can have, with the farms the risk engine has
      already flagged for each. The comment here used to promise the knowledge
@@ -64,7 +73,7 @@ export default function Advisories() {
      to go out before the first case does. The office asks for the crop's whole
      list now, and what is building sorts to the top of it instead of being the
      whole of it. */
-  const choices = useAsync(() => api.advisoryTargets(crop), [crop], `advisory-targets:${crop}`)
+  const choices = useAsync(() => api.advisoryTargets(crop, myLang), [crop, myLang], `advisory-targets:${crop}:${myLang}`)
   const targets = choices.data ?? []
   const building = targets.filter((t) => t.alerted > 0)
   const quiet = targets.filter((t) => t.alerted === 0)
@@ -92,7 +101,7 @@ export default function Advisories() {
     setError(null)
     try {
       const r = await api.issueAdvisory(draft)
-      setSent({ sent: r.sent, skipped: r.skipped })
+      setSent({ sent: r.sent, skipped: r.skipped, untranslated: r.note_untranslated ?? [] })
       setPreview(null)
       history.reload()
     } catch (e) {
@@ -113,30 +122,28 @@ export default function Advisories() {
 
   return (
     <>
-      <PageHead title="Advisories"
-        purpose="Tell every farm of one crop what is building — in their own language, with the checks it carries.">
+      <PageHead title={t('offAdvisories')} purpose={t('offAdvPurpose')}>
         <button onClick={() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           className="flex min-h-[44px] items-center gap-2 rounded-full bg-[#1d4a2c] px-5 text-[15px] font-semibold text-white shadow-sm hover:bg-[#245a35]">
-          <Plus className="h-5 w-5" aria-hidden /> Issue an advisory
+          <Plus className="h-5 w-5" aria-hidden /> {t('offIssueAdvisory')}
         </button>
       </PageHead>
       <div className={`gap-5 ${SPLIT}`}>
       <div ref={formRef} className={`scroll-mt-24 ${MAIN}`}>
       <Card className="p-5 lg:p-6">
-        <CardHead icon={Megaphone} title="Issue an advisory"
-          sub="Every farm of this crop in the districts you pick gets it, in their own language, with the inspection tasks this problem carries." />
+        <CardHead icon={Megaphone} title={t('offIssueAdvisory')} sub={t('offIssueSub')} />
 
         <div className="mt-4 grid sm:grid-cols-2 gap-3">
           <label className="block text-[13px] font-semibold text-soil-dark/80">
-            Crop
+            {t('offCrop')}
             <select value={crop} onChange={(e) => { setCrop(e.target.value); setTarget('') }}
               className="mt-1.5 w-full min-h-[46px] rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px] font-normal text-soil-dark ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]">
-              {['rice', 'maize', 'cotton', 'soybean'].map((c) => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}
+              {['rice', 'maize', 'cotton', 'soybean'].map((c) => <option key={c} value={c}>{t(`crop_${c}`)}</option>)}
             </select>
           </label>
 
           <label className="block text-[13px] font-semibold text-soil-dark/80">
-            Problem
+            {t('offProblem')}
             {/* "Already alerted" is the right audience while something is
                 building, and nobody at all for a problem the engine has not
                 flagged — so a warning that arrives before the engine does moves
@@ -150,34 +157,34 @@ export default function Advisories() {
                 if (audience === 'alerted' && !targets.some((t) => t.target === next && t.alerted > 0)) setAudience('stage')
               }}
               className="mt-1.5 w-full min-h-[46px] rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px] font-normal text-soil-dark ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]">
-              <option value="">{choices.loading ? 'Loading…' : 'Choose…'}</option>
+              <option value="">{choices.loading ? t('offLoading') : t('offChoose')}</option>
               {building.length > 0 && (
-                <optgroup label="Building now">
-                  {building.map((t) => (
-                    <option key={t.target} value={t.target}>{t.name} — {many(t.alerted, 'farm')} alerted</option>
+                <optgroup label={t('offRisingNow')}>
+                  {building.map((x) => (
+                    <option key={x.target} value={x.target}>{x.name} — {tn('offFarmsAlerted', x.alerted)}</option>
                   ))}
                 </optgroup>
               )}
               {quiet.length > 0 && (
-                <optgroup label={building.length > 0 ? 'Anything else this crop can have' : 'Anything this crop can have'}>
-                  {quiet.map((t) => (
-                    <option key={t.target} value={t.target}>{t.name}</option>
+                <optgroup label={building.length > 0 ? t('offAnythingElse') : t('offAnything')}>
+                  {quiet.map((x) => (
+                    <option key={x.target} value={x.target}>{x.name}</option>
                   ))}
                 </optgroup>
               )}
             </select>
             {choices.error && (
-              <span className="mt-1 block text-[12px] font-normal text-ember">
-                The list of problems did not load — reload the page before you send anything.
-              </span>
+              <span className="mt-1 block text-[12px] font-normal text-ember">{t('offListNotLoaded')}</span>
             )}
           </label>
         </div>
 
         <fieldset className="mt-4">
-          <legend className="text-[13px] font-semibold text-soil-dark/80">Districts <span className="font-normal text-soil-dark/70">(none = the whole state)</span></legend>
+          {/* None picked is every district on this officer's post — the
+              server holds an advisory to them — never "the whole state". */}
+          <legend className="text-[13px] font-semibold text-soil-dark/80">{t('offDistricts')} <span className="font-normal text-soil-dark/70">{t('offNoneAllMine')}</span></legend>
           <div className="mt-2 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto rounded-2xl bg-[#f8f6f0] p-2.5 ring-1 ring-soil-dark/10">
-            {allDistricts.length === 0 && <span className="text-[13px] text-soil-dark/70">Loading districts…</span>}
+            {allDistricts.length === 0 && <span className="text-[13px] text-soil-dark/70">{t('offLoadingDistricts')}</span>}
             {allDistricts.map((d: string) => {
               const on = districts.includes(d)
               return (
@@ -194,13 +201,13 @@ export default function Advisories() {
         </fieldset>
 
         <fieldset className="mt-4">
-          <legend className="text-[13px] font-semibold text-soil-dark/80">Who it reaches</legend>
+          <legend className="text-[13px] font-semibold text-soil-dark/80">{t('offWhoItReaches')}</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {([
-              ['alerted', 'Already alerted', 'farms the risk engine has flagged for this problem'],
-              ['nearby', 'Near a confirmed case', 'within the 5 km spread radius'],
-              ['stage', 'At a susceptible stage', 'the crop is at the stage this attacks'],
-              ['all', 'Every farm of this crop', 'the blunt instrument'],
+              ['alerted', t('offAudAlerted'), t('offAudAlertedWhy')],
+              ['nearby', t('offAudNearby'), t('offAudNearbyWhy')],
+              ['stage', t('offAudStage'), t('offAudStageWhy')],
+              ['all', t('offAudAll'), t('offAudAllWhy')],
             ] as const).map(([k, label, why]) => (
               <button key={k} type="button" onClick={() => setAudience(k)}
                 aria-pressed={audience === k}
@@ -215,47 +222,49 @@ export default function Advisories() {
 
         <div className="mt-4 grid sm:grid-cols-2 gap-3">
           <label className="block text-[13px] font-semibold text-soil-dark/80">
-            Kind
+            {t('offKind')}
             <select value={kind} onChange={(e) => setKind(e.target.value as 'advisory' | 'inspection')}
               className="mt-1.5 w-full min-h-[46px] rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px] font-normal text-soil-dark ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]">
-              <option value="advisory">Advisory — this is building, check your field</option>
-              <option value="inspection">Inspection — go and look at this field</option>
+              <option value="advisory">{t('offKindAdvisory')}</option>
+              <option value="inspection">{t('offKindInspection')}</option>
             </select>
           </label>
           <label className="block text-[13px] font-semibold text-soil-dark/80">
-            Level
+            {t('offLevel')}
             <select value={level} onChange={(e) => setLevel(e.target.value as 'low' | 'medium' | 'high')}
               className="mt-1.5 w-full min-h-[46px] rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px] font-normal text-soil-dark ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]">
-              {['high', 'medium', 'low'].map((l) => <option key={l} value={l}>{l.charAt(0).toUpperCase() + l.slice(1)}</option>)}
+              {(['high', 'medium', 'low'] as const).map((l) => (
+                <option key={l} value={l}>{t(l === 'high' ? 'offRiskHigh' : l === 'medium' ? 'offRiskMedium' : 'offRiskLow')}</option>
+              ))}
             </select>
           </label>
         </div>
 
         <label className="mt-4 block text-[13px] font-semibold text-soil-dark/80">
-          Your note (optional — the farmer reads it)
+          {t('offYourNote')}
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={400}
-            placeholder="e.g. Scouts found it in Sakoli block on Tuesday."
+            placeholder={t('offNotePlaceholder')}
             className="mt-1.5 w-full rounded-2xl bg-[#f8f6f0] px-3.5 py-2.5 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]" />
         </label>
 
-        {error && <div className="mt-3"><ErrorBox error={error} /></div>}
+        {error && <div className="mt-3"><OError error={error} /></div>}
 
         {sent ? (
-          <div className="mt-4 rounded-2xl bg-[#eef6ea] p-4">
-            <p className="flex items-center gap-2 font-semibold text-leaf-deep">
-              <CheckCircle2 className="w-5 h-5" /> Sent to {sent.sent} farm{sent.sent === 1 ? '' : 's'}
+          <div className={`mt-4 rounded-2xl p-4 ${sent.sent > 0 ? 'bg-[#eef6ea]' : 'bg-[#f8f6f0]'}`}>
+            <p className={`flex items-center gap-2 font-semibold ${sent.sent > 0 ? 'text-leaf-deep' : 'text-soil-dark/80'}`}>
+              <CheckCircle2 className="w-5 h-5" /> {sent.sent > 0 ? tn('offSentTo', sent.sent) : t('offSentNone')}
             </p>
             {sent.skipped > 0 && (
-              <p className="mt-1 text-[13px] text-soil-dark/70">
-                {sent.skipped} already had this advisory today and were not sent it twice.
-              </p>
+              <p className="mt-1 text-[13px] text-soil-dark/70">{tn('offAlreadyHad', sent.skipped)}</p>
+            )}
+            {sent.untranslated.length > 0 && (
+              <p className="mt-1 text-[13px] text-[#9a6210]">{t('offNoteAsWritten', { langs: langNames(sent.untranslated) })}</p>
             )}
           </div>
         ) : preview ? (
           <div className="mt-4 rounded-2xl bg-[#fdf5e6] p-4 ring-1 ring-[#d29a3a]/25">
             <p className="text-sm font-medium">
-              This reaches <span className="tabular-nums">{preview.farms}</span> farm{preview.farms === 1 ? '' : 's'}
-              {preview.districts.length > 0 ? ` in ${preview.districts.join(', ')}` : ' across every district'}.
+              {tn('offReaches', preview.farms, { districts: preview.districts.join(', ') })}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {Object.entries(preview.by_district).map(([d, n]) => <Pill key={d}>{d} · {n}</Pill>)}
@@ -271,19 +280,33 @@ export default function Advisories() {
             </div>
 
             <div className="mt-2 rounded-xl bg-white p-3">
+              {/* Each farm reads its own district; this is the sentence the
+                  biggest district in the send will read. */}
+              {preview.sample_district && Object.keys(preview.by_district).length > 1 && (
+                <p className="mb-1.5 text-[12px] text-soil-dark/65">{t('offEachOwnDistrict', { district: preview.sample_district })}</p>
+              )}
               <p lang={lang} className="text-sm">{preview.reason[lang]}</p>
               <ul lang={lang} className="mt-2 space-y-1 text-[13px] text-soil-dark/75">
-                {(preview.tasks[lang] ?? []).map((t) => <li key={t}>• {t}</li>)}
+                {(preview.tasks[lang] ?? []).map((task) => <li key={task}>• {task}</li>)}
               </ul>
             </div>
+            {(preview.note_untranslated?.length ?? 0) > 0 && (
+              <p className="mt-2 text-[13px] text-[#9a6210]">{t('offNoteAsWritten', { langs: langNames(preview.note_untranslated!) })}</p>
+            )}
 
             {preview.farms === 0 ? (
-              <p className="mt-3 text-[13px] text-ember">No farm matches — nothing to send.</p>
+              <p className="mt-3 text-[13px] text-ember">{t('offNoFarmMatches')}</p>
+            ) : preview.over_limit ? (
+              // The server refuses a send this large; a live button that then
+              // failed with 422 was the screen promising what it could not do.
+              <p className="mt-3 rounded-xl bg-[#fdf0ed] p-3 text-[13px] text-[#9a2f17]">
+                {t('offOverLimit', { n: preview.farms, max: preview.max_farms ?? '' })}
+              </p>
             ) : (
               <button onClick={send} disabled={busy}
                 className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#b5381c] text-[15px] font-semibold text-white hover:brightness-110 disabled:opacity-60">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                Send to {preview.farms} farm{preview.farms === 1 ? '' : 's'}
+                {tn('offSendTo', preview.farms)}
               </button>
             )}
           </div>
@@ -291,7 +314,7 @@ export default function Advisories() {
           <button onClick={look} disabled={busy || !target}
             className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[15px] font-semibold text-white hover:bg-[#245a35] disabled:opacity-50">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-            See what would be sent
+            {t('offSeeWhatSent')}
           </button>
         )}
       </Card>
@@ -299,18 +322,17 @@ export default function Advisories() {
 
       <div className={SIDE}>
         <Card className="p-5 lg:p-6">
-          <CardHead icon={History} title="Sent from this office"
-            sub="What went out, to how many farms, and what came back." />
-          {history.error && !history.data ? <div className="mt-4"><ErrorBox error={history.error} onRetry={history.reload} /></div>
+          <CardHead icon={History} title={t('offSentFromOffice')} sub={t('offSentFromOfficeSub')} />
+          {history.error && !history.data ? <div className="mt-4"><OError error={history.error} onRetry={history.reload} /></div>
             : !history.data ? <div className="mt-4"><PanelBone rows={4} /></div>
             : history.data.length === 0 ? (
-              <p className="mt-4 rounded-2xl bg-[#f8f6f0] p-4 text-[14px] text-soil-dark/75">Nothing has been issued from this office yet.</p>
+              <p className="mt-4 rounded-2xl bg-[#f8f6f0] p-4 text-[14px] text-soil-dark/75">{t('offNothingIssued')}</p>
             ) : (
               <ul className="mt-3 divide-y divide-soil-dark/[0.07]">
                 {(allSent ? history.data : history.data.slice(0, 5)).map((h) => {
                   const checked = h.farms > 0 ? Math.min(1, h.inspected / h.farms) : 0
                   return (
-                    <li key={h.id} className="flex gap-3 py-3.5" title={`Issued by ${h.issued_by}`}>
+                    <li key={h.id} className="flex gap-3 py-3.5" title={t('offIssuedBy', { name: h.issued_by })}>
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#eef3e6] text-[#2f6a39]">
                         <FileText className="h-5 w-5" aria-hidden />
                       </span>
@@ -320,15 +342,15 @@ export default function Advisories() {
                           advis..." was cut off on every row. */}
                       <div className="flex items-start justify-between gap-3">
                         <p className="min-w-0 text-[15px] font-semibold leading-snug">
-                          {targetName(h.target, h.crop)}
+                          {h.name ?? targetName(h.target, h.crop)}
                         </p>
-                        <Pill tone={h.kind === 'inspection' ? 'sky' : 'leaf'} className="shrink-0 !py-0.5 capitalize">{h.kind}</Pill>
+                        <Pill tone={h.kind === 'inspection' ? 'sky' : 'leaf'} className="shrink-0 !py-0.5">{t(h.kind === 'inspection' ? 'offKindInspectionShort' : 'offKindAdvisoryShort')}</Pill>
                       </div>
                       <p className="mt-0.5 text-[13px] text-soil-dark/70">
-                        <span className="capitalize">{h.crop}</span>
-                        {' · '}{h.districts.length > 0 ? h.districts.join(', ') : 'every district'}
-                        {' · '}{shortDate(h.issued_at)}
-                        {h.level === 'high' && <span className="text-ember"> · high</span>}
+                        <span>{t(`crop_${h.crop}`)}</span>
+                        {' · '}{h.districts.length > 0 ? h.districts.join(', ') : t('offAllMyDistricts')}
+                        {' · '}{date(h.issued_at)}
+                        {h.level === 'high' && <span className="text-ember"> · {t('offRiskHigh')}</span>}
                       </p>
                       {h.note && (
                         <p className="mt-1.5 line-clamp-2 rounded-xl bg-[#f8f6f0] px-2.5 py-1.5 text-[13px] leading-snug text-soil-dark/80">
@@ -341,8 +363,8 @@ export default function Advisories() {
                         </div>
                         <span className="shrink-0 text-[12px] tabular-nums text-soil-dark/70">
                           {h.inspected === 0
-                            ? <>{many(h.farms, 'farm')} · <span className="text-ember">none checked yet</span></>
-                            : <>{h.inspected} of {many(h.farms, 'farm')} checked{h.found > 0 && <span className="text-ember font-medium"> · {h.found} found it</span>}</>}
+                            ? <>{tn('offFarmsN', h.farms)} · <span className="text-ember">{t('offNoneChecked')}</span></>
+                            : <>{t('offCheckedOf', { n: h.inspected, total: h.farms })}{h.found > 0 && <span className="text-ember font-medium"> · {t('offNFoundIt', { n: h.found })}</span>}</>}
                         </span>
                       </div>
                       </div>
@@ -356,7 +378,7 @@ export default function Advisories() {
           {history.data && history.data.length > 5 && (
             <button type="button" onClick={() => setAllSent((v) => !v)}
               className="mt-2 text-[14px] font-semibold text-leaf-deep hover:underline underline-offset-2">
-              {allSent ? 'Show fewer' : `Show all ${history.data.length}`}
+              {allSent ? t('offShowFewer') : t('offShowAll', { n: history.data.length })}
             </button>
           )}
         </Card>

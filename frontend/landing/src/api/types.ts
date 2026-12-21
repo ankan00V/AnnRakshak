@@ -199,6 +199,12 @@ export interface CaseBrief {
 export interface Worklist {
   overdue_cases: { id: number; district: string; hours: number }[]
   overdue_count: number
+  /** Past the mark but set aside on purpose (waiting on a lab, a better
+   *  photo): counted apart, as the queue's overdue view leaves them out. */
+  overdue_snoozed: number
+  /** Open cases on this viewer's queue (their desk and the unplaced; every
+   *  case for a supervisor), not counting those set aside. */
+  open_count: number
   unrouted: number[]
   pending_officers: number
   building: { target: string; name: string; crop: string; farms: number }[]
@@ -216,6 +222,8 @@ export interface AdvisoryDraft {
   /** Everyone of this crop, only those already alerted, only those near a
    *  confirmed case, or only those at a susceptible stage. */
   audience?: 'all' | 'alerted' | 'nearby' | 'stage'
+  /** The language the note is written in; only needed to tell Hindi from Marathi. */
+  note_lang?: Lang | null
 }
 
 /** A problem an officer may issue an advisory for: everything the knowledge
@@ -238,13 +246,20 @@ export interface AdvisoryPreview {
   districts: string[]
   farms: number
   over_limit: boolean
+  max_farms?: number
+  /** Each farm reads its own district; this is the one the preview shows. */
+  sample_district?: string
+  note_lang?: Lang | null
+  /** Languages the note could not be translated into just now: those readers get it as written. */
+  note_untranslated?: Lang[]
   reason: Record<string, string>
   tasks: Record<string, string[]>
   by_district: Record<string, number>
 }
 
 export interface AdvisoryIssued {
-  id: number
+  id: number | null
+  note_untranslated?: Lang[]
   sent: number
   skipped: number
   districts: string[]
@@ -257,6 +272,8 @@ export interface AdvisoryRow {
   issued_by: string
   issued_at: string | null
   target: string
+  /** The problem's name in the reader's language. */
+  name?: string | null
   crop: string
   districts: string[]
   kind: string
@@ -291,9 +308,33 @@ export interface PendingOfficer {
   declared_at: string | null
 }
 
+/** Officers already let in, for the supervisor who answers for them. */
+export interface RosterOfficer {
+  user_id: number
+  name: string
+  email: string | null
+  phone: string | null
+  designation: string
+  organisation: string
+  districts: string[]
+  crops: string[]
+  specialities: string[]
+  supervisor: boolean
+  is_me: boolean
+  /** Whether this viewer may take the badge back or change the rank: every
+   *  district of the officer's is one the viewer covers, and not themselves. */
+  may_change: boolean
+}
+
 /** A problem an officer named that the model cannot: the training backlog. */
+export interface Gaps {
+  total: number
+  rows: GapRow[]
+}
+
 export interface GapRow {
   id: number
+  case_id: number
   on: string | null
   district: string
   crop: string
@@ -303,16 +344,38 @@ export interface GapRow {
   referred_to_lab: boolean
 }
 
+/** One input to stock. A count only where the catalogue states a dose per
+ *  hectare; otherwise the area, for the officer to read against the label. */
+export interface IndentLine {
+  input: string
+  institute?: string | null
+  pack: string | null
+  amount: number | null
+  hectares: number
+  quantity: string
+  /** 'order_now': the institute's notice applies — order today and it arrives
+   *  about arrives_by. 'order_now_if_above': only above lead_time_above units. */
+  order: 'order_now' | 'order_now_if_above' | null
+  arrives_by: string | null
+  lead_time_days: number | null
+  lead_time_above: number | null
+  supply: Record<string, string> | string | null
+}
+
 export interface IndentRow {
   target: string
   name: string
   crop: string
   farms: number
   acres: number
+  hectares: number
   districts: string[]
+  /** Farms at high risk (each farm once). */
   high: number
   inputs: { id: string; short: string; institute?: string | null }[]
-  suggested: { input: string; institute?: string | null; quantity: string; order_by: string | null }[]
+  suggested: IndentLine[]
+  /** Next sowing's stock: resistant varieties and seed treatments. */
+  next_season: { input: string; institute: string | null; kind: 'variety' | 'seed_treatment' }[]
   /** The advice ladder's biological step, when no ICAR product is catalogued
    *  for this problem. Not always a thing to buy — brown planthopper's is
    *  "protect the spiders already in the field" — so the screen labels it. */
@@ -373,17 +436,22 @@ export interface CaseQuery {
   snoozed?: boolean
   q_text?: string
   sort?: 'oldest' | 'newest'
+  /** The language the model's guesses are named in. */
+  lang?: Lang
 }
 
 export interface FarmDossier {
-  farm: Farm
+  /** With the number to ring: the field's own, else the account's. */
+  farm: Farm & { phone?: string | null }
   open_problems: number
   problems: { id: number; target: string | null; name: string | null; status: string; severity: string; opened: string | null }[]
-  cases: { id: number; status: string; reason: string; target: string | null; assigned_to: number | null; created: string | null }[]
+  cases: { id: number; status: string; reason: string; target: string | null; name: string | null;
+    assigned_to: number | null; created: string | null }[]
   alerts: { id: number; target: string; name: string; level: string; trigger: string; issued_on: string; outcome: string | null }[]
   inspection_rate: number | null
   found_rate: number | null
-  confirmations: { final_label: string; verdict: string; expert: string; on: string | null; notes: string | null }[]
+  confirmations: { case_id: number; final_label: string; final_name: string | null; verdict: string;
+    expert: string; on: string | null; amended: boolean; notes: string | null }[]
 }
 
 export interface OfficerLoad {
@@ -576,9 +644,49 @@ export interface CaseListItem extends CaseBrief {
   is_stub: boolean | null
 }
 
+/** A case's verdict as an officer reads it back. */
+export interface CaseVerdict {
+  verdict: 'confirmed' | 'corrected'
+  final_label: string
+  model_label: string | null
+  final_name: string | null
+  expert_name: string
+  notes: string | null
+  referred_to_lab: boolean
+  on: string | null
+  amended_at: string | null
+}
+
+/** The numbers the console's badges carry, counted over the viewer's own queue. */
+export interface CaseCounts {
+  open: number
+  overdue: number
+  overdue_snoozed: number
+  unassigned: number
+  snoozed: number
+  audits: number
+  mine: number
+  sla_hours: number
+}
+
+/** A district risk sweep running behind the console. */
+export interface SweepJob {
+  id: string
+  status: 'running' | 'done' | 'failed'
+  farms: number
+  done: number
+  failed: number
+  alerts_issued: number
+  weather_sources: Record<string, number>
+  error: string | null
+  started_at: string
+  finished_at: string | null
+}
+
 export interface CaseBundle {
   case: CaseBrief & { created_at: string | null }
-  farm: Farm
+  farm: Farm & { phone?: string | null }
+  verdict: CaseVerdict | null
   problem: { id: number; severity: string; status: string }
   photos: string[]
   heatmaps: (Heatmap | null)[]
@@ -618,6 +726,20 @@ export interface Summary {
     alerts_answered: number
     alerts_found: number
     referred_to_lab: number
+    /** The office's own broadcasts, counted apart from the risk engine's warnings. */
+    advisories_sent: number
+    advisories_answered: number
+    advisories_found: number
+  }
+  /** A random sample of advice the model gave on its own, checked by an officer. */
+  audit: {
+    waiting: number
+    reviewed: number
+    agreed: number
+    corrected: number
+    agreement: number | null
+    rate: number
+    rate_unproven: number
   }
   gate_outcomes: Record<string, number>
   escalation_reasons: Record<string, number>
@@ -643,7 +765,8 @@ export interface Hotspots {
     crop: string
     target: string | null
     name: string | null
-    status: 'confirmed' | 'suspected' | 'awaiting_expert'
+    /** 'other': an expert said it is none of the problems we know; no ring. */
+    status: 'confirmed' | 'suspected' | 'awaiting_expert' | 'other'
     on: string | null
     farm_id: number
     farmer_name: string
@@ -652,12 +775,16 @@ export interface Hotspots {
     lat: number
     lon: number
     district: string
+    crop?: string
     target: string
     name: string
     level: string
     trigger: string
   }[]
   radius_km: number
+  days?: number
+  crop?: string | null
+  target?: string | null
 }
 
 export interface ModelCard {
