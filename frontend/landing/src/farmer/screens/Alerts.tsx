@@ -126,7 +126,7 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
       <label className={LABEL}>
         {t('trapPest')}
         <select className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)}>
-          {pests.map((p) => <option key={p.id} value={p.id}>{p.name}{p.trap_etl != null ? ` · ETL ${p.trap_etl}/${t('perTrapNight')}` : ''}</option>)}
+          {pests.map((p) => <option key={p.id} value={p.id}>{p.name}{p.trap_etl != null ? ` · ${t('trapWarnAt').replace('{n}', String(p.trap_etl))}` : ''}</option>)}
         </select>
       </label>
       {etl == null && pests.length > 0 && <p className="text-[13px] text-soil-dark/70">{t('trapNoEtl')}</p>}

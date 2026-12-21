@@ -3,6 +3,7 @@ import { Ban, ChevronDown, FlaskConical, HelpCircle, Info, Leaf, Loader2, Search
 import { api } from '../../api/client'
 import type { LabelVerdict } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
+import { bcp47 } from '../../lib/i18n'
 import { ListenButton, VoiceButton } from '../../ui/kit'
 import { FarmerError } from '../ui'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
@@ -10,7 +11,13 @@ import { useFarmer } from '../FarmerContext'
 import SprayTimes from '../components/SprayTimes'
 import { PANEL } from '../tokens'
 
-const QUICK = ['Mancozeb', 'Copper oxychloride', 'Emamectin', 'Tricyclazole', 'Chlorantraniliprole', 'Glyphosate']
+/** Six common bottles: the name printed on the label, which is what the check
+ *  matches, and the same name written in the farmer's own script. A farmer
+ *  who reads only Devanagari could not tell these chips apart. */
+const QUICK = [
+  ['Mancozeb', 'qcMancozeb'], ['Copper oxychloride', 'qcCopperOxychloride'], ['Emamectin', 'qcEmamectin'],
+  ['Tricyclazole', 'qcTricyclazole'], ['Chlorantraniliprole', 'qcChlorantraniliprole'], ['Glyphosate', 'qcGlyphosate'],
+] as const
 
 export default function Spray() {
   const { farmId, lang, t } = useFarmer()
@@ -189,12 +196,14 @@ export default function Spray() {
 
           <p className="mt-5 text-[14px] text-soil-dark/75">{t('sprayCommon')}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {QUICK.map((p) => (
+            {QUICK.map(([p, key]) => (
               <button key={p} onClick={() => {
                 setQ(p)
                 check(p)
-              }} className="min-h-[44px] rounded-full bg-white px-4 text-[14px] font-medium ring-1 ring-soil-dark/15 transition-colors hover:bg-[#f5f7f1] active:bg-[#eef3e6]">
-                {p}
+              }} className="flex min-h-[44px] flex-col items-start justify-center rounded-2xl bg-white px-4 py-1.5 text-left text-[15px] font-medium leading-tight ring-1 ring-soil-dark/15 transition-colors hover:bg-[#f5f7f1] active:bg-[#eef3e6]">
+                <span lang={lang === 'en' ? undefined : bcp47(lang)}>{t(key)}</span>
+                {/* The label's own spelling as well, to match against the bottle. */}
+                {t(key) !== p && <span lang="en" className="text-[13px] font-normal text-soil-dark/75">{p}</span>}
               </button>
             ))}
           </div>

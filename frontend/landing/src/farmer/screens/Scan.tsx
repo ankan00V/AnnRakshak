@@ -362,7 +362,7 @@ function LivePanel() {
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15">
             <Video className="h-7 w-7" aria-hidden />
           </span>
-          <span className="rounded-full bg-ember px-2.5 py-0.5 text-[12px] font-bold tracking-wide">LIVE</span>
+          <span className="rounded-full bg-ember px-2.5 py-0.5 text-[12px] font-bold tracking-wide">{t('liveBadge')}</span>
         </div>
         <h2 className="mt-8 text-[22px] font-semibold leading-tight">{t('liveCta')}</h2>
         <p className="mt-1.5 text-[15px] leading-snug text-white/85">{t('liveCtaSub')}</p>

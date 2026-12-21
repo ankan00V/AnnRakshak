@@ -144,8 +144,8 @@ function NowPanel({ v }: { v: WeatherView }) {
       <div className="grid grid-cols-2 gap-y-2 divide-soil-dark/10 px-2 pb-3 pt-1 sm:grid-cols-4 sm:divide-x">
         {stat(Droplets, `${c.rh ?? '–'}%`, t('humidity'))}
         {stat(CloudRain, `${c.prob_3h ?? '–'}%`, t('wxRainNext'))}
-        {stat(Wind, `${c.wind ?? '–'} km/h`, [t('wWind'), compass(c.wdir, t)].filter(Boolean).join(' · '))}
-        {stat(CloudSun, `${today?.rain ?? 0} mm`, t('wxRainToday'))}
+        {stat(Wind, `${c.wind ?? '–'} ${t('unitKmh')}`, [t('wWind'), compass(c.wdir, t)].filter(Boolean).join(' · '))}
+        {stat(CloudSun, `${today?.rain ?? 0} ${t('unitMm')}`, t('wxRainToday'))}
       </div>
     </section>
   )
@@ -298,7 +298,7 @@ function DaysPanel({ days }: { days: WeatherDay[] }) {
               </div>
               <p className={`text-right text-[14px] sm:order-last ${wet ? 'font-medium text-sky-700' : 'text-soil-dark/70'}`}>
                 {wet
-                  ? <span className="inline-flex items-center gap-1"><Droplets className="h-4 w-4" aria-hidden />{d.prob ?? 0}% · {d.rain ?? 0} mm</span>
+                  ? <span className="inline-flex items-center gap-1"><Droplets className="h-4 w-4" aria-hidden />{d.prob ?? 0}% · {d.rain ?? 0} {t('unitMm')}</span>
                   : t('wxNoRain')}
               </p>
               <div className="col-span-2 flex items-center gap-2 text-[14px] tabular-nums sm:col-span-1">
@@ -331,7 +331,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
     <div>
       <div className="flex items-baseline justify-between text-[14px]">
         <span className="text-soil-dark/80">{label}</span>
-        <span className="font-semibold tabular-nums">{Math.round(mm)} mm</span>
+        <span className="font-semibold tabular-nums">{Math.round(mm)} {t('unitMm')}</span>
       </div>
       <div className="mt-1.5 h-3 rounded-full bg-soil-dark/[0.08]">
         <div className={`h-3 rounded-full ${cls}`} style={{ width: `${Math.max(mm > 0 ? 4 : 0, (mm / top) * 100)}%` }} />
@@ -361,7 +361,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
             </div>
             {!!w.deficit && (
               <p className="mt-3 text-[15px]">
-                {t('shortfall')}: <b className="tabular-nums">{Math.round(w.deficit)} mm</b>
+                {t('shortfall')}: <b className="tabular-nums">{Math.round(w.deficit)} {t('unitMm')}</b>
               </p>
             )}
           </>
@@ -371,7 +371,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
             <span className="flex items-center gap-2 text-[14px] text-sky-950/80">
               <Satellite className="h-4 w-4 shrink-0" aria-hidden />{t('satRainTitle')}
             </span>
-            <span className="shrink-0 text-[17px] font-semibold tabular-nums text-sky-900">{sat.mm} mm</span>
+            <span className="shrink-0 text-[17px] font-semibold tabular-nums text-sky-900">{sat.mm} {t('unitMm')}</span>
           </p>
         )}
         {ph && (

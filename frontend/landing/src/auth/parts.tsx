@@ -185,8 +185,10 @@ export function Secondary({ children, onClick }: { children: ReactNode; onClick:
 
 /** Six boxes over one real input, so paste, SMS/email autofill and the
  *  numeric keypad all work. */
-export function CodeBoxes({ value, onChange, digits = 6, onComplete }: {
+export function CodeBoxes({ value, onChange, digits = 6, onComplete, label }: {
   value: string; onChange: (v: string) => void; digits?: number; onComplete?: (v: string) => void
+  /** What a screen reader calls the box, in the reader's language. */
+  label: string
 }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => ref.current?.focus(), [])
@@ -195,7 +197,7 @@ export function CodeBoxes({ value, onChange, digits = 6, onComplete }: {
   return (
     <div className="relative" onClick={() => ref.current?.focus()}>
       <input ref={ref} value={value} inputMode="numeric" autoComplete="one-time-code" maxLength={digits}
-        aria-label="One-time code"
+        aria-label={label}
         onChange={(e) => {
           const v = e.target.value.replace(/\D/g, '').slice(0, digits)
           onChange(v)
@@ -294,7 +296,7 @@ export function CodePanel({ sendLabel, request, verify, submitLabel, blocked, no
           <p className="text-leaf-deep/80 mt-0.5">{t(sms ? 'authCodeSmsWait' : 'authCodeCheckSpam')}</p>
         </div>
       </div>
-      <CodeBoxes value={code} onChange={setCode} digits={sent.digits} onComplete={(c) => void submit(c)} />
+      <CodeBoxes value={code} onChange={setCode} digits={sent.digits} onComplete={(c) => void submit(c)} label={t('authEnterCode')} />
       {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
       <Primary busy={busy} disabled={code.length !== sent.digits} onClick={() => void submit()}>{submitLabel}</Primary>
       <p className="text-center text-[13px]">

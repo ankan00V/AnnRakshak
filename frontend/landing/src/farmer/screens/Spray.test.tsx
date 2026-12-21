@@ -187,3 +187,16 @@ describe('what the product is checked against', () => {
     expect(labelCheck).toHaveBeenLastCalledWith(7, 'Mancozeb', 'en', 'none')
   })
 })
+
+describe('the common bottles in the farmer\'s own script', () => {
+  it('names them in Marathi, with the label\'s spelling under, and checks the label\'s name', async () => {
+    localStorage.setItem('ar.lang.v2', JSON.stringify('mr'))
+    labelCheck.mockResolvedValue(verdict({}))
+    screenUnderTest()
+    const chip = await screen.findByRole('button', { name: /मॅन्कोझेब/ })
+    expect(chip).toHaveTextContent('Mancozeb')
+    await userEvent.click(chip)
+    expect(labelCheck).toHaveBeenCalledWith(7, 'Mancozeb', 'mr', expect.anything())
+  })
+})
+

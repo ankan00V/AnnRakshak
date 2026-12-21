@@ -257,7 +257,7 @@ function QuickActions() {
           <span className="flex items-start justify-between">
             <span className={`${badge} bg-[#fde5df] text-[#b5381c]`}><Video className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
             <span className="inline-flex items-center gap-1 rounded-full bg-[#c2401f] px-2 py-0.5 text-[12px] font-bold tracking-wide text-white">
-              <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden />LIVE
+              <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden />{t('liveBadge')}
             </span>
           </span>
           <span className={label}>{t('qaLive')}</span>
@@ -384,7 +384,7 @@ function WeatherPanel({ v, loading, error, savedAt, onRetry }: {
         <div className="grid grid-cols-3 divide-x divide-soil-dark/10 rounded-2xl bg-[#f5f7f1] py-2 sm:flex sm:bg-transparent sm:py-0">
           {stat(Droplets, `${c.rh ?? '–'}%`, t('humidity'))}
           {stat(CloudRain, `${c.prob_3h ?? '–'}%`, t('wRain'))}
-          {stat(Wind, `${c.wind ?? '–'} km/h`, t('wWind'))}
+          {stat(Wind, `${c.wind ?? '–'} ${t('unitKmh')}`, t('wWind'))}
         </div>
       </div>
       {urgent && (

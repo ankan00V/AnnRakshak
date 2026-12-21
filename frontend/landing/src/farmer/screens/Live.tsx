@@ -815,7 +815,7 @@ export default function Live() {
                 <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-black/10" />
                 <div className="relative flex h-full flex-col justify-between p-5 text-white lg:p-6">
                   <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-ember px-3 py-1 text-[13px] font-bold tracking-wide">
-                    <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> LIVE
+                    <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> {t('liveBadge')}
                   </span>
                   <div className="pb-3">
                     <h1 className="font-instrument-serif text-[36px] leading-none drop-shadow-sm lg:text-[44px]">{t('liveTitle')}</h1>
@@ -890,7 +890,7 @@ export default function Live() {
         <div className="absolute inset-x-0 top-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] bg-gradient-to-b from-black/80 via-black/50 to-transparent">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-ember px-2 py-0.5 text-[12px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-white motion-safe:animate-pulse" /> LIVE
+              <span className="w-1.5 h-1.5 rounded-full bg-white motion-safe:animate-pulse" /> {t('liveBadge')}
             </span>
             {guide && guide.total > 0 && (
               <div className="flex-1 flex gap-1">
@@ -1324,7 +1324,7 @@ function SummaryView({ s, onAgain, onDone }: {
               {w?.temp_c != null ? (
                 <>
                   <p className="mt-1 text-[24px] font-semibold tabular-nums">{Math.round(w.temp_c)}°C</p>
-                  <p className="text-[13px] text-soil-dark/75">{w.rh_pct}% · {w.text ?? ''}{w.rain_mm_1h ? ` · ${w.rain_mm_1h} mm` : ''}</p>
+                  <p className="text-[13px] text-soil-dark/75">{w.rh_pct}% · {w.text ?? ''}{w.rain_mm_1h ? ` · ${w.rain_mm_1h} ${t('unitMm')}` : ''}</p>
                 </>
               ) : <p className="mt-1 text-[15px] text-soil-dark/70">—</p>}
             </div>
@@ -1332,7 +1332,7 @@ function SummaryView({ s, onAgain, onDone }: {
               <p className={tileHead}>{t('liveNext')}</p>
               {c.forecast ? (
                 <>
-                  <p className="mt-1 text-[15px]"><span className="text-[20px] font-semibold tabular-nums">{c.forecast.rain_mm} mm</span> {t('liveRain')}</p>
+                  <p className="mt-1 text-[15px]"><span className="text-[20px] font-semibold tabular-nums">{c.forecast.rain_mm} {t('unitMm')}</span> {t('liveRain')}</p>
                   <p className="text-[13px] text-soil-dark/75">{c.forecast.t_min != null ? `${Math.round(c.forecast.t_min)}–${Math.round(c.forecast.t_max ?? 0)}°C` : ''}</p>
                 </>
               ) : <p className="mt-1 text-[15px] text-soil-dark/70">—</p>}
