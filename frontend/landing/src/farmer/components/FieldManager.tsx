@@ -4,7 +4,7 @@ import { api } from '../../api/client'
 import type { CropInfo, Farm } from '../../api/types'
 import { useFarmer } from '../FarmerContext'
 import { FIELD } from '../tokens'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { FarmerError } from '../ui'
 import { isoDay } from '../../lib/dates'
 
@@ -90,7 +90,7 @@ function Row({ farm, crops, onChange }: { farm: Farm; crops: CropInfo[] | null; 
                 can see the date is a farmer who can tell us it is wrong. */}
             {!fallow && !over && farm.expected_harvest && farm.expected_harvest.basis !== 'calendar'
               && ` · ${t('profileReadyAround').replace('{on}',
-                   new Date(farm.expected_harvest.on).toLocaleDateString(bcp47(lang),
+                   new Date(farm.expected_harvest.on).toLocaleDateString(dateLocale(lang),
                      { day: 'numeric', month: 'short' }))}`}
             {!!farm.seasons && ` · ${t('seasonCount').replace('{n}', String(farm.seasons))}`}
           </p>

@@ -967,8 +967,16 @@ export function makeT(lang: Lang) {
     ((TABLES[lang] ?? {}) as Record<string, string>)[key] ?? (en as Record<string, string>)[key] ?? key
 }
 
-/** Browser locale for dates and speech. */
+/** Browser locale for speech and for the page's own lang attribute. */
 export const bcp47 = (lang: Lang): string => `${lang}-IN`
+
+/** Locale for dates and numbers shown to the farmer: the language's words,
+ *  Latin digits. Marathi and Bengali default to their own digits, so a
+ *  forecast day read '२५ बुध' beside '28°' and '4 mm' on the same card — two
+ *  digit systems that a farmer comparing days at a glance has to switch
+ *  between. Every other number in the app (and every message the server
+ *  writes) is in Latin digits, so the dates follow them. */
+export const dateLocale = (lang: Lang): string => `${bcp47(lang)}-u-nu-latn`
 
 /** Every language a farmer can choose, in their own script. Odia is off for now:
  *  the voice provider does not answer Odia speech requests. Its translations stay

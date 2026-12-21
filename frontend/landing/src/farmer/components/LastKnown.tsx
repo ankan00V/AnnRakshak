@@ -1,5 +1,5 @@
 import { WifiOff } from 'lucide-react'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
 
 /** The line a screen wears when the server could not be reached and what the
@@ -14,7 +14,7 @@ export default function LastKnown({ at, onRetry }: { at: number | null; onRetry?
   const { lang, t } = useFarmer()
   const when = at === null
     ? null
-    : new Date(at).toLocaleString(bcp47(lang), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : new Date(at).toLocaleString(dateLocale(lang), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
   return (
     <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-ochre/10 px-2.5 py-1 text-[13px] text-[#8a5a17]">
       <WifiOff className="h-4 w-4 shrink-0" aria-hidden />

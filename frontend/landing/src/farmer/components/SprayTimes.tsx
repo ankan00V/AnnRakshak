@@ -1,7 +1,7 @@
 import { FlaskConical, SprayCan } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Lang, WeatherView } from '../../api/types'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
 import { PANEL } from '../tokens'
 import { PanelHead } from '../ui'
@@ -19,10 +19,10 @@ function dayLabel(on: string, lang: Lang): string {
   today.setHours(0, 0, 0, 0)
   const diff = Math.round((d.getTime() - today.getTime()) / 864e5)
   if (diff === 0 || diff === 1) {
-    const s = new Intl.RelativeTimeFormat(bcp47(lang), { numeric: 'auto' }).format(diff, 'day')
+    const s = new Intl.RelativeTimeFormat(dateLocale(lang), { numeric: 'auto' }).format(diff, 'day')
     return s.charAt(0).toUpperCase() + s.slice(1)
   }
-  return d.toLocaleDateString(bcp47(lang), { weekday: 'short', day: 'numeric' })
+  return d.toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric' })
 }
 
 const hhmm = (iso: string) => iso.slice(11, 16)

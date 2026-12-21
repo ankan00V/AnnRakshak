@@ -12,7 +12,7 @@ import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
 import { ProblemDetailSkeleton } from '../components/Skeletons'
 import { useFarmer } from '../FarmerContext'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
 import { FarmerError, PanelHead } from '../ui'
 import { isFutureDay, isoDay } from '../../lib/dates'
@@ -139,7 +139,7 @@ function ResultView({ r }: { r: DiagnoseResult }) {
               {r.followup && (
                 <p className="flex items-center gap-2 rounded-[18px] bg-[#f5f7f1] p-3.5 text-[14px] text-soil-dark/85">
                   <Clock className="h-5 w-5 shrink-0 text-leaf-deep" aria-hidden />
-                  {t('followupScheduled')} {new Date(r.followup.due_on).toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'long' })}
+                  {t('followupScheduled')} {new Date(r.followup.due_on).toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'long' })}
                 </p>
               )}
               <Link to="/app/spray" className={PRIMARY}>

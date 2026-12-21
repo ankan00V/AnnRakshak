@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthContext'
 import FieldManager from '../components/FieldManager'
 import { useFarmer } from '../FarmerContext'
 import { useAsync } from '../../lib/hooks'
-import { bcp47, LANGS } from '../../lib/i18n'
+import { dateLocale, LANGS } from '../../lib/i18n'
 import { useProfileSave } from '../../ui/ProfileForm'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
 import { FarmerError, PanelHead, PhotoCurve } from '../ui'
@@ -53,7 +53,7 @@ export default function Profile() {
   const place = [p?.village, p?.taluka, p?.district, p?.state].filter(Boolean).join(' · ')
   const language = LANGS.find((l) => l.code === lang)
   const since = me?.created_at
-    ? new Date(me.created_at).toLocaleDateString(bcp47(lang), { month: 'long', year: 'numeric' })
+    ? new Date(me.created_at).toLocaleDateString(dateLocale(lang), { month: 'long', year: 'numeric' })
     : null
 
   return (

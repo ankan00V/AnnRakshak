@@ -8,7 +8,7 @@ import { useAsync } from '../../lib/hooks'
 import { ListenButton } from '../../ui/kit'
 import { WeatherSkeleton } from '../components/Skeletons'
 import LastKnown from '../components/LastKnown'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
 import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
@@ -39,10 +39,10 @@ function dayLabel(on: string, lang: Lang): string {
   today.setHours(0, 0, 0, 0)
   const diff = Math.round((d.getTime() - today.getTime()) / 864e5)
   if (diff === 0 || diff === 1) {
-    const s = new Intl.RelativeTimeFormat(bcp47(lang), { numeric: 'auto' }).format(diff, 'day')
+    const s = new Intl.RelativeTimeFormat(dateLocale(lang), { numeric: 'auto' }).format(diff, 'day')
     return s.charAt(0).toUpperCase() + s.slice(1)
   }
-  return d.toLocaleDateString(bcp47(lang), { weekday: 'short', day: 'numeric' })
+  return d.toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric' })
 }
 
 const hhmm = (iso: string) => iso.slice(11, 16)
@@ -234,7 +234,7 @@ function ToDoPanel({ v, items }: { v: WeatherView; items: WeatherAdvisory[] }) {
       {v.seasonal.length > 0 && (
         <div className="mt-6 rounded-[20px] bg-[#f5f7f1] p-4">
           <p className="text-[15px] text-soil-dark/85">
-            {t('kccSeasonal').replace('{month}', new Date().toLocaleDateString(bcp47(lang), { month: 'long' })).replace('{district}', v.location.district)}
+            {t('kccSeasonal').replace('{month}', new Date().toLocaleDateString(dateLocale(lang), { month: 'long' })).replace('{district}', v.location.district)}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {v.seasonal.map((s) => (
@@ -401,7 +401,7 @@ function SatellitePanel() {
   const s = useAsync(() => api.satellite(farmId!), [farmId], ['satellite', farmId!].join(':'))
   const d = s.data?.available && s.data.latest ? s.data : null
   if (!d) return null
-  const date = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' })
+  const date = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
   const series = d?.series ?? []
   const W = 300, H = 48
   const xs = (i: number) => (series.length > 1 ? (i / (series.length - 1)) * (W - 8) + 4 : W / 2)

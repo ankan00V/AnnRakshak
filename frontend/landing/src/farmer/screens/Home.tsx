@@ -8,7 +8,7 @@ import { api, ApiError } from '../../api/client'
 import ReportSheet from '../components/ReportSheet'
 import type { AlertView, CropInfo, Farm, Lang, ProblemView, WeatherView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { useReadOnlyFarm } from '../components/DemoNotice'
 import SeasonSwitch from '../components/SeasonSwitch'
 import { fieldPhoto } from '../fieldPhoto'
@@ -334,7 +334,7 @@ function FieldChecks({ alerts, stage }: { alerts: AlertView[]; stage: string }) 
 }
 
 const dayLabel = (iso: string, lang: Lang) =>
-  new Date(iso + 'T00:00:00').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' })
+  new Date(iso + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
 
 /** The weather at the field: now, the one thing it means, and the days ahead. */
 function WeatherPanel({ v, loading, error, savedAt, onRetry }: {
@@ -437,7 +437,7 @@ function SeasonCard({ farm }: { farm: Farm }) {
   const from = new Date(on.getTime() - spread * 86400000)
   const to = new Date(on.getTime() + spread * 86400000)
   const fmt = (dt: Date, withMonth: boolean) =>
-    dt.toLocaleDateString(bcp47(lang), withMonth ? { day: 'numeric', month: 'short' } : { day: 'numeric' })
+    dt.toLocaleDateString(dateLocale(lang), withMonth ? { day: 'numeric', month: 'short' } : { day: 'numeric' })
   const window = from.getMonth() === to.getMonth() ? `${fmt(from, false)} – ${fmt(to, true)}` : `${fmt(from, true)} – ${fmt(to, true)}`
   return (
     <section className={`${PANEL} p-5`}>
@@ -550,7 +550,7 @@ export function FollowUp({ id, name, dueOn, onDone, row = false }: {
   const choices = ([['improved', t('improved'), 'bg-leaf text-cream'], ['no_change', t('noChange'), 'bg-white border border-soil-dark/20'], ['got_worse', t('gotWorse'), 'bg-ember text-cream']] as const)
   // Two treatments of the same disease give two cards with the same name on
   // them. Without the date a farmer cannot tell which one they are answering.
-  const when = new Date(dueOn + 'T00:00:00').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' })
+  const when = new Date(dueOn + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
   if (row) {
     return (
       <div className="flex items-center gap-6 px-5 py-4">
