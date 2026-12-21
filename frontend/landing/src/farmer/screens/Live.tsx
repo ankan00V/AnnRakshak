@@ -889,7 +889,7 @@ export default function Live() {
 
         <div className="absolute inset-x-0 top-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] bg-gradient-to-b from-black/80 via-black/50 to-transparent">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ember px-2 py-0.5 text-[12px] font-bold">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-ember px-2 py-0.5 text-[13px] font-bold">
               <span className="w-1.5 h-1.5 rounded-full bg-white motion-safe:animate-pulse" /> {t('liveBadge')}
             </span>
             {guide && guide.total > 0 && (
@@ -914,7 +914,7 @@ export default function Live() {
           </div>
           {source === 'video' && (
             <div className="mt-3">
-              <p className="text-[12px] uppercase tracking-wide text-white/75">
+              <p className="text-[13px] uppercase tracking-wide text-white/75">
                 {t('liveWatching')}
                 {videoCut && <span className="ml-1.5 normal-case tracking-normal text-ochre">
                   {t('liveVideoCut').replace('{min}', String(Math.round(MAX_VIDEO_SECONDS / 60)))}
@@ -928,7 +928,7 @@ export default function Live() {
           )}
           {guide?.step && (
             <>
-              <p className="mt-3 text-[12px] uppercase tracking-wide text-white/75">
+              <p className="mt-3 text-[13px] uppercase tracking-wide text-white/75">
                 {t('liveStep').replace('{i}', String(guide.index + 1)).replace('{n}', String(guide.total))}
               </p>
               <p aria-live="polite" className="mt-0.5 text-lg font-semibold leading-snug">{guide.text}</p>
@@ -941,7 +941,7 @@ export default function Live() {
               ) : null}
             </>
           )}
-          <div className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
+          <div className="mt-2 flex flex-wrap gap-1.5 text-[13px]">
             {ctx?.weather_now?.temp_c != null && (
               <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5">
                 <CloudSun className="w-3 h-3" /> {Math.round(ctx.weather_now.temp_c)}° · {ctx.weather_now.rh_pct}%
@@ -998,7 +998,7 @@ export default function Live() {
             </p>
           )}
           {Object.keys(tally).length > 0 && (
-            <p className="text-center text-[12px] text-white/80">
+            <p className="text-center text-[13px] text-white/80">
               {t('liveSeenSoFar')}: {Object.values(tally).map((x) => `${x.name} ×${x.n}`).join(' · ')}
             </p>
           )}
@@ -1041,7 +1041,7 @@ export default function Live() {
 
         {ask && (
           <div className="absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] rounded-3xl bg-leaf-deep p-4 shadow-2xl">
-            <p className="text-[12px] uppercase tracking-wide text-cream/75">{t('liveAnswer')}</p>
+            <p className="text-[13px] uppercase tracking-wide text-cream/75">{t('liveAnswer')}</p>
             <p className="mt-1 text-lg font-semibold leading-snug">{ask.question}</p>
             <div className="mt-2 grid grid-cols-2 gap-2 text-[13px] leading-snug">
               {ask.candidates.map((c) => (
@@ -1291,7 +1291,7 @@ function SummaryView({ s, onAgain, onDone }: {
             <PanelHead icon={Video} title={t('liveReadTitle')}
               sub={t('liveReadLine').replace('{k}', String(readable)).replace('{n}', String(marks.length))} />
             <Timeline marks={marks} length={0} light className="mt-4" />
-            <div className="mt-1 flex justify-between text-[12px] text-soil-dark/70 tabular-nums">
+            <div className="mt-1 flex justify-between text-[13px] text-soil-dark/70 tabular-nums">
               <span>0:00</span><span>{clock(Math.max(...marks.map(([at]) => at)))}</span>
             </div>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-soil-dark/80">

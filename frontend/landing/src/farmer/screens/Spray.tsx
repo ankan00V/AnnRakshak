@@ -137,7 +137,7 @@ export default function Spray() {
               </span>
               <span className="min-w-0">
                 <label htmlFor="spray-target" className="block text-[14px] font-medium text-soil-dark/80">{t('forProblem')}</label>
-                {!latest && home.data && <span className="block text-[12px] text-soil-dark/65">{t('noDiagnosisYet')}</span>}
+                {!latest && home.data && <span className="block text-[13px] text-soil-dark/65">{t('noDiagnosisYet')}</span>}
               </span>
             </div>
             <span className="relative mt-2.5 block">

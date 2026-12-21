@@ -213,7 +213,7 @@ function FieldCard({ farm, stages, state, several }: {
                     {done && <Check className="h-4 w-4" strokeWidth={3} aria-hidden />}
                     {!done && !here && <span className="h-2.5 w-2.5 rounded-full bg-soil-dark/20" />}
                   </span>
-                  <span className={`mt-2 text-[12px] leading-tight sm:text-[14px] ${
+                  <span className={`mt-2 text-[13px] leading-tight sm:text-[14px] ${
                     here ? 'rounded-full bg-[#e3efd9] px-2.5 py-1 font-semibold text-leaf-deep' : 'text-soil-dark/80'}`}>
                     {s.name}
                   </span>
@@ -278,7 +278,7 @@ function QuickActions() {
         <Link to="/app/live" data-tour="live" className={card}>
           <span className="flex items-start justify-between">
             <span className={`${badge} bg-[#fde5df] text-[#b5381c]`}><Video className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#c2401f] px-2 py-0.5 text-[12px] font-bold tracking-wide text-white">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#c2401f] px-2 py-0.5 text-[13px] font-bold tracking-wide text-white">
               <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden />{t('liveBadge')}
             </span>
           </span>
@@ -430,7 +430,7 @@ function WeatherPanel({ v, loading, error, savedAt, onRetry }: {
       <div className="mt-3 grid grid-cols-5 gap-1.5 sm:gap-2">
         {v.daily.slice(0, 5).map((day) => (
           <div key={day.on} className="flex min-w-0 flex-col items-center gap-1.5 rounded-2xl bg-[#f5f7f1] px-0.5 py-3">
-            <span className="text-center text-[12px] leading-tight text-soil-dark/80">{dayLabel(day.on, lang)}</span>
+            <span className="text-center text-[13px] leading-tight text-soil-dark/80">{dayLabel(day.on, lang)}</span>
             <SkyIcon code={day.code} night={false} className="h-7 w-7" />
             <span className="text-[16px] font-semibold tabular-nums">{day.tmax != null ? Math.round(day.tmax) : '–'}°</span>
             <span className="text-[13px] text-soil-dark/70 tabular-nums">{day.tmin != null ? Math.round(day.tmin) : '–'}°</span>

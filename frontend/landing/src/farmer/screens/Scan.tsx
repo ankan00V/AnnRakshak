@@ -171,7 +171,7 @@ export default function Scan() {
               <span className="relative block">
                 <img src={s.url} alt={s.true_class} loading="lazy" className="aspect-square w-full rounded-2xl object-cover ring-1 ring-soil-dark/10" />
                 {s.expected && s.expected !== 'advise' && (
-                  <span className={`absolute inset-x-1 bottom-1 rounded-md px-1 py-0.5 text-center text-[12px] font-semibold leading-tight ${EXPECT_TINT[s.expected]}`}>
+                  <span className={`absolute inset-x-1 bottom-1 rounded-md px-1 py-0.5 text-center text-[13px] font-semibold leading-tight ${EXPECT_TINT[s.expected]}`}>
                     {t(`expect_${s.expected}`)}
                   </span>
                 )}
@@ -362,7 +362,7 @@ function LivePanel() {
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15">
             <Video className="h-7 w-7" aria-hidden />
           </span>
-          <span className="rounded-full bg-ember px-2.5 py-0.5 text-[12px] font-bold tracking-wide">{t('liveBadge')}</span>
+          <span className="rounded-full bg-ember px-2.5 py-0.5 text-[13px] font-bold tracking-wide">{t('liveBadge')}</span>
         </div>
         <h2 className="mt-8 text-[22px] font-semibold leading-tight">{t('liveCta')}</h2>
         <p className="mt-1.5 text-[15px] leading-snug text-white/85">{t('liveCtaSub')}</p>

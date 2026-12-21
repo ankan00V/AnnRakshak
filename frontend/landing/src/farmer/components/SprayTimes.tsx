@@ -52,7 +52,7 @@ export default function SprayTimes({ v, toCheck = true }: { v: WeatherView; toCh
               <span key={h.t} className={`h-8 flex-1 rounded-[5px] ${SPRAY[h.spray].bar} ${h.is_day ? '' : 'opacity-45'}`} />
             ))}
           </div>
-          <div className="mt-1.5 flex justify-between text-[12px] text-soil-dark/70 tabular-nums">
+          <div className="mt-1.5 flex justify-between text-[13px] text-soil-dark/70 tabular-nums">
             {hours.filter((_, i) => i % 6 === 0).map((h, i) => <span key={h.t}>{i === 0 ? t('wxNow') : hhmm(h.t)}</span>)}
           </div>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-soil-dark/75">

@@ -280,7 +280,7 @@ function Shell() {
             <BrandMark size={44} />
             <span>
               <span className="block text-[22px] font-semibold leading-tight tracking-tight">AnnRakshak</span>
-              <span className="block text-[12px] text-cream/75">{t('tagline')}</span>
+              <span className="block text-[13px] text-cream/75">{t('tagline')}</span>
             </span>
           </Link>
           <nav className="flex flex-col gap-1.5 px-4">
@@ -294,7 +294,7 @@ function Shell() {
                   <Icon className="w-5 h-5 shrink-0" strokeWidth={on ? 2.2 : 1.8} aria-hidden />
                   <span className="flex-1 text-left">{t(key)}</span>
                   {count > 0 && (
-                    <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-ember text-white text-[12px] font-semibold leading-[22px] text-center">
+                    <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-ember text-white text-[13px] font-semibold leading-[22px] text-center">
                       {count > 9 ? '9+' : count}
                     </span>
                   )}
@@ -309,7 +309,7 @@ function Shell() {
             <span className="leading-snug">
               <span className="block text-[15px] font-semibold">{t('kccName')}</span>
               <span className="block text-[15px] tabular-nums">1800-180-1551</span>
-              <span className="block text-[12px] text-cream/75">{t('kccHours')}</span>
+              <span className="block text-[13px] text-cream/75">{t('kccHours')}</span>
             </span>
           </a>
           {/* Ripening rice at the foot of the sidebar, rising out of its green.
@@ -368,11 +368,11 @@ function Shell() {
                   to={to} data-tour={`nav-${to.split('/').pop()}`}
                   aria-current={active === to ? 'page' : undefined}
                   onClick={() => { if (to !== active) setTapped({ to }) }}
-                  className={`relative flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2 min-h-[60px] text-center text-[12px] leading-tight font-medium transition-colors active:bg-soil-dark/5 [overflow-wrap:anywhere] ${
+                  className={`relative flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2 min-h-[60px] text-center text-[13px] leading-tight font-medium transition-colors active:bg-soil-dark/5 [overflow-wrap:anywhere] ${
                     on ? 'text-leaf-deep font-semibold' : 'text-soil-dark/75 hover:text-soil-dark'}`}
                 >
                   {count > 0 && (
-                    <span className="absolute top-1 left-[calc(50%+6px)] min-w-[20px] h-[20px] px-1 rounded-full bg-ember text-cream text-[11px] font-bold leading-[20px] text-center">
+                    <span className="absolute top-1 left-[calc(50%+6px)] min-w-[20px] h-[20px] px-1 rounded-full bg-ember text-cream text-[13px] font-bold leading-[20px] text-center">
                       {count > 9 ? '9+' : count}
                     </span>
                   )}
@@ -416,7 +416,7 @@ function Toast() {
         <AlertTriangle className={`w-5 h-5 shrink-0 mt-0.5 ${warn ? '' : 'text-ochre'}`} aria-hidden />
         <button className="flex-1 text-left" onClick={() => { setToast(null); navigate(toast.url) }}>
           <span className="block text-sm font-semibold leading-snug">{toast.title}</span>
-          <span className={`block text-xs mt-0.5 line-clamp-2 ${warn ? 'text-cream/85' : 'text-soil-dark/70'}`}>{toast.body}</span>
+          <span className={`block text-[13px] mt-0.5 line-clamp-2 ${warn ? 'text-cream/85' : 'text-soil-dark/70'}`}>{toast.body}</span>
           <span className={`block text-[13px] mt-1 font-medium ${warn ? 'text-cream' : 'text-leaf-deep'}`}>{t('openLabel')} →</span>
         </button>
         <button aria-label={t('krishiClose')} onClick={() => setToast(null)}

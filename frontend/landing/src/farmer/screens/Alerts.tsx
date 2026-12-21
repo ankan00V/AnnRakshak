@@ -158,7 +158,7 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
             return (
               <div key={r.id} className="flex-1 flex flex-col items-center gap-0.5" title={`${r.recorded_on}: ${r.per_trap_night} ${t('perTrapNight')}`}>
                 <span className={`w-full rounded-t-md ${over ? 'bg-ember' : 'bg-[#4b8b3b]/70'}`} style={{ height: `${Math.min(44, Math.max(3, r.per_trap_night * 3))}px` }} />
-                <span className="text-[12px] tabular-nums text-soil-dark/75">{r.per_trap_night}</span>
+                <span className="text-[13px] tabular-nums text-soil-dark/75">{r.per_trap_night}</span>
               </div>
             )
           })}

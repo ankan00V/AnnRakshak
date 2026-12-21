@@ -108,7 +108,7 @@ export default function SeasonSwitch({ farm, crops, onChange }: {
         </div>
       )}
       {!!farm.seasons && (
-        <p className="mt-2 text-[12px] text-soil-dark/70">{t('seasonCount').replace('{n}', String(farm.seasons))}</p>
+        <p className="mt-2 text-[13px] text-soil-dark/70">{t('seasonCount').replace('{n}', String(farm.seasons))}</p>
       )}
     </Card>
   )

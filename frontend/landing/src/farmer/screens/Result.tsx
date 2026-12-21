@@ -110,7 +110,7 @@ function ResultView({ r }: { r: DiagnoseResult }) {
                 />
               )}
               {r.heatmap && outcome !== 'retake' && (
-                <span className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-[12px] text-white">
+                <span className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-[13px] text-white">
                   {t('aiLookedHere')}
                 </span>
               )}

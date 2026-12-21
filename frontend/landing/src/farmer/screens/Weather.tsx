@@ -264,7 +264,7 @@ function HoursPanel({ hours }: { hours: WeatherHour[] }) {
             </span>
             <SkyIcon code={h.code} night={h.is_day === 0} className="h-7 w-7" />
             <span className="text-[17px] font-semibold tabular-nums">{deg(h.temp)}</span>
-            <span className={`flex items-center gap-0.5 text-[12px] tabular-nums ${(h.prob ?? 0) >= 20 ? 'text-sky-700' : 'text-soil-dark/70'}`}>
+            <span className={`flex items-center gap-0.5 text-[13px] tabular-nums ${(h.prob ?? 0) >= 20 ? 'text-sky-700' : 'text-soil-dark/70'}`}>
               <Droplets className="h-3 w-3" aria-hidden />{h.prob ?? 0}%
             </span>
           </li>

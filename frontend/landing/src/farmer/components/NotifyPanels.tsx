@@ -43,7 +43,7 @@ export function NoticeInbox() {
           {past.map((x) => (
             <li key={x.notice_id} className="flex items-center gap-3 py-2.5 text-[14px] text-soil-dark/75">
               <span className="min-w-0 flex-1 truncate">{x.title}</span>
-              <span className="shrink-0 rounded-full bg-soil-dark/5 px-2.5 py-0.5 text-[12px]">{t('expired')}</span>
+              <span className="shrink-0 rounded-full bg-soil-dark/5 px-2.5 py-0.5 text-[13px]">{t('expired')}</span>
             </li>
           ))}
         </ul>

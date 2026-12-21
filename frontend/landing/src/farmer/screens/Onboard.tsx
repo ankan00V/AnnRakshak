@@ -87,7 +87,7 @@ function FieldTile({ f, onOpen }: { f: Farm; onOpen: () => void }) {
         )}
         <span className="absolute inset-0 hidden bg-gradient-to-t from-black/65 via-black/10 to-transparent lg:block" />
         {f.is_demo && (
-          <span className="absolute left-2 top-2 lg:left-3 lg:top-3 rounded-full bg-white/95 px-2.5 py-0.5 text-[12px] font-medium text-soil-dark shadow-sm">
+          <span className="absolute left-2 top-2 lg:left-3 lg:top-3 rounded-full bg-white/95 px-2.5 py-0.5 text-[13px] font-medium text-soil-dark shadow-sm">
             {t('demoFarm')}
           </span>
         )}

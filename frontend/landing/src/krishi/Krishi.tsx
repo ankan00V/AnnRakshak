@@ -249,7 +249,7 @@ export default function Krishi({ aboveNav = false, anchor = 'float' }:
             </span>
             <span className="flex-1 min-w-0">
               <span className="block font-semibold leading-tight">{t('krishiName')}</span>
-              <span className="block text-[12px] text-cream/80">{t('krishiSub')}</span>
+              <span className="block text-[13px] text-cream/80">{t('krishiSub')}</span>
             </span>
             <button onClick={() => { setMsgs([]); setAsked([]); void hello(true) }} aria-label={t('krishiNew')}
               className="w-11 h-11 rounded-full hover:bg-cream/10 flex items-center justify-center">
@@ -281,8 +281,8 @@ export default function Krishi({ aboveNav = false, anchor = 'float' }:
                   {m.steps && m.steps.length > 0 && (
                     <ol className="mt-2 space-y-1.5">
                       {m.steps.map((s, i) => (
-                        <li key={i} className="flex gap-2 text-[13px]">
-                          <span className="shrink-0 w-5 h-5 rounded-full bg-leaf/15 text-leaf-deep text-[12px] font-semibold flex items-center justify-center">{i + 1}</span>
+                        <li key={i} className="flex gap-2 text-[14px]">
+                          <span className="shrink-0 w-5 h-5 rounded-full bg-leaf/15 text-leaf-deep text-[13px] font-semibold flex items-center justify-center">{i + 1}</span>
                           <span>{s}</span>
                         </li>
                       ))}

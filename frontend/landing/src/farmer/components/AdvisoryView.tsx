@@ -56,7 +56,7 @@ export default function AdvisoryView({ advisory }: { advisory: Advisory }) {
         <ul className="mt-4 space-y-2.5">
           {advisory.what_to_avoid.map((a, i) => (
             <li key={i} className="flex gap-2.5 text-[15px] font-medium leading-snug text-soil-dark">
-              <span aria-hidden className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[12px] font-bold text-[#9a2f17]">✕</span>
+              <span aria-hidden className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[13px] font-bold text-[#9a2f17]">✕</span>
               {a}
             </li>
           ))}
@@ -145,7 +145,7 @@ function Rung({ rung, n }: { rung: LadderRung; n: number }) {
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-semibold text-soil-dark/70">
           <span>{n}. {t(tier.key)}</span>
           {rung.backing === 'recommended' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#e3efd9] px-2 py-0.5 text-[11px] font-semibold text-[#2f6a39]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#e3efd9] px-2 py-0.5 text-[13px] font-semibold text-[#2f6a39]">
               <BadgeCheck className="h-3 w-3" aria-hidden /> {t('chipRecommended')}
             </span>
           )}
@@ -172,7 +172,7 @@ function ChemDetails({ rung }: { rung: LadderRung }) {
   const { t } = useFarmer()
   return (
     <div className="mt-0.5 space-y-1.5">
-      {rung.use === 'seed' && <Pill tone="neutral" className="!text-[12px]">{t('useSeed')}</Pill>}
+      {rung.use === 'seed' && <Pill tone="neutral" className="!text-[13px]">{t('useSeed')}</Pill>}
       {rung.dose && <p className="text-[14px]">{rung.dose}</p>}
       {rung.for_field && (
         <p className="text-[13px] rounded-lg bg-cream px-2 py-1.5">
@@ -285,7 +285,7 @@ function Backing({ kind, source }: { kind: 'registered' | 'recommended' | 'natur
   }[kind]
   const Icon = look.icon
   return (
-    <span title={source} className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${look.cls}`}>
+    <span title={source} className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[13px] font-semibold ${look.cls}`}>
       <Icon className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{look.label}</span>
     </span>
   )
@@ -358,7 +358,7 @@ function ProductRow({ o }: { o: OrganicOption }) {
   const Icon = o.kind === 'botanical' ? Leaf : o.kind === 'pheromone' ? Radio : Microscope
   return (
     <Row icon={Icon} iconCls="bg-[#eef3d6] text-[#55631a]" title={o.product} dose={o.dose}
-      badge={<span className="flex flex-wrap gap-1"><Backing kind="registered" /><span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[11px] font-semibold text-soil-dark/70">{t(USE_KEY[o.use])}</span></span>}
+      badge={<span className="flex flex-wrap gap-1"><Backing kind="registered" /><span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[13px] font-semibold text-soil-dark/70">{t(USE_KEY[o.use])}</span></span>}
       field={o.for_field}
       rest={[o.timing, o.waiting].filter(Boolean).join(' ')} />
   )
@@ -392,8 +392,8 @@ function ChemRow({ rung }: { rung: LadderRung }) {
     <Row icon={FlaskConical} iconCls="bg-[#f9dcd5] text-[#9a2f17]" title={rung.product ?? ''} dose={rung.dose}
       badge={<span className="flex flex-wrap gap-1">
         <Backing kind="registered" />
-        {rung.use === 'seed' && <span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[11px] font-semibold text-soil-dark/70">{t('useSeed')}</span>}
-        {!rung.verified && <span className="rounded-full bg-[#fbf0d8] px-2 py-0.5 text-[11px] font-semibold text-[#7a5410]">{t('dosePending')}</span>}
+        {rung.use === 'seed' && <span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[13px] font-semibold text-soil-dark/70">{t('useSeed')}</span>}
+        {!rung.verified && <span className="rounded-full bg-[#fbf0d8] px-2 py-0.5 text-[13px] font-semibold text-[#7a5410]">{t('dosePending')}</span>}
       </span>}
       field={rung.for_field}
       rest={[rung.waiting, rung.timing].filter(Boolean).join(' ')} />
@@ -413,7 +413,7 @@ function IcarOption({ o }: { o: IcarTech }) {
   const { t } = useFarmer()
   return (
     <li className="rounded-[20px] bg-[#f5f7f1] p-4">
-      <Pill tone="leaf" className="!text-[12px]">{t(ICAR_TYPE_KEY[o.type])}</Pill>
+      <Pill tone="leaf" className="!text-[13px]">{t(ICAR_TYPE_KEY[o.type])}</Pill>
       <p className="mt-2 text-[15px] leading-snug">{o.summary}</p>
       {o.link_reason && (
         <p className="mt-1 text-[13px] text-soil-dark/75"><span className="font-medium">{t('icarWhy')}: </span>{o.link_reason}</p>
@@ -433,7 +433,7 @@ function IcarOption({ o }: { o: IcarTech }) {
             <Phone className="w-4 h-4" aria-hidden /> {t('icarCall')} <span className="tabular-nums">{o.institute.phone}</span>
           </a>
         )}
-        {o.lead_time_days && <Pill tone="ochre" className="!text-[12px]">{t('icarLead').replace('{n}', String(o.lead_time_days))}</Pill>}
+        {o.lead_time_days && <Pill tone="ochre" className="!text-[13px]">{t('icarLead').replace('{n}', String(o.lead_time_days))}</Pill>}
       </div>
     </li>
   )
