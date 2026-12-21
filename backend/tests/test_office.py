@@ -494,15 +494,15 @@ def test_the_indent_never_stocks_what_the_farmers_spray_check_refuses(client):
     is withheld with the reason."""
     from app.engine import labelcheck
 
-    officer = _officer()
     with SessionLocal() as db:
         db.add(Farm(farmer_name="Maize", crop="maize", sowing_date=SOWN, district="Bhandara",
                     lat=21.21, lon=79.71, area_acres=3, is_demo=True))
         db.commit()
         kb = get_kb()
+        # The indent stocks for what the risk engine and the field found, not
+        # for the office's own broadcasts.
         for target, crop in (("maize_fall_armyworm", "maize"), ("cotton_american_bollworm", "cotton")):
-            office.issue(db, kb, target=target, crop=crop, districts=[], kind="advisory",
-                         level="high", note=None, officer=officer, demo=True)
+            _warn(db, target, crop)
         rows = {r["target"]: r for r in office.indent(db, kb, demo=True)}
         for target, row in rows.items():
             for item in row["inputs"]:
@@ -528,14 +528,14 @@ def test_the_outlook_and_the_referral_never_offer_what_the_spray_check_refuses(c
     products for a problem now asks the register the same question."""
     from app.engine import labelcheck
 
-    officer = _officer(demo=False, name="Dr. Live")
     with SessionLocal() as db:
         db.add(Farm(farmer_name="Maize", crop="maize", sowing_date=SOWN, district="Bhandara",
                     lat=21.21, lon=79.71, area_acres=3, is_demo=False))
         db.commit()
         kb = get_kb()
-        office.issue(db, kb, target="maize_fall_armyworm", crop="maize", districts=[], kind="advisory",
-                     level="high", note=None, officer=officer, demo=False)
+        # The outlook reads the risk engine's warnings, not the office's own
+        # broadcasts.
+        _warn(db, "maize_fall_armyworm", "maize")
     refused = {"Bt NBAIR-BT25", "Metarhizium Ma-35", "SpfrNPV virus"}
 
     rows = {r["target"]: r for r in client.get("/api/officials/outlook").json()}

@@ -33,7 +33,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.engine import labelcheck
-from app.kb import KB, tr, trl
+from app.kb import KB, SEED_USES, tr, trl
 from app.models import (
     Advisory,
     Alert,
@@ -760,13 +760,16 @@ def _biological_step(kb: KB, target: str, lang: str, *, now: bool = True) -> str
 
     `now` keeps to what can be done this season: brown spot's is a seed
     treatment for the next sowing, which was shown as this week's stock.
-    With `now` False it is that next-sowing step alone; a registered spray is
-    this season's, so it is never offered as next season's."""
+    With `now` False it is that next-sowing step alone. A registered product
+    used on the seed or the seedling roots goes in at sowing, so for a crop
+    already standing it is next season's; a registered spray is this
+    season's, and is never offered as next season's."""
     adv = kb.advisories.get(target, {})
-    if now:
-        products = list(dict.fromkeys(kb.pesticides[o["ingredient"]]["name"] for o in adv.get("organic") or []))
-        if products:
-            return f"{', '.join(products)} — {tr(REGISTERED_HERE, lang)}"
+    products = list(dict.fromkeys(
+        kb.pesticides[o["ingredient"]]["name"] for o in adv.get("organic") or []
+        if (o.get("use") in SEED_USES) != now))
+    if products:
+        return f"{', '.join(products)} — {tr(REGISTERED_HERE, lang)}"
     for rung in (adv.get("ladder") or []):
         if rung.get("tier") == "biological" and (rung.get("when") == "next_season") != now:
             return tr(rung["action"], lang)
