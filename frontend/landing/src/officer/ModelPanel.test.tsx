@@ -32,7 +32,7 @@ describe('the officer model card', () => {
   it('shows every crop with its count and interval, not the 126 ICAR photos as the score', () => {
     show(CARD)
     expect(screen.getByText(/6,709 test photographs across the four crops/)).toBeInTheDocument()
-    expect(screen.getByText('cotton')).toBeInTheDocument()
+    expect(screen.getByText('Cotton')).toBeInTheDocument()
     expect(screen.getByText('97.2%–99.0%')).toBeInTheDocument()
     expect(screen.getByText('ICAR field photos')).toBeInTheDocument()
     expect(screen.getByText(/3 of 295/)).toBeInTheDocument()

@@ -15,9 +15,9 @@ const issueAdvisory = vi.fn()
 const PREVIEW: AdvisoryPreview = {
   target: 'rice_brown_spot', name: 'Brown spot', crop: 'rice', kind: 'advisory', districts: ['Bhandara'],
   farms: 3, over_limit: false,
-  // Marathi is the language the screen opens the preview in.
-  reason: { mr: 'Brown spot is building in Bhandara.' },
-  tasks: { mr: ['Look at the lower leaves.'] }, by_district: { Bhandara: 3 },
+  // The preview opens in the officer's own language, here English.
+  reason: { en: 'Brown spot is building in Bhandara.' },
+  tasks: { en: ['Look at the lower leaves.'] }, by_district: { Bhandara: 3 },
 }
 
 vi.mock('../../api/client', async (orig) => {
