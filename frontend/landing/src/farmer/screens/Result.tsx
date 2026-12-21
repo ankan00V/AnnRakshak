@@ -2,34 +2,43 @@ import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowLeft, ArrowRightLeft, Camera, CheckCircle2, Clock, FlaskConical, HelpCircle, Loader2, PhoneCall, Plus, RefreshCw, ShieldQuestion, UserRound,
 } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { CaseBrief, DiagnoseResult, Farm, TargetView } from '../../api/types'
+import { Chips } from '../../auth/parts'
 import { useAsync } from '../../lib/hooks'
 import { ConfidenceMeter, GradCamOverlay, ListenButton } from '../../ui/kit'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
+import { ProblemDetailSkeleton } from '../components/Skeletons'
 import { useFarmer } from '../FarmerContext'
 import { bcp47 } from '../../lib/i18n'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
 import { FarmerError, PanelHead } from '../ui'
+import { isFutureDay, isoDay } from '../../lib/dates'
 
+/** A photo check's result. The address carries the problem's id
+ *  (/app/result/42), so a reload — or Android throwing the tab away while the
+ *  farmer took a call — brings the same advice back from the server instead
+ *  of an empty screen telling them nothing was found. */
 export default function Result() {
-  const { result, t } = useFarmer()
-  if (!result) {
-    return (
-      <section className={`${PANEL} mx-auto max-w-xl p-8 text-center`}>
-        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e3efd9] text-[#2f6a39]">
-          <Camera className="h-7 w-7" aria-hidden />
-        </span>
-        <p className="mt-4 text-[16px] text-soil-dark/80">{t('noProblems')}</p>
-        <Link to="/app/scan" className={`${PRIMARY.replace('w-full', 'w-auto')} mx-auto mt-6 inline-flex px-7`}>
-          <Camera className="h-5 w-5" aria-hidden /> {t('takePhoto')}
-        </Link>
-      </section>
-    )
-  }
-  return <ResultView r={result} />
+  const { result } = useFarmer()
+  const { id } = useParams()
+  const wanted = id === undefined ? null : Number(id)
+  if (result && (wanted === null || result.problem_id === wanted)) return <ResultView r={result} />
+  // No id and nothing in hand: the checks this field has had are in History.
+  if (wanted === null) return <Navigate to="/app/history" replace />
+  return <ResultFetch id={wanted} />
+}
+
+function ResultFetch({ id }: { id: number }) {
+  const { lang, setResult } = useFarmer()
+  const r = useAsync(() => api.problemResult(id, lang), [id, lang], ['result', id, lang].join(':'))
+  useEffect(() => {
+    if (r.data) setResult(r.data)
+  }, [r.data, setResult])
+  if (r.error && !r.data) return <FarmerError error={r.error} onRetry={r.reload} />
+  return <ProblemDetailSkeleton />
 }
 
 function ResultView({ r }: { r: DiagnoseResult }) {
@@ -355,17 +364,26 @@ function CropMismatch({ r, top }: { r: DiagnoseResult; top: TargetView }) {
   const farms = useAsync(() => api.farms(lang), [lang], ['farms', lang].join(':'))
   const crops = useAsync(() => api.crops(lang), [lang], ['crops', lang].join(':'))
   const [busy, setBusy] = useState<number | null>(null)
-  const [err, setErr] = useState<string | null>(null)
-  const cropName = crops.data?.find((c) => c.id === top.crop)?.name ?? top.crop
+  const [err, setErr] = useState<Error | null>(null)
+  const info = crops.data?.find((c) => c.id === top.crop)
+  const cropName = info?.name ?? top.crop
   const others: Farm[] = (farms.data ?? []).filter((f) => f.crop === top.crop).slice(0, 4)
   const mine = (farms.data ?? []).find((x) => x.id === farmId) ?? farms.data?.[0]
   const [adding, setAdding] = useState(false)
-  const [sowing, setSowing] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10))
+  // Empty until the farmer says: a date filled in for them is a guess the
+  // stage and every warning keyed to it would be built on.
+  const [sowing, setSowing] = useState('')
+  // Rice is planted out about three weeks after its nursery is sown, and the
+  // two dates give stages three weeks apart: asked, as the field form asks.
+  const [basis, setBasis] = useState<'' | 'sown' | 'transplanted'>('')
+  const nursery = !!info?.nursery_days
   const [area, setArea] = useState('1')
+  const areaOk = parseFloat(area) > 0 && parseFloat(area) <= 1000
+  const ready = areaOk && !!sowing && !isFutureDay(sowing) && (!nursery || !!basis)
 
   /** The farmer grows this crop too, on another plot: register it from here,
-   *  copying the village and language from the field they are standing in, and
-   *  check the same photo on it straight away. */
+   *  copying the place, watering and language from the field they are
+   *  standing in, and check the same photo on it straight away. */
   const addAndCheck = async () => {
     if (!mine || !r.image_url) return
     setBusy(-1)
@@ -373,12 +391,13 @@ function CropMismatch({ r, top }: { r: DiagnoseResult; top: TargetView }) {
     try {
       const farm = await api.createFarm({
         farmer_name: mine.farmer_name, lang: mine.lang, crop: top.crop, sowing_date: sowing,
-        district: mine.district, village: mine.village, lat: mine.lat, lon: mine.lon,
-        area_acres: parseFloat(area) || 1,
+        date_basis: nursery ? basis : 'sown',
+        state: mine.state ?? null, district: mine.district, village: mine.village, lat: mine.lat, lon: mine.lon,
+        irrigation: mine.irrigation ?? null, area_acres: parseFloat(area),
       })
       await recheck(farm)
     } catch (e) {
-      setErr((e as Error).message)
+      setErr(e as Error)
       setBusy(null)
     }
   }
@@ -392,9 +411,9 @@ function CropMismatch({ r, top }: { r: DiagnoseResult; top: TargetView }) {
       const out = await api.diagnose(f.id, blob, f.lang)  // that farm's own language: the app switches to it
       setFarmId(f.id)
       setResult(out)
-      navigate('/app/result')
+      navigate(`/app/result/${out.problem_id}`)
     } catch (e) {
-      setErr((e as Error).message)
+      setErr(e as Error)
     } finally {
       setBusy(null)
     }
@@ -434,26 +453,34 @@ function CropMismatch({ r, top }: { r: DiagnoseResult; top: TargetView }) {
       {adding && (
         <div className="mt-4 space-y-4 rounded-[20px] bg-white p-4">
           <p className="text-[16px] font-semibold">{t('mismatchNewField').replace('{crop}', cropName)}</p>
+          {nursery && (
+            <div className={LABEL}>
+              <p className="mb-1.5">{t('dateBasisAsk')}</p>
+              <Chips columns={2} value={basis ? [basis] : []} onChange={([v]) => setBasis(v)}
+                options={[{ id: 'sown' as const, label: t('dateBasisSown') },
+                          { id: 'transplanted' as const, label: t('dateBasisTransplanted') }]} />
+            </div>
+          )}
           <label className={LABEL}>
-            {t('sowingDate')}
-            <input type="date" value={sowing} max={new Date().toISOString().slice(0, 10)}
+            {nursery ? (basis === 'transplanted' ? t('transplantDate') : t('sowingDateOnly')) : t('sowingDate')}
+            <input type="date" value={sowing} max={isoDay()} required
               onChange={(e) => setSowing(e.target.value)}
               className={FIELD} />
           </label>
           <label className={LABEL}>
             {t('area')}
-            <input type="number" inputMode="decimal" min="0.1" step="0.1" value={area}
+            <input type="number" inputMode="decimal" min="0.1" max="1000" step="0.1" value={area}
               onChange={(e) => setArea(e.target.value)}
               className={FIELD} />
           </label>
-          <button onClick={addAndCheck} disabled={busy !== null || !(parseFloat(area) > 0)}
+          <button onClick={addAndCheck} disabled={busy !== null || !ready}
             className={PRIMARY}>
             {busy !== null ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
             {t('mismatchAddAndCheck')}
           </button>
         </div>
       )}
-      {err && <p role="alert" className="mt-3 text-[14px] text-ember">{err}</p>}
+      {err && <div className="mt-3"><FarmerError error={err} /></div>}
     </section>
   )
 }

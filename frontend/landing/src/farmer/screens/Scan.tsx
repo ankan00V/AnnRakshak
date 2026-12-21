@@ -121,7 +121,7 @@ export default function Scan() {
         new Promise((res) => setTimeout(res, 1900)), // let the farmer see what is being checked
       ])
       setResult(r)
-      navigate('/app/result')
+      navigate(`/app/result/${r.problem_id}`)
     } catch (e) {
       // No signal at the edge of the field: keep the photo on the phone and
       // send it when there is, rather than losing what they walked out to take.

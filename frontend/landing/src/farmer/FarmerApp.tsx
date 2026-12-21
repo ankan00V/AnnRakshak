@@ -85,7 +85,7 @@ function Shell() {
   const { start: startTour } = useTour()
   // Tab screens use the full desktop grid; detail screens stay at reading width.
   const wideRoute = ['/app', '/app/', '/app/weather', '/app/scan', '/app/spray', '/app/alerts', '/app/history', '/app/profile', '/app/result', '/app/live', '/app/fields']
-    .includes(pathname) || pathname.startsWith('/app/history/')
+    .includes(pathname) || pathname.startsWith('/app/history/') || pathname.startsWith('/app/result/')
   const home = pathname === '/app' || pathname === '/app/'
   const [farm, setFarm] = useState<Farm | null>(null)
   const synced = useRef<number | null>(null)
@@ -182,7 +182,7 @@ function Shell() {
 
   const active = pathname === '/app/fields'
     ? '/app/fields'
-    : pathname === '/app/result' || pathname === '/app/live'
+    : pathname === '/app/result' || pathname.startsWith('/app/result/') || pathname === '/app/live'
     ? '/app/scan'
     : pathname.startsWith('/app/history')
       ? '/app'

@@ -8,6 +8,9 @@ export interface Farm {
   crop_name: string
   photo_diagnosis: boolean
   variety: string | null
+  /** How the field is watered, where the farmer said. */
+  irrigation?: Irrigation | null
+  state?: string | null
   district: string
   village: string | null
   lat: number
