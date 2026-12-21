@@ -47,6 +47,24 @@ def _officer(demo=True, name="Dr. Kale"):
         return db.get(User, u.id)
 
 
+def _warn(db, target: str, crop: str, *, level: str = "high", trigger: str = "weather",
+          district: str | None = None, **fields) -> list[int]:
+    """The risk engine's warning on every farm of a crop: the evidence the
+    indent, the outlook and the "already alerted" audience read."""
+    q = select(Farm).where(Farm.crop == crop)
+    if district:
+        q = q.where(Farm.district == district)
+    ids = []
+    for f in db.scalars(q).all():
+        a = Alert(farm_id=f.id, target=target, trigger=trigger, level=level, reason={"en": "x"},
+                  tasks={"en": ["look"]}, issued_on=date.today(), season_no=f.season_no, **fields)
+        db.add(a)
+        db.flush()
+        ids.append(a.id)
+    db.commit()
+    return ids
+
+
 def test_preview_says_who_it_reaches_before_anything_is_sent(client):
     officer = _officer()
     with SessionLocal() as db:
@@ -170,20 +188,91 @@ def test_an_officer_reviews_nothing_until_the_office_says_so(client):
 
 
 def test_the_indent_plan_counts_farms_and_acres_and_names_the_lead_time(client):
+    with SessionLocal() as db:
+        kb = get_kb()
+        _warn(db, "rice_leaf_folder", "rice")
+        rows = office.indent(db, kb, demo=True)
+        row = next(r for r in rows if r["target"] == "rice_leaf_folder")
+        assert row["farms"] == 5 and row["acres"] == 12.5 and row["high"] == 5
+        assert sorted(row["districts"]) == ["Bhandara", "Gondia"]
+        tricho = next(s for s in row["suggested"] if s["input"] == "Tricho-card (T.c)")
+        # NRRI asks 45 days' notice only for orders above 50 cards, and the
+        # catalogue states no dose per hectare for the T.c card: no count is
+        # invented, and the notice is said as the condition it is.
+        assert tricho["amount"] is None and "dose not stated" in tricho["quantity"]
+        assert tricho["order"] == "order_now_if_above" and tricho["lead_time_above"] == 50
+        assert tricho["arrives_by"] == (date.today() + timedelta(days=45)).isoformat()
+        csv_text = office.indent_csv(rows)
+        assert "Problem,Crop,Farms" in csv_text and "Rice leaf folder" in csv_text
+        assert "Order now if more than 50 cards" in csv_text
+
+
+def test_the_indent_says_order_now_and_when_it_arrives(client):
+    """The date was today + 45 days, labelled "order by" — the arrival date
+    read as a deadline, so an officer reading it waited six weeks to order and
+    the cards came after the pest had gone."""
+    with SessionLocal() as db:
+        _warn(db, "rice_yellow_stem_borer", "rice")
+        row = next(r for r in office.indent(db, get_kb(), demo=True)
+                   if r["target"] == "rice_yellow_stem_borer")
+        card = next(s for s in row["suggested"] if s["input"] == "Tricho-card (T.j)")
+        assert card["order"] == "order_now"
+        assert card["arrives_by"] == (date.today() + timedelta(days=45)).isoformat()
+        assert "order_by" not in card
+        # Real units from the catalogue's own dose: three cards a hectare,
+        # released five times. Five farms of 2.5 acres are 5.06 ha.
+        assert card["amount"] == 76 and card["quantity"] == "76 cards"
+        text = office.indent_csv([row])
+        assert "Order now" in text and "76 cards" in text and "acre-sets" not in text
+
+
+def test_the_indent_counts_only_the_risk_engines_evidence(client):
+    """An advisory the office sent is not a sign the pest is building, a
+    harvested field has nothing to protect, and a farm that looked and found
+    nothing is not a farm to stock for."""
     officer = _officer()
     with SessionLocal() as db:
         kb = get_kb()
         office.issue(db, kb, target="rice_leaf_folder", crop="rice", districts=[],
                      kind="advisory", level="high", note=None, officer=officer, demo=True)
-        rows = office.indent(db, kb, demo=True)
-        row = next(r for r in rows if r["target"] == "rice_leaf_folder")
-        assert row["farms"] == 5 and row["acres"] == 12.5
-        assert sorted(row["districts"]) == ["Bhandara", "Gondia"]
-        tricho = [s for s in row["suggested"] if "tricho" in s["input"].lower()]
-        if tricho:   # the ICAR repository entry for leaf folder is a Tricho-card
-            assert tricho[0]["order_by"] == (date.today() + timedelta(days=45)).isoformat()
-        csv_text = office.indent_csv(rows)
-        assert "Problem,Crop,Farms" in csv_text and "Rice leaf folder" in csv_text
+        assert not [r for r in office.indent(db, kb, demo=True) if r["target"] == "rice_leaf_folder"]
+
+        ids = _warn(db, "rice_leaf_folder", "rice")
+        farms = db.scalars(select(Farm).where(Farm.crop == "rice").order_by(Farm.id)).all()
+        farms[0].status = "harvested"
+        db.get(Alert, ids[1]).outcome = "nothing_found"
+        old = db.get(Alert, ids[2])
+        old.season_no = farms[2].season_no - 1 if farms[2].season_no > 1 else 0
+        db.commit()
+        row = next(r for r in office.indent(db, kb, demo=True) if r["target"] == "rice_leaf_folder")
+        assert row["farms"] == 2
+
+
+def test_the_indent_puts_next_seasons_stock_apart_and_skips_what_is_not_sold(client):
+    with SessionLocal() as db:
+        kb = get_kb()
+        cotton = db.scalar(select(Farm).where(Farm.crop == "cotton"))
+        cotton.crop = "maize"
+        db.commit()
+        _warn(db, "maize_fall_armyworm", "maize")
+        _warn(db, "rice_brown_spot", "rice")
+        rows = {r["target"]: r for r in office.indent(db, kb, demo=True)}
+        faw = rows["maize_fall_armyworm"]
+        # The lure is "available for licensing, not yet a shop product".
+        assert all(i["id"] != "nbair_faw_lure" for i in faw["inputs"])
+        # Brown spot's biological step is a seed treatment for the next sowing:
+        # not this week's stock, but kept where the officer will find it.
+        spot = rows["rice_brown_spot"]
+        assert spot["biological"] is None or "Next season" not in spot["biological"]
+        assert any(n["kind"] == "seed_treatment" for n in spot["next_season"])
+
+
+def test_the_indent_counts_high_risk_farms_not_alerts(client):
+    with SessionLocal() as db:
+        _warn(db, "rice_leaf_folder", "rice", district="Bhandara")
+        _warn(db, "rice_leaf_folder", "rice", district="Bhandara", trigger="stage")
+        row = next(r for r in office.indent(db, get_kb(), demo=True) if r["target"] == "rice_leaf_folder")
+        assert row["farms"] == 3 and row["high"] == 3
 
 
 def test_everything_the_indent_hands_the_screen_is_printable(client):
@@ -318,12 +407,10 @@ def test_a_problem_the_icar_catalogue_misses_still_says_what_to_stock(client):
     to stock" rather than "nothing catalogued". The advice ladder already
     carries the biological step, authored and translated and already going to
     farmers; where the catalogue is silent that is what the office is buying."""
-    officer = _officer()
     with SessionLocal() as db:
         kb = get_kb()
         for target, crop in (("rice_blast", "rice"), ("rice_leaf_folder", "rice")):
-            office.issue(db, kb, target=target, crop=crop, districts=[], kind="advisory",
-                         level="high", note=None, officer=officer, demo=True)
+            _warn(db, target, crop)
         rows = {r["target"]: r for r in office.indent(db, kb, demo=True)}
 
         blast = rows["rice_blast"]
@@ -346,11 +433,169 @@ def test_a_problem_the_icar_catalogue_misses_still_says_what_to_stock(client):
 def test_a_problem_with_nothing_to_stock_says_nothing_rather_than_guessing(client):
     """Herbicide damage is a disorder: there is no bio-input for it and the
     column should stay empty rather than reach for the nearest sentence."""
-    officer = _officer()
     with SessionLocal() as db:
         kb = get_kb()
-        office.issue(db, kb, target="cotton_herbicide_damage", crop="cotton", districts=[],
-                     kind="advisory", level="high", note=None, officer=officer, demo=True)
+        _warn(db, "cotton_herbicide_damage", "cotton")
         row = next(r for r in office.indent(db, kb, demo=True)
                    if r["target"] == "cotton_herbicide_damage")
         assert not row["suggested"] and row["biological"] is None
+
+
+def test_an_advisory_names_the_farmers_own_district_and_no_house(client):
+    """"reports leaf folder building in Bhandara, Gondia" — the translation
+    memory read "building" as a house, and every district the officer covered
+    went to every farmer."""
+    officer = _officer()
+    with SessionLocal() as db:
+        office.issue(db, get_kb(), target="rice_leaf_folder", crop="rice", districts=[],
+                     kind="advisory", level="high", note=None, officer=officer, demo=True)
+        for a, farm in db.execute(select(Alert, Farm).join(Farm, Farm.id == Alert.farm_id)).all():
+            en = a.reason["en"]
+            assert farm.district in en
+            other = "Gondia" if farm.district == "Bhandara" else "Bhandara"
+            assert other not in en
+            assert "building" not in en.lower()
+            assert en.index("Check your field") < len(en)
+    for lang, words in {"en": ("building",), "hi": ("इमारत", "भवन", "बिल्डिंग"),
+                        "mr": ("इमारत", "बांधकाम", "बिल्डिंग")}.items():
+        assert not any(w in office.ADVISORY_REASON["advisory"][lang] for w in words), lang
+
+
+def test_an_officers_note_is_sent_in_each_farmers_language(client, monkeypatch):
+    """The note went into every language's sentence as written, so a Marathi
+    household read an English note inside a Marathi advisory."""
+    from app import voice
+
+    asked = []
+
+    def translate(text, source, target):
+        asked.append((source, target))
+        return f"[{target}] {text}"
+
+    monkeypatch.setattr(voice, "translate", translate)
+    officer = _officer()
+    with SessionLocal() as db:
+        farm = db.scalar(select(Farm).where(Farm.district == "Bhandara", Farm.crop == "rice"))
+        farm.lang = "mr"
+        db.commit()
+        out = office.issue(db, get_kb(), target="rice_leaf_folder", crop="rice", districts=["Bhandara"],
+                           kind="advisory", level="high", note="Scouts found it near Sakoli.",
+                           officer=officer, demo=True)
+        assert out["sent"] == 3 and out["note_untranslated"] == []
+        reason = db.scalar(select(Alert.reason).where(Alert.farm_id == farm.id))
+        assert "[mr] Scouts found it near Sakoli." in reason["mr"]
+        assert "Scouts found it near Sakoli." in reason["en"]
+        # Only the languages somebody in this send reads, each once.
+        assert asked == [("en", "mr")]
+
+
+def test_an_advisory_that_reaches_nobody_leaves_no_row(client):
+    officer = _officer()
+    with SessionLocal() as db:
+        kb = get_kb()
+        office.issue(db, kb, target="rice_leaf_folder", crop="rice", districts=["Bhandara"],
+                     kind="advisory", level="high", note=None, officer=officer, demo=True)
+        again = office.issue(db, kb, target="rice_leaf_folder", crop="rice", districts=["Bhandara"],
+                             kind="advisory", level="high", note=None, officer=officer, demo=True)
+        assert again["sent"] == 0 and again["id"] is None
+        assert len(db.scalars(select(OfficerAdvisory)).all()) == 1
+
+
+def test_the_alerted_audience_is_the_risk_engines_and_includes_farms_that_found_it(client):
+    """It left out exactly the farms that answered "found it", and counted the
+    office's own earlier broadcast as a warning."""
+    officer = _officer()
+    with SessionLocal() as db:
+        kb = get_kb()
+        office.issue(db, kb, target="rice_brown_spot", crop="rice", districts=["Bhandara"],
+                     kind="advisory", level="high", note=None, officer=officer, demo=True)
+        farms = db.scalars(select(Farm).where(Farm.district == "Bhandara", Farm.crop == "rice")
+                           .order_by(Farm.id)).all()
+        db.add(Alert(farm_id=farms[0].id, target="rice_brown_spot", trigger="weather", level="high",
+                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=date.today(), outcome="found"))
+        db.add(Alert(farm_id=farms[1].id, target="rice_brown_spot", trigger="weather", level="high",
+                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=date.today(),
+                     outcome="nothing_found"))
+        farms[2].status = "harvested"
+        db.commit()
+        alerted = office.farms_matching(db, crop="rice", districts=["Bhandara"], demo=True,
+                                        audience="alerted", target="rice_brown_spot", kb=kb)
+        assert [f.id for f in alerted] == [farms[0].id]
+
+
+def test_near_a_confirmed_case_means_this_season_not_last_year(client):
+    from app.models import Case, Confirmation, Problem
+
+    with SessionLocal() as db:
+        kb = get_kb()
+        origin = db.scalar(select(Farm).where(Farm.district == "Bhandara", Farm.crop == "rice"))
+        p = Problem(farm_id=origin.id, target="rice_brown_spot", status="resolved")
+        db.add(p)
+        db.flush()
+        c = Case(problem_id=p.id, status="resolved", reason="BELOW_GATE")
+        db.add(c)
+        db.flush()
+        conf = Confirmation(case_id=c.id, problem_id=p.id, verdict="confirmed", final_label="rice_brown_spot",
+                            expert_name="x", created_at=datetime.now() - timedelta(days=400))
+        db.add(conf)
+        db.commit()
+        near = office.farms_matching(db, crop="rice", districts=[], demo=True, audience="nearby",
+                                     target="rice_brown_spot", kb=kb)
+        assert near == []
+        conf.created_at = datetime.now() - timedelta(days=3)
+        db.commit()
+        assert office.farms_matching(db, crop="rice", districts=[], demo=True, audience="nearby",
+                                     target="rice_brown_spot", kb=kb)
+
+
+def test_a_sign_up_can_be_declined_and_only_a_local_supervisor_sees_it(client):
+    boss = _officer(name="Supervisor")
+    with SessionLocal() as db:
+        db.get(ExpertProfile, boss.id).supervisor = True
+        ids = {}
+        for name, districts in (("Local", ["Bhandara"]), ("Far", ["Pune"])):
+            u = User(role="expert", name=name, email=f"{name}@kvk.test", is_demo=True)
+            db.add(u)
+            db.flush()
+            db.add(ExpertProfile(user_id=u.id, designation="agri_officer", organisation="DAO",
+                                 employee_id=name, qualification="bsc_agri", experience_years=2,
+                                 districts=districts, crops=["rice"], specialities=[], languages=["mr"],
+                                 verified=False))
+            ids[name] = u.id
+        db.commit()
+        me = db.get(User, boss.id)
+        assert [o["user_id"] for o in office.pending_officers(db, demo=True, viewer=me)] == [ids["Local"]]
+        with pytest.raises(PermissionError):
+            office.decline(db, ids["Far"], by=me)
+        office.decline(db, ids["Local"], by=me, reason="not on the district's staff list")
+        assert office.pending_officers(db, demo=True, viewer=me) == []
+        assert db.get(ExpertProfile, ids["Local"]).verified is False
+
+
+def test_the_roster_shows_who_may_be_promoted_or_taken_off(client):
+    boss = _officer(name="Supervisor")
+    colleague = _officer(name="Colleague")
+    with SessionLocal() as db:
+        db.get(ExpertProfile, boss.id).supervisor = True
+        db.commit()
+        me = db.get(User, boss.id)
+        rows = {r["user_id"]: r for r in office.roster(db, demo=True, viewer=me)}
+        assert rows[boss.id]["is_me"] and not rows[boss.id]["may_change"]
+        assert rows[colleague.id]["may_change"]
+        office.set_verified(db, colleague.id, True, by=me, supervisor=True)
+        from app.models import OfficerAction
+        assert db.scalar(select(OfficerAction.action).order_by(OfficerAction.id.desc())) == "grant_supervisor"
+        office.set_verified(db, colleague.id, False, by=me)
+        assert db.scalar(select(OfficerAction.action).order_by(OfficerAction.id.desc())) == "unverify_officer"
+        assert db.get(ExpertProfile, colleague.id).supervisor is False
+        assert office.roster(db, demo=True, viewer=me, district="Pune") == []
+
+
+def test_trends_and_the_outlook_do_not_count_the_offices_own_broadcasts(client):
+    officer = _officer()
+    with SessionLocal() as db:
+        office.issue(db, get_kb(), target="rice_leaf_folder", crop="rice", districts=[],
+                     kind="advisory", level="high", note=None, officer=officer, demo=True)
+        assert office.trends(db, demo=True)["alerts"]["this_week"] == 0
+        work = office.worklist(db, get_kb(), demo=True)
+        assert work["building"] == []

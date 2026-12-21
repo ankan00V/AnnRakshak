@@ -116,6 +116,19 @@ def hit(key: str, window_s: int) -> int:
     return n + 1
 
 
+def peek(key: str, window_s: int) -> int:
+    """How many events the current window holds, without counting one."""
+    bucket = f"{NS}rl:{key}:{int(time.time() // window_s)}"
+    r = client()
+    if r is not None:
+        try:
+            return int(r.get(bucket) or 0)
+        except Exception as e:  # noqa: BLE001
+            _down(e)
+    exp, n = _counts.get(bucket, (0.0, 0))
+    return n if exp >= time.time() else 0
+
+
 def leader(name: str, ttl_s: int) -> bool:
     """True if this instance holds (or just took) the named lease. Without Redis
     every process is its own leader — the single-instance case."""
