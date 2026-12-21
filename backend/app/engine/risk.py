@@ -48,6 +48,16 @@ REASONS = {
         "hi": "आपसे {km} किमी दूर एक {crop} खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
         "mr": "तुमच्यापासून {km} किमी अंतरावरील {crop} शेतावर तज्ज्ञांनी {name} ची खात्री केली आहे.",
     },
+    "spread_close": {
+        "en": "An expert confirmed {name} on a {crop} farm less than a kilometre from you.",
+        "hi": "आपसे एक किलोमीटर से भी कम दूरी पर एक {crop} खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
+        "mr": "तुमच्यापासून एक किलोमीटरपेक्षा कमी अंतरावरील {crop} शेतावर तज्ज्ञांनी {name} ची खात्री केली आहे.",
+    },
+    "spread_near": {
+        "en": "An expert confirmed {name} on a {crop} farm in your area.",
+        "hi": "आपके इलाके के एक {crop} खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
+        "mr": "तुमच्या परिसरातील एका {crop} शेतावर तज्ज्ञांनी {name} ची खात्री केली आहे.",
+    },
     "forecast": {
         "en": " The forecast shows these conditions continuing.",
         "hi": " पूर्वानुमान के अनुसार ऐसा मौसम आगे भी रहेगा।",
@@ -305,5 +315,18 @@ def score_traps(target: str, rule: dict, readings: list[dict], today: date | Non
     return Score(target, True, "high", "trap", reason, detail | {"rate": rate})
 
 
-def spread_reason(target_name: dict[str, str], crop_name: dict[str, str], km: float) -> dict[str, str]:
-    return reason_of([{"key": "spread", "args": {"name": target_name, "crop": crop_name, "km": f"{km:.1f}"}}])
+def spread_reason(target_name: dict[str, str], crop_name: dict[str, str], km: float,
+                  *, measured: bool = True) -> dict[str, str]:
+    """Why a neighbour is warned: how far away the confirmed case is.
+
+    Only when both fields were placed by GPS is that a distance worth saying.
+    A field placed from its village or district stands on that place's
+    centre, so two of them sit on one point and the sentence said "0.0 km
+    from you" — precise-sounding, and not true. Those are told the case is in
+    their area; a measured distance under a kilometre is said in words."""
+    args = {"name": target_name, "crop": crop_name}
+    if not measured:
+        return reason_of([{"key": "spread_near", "args": args}])
+    if km < 1:
+        return reason_of([{"key": "spread_close", "args": args}])
+    return reason_of([{"key": "spread", "args": args | {"km": f"{km:.1f}"}}])

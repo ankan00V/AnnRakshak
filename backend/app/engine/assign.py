@@ -38,9 +38,14 @@ from datetime import datetime
 NEVER = datetime.min
 
 # Which speciality answers which kind of problem. A target the knowledge base
-# calls a disease wants a pathologist; an insect wants an entomologist.
-SPECIALITY_FOR_KIND = {"disease": "plant_pathology", "pest": "entomology",
-                       "deficiency": "agronomy", "weed": "weed_science"}
+# calls a disease wants a pathologist; an insect wants an entomologist. Every
+# kind the knowledge base uses has a row: a virus is a pathologist's (the
+# vector is an insect, but the diagnosis is the disease it carries), and a
+# disorder — a physiological upset rather than an organism — is agronomy's.
+# A kind with no row here routed on load alone, silently.
+SPECIALITY_FOR_KIND = {"disease": "plant_pathology", "virus": "plant_pathology",
+                       "pest": "entomology", "deficiency": "agronomy",
+                       "disorder": "agronomy", "weed": "weed_science"}
 
 
 @dataclass(frozen=True)

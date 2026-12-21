@@ -85,9 +85,11 @@ ADDED_COLUMNS = {
                        "office_phone": "VARCHAR(20)", "joined_service_on": "DATE",
                        "posted_since": "DATE", "reporting_name": "VARCHAR(120)",
                        "reporting_designation": "VARCHAR(60)", "reporting_contact": "VARCHAR(120)",
-                       "declared_at": "DATETIME"},
+                       "declared_at": "DATETIME", "declined_at": "DATETIME"},
     "sensor_reading": {"season_no": "INTEGER DEFAULT 1", "soil_ph": "FLOAT", "soil_moisture_pct": "FLOAT"},
     "otp_challenge": {"holder_hash": "VARCHAR(64)"},
+    "confirmation": {"expert_user_id": "INTEGER REFERENCES app_user(id)", "notes_lang": "VARCHAR(2)",
+                     "notes_i18n": "JSON", "amended_at": "DATETIME"},
 }
 
 
@@ -157,6 +159,40 @@ def _add_indexes(eng, insp) -> None:
             conn.execute(text(f'CREATE INDEX IF NOT EXISTS {name} ON "{table}" ({col})'))
 
 
+UNIQUE_INDEXES = {
+    # One verdict per case: two officers sending at once used to file two.
+    "uq_confirmation_case": ("confirmation", "case_id"),
+}
+
+
+def _add_unique_indexes(eng, insp) -> None:
+    """Create a unique index a table gained after it was first created.
+
+    Unlike a plain index this can fail on a database that already holds the
+    duplicates it forbids, and a boot that fails on that is worse than one
+    that runs without the guard. So the duplicates are counted first; if
+    there are any the index is left off and the log says so, for a person to
+    settle — which of two verdicts stands is not a migration's decision."""
+    from sqlalchemy import text  # noqa: PLC0415
+
+    with eng.begin() as conn:
+        for name, (table, col) in UNIQUE_INDEXES.items():
+            if table not in insp.get_table_names():
+                continue
+            if any(ix["name"] == name for ix in insp.get_indexes(table)):
+                continue
+            dupes = conn.scalar(text(
+                f'SELECT COUNT(*) FROM (SELECT {col} FROM "{table}" WHERE {col} IS NOT NULL '
+                f'GROUP BY {col} HAVING COUNT(*) > 1) d'))
+            if dupes:
+                import logging  # noqa: PLC0415
+
+                logging.getLogger("annrakshak.db").warning(
+                    "%s not created: %s values of %s.%s appear more than once", name, dupes, table, col)
+                continue
+            conn.execute(text(f'CREATE UNIQUE INDEX IF NOT EXISTS {name} ON "{table}" ({col})'))
+
+
 def init_db(bind=None) -> None:
     from sqlalchemy import inspect, text  # noqa: PLC0415
 
@@ -176,6 +212,7 @@ def init_db(bind=None) -> None:
                     conn.execute(text(f"ALTER TABLE \"{table}\" ADD COLUMN {col} {typ}"))
     _widen_columns(eng, insp)
     _add_indexes(eng, insp)
+    _add_unique_indexes(eng, insp)
     _backfill_expert_ranks(eng)
     _dedupe_open_followups(eng)
 

@@ -476,6 +476,28 @@ staffing problem, and circulating it forever hides that."""
 assert CASE_RESPONSE_HOURS * MAX_CASE_HANDOVERS <= 24, \
     "a case must not be able to outlive the district's own 24-hour promise"
 
+# --- A person checks a sample of what the AI advised on its own -----------
+
+AI_AUDIT_RATE = float(os.environ.get("ANNRAKSHAK_AI_AUDIT_RATE", "0.05"))
+"""The share of the model's own confident advice that is also put in front of
+an officer. Two photos in three are advised with no person involved, so
+without this "expert validation" only ever covered what the model was unsure
+of, and a confidently wrong answer was found out by the farmer at the day-4
+follow-up. One in twenty is enough to measure the model's field agreement
+week by week without crowding the queue a farmer is waiting in."""
+
+AI_AUDIT_RATE_UNPROVEN = float(os.environ.get("ANNRAKSHAK_AI_AUDIT_RATE_UNPROVEN", "0.10"))
+"""Double the sample where the model has the least field record: a label this
+district's officers have confirmed fewer than AI_AUDIT_PROVEN times. A new
+class, or a district the app has just reached, is where it is most likely to
+be wrong and least likely that anybody would know."""
+
+AI_AUDIT_PROVEN = 5
+AI_AUDIT_RESPONSE_HOURS = 48
+"""An audit is nobody's emergency: the farmer already has advice. Its desk
+clock is longer, so it never pushes a farmer who is actually waiting off a
+desk, and it never counts against the 24-hour promise."""
+
 
 # --------------------------------------------------------------------------
 # What production must not start without

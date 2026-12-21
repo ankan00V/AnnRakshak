@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app import auth, office, services
 from app.db import get_db
 from app.kb import KB, get_kb
-from app.models import Case, Farm, Problem
+from app.models import Case, ExpertProfile, Farm, Problem, User
 
 router = APIRouter(prefix="/api/cases", tags=["expert"],
                    dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified)])
@@ -38,22 +38,9 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
     one another's. A supervisor sees the whole queue, which is what `scope`
     is for; for everybody else it is their own desk whatever they ask for."""
     me = auth.current_user(request, db)
-    boss = services.is_supervisor(db, me)
-    q = (select(Case).join(Problem, Problem.id == Case.problem_id)
-         .join(Farm, Farm.id == Problem.farm_id))
-    if me is not None:
-        # Showcase data and real farmers' fields never appear in the same queue.
-        q = q.where(Farm.is_demo.is_(me.is_demo))
+    q = _desk(select(Case), me, db, scope)
     if status != "all":
         q = q.where(Case.status == status)
-    if not boss and me is not None:
-        # Unplaced cases are included: nobody covers that district yet, so they
-        # belong to whoever can take them rather than to nobody.
-        q = q.where(or_(Case.assigned_to == me.id, Case.assigned_to.is_(None)))
-    elif scope == "mine":
-        q = q.where(or_(Case.assigned_to == (me.id if me else None), Case.assigned_to.is_(None)))
-    elif scope == "unassigned":
-        q = q.where(Case.assigned_to.is_(None))
     if district:
         q = q.where(Farm.district == district)
     if crop:
@@ -63,14 +50,16 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
     if target:
         q = q.where(Problem.target == target)
     if overdue:
-        q = q.where(Case.created_at < datetime.now() - timedelta(hours=office.SLA_HOURS))
+        q = q.where(*_overdue())
     # A snoozed case is out of the way until its time comes, not gone.
-    q = (q.where(Case.snoozed_until.is_not(None), Case.snoozed_until > datetime.now()) if snoozed
-         else q.where(or_(Case.snoozed_until.is_(None), Case.snoozed_until <= datetime.now())))
+    q = q.where(*_snoozed(snoozed))
     if q_text:
         like = f"%{q_text.strip()}%"
         q = q.where(or_(Farm.farmer_name.ilike(like), Farm.village.ilike(like), Farm.district.ilike(like)))
-    q = q.order_by(Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
+    # A farmer waiting on a person comes before the office checking its own
+    # model, whichever way the list is sorted.
+    q = q.order_by((Case.reason == services.AI_AUDIT).asc(),
+                   Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
     cases = db.scalars(q).all()
     # One trip for the briefs, one for the problems and their farms and photos:
     # the queue is read over a remote database, so per-case queries show.
@@ -102,6 +91,67 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
     return out
 
 
+def _desk(q, me, db: Session, scope: str = "all"):
+    """Narrow a query over cases to the ones this account works.
+
+    An officer sees the cases the system routed to them and the ones nobody
+    holds yet: nobody covers that district, so they belong to whoever can take
+    them rather than to nobody. A supervisor sees the whole queue, which is
+    what `scope` is for; for everybody else it is their own desk whatever they
+    ask for. Every count the console shows goes through here too, so the
+    number on a badge is the number of rows behind it."""
+    q = q.join(Problem, Problem.id == Case.problem_id).join(Farm, Farm.id == Problem.farm_id)
+    if me is not None:
+        # Showcase data and real farmers' fields never appear in the same queue.
+        q = q.where(Farm.is_demo.is_(me.is_demo))
+    if me is not None and not services.is_supervisor(db, me):
+        return q.where(or_(Case.assigned_to == me.id, Case.assigned_to.is_(None)))
+    if scope == "mine":
+        return q.where(or_(Case.assigned_to == (me.id if me else None), Case.assigned_to.is_(None)))
+    if scope == "unassigned":
+        return q.where(Case.assigned_to.is_(None))
+    return q
+
+
+def _overdue() -> tuple:
+    """Past the district's promise to a farmer. An audit of the model's own
+    advice is not a farmer waiting, so it is never overdue in this sense."""
+    return (Case.created_at < datetime.now() - timedelta(hours=office.SLA_HOURS),
+            Case.reason != services.AI_AUDIT)
+
+
+def _snoozed(on: bool) -> tuple:
+    now = datetime.now()
+    return ((Case.snoozed_until.is_not(None), Case.snoozed_until > now) if on
+            else (or_(Case.snoozed_until.is_(None), Case.snoozed_until <= now),))
+
+
+@router.get("/counts")
+def counts(request: Request, scope: Literal["mine", "all", "unassigned"] = "all",
+           db: Session = Depends(get_db)):
+    """The numbers the console carries on its badges and tiles, counted over
+    exactly the cases this account's queue would list.
+
+    The badge used to read the whole state's open cases while an officer's
+    queue listed their own desk, so it said twelve over three rows."""
+    me = auth.current_user(request, db)
+
+    def n(*where) -> int:
+        q = _desk(select(func.count(Case.id)), me, db, scope).where(Case.status == "open", *where)
+        return db.scalar(q) or 0
+
+    return {
+        "open": n(*_snoozed(False)),
+        "overdue": n(*_overdue(), *_snoozed(False)),
+        "overdue_snoozed": n(*_overdue(), *_snoozed(True)),
+        "unassigned": n(Case.assigned_to.is_(None), *_snoozed(False)),
+        "snoozed": n(*_snoozed(True)),
+        "audits": n(Case.reason == services.AI_AUDIT, *_snoozed(False)),
+        "mine": n(Case.assigned_to == (me.id if me else None)) if me else 0,
+        "sla_hours": office.SLA_HOURS,
+    }
+
+
 def _case_for(request: Request, db: Session, case_id: int) -> Case:
     """The case, if this account is allowed to see it. A demo reviewer asking
     for a real farmer's case is told the same thing as for an id that does not
@@ -125,16 +175,32 @@ class BulkIn(BaseModel):
 
 
 @router.post("/bulk/assign", dependencies=[Depends(auth.require_supervisor)])
-def bulk_assign(body: BulkIn, request: Request, db: Session = Depends(get_db)):
-    """Move a selection of cases at once — a morning's triage in one press."""
+def bulk_assign(body: BulkIn, request: Request, db: Session = Depends(get_db),
+                kb: KB = Depends(get_kb)):
+    """Move a selection of cases at once — a morning's triage in one press.
+
+    The named officer is checked once, before anything moves: a roster gone
+    stale in an open tab used to reach the database as a 500 halfway down the
+    selection. A case that cannot go to them (across the demo line from them)
+    is skipped and counted, not a reason to fail the rest."""
     me = auth.current_user(request, db)
+    if body.to_user_id is not None:
+        officer = db.get(User, body.to_user_id)
+        profile = db.get(ExpertProfile, body.to_user_id) if officer else None
+        if (officer is None or officer.role != "expert" or profile is None or not profile.verified
+                or (me is not None and bool(officer.is_demo) != bool(me.is_demo))):
+            raise HTTPException(400, "not a verified officer on this side of the office")
     moved, skipped = 0, 0
     for case_id in body.case_ids:
         case = db.get(Case, case_id)
         if case is None or case.status != "open" or not services.case_is_visible_to(db, case, me):
             skipped += 1
             continue
-        services.reassign_case(db, case, body.to_user_id)
+        try:
+            services.reassign_case(db, case, body.to_user_id, kb=kb)
+        except ValueError:
+            skipped += 1
+            continue
         moved += 1
     if moved:
         office.record(db, actor=me, action="bulk_assign", subject="cases",
@@ -172,16 +238,39 @@ def wake(case_id: int, request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/since/{case_id}")
-def since(case_id: int, request: Request, db: Session = Depends(get_db)):
+def since(case_id: int, request: Request, scope: Literal["mine", "all", "unassigned"] = "all",
+          db: Session = Depends(get_db)):
     """How many cases have arrived since the one the screen last saw, so an open
-    queue can say "three new" instead of quietly going stale."""
+    queue can say "three new" instead of quietly going stale.
+
+    Counted over the same desk the queue lists. It counted the whole state, so
+    an officer was told "three new — show" about cases routed to colleagues,
+    pressed it, and nothing changed; thirty seconds later it said so again."""
     me = auth.current_user(request, db)
-    q = (select(func.count(Case.id)).join(Problem, Problem.id == Case.problem_id)
-         .join(Farm, Farm.id == Problem.farm_id)
-         .where(Case.id > case_id, Case.status == "open"))
-    if me is not None:
-        q = q.where(Farm.is_demo.is_(me.is_demo))
+    q = _desk(select(func.count(Case.id)), me, db, scope).where(
+        Case.id > case_id, Case.status == "open", *_snoozed(False))
     return {"new_cases": db.scalar(q) or 0}
+
+
+@router.post("/{case_id}/take")
+def take(case_id: int, request: Request, db: Session = Depends(get_db)):
+    """Put a case on my own desk: one nobody holds, or one already mine (which
+    starts my clock again). Every verified officer's to do — the queue shows
+    them the unplaced cases precisely so that somebody takes them. Taking a
+    colleague's case is moving their work, and stays a supervisor's call."""
+    me = auth.current_user(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in")
+    case = _case_for(request, db, case_id)
+    try:
+        services.take_case(db, case, me)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409 if "already" in str(exc) else 400, str(exc)) from exc
+    office.record(db, actor=me, action="take", subject="case", subject_id=case.id)
+    db.commit()
+    return services.case_brief(db, case)
 
 
 class ReassignIn(BaseModel):
@@ -190,7 +279,8 @@ class ReassignIn(BaseModel):
 
 
 @router.post("/{case_id}/reassign")
-def reassign(case_id: int, body: ReassignIn, request: Request, db: Session = Depends(get_db)):
+def reassign(case_id: int, body: ReassignIn, request: Request, db: Session = Depends(get_db),
+             kb: KB = Depends(get_kb)):
     """Hand a case back: wrong speciality, or off for the day.
 
     An ordinary officer may give a case up but not give it to a person: the
@@ -204,9 +294,9 @@ def reassign(case_id: int, body: ReassignIn, request: Request, db: Session = Dep
     if case.status != "open":
         raise HTTPException(409, "case is already resolved")
     try:
-        picked = services.reassign_case(db, case, body.to_user_id)
+        picked = services.reassign_case(db, case, body.to_user_id, kb=kb)
     except ValueError:
-        raise HTTPException(400, "not an officer") from None
+        raise HTTPException(400, "not a verified officer on this side of the office") from None
     office.record(db, actor=auth.current_user(request, db), action="reassign", subject="case",
                   subject_id=case.id, detail={"to_user_id": picked})
     db.commit()
@@ -224,12 +314,27 @@ def officers(request: Request, district: str | None = None, db: Session = Depend
     return services.workload(db, district, demo=bool(me and me.is_demo))
 
 
+NoteLang = Literal["en", "hi", "mr", "bn", "ta", "te", "kn", "ml", "gu", "pa", "od"]
+
+
 class ResolveIn(BaseModel):
     verdict: Literal["confirmed", "corrected"]
     final_label: str
     expert_name: str = Field(min_length=1, max_length=80)
     notes: str | None = Field(default=None, max_length=2000)
+    notes_lang: NoteLang | None = None
+    """The language the note is written in, when the officer says. Only
+    needed to tell Hindi from Marathi; every other script says it itself."""
     referred_to_lab: bool = False
+
+
+def _writer_lang(db: Session, me, asked: str | None) -> str | None:
+    """Which Devanagari language an officer writes in: what they said, else
+    the first of Hindi and Marathi among the languages on their post."""
+    if asked:
+        return asked
+    profile = db.get(ExpertProfile, me.id) if me is not None else None
+    return next((x for x in (profile.languages or []) if x in ("hi", "mr")), None) if profile else None
 
 
 @router.post("/{case_id}/resolve")
@@ -240,7 +345,36 @@ def resolve(case_id: int, body: ResolveIn, request: Request, db: Session = Depen
     expert = auth.current_user(request, db)
     if expert is not None:  # signed in: the verdict carries who gave it, not a typed name
         verdict["expert_name"] = expert.name[:80]
+    verdict["notes_lang"] = _writer_lang(db, expert, body.notes_lang)
     try:
-        return services.resolve_case(db, kb, case, **verdict)
+        return services.resolve_case(db, kb, case, expert=expert, **verdict)
     except ValueError as exc:
         raise HTTPException(409 if "already" in str(exc) else 422, str(exc)) from exc
+
+
+class AmendIn(BaseModel):
+    final_label: str
+    notes: str | None = Field(default=None, max_length=2000)
+    notes_lang: NoteLang | None = None
+    referred_to_lab: bool = False
+    reason: str = Field(min_length=3, max_length=400)
+    """Why it is being changed. Goes into the office's record beside the
+    verdict as it stood."""
+
+
+@router.post("/{case_id}/amend", dependencies=[Depends(auth.require_supervisor)])
+def amend(case_id: int, body: AmendIn, request: Request, db: Session = Depends(get_db),
+          kb: KB = Depends(get_kb)):
+    """Change a verdict already given. A supervisor's decision, with a reason:
+    the old verdict warned the neighbours and taught the prior, and both are
+    taken back before the new one does the same."""
+    me = auth.current_user(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in")
+    case = _case_for(request, db, case_id)
+    try:
+        return services.amend_case(db, kb, case, final_label=body.final_label, notes=body.notes,
+                                   notes_lang=_writer_lang(db, me, body.notes_lang),
+                                   referred_to_lab=body.referred_to_lab, reason=body.reason, by=me)
+    except ValueError as exc:
+        raise HTTPException(409 if "only a resolved" in str(exc) else 422, str(exc)) from exc
