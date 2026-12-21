@@ -179,7 +179,7 @@ export default function Spray() {
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder={t('productName')}
-                  className="min-h-[56px] w-full rounded-full bg-[#f5f7f1] pl-12 pr-4 text-[16px] ring-1 ring-soil-dark/10 placeholder:text-soil-dark/55 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]"
+                  className="min-h-[56px] w-full rounded-full bg-[#f5f7f1] pl-12 pr-4 text-[16px] ring-1 ring-soil-dark/10 placeholder:text-soil-dark/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]"
                 />
               </div>
               <VoiceButton lang={lang} label={t('speak')} recordingLabel={t('recording')} onText={(txt) => {

@@ -45,7 +45,7 @@ const RANK: Record<string, number> = { high: 3, medium: 2, low: 1 }
 function Standing({ alert, className = '' }: { alert: Farm['alert']; className?: string }) {
   const { t } = useFarmer()
   if (!alert) return null
-  const tone = alert.answered ? 'bg-cream text-soil-dark/60 ring-1 ring-soil-dark/10'
+  const tone = alert.answered ? 'bg-cream text-soil-dark/75 ring-1 ring-soil-dark/10'
     : alert.level === 'high' ? 'bg-ember text-cream'
       : alert.level === 'medium' ? 'bg-ochre text-soil-dark' : 'bg-cream text-leaf-deep ring-1 ring-leaf/20'
   return (

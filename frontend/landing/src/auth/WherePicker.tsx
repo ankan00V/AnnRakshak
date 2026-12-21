@@ -122,7 +122,7 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
         {(aria) => (<>
         <div className="relative">
           <Input {...aria} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('authSearchVillage')} />
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-soil-dark/35">
+          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-soil-dark/60" aria-hidden>
             {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
           </span>
         </div>
@@ -135,7 +135,7 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
                   <MapPin className="w-4 h-4 text-leaf-deep shrink-0 mt-0.5" />
                   <span className="text-[13px] leading-snug">
                     <span className="font-medium">{h.name}</span>
-                    <span className="block text-soil-dark/55">
+                    <span className="block text-soil-dark/75">
                       {[h.taluka, h.district, h.state].filter(Boolean).join(' · ')}
                     </span>
                   </span>
@@ -145,7 +145,7 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
           </ul>
         )}
         {hits && hits.length === 0 && !searching && (
-          <p className="mt-2 text-[12px] text-soil-dark/55">{t('authNoPlaces')}</p>
+          <p className="mt-2 text-[13px] text-soil-dark/75">{t('authNoPlaces')}</p>
         )}
         </>)}
       </Field>

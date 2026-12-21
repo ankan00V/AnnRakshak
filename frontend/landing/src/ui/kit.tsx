@@ -335,7 +335,7 @@ export function SectionTitle({ children, sub }: { children: ReactNode; sub?: Rea
   return (
     <div className="mb-3">
       <h2 className="font-instrument-serif text-2xl leading-tight text-soil-dark">{children}</h2>
-      {sub && <p className="text-xs text-soil-dark/60 mt-0.5">{sub}</p>}
+      {sub && <p className="text-xs text-soil-dark/75 mt-0.5">{sub}</p>}
     </div>
   )
 }

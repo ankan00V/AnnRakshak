@@ -288,7 +288,7 @@ function Shell() {
               const on = to === active
               const count = to === '/app/alerts' ? unread : 0
               const cls = `flex items-center gap-3.5 min-h-[52px] px-4 rounded-2xl text-[16px] font-medium transition-colors ${
-                on ? 'bg-[#4b8b3b] text-white shadow-[0_8px_20px_-10px_rgba(0,0,0,0.5)]' : 'text-cream/90 hover:bg-white/5'}`
+                on ? 'bg-[#2f6a39] text-white ring-1 ring-white/20 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.5)]' : 'text-cream/90 hover:bg-white/5'}`
               const inner = (
                 <>
                   <Icon className="w-5 h-5 shrink-0" strokeWidth={on ? 2.2 : 1.8} aria-hidden />

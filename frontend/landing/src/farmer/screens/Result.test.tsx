@@ -94,7 +94,11 @@ describe('what the confidence gate is allowed to show', () => {
 
   it('marks a stub model, so a demo never reads as a diagnosis', async () => {
     show(result('advise', { is_stub: true, image_url: '/media/x.jpg' }))
-    expect(await screen.findByText(/demo|stub/i)).toBeInTheDocument()
+    const banner = await screen.findByText(/demo|stub/i)
+    expect(banner).toBeInTheDocument()
+    // Readable in sunlight: dark on ochre (5.4:1), not white on it (3:1).
+    expect(banner).toHaveClass('text-soil-dark')
+    expect(banner).not.toHaveClass('text-white')
   })
 })
 

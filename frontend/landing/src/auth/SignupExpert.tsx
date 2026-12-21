@@ -311,7 +311,7 @@ export default function SignupExpert() {
                     options={districts.map((d) => ({ id: d, label: d }))} />
                 </div>
                 {districts.length === 0 && (
-                  <p className="px-1 py-2 text-[13px] text-soil-dark/60">{t('authNoDistrictMatch')}</p>
+                  <p className="px-1 py-2 text-[13px] text-soil-dark/75">{t('authNoDistrictMatch')}</p>
                 )}
               </>
             )}
@@ -334,23 +334,23 @@ export default function SignupExpert() {
       {step === 4 && (
         <div className="space-y-4">
           <Card className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-soil-dark/50 font-semibold mb-2">{t('authReview')}</p>
+            <p className="text-[11px] uppercase tracking-wider text-soil-dark/75 font-semibold mb-2">{t('authReview')}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-              <dt className="text-soil-dark/55">{t('authName')}</dt><dd className="font-medium">{f.name}</dd>
-              <dt className="text-soil-dark/55">{t('authWorkEmail')}</dt><dd className="break-all">{f.email.trim()}</dd>
-              <dt className="text-soil-dark/55">{t('authDesignation')}</dt>
+              <dt className="text-soil-dark/75">{t('authName')}</dt><dd className="font-medium">{f.name}</dd>
+              <dt className="text-soil-dark/75">{t('authWorkEmail')}</dt><dd className="break-all">{f.email.trim()}</dd>
+              <dt className="text-soil-dark/75">{t('authDesignation')}</dt>
               <dd>{name(o.designations, f.designation)} · {f.organisation}</dd>
-              <dt className="text-soil-dark/55">{t('authEmployeeId')}</dt>
+              <dt className="text-soil-dark/75">{t('authEmployeeId')}</dt>
               <dd>{f.employeeId} · {name(o.qualifications, f.qualification)} · {f.experience} y</dd>
-              <dt className="text-soil-dark/55">{t('authDistricts')}</dt>
+              <dt className="text-soil-dark/75">{t('authDistricts')}</dt>
               <dd>{f.districts.length > 4 ? `${f.districts.slice(0, 4).join(', ')} +${f.districts.length - 4}` : f.districts.join(', ')}</dd>
-              <dt className="text-soil-dark/55">{t('authCrops')}</dt>
+              <dt className="text-soil-dark/75">{t('authCrops')}</dt>
               <dd>{f.crops.map((c) => name(o.crops, c)).join(', ')}</dd>
-              <dt className="text-soil-dark/55">{t('authSpecialities')}</dt>
+              <dt className="text-soil-dark/75">{t('authSpecialities')}</dt>
               <dd>{f.specialities.map((s) => name(o.specialities, s)).join(', ')}</dd>
-              <dt className="text-soil-dark/55">{t('authOfficeAddress')}</dt>
+              <dt className="text-soil-dark/75">{t('authOfficeAddress')}</dt>
               <dd>{[f.officeAddress, f.block, f.pincode].filter(Boolean).join(', ')}</dd>
-              <dt className="text-soil-dark/55">{t('authReporting')}</dt>
+              <dt className="text-soil-dark/75">{t('authReporting')}</dt>
               <dd>{f.reportingName} · {f.reportingDesignation}</dd>
             </dl>
             <button type="button" onClick={() => setStep(0)} className="mt-3 text-[13px] text-leaf-deep font-medium">
@@ -365,7 +365,7 @@ export default function SignupExpert() {
           {/* Put your name to it. An officer is asking to read other people's
               fields; this is the sentence they are held to. */}
           <Card className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-soil-dark/50 font-semibold">
+            <p className="text-[11px] uppercase tracking-wider text-soil-dark/75 font-semibold">
               {t('authDeclarationTitle')}
             </p>
             <p className="mt-1.5 text-[13px] leading-snug text-soil-dark/80">{t('authDeclaration')}</p>

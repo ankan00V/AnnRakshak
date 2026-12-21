@@ -392,7 +392,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
 
 const GREEN = {
   sparse: 'bg-[#f6e6c4] text-[#7a4f12]', low: 'bg-[#eef3d6] text-[#55631a]',
-  moderate: 'bg-[#dcebd0] text-[#2f5a24]', dense: 'bg-[#4b8b3b] text-white',
+  moderate: 'bg-[#dcebd0] text-[#2f5a24]', dense: 'bg-[#2f6a39] text-white',
 } as const
 
 /** How green the field looked from the satellite, and whether that is falling. */

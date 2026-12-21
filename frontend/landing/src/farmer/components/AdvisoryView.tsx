@@ -153,7 +153,7 @@ function Rung({ rung, n }: { rung: LadderRung; n: number }) {
         {rung.tier !== 'chemical' ? (
           <>
             <p className="mt-0.5 text-[15px] leading-snug">{rung.action}</p>
-            {rung.source && <p className="mt-1 text-[12px] text-soil-dark/60">{t('homemadeSource')}: {rung.source}</p>}
+            {rung.source && <p className="mt-1 text-[13px] text-soil-dark/75">{t('homemadeSource')}: {rung.source}</p>}
           </>
         ) : (
           <>
@@ -324,7 +324,7 @@ function Row({ icon: Icon, iconCls, title, field, rest, dose, badge, extra }: {
         {/* The standard dose, then the same thing for this farmer's own field. */}
         {dose && (
           <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-soil-dark/55">{t('doseNormal')}</span>
+            <span className="text-[13px] font-semibold uppercase tracking-wide text-soil-dark/75">{t('doseNormal')}</span>
             {short
               ? <span className="rounded-lg bg-cream px-2.5 py-1 text-[14px] font-semibold tabular-nums text-soil-dark ring-1 ring-soil-dark/[0.06]">{dose}</span>
               : <span className="text-[14px] font-medium leading-snug text-soil-dark/90">{dose}</span>}
@@ -335,7 +335,7 @@ function Row({ icon: Icon, iconCls, title, field, rest, dose, badge, extra }: {
             <LandPlot className="mt-0.5 h-4 w-4 shrink-0 text-[#2f6a39]" aria-hidden /> <span className="tabular-nums">{field}</span>
           </p>
         )}
-        {rest && <p className="mt-0.5 text-[13px] leading-snug text-soil-dark/60">{rest}</p>}
+        {rest && <p className="mt-0.5 text-[13px] leading-snug text-soil-dark/75">{rest}</p>}
         {badge && <div className="mt-2">{badge}</div>}
         {extra}
       </div>
@@ -349,7 +349,7 @@ function StepRow({ rung }: { rung: LadderRung }) {
   const [head, rest] = lead(rung.action)
   return (
     <Row icon={tier.icon} iconCls={tier.tone} title={head} rest={rest}
-      badge={rung.backing === 'recommended' ? <Backing kind="recommended" source={rung.source} /> : <span className="text-[12px] text-soil-dark/55">{t(tier.key)}</span>} />
+      badge={rung.backing === 'recommended' ? <Backing kind="recommended" source={rung.source} /> : <span className="text-[13px] text-soil-dark/75">{t(tier.key)}</span>} />
   )
 }
 

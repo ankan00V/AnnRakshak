@@ -81,7 +81,7 @@ export default function Home() {
             <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-soil-dark via-soil-dark/45 to-soil-dark/10" />
           </div>
           <div className="relative -mt-8 p-5 md:p-7">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ochre/20 px-2.5 py-1 text-[12px] font-semibold text-ochre">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-ochre/20 px-2.5 py-1 text-[13px] font-semibold text-[#f2c27a]">
               <Wheat className="w-3.5 h-3.5" aria-hidden /> {t('seasonRestingShort')}
             </span>
             {/* h2: the shell's greeting is this screen's one h1. */}

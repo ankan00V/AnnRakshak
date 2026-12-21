@@ -329,7 +329,7 @@ export function TourButton({ variant }: { variant: 'sidebar' | 'row' }) {
       </span>
       <span className="flex-1 min-w-0">
         <span className="block text-sm font-semibold">{t('tourMenu')}</span>
-        <span className="block text-xs text-soil-dark/55">{t('tourInviteBody')}</span>
+        <span className="block text-[13px] text-soil-dark/75">{t('tourInviteBody')}</span>
       </span>
       <span className="text-leaf-deep">→</span>
     </button>

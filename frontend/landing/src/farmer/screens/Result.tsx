@@ -114,8 +114,10 @@ function ResultView({ r }: { r: DiagnoseResult }) {
                   {t('aiLookedHere')}
                 </span>
               )}
+              {/* The honesty line, so it has to be read in sunlight: dark on
+                  ochre (5.4:1). White on ochre was 3:1. */}
               {r.is_stub && (
-                <span className="absolute inset-x-3 top-3 rounded-2xl bg-ochre px-3 py-2 text-[13px] font-medium text-white shadow">
+                <span className="absolute inset-x-3 top-3 rounded-2xl bg-ochre px-3 py-2 text-[14px] font-semibold text-soil-dark shadow">
                   {t('demoModel')}
                 </span>
               )}
