@@ -890,7 +890,7 @@ export default function Live() {
         <div className="absolute inset-x-0 top-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] bg-gradient-to-b from-black/80 via-black/50 to-transparent">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-ember px-2 py-0.5 text-[12px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> LIVE
+              <span className="w-1.5 h-1.5 rounded-full bg-white motion-safe:animate-pulse" /> LIVE
             </span>
             {guide && guide.total > 0 && (
               <div className="flex-1 flex gap-1">
@@ -903,7 +903,7 @@ export default function Live() {
               <button onClick={() => { void flipTorch() }} aria-label={t('liveTorch')} aria-pressed={torch}
                 className={`w-11 h-11 shrink-0 rounded-full flex items-center justify-center ${torch ? 'bg-ochre text-soil-dark' : 'bg-black/40 ring-1 ring-white/30'} ${
                   // "Too dark" is not advice while the phone is holding the only lamp there is.
-                  !torch && quality?.hint === 'too_dark' ? '!ring-2 !ring-ochre animate-pulse' : ''}`}>
+                  !torch && quality?.hint === 'too_dark' ? '!ring-2 !ring-ochre motion-safe:animate-pulse' : ''}`}>
                 <Flashlight className="w-5 h-5" />
               </button>
             )}
