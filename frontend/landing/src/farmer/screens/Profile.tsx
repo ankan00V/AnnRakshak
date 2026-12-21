@@ -6,10 +6,9 @@ import FieldManager from '../components/FieldManager'
 import { useFarmer } from '../FarmerContext'
 import { useAsync } from '../../lib/hooks'
 import { bcp47, LANGS } from '../../lib/i18n'
-import { ErrorBox } from '../../ui/kit'
 import { useProfileSave } from '../../ui/ProfileForm'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
-import { PanelHead, PhotoCurve } from '../ui'
+import { FarmerError, PanelHead, PhotoCurve } from '../ui'
 
 /** The farmer's own record: what the app knows about them, in one place, and
  *  theirs to correct. Everything here was asked at sign-up and then had
@@ -23,7 +22,9 @@ import { PanelHead, PhotoCurve } from '../ui'
 export default function Profile() {
   const { t, lang, farmId } = useFarmer()
   const { me } = useAuth()
-  const farms = useAsync(() => api.farms(lang), [lang])
+  // The same request and cache entry as the field list's, so going offline
+  // after one visit still shows the farmer's own counts.
+  const farms = useAsync(() => api.farms(lang), [lang], ['farms', lang].join(':'))
   const crops = useAsync(() => api.crops(lang), [lang])
   const { save, busy, done, error } = useProfileSave()
   const p = me?.profile
@@ -44,6 +45,7 @@ export default function Profile() {
     land !== (p?.total_land_acres != null ? String(p.total_land_acres) : '')
 
   const list = farms.data ?? []
+  const known = farms.data !== null
   const sown = list.filter((f) => f.status !== 'fallow')
   const acres = list.reduce((n, f) => n + (f.area_acres ?? 0), 0)
   const seasons = list.reduce((n, f) => n + (f.seasons ?? 0), 0)
@@ -82,11 +84,14 @@ export default function Profile() {
           {/* What the account actually amounts to. Read from the fields
               themselves, so it cannot drift from the list further down. */}
           <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat label={t('profileStatFields')} value={list.length} loading={farms.loading} />
-            <Stat label={t('profileStatGrowing')} value={sown.length} loading={farms.loading} />
-            <Stat label={t('profileStatAcres')} value={round(acres)} loading={farms.loading} />
-            <Stat label={t('profileStatSeasons')} value={seasons} loading={farms.loading} />
+            {/* Unknown is a dash, never a nought: "0 fields" said offline
+                reads as though the farmer's fields were gone. */}
+            <Stat label={t('profileStatFields')} value={known ? list.length : null} loading={farms.loading} />
+            <Stat label={t('profileStatGrowing')} value={known ? sown.length : null} loading={farms.loading} />
+            <Stat label={t('profileStatAcres')} value={known ? round(acres) : null} loading={farms.loading} />
+            <Stat label={t('profileStatSeasons')} value={known ? seasons : null} loading={farms.loading} />
           </dl>
+          {farms.error && !farms.data && <div className="mt-3"><FarmerError error={farms.error} onRetry={farms.reload} /></div>}
         </div>
       </section>
 
@@ -116,7 +121,7 @@ export default function Profile() {
                 placeholder={t('profileNotSet')} value={land} onChange={(e) => setLand(e.target.value)} />
               <span className="mt-1 block text-[13px] font-normal text-soil-dark/70">{t('profileLandHint')}</span>
             </label>
-            {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+            {error && <FarmerError error={error} />}
             <div className="flex flex-wrap items-center gap-3">
               <button disabled={busy || !dirty} className={`${PRIMARY.replace('w-full', 'w-auto')} px-7`}
                 onClick={() => save({
@@ -239,7 +244,7 @@ function EmailConfirm({ pending }: { pending: string | null }) {
           <button onClick={send} disabled={busy} className={`${SECONDARY} w-full`}>{t('authResend')}</button>
         </>
       )}
-      {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+      {error && <FarmerError error={error} />}
     </div>
   )
 }
@@ -282,13 +287,13 @@ function Tag({ children }: { children: ReactNode }) {
   return <span className="rounded-full bg-[#eef3e6] px-3 py-1 text-[13px] font-medium text-leaf-deep">{children}</span>
 }
 
-function Stat({ label, value, loading }: { label: string; value: number; loading: boolean }) {
+function Stat({ label, value, loading }: { label: string; value: number | null; loading: boolean }) {
   return (
     // dt before dd as a description list requires; reversed so the number still sits on top.
     <div className="flex flex-col-reverse rounded-[20px] bg-[#f5f7f1] px-4 py-3">
       <dt className="mt-1.5 text-[13px] text-soil-dark/75">{label}</dt>
       <dd className="text-[26px] font-semibold leading-none tabular-nums">
-        {loading ? <span className="inline-block h-6 w-8 animate-pulse rounded bg-soil-dark/10" /> : value}
+        {loading && value === null ? <span className="inline-block h-6 w-8 motion-safe:animate-pulse rounded bg-soil-dark/10" /> : value ?? '–'}
       </dd>
     </div>
   )

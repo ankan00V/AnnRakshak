@@ -4,10 +4,12 @@ import { api } from '../../api/client'
 import type { Contact, EmailPref } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { disablePush, enablePush, pushState, type PushState } from '../../lib/push'
+import { farmerMessage } from '../errors'
 import { useFarmer } from '../FarmerContext'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
-import { PanelHead } from '../ui'
+import { FarmerError, PanelHead } from '../ui'
 import DemoNotice, { useReadOnlyFarm } from './DemoNotice'
+import LastKnown from './LastKnown'
 import { Advisories } from '../screens/Weather'
 
 /** The weather notices issued to this farm, newest first; opening marks them read. */
@@ -24,8 +26,13 @@ export function NoticeInbox() {
   return (
     <section className={`${PANEL} p-5 lg:p-6`}>
       <PanelHead icon={CloudSun} title={t('noticesTitle')} />
+      {/* A failed request is not an empty inbox: "no warnings" said to a
+          farmer out of signal is reassurance the app has no grounds for. */}
+      {n.error && n.data && <div className="mt-3"><LastKnown at={n.savedAt} onRetry={n.reload} /></div>}
       <div className="mt-4">
-        {n.loading && !n.data ? null : active.length === 0 ? (
+        {n.error && !n.data ? (
+          <FarmerError error={n.error} onRetry={n.reload} />
+        ) : n.loading && !n.data ? null : active.length === 0 ? (
           <p className="rounded-[20px] bg-[#f5f7f1] p-4 text-[15px] text-soil-dark/80">{t('noNotices')}</p>
         ) : (
           <Advisories items={active} />
@@ -56,18 +63,26 @@ export function NotifySettings() {
   const readOnly = useReadOnlyFarm() !== null
   const [push, setPush] = useState<PushState | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [msg, setMsg] = useState<string | null>(null)
+  // What the last press came to: good news in green, a failure in ember.
+  // A failure printed in green as a status read as though the email went.
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
   const [contact, setContact] = useState<Contact | null>(null)
+  const [contactError, setContactError] = useState<Error | null>(null)
   const [email, setEmail] = useState('')
   const [pref, setPref] = useState<EmailPref>('warnings')
 
-  useEffect(() => {
-    pushState().then(setPush).catch(() => setPush('unsupported'))
+  const loadContact = () => {
+    setContactError(null)
     api.contact(farmId!).then((c) => {
       setContact(c)
       setEmail(c.email ?? '')
       setPref(c.email_pref)
-    }).catch(() => undefined)
+    }).catch((e: Error) => setContactError(e))
+  }
+  useEffect(() => {
+    pushState().then(setPush).catch(() => setPush('unsupported'))
+    loadContact()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [farmId])
 
   const run = async (key: string, fn: () => Promise<unknown>) => {
@@ -76,7 +91,7 @@ export function NotifySettings() {
     try {
       await fn()
     } catch (e) {
-      setMsg((e as Error).message)
+      setMsg({ text: farmerMessage(e, t, lang), ok: false })
     } finally {
       setBusy(null)
     }
@@ -88,9 +103,9 @@ export function NotifySettings() {
   const save = () => run('save', async () => {
     const c = await api.saveContact(farmId!, email.trim() || null, pref)
     setContact(c)
-    setMsg(t('saved'))
+    setMsg({ text: t('saved'), ok: true })
   })
-  const sent = (status: string) => setMsg(status === 'sent' ? t('emailSentLive') : t('emailSentOutbox'))
+  const sent = (status: string) => setMsg({ text: status === 'sent' ? t('emailSentLive') : t('emailSentOutbox'), ok: true })
 
   if (readOnly) return <DemoNotice />
 
@@ -119,6 +134,11 @@ export function NotifySettings() {
         </button>
       )}
 
+      {/* Until the saved address has arrived the form below is not the farmer's:
+          saving it blank would take their address off. */}
+      {contactError && !contact ? (
+        <FarmerError error={contactError} onRetry={loadContact} />
+      ) : (
       <div className="space-y-3">
         <label className={LABEL}>
           <span className="flex items-center gap-1.5"><Mail className="h-4 w-4" aria-hidden />{t('emailLabel')}</span>
@@ -134,7 +154,7 @@ export function NotifySettings() {
             </label>
           ))}
         </div>
-        <button onClick={save} disabled={busy !== null} className={PRIMARY}>
+        <button onClick={save} disabled={busy !== null || !contact} className={PRIMARY}>
           {busy === 'save' ? <Loader2 className="h-5 w-5 animate-spin" /> : t('saveBtn')}
         </button>
         {contact?.email && (
@@ -150,7 +170,10 @@ export function NotifySettings() {
           </div>
         )}
       </div>
-      {msg && <p role="status" className="text-center text-[14px] text-leaf-deep">{msg}</p>}
+      )}
+      {msg && (msg.ok
+        ? <p role="status" className="text-center text-[14px] text-leaf-deep">{msg.text}</p>
+        : <p role="alert" className="text-center text-[14px] font-medium text-ember">{msg.text}</p>)}
     </section>
   )
 }

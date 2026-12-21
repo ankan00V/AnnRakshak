@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { ApiError } from '../../api/client'
 import type { Me } from '../../api/types'
 import { AuthProvider } from '../../auth/AuthContext'
 import { clearCache } from '../../lib/hooks'
@@ -16,6 +17,7 @@ let me: Me
 const saveProfile = vi.fn()
 const addEmail = vi.fn()
 const verifyEmail = vi.fn()
+const farms = vi.fn()
 
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
@@ -24,7 +26,7 @@ vi.mock('../../api/client', async (orig) => {
     api: {
       ...real.api,
       me: async () => me,
-      farms: async () => [],
+      farms: (...a: unknown[]) => farms(...a),
       crops: async () => [],
       saveProfile: (...a: unknown[]) => saveProfile(...a),
       addEmail: (...a: unknown[]) => addEmail(...a),
@@ -51,6 +53,8 @@ beforeEach(() => {
   saveProfile.mockReset()
   addEmail.mockReset()
   verifyEmail.mockReset()
+  farms.mockReset()
+  farms.mockResolvedValue([])
   clearCache()
 })
 
@@ -87,5 +91,15 @@ describe('the farmer profile', () => {
     // Confirmed: the card goes, and the address is shown as the account's.
     expect(await screen.findByText('asha@example.com')).toBeInTheDocument()
     expect(screen.queryByText(t('emailConfirmTitle'))).not.toBeInTheDocument()
+  })
+
+  it('shows a dash and a retry, not "0 fields", when the field list could not be fetched', async () => {
+    me = farmer({})
+    farms.mockRejectedValue(new ApiError(0, 'offline'))
+    open()
+    expect(await screen.findByText(t('offline'))).toBeInTheDocument()
+    const fields = screen.getByText(t('profileStatFields')).parentElement!
+    expect(fields).toHaveTextContent('–')
+    expect(fields).not.toHaveTextContent('0')
   })
 })

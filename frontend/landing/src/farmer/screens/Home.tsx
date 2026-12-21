@@ -12,13 +12,13 @@ import { bcp47 } from '../../lib/i18n'
 import { useReadOnlyFarm } from '../components/DemoNotice'
 import SeasonSwitch from '../components/SeasonSwitch'
 import { fieldPhoto } from '../fieldPhoto'
-import { Card, ErrorBox } from '../../ui/kit'
+import { Card } from '../../ui/kit'
 import { HomeSkeleton } from '../components/Skeletons'
 import LastKnown from '../components/LastKnown'
 import LocationAsk from '../components/LocationAsk'
 import ProblemRow from '../components/ProblemRow'
 import { askKrishi } from '../../krishi/bus'
-import { PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import { TourButton } from '../tour/Tour'
 import { useFarmer } from '../FarmerContext'
@@ -39,7 +39,7 @@ export default function Home() {
   // this phone kept the last home payload the farmer gets their own field back
   // and the error is one line above it, which in a place with no signal is
   // worth more to them than a page that is empty but correct.
-  if (home.error && !home.data) return <ErrorBox offlineLabel={t('offline')} error={home.error} onRetry={home.reload} retryLabel={t('retry')} />
+  if (home.error && !home.data) return <FarmerError error={home.error} onRetry={home.reload} />
   const d = home.data!
   const w = weather.data
   const lastKnown = home.error ? <LastKnown at={home.savedAt} onRetry={home.reload} /> : null
@@ -113,7 +113,7 @@ export default function Home() {
             </section>
           )}
           <QuickActions />
-          <div className="lg:hidden"><WeatherPanel v={w} loading={weather.loading && !w} /></div>
+          <div className="lg:hidden"><WeatherPanel v={w} loading={weather.loading && !w} error={weather.error} savedAt={weather.savedAt} onRetry={weather.reload} /></div>
           <FieldChecks alerts={openAlerts} stage={stageName} />
           {d.model.is_stub && (
             <p className="flex items-center gap-1.5 text-[13px] text-soil-dark/75">
@@ -122,7 +122,7 @@ export default function Home() {
           )}
         </div>
         <aside className="space-y-6 min-w-0">
-          <div className="hidden lg:block"><WeatherPanel v={w} loading={weather.loading && !w} /></div>
+          <div className="hidden lg:block"><WeatherPanel v={w} loading={weather.loading && !w} error={weather.error} savedAt={weather.savedAt} onRetry={weather.reload} /></div>
           <SeasonCard farm={d.farm} />
           <RecentProblems problems={recent} />
           {season}
@@ -337,9 +337,21 @@ const dayLabel = (iso: string, lang: Lang) =>
   new Date(iso + 'T00:00:00').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' })
 
 /** The weather at the field: now, the one thing it means, and the days ahead. */
-function WeatherPanel({ v, loading }: { v: WeatherView | null | undefined; loading: boolean }) {
+function WeatherPanel({ v, loading, error, savedAt, onRetry }: {
+  v: WeatherView | null | undefined; loading: boolean; error: Error | null; savedAt: number | null; onRetry: () => void
+}) {
   const { t, lang } = useFarmer()
-  if (!v) return loading ? <div className={`${PANEL} h-[360px] motion-safe:animate-pulse`} /> : null
+  if (!v && loading) return <div className={`${PANEL} h-[360px] motion-safe:animate-pulse`} />
+  // A panel that quietly vanishes reads as "no weather worth mentioning";
+  // the farmer is told it could not be fetched, and can ask again.
+  if (!v) {
+    return (
+      <section data-tour="weather" className={`${PANEL} p-4 sm:p-5`}>
+        <PanelHead icon={CloudRain} title={t('weatherUnavailable')} />
+        {error && <div className="mt-3"><FarmerError error={error} onRetry={onRetry} /></div>}
+      </section>
+    )
+  }
   const c = v.current
   const urgent = v.advisories.find((a) => a.rule !== 'spray_window' && a.severity !== 'info')
   // Dry days ahead, counted from tomorrow, for the line under the warning.
@@ -360,6 +372,7 @@ function WeatherPanel({ v, loading }: { v: WeatherView | null | undefined; loadi
   )
   return (
     <section data-tour="weather" className={`${PANEL} p-4 sm:p-5`}>
+      {error && <div className="mb-3"><LastKnown at={savedAt} onRetry={onRetry} /></div>}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="flex items-center gap-3">
           <SkyIcon code={c.code} night={c.is_day === 0} className="h-14 w-14" />
