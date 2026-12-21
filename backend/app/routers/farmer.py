@@ -11,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app import auth, cache, config, geo, llm, services, voice
@@ -325,6 +325,7 @@ def get_farm(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb:
 @router.get("/farms/{farm_id}/home")
 def home(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     farm = _farm(db, farm_id)
+    services.expire_stale_alerts(db, [farm.id])
     window = services.weather_for(db, farm)
     # This season only. Everything below is what the crop in the ground needs
     # today; last season's warnings and questions are history, not business.
@@ -349,7 +350,7 @@ def home(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB 
         "farm": services.farm_view(kb, farm, lang),
         "weather": services.weather_summary(window),
         "rain_context": services.rain_context(kb, farm, lang),
-        "alerts": [services.alert_view(kb, a, lang) for a in alerts if a.outcome in (None, "snoozed")],
+        "alerts": [services.alert_view(kb, a, lang) for a in alerts if a.outcome in services.ALERT_OPEN],
         "problems": services.problem_views(db, kb, list(problems), lang),
         "followups_due": [
             {"id": f.id, "problem_id": f.problem_id, "due_on": f.due_on.isoformat(), "name": asked.get(f.problem_id)}
@@ -477,8 +478,12 @@ async def followup(
 @router.get("/farms/{farm_id}/alerts")
 def alerts(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     farm = _farm(db, farm_id)
+    services.expire_stale_alerts(db, [farm.id])
+    # What is waiting for an answer, and what was answered. An alert nobody
+    # answered in time closed as "expired" and is not the farmer's list any more.
     rows = db.scalars(
-        select(Alert).where(Alert.farm_id == farm.id, Alert.season_no == farm.season_no)
+        select(Alert).where(Alert.farm_id == farm.id, Alert.season_no == farm.season_no,
+                            or_(Alert.outcome.is_(None), Alert.outcome != services.ALERT_EXPIRED))
         .order_by(Alert.issued_on.desc(), Alert.id.desc())
     ).all()
     return [services.alert_view(kb, a, lang) for a in rows]

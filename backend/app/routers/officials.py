@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from app import auth, config, geo, office, services
@@ -191,7 +191,7 @@ def hotspots(request: Request, days: int = 45, lang: str = "en",
          "target": a.target, "name": tr(kb.targets[a.target]["names"], lang), "level": a.level,
          "trigger": a.trigger}
         for a in db.scalars(select(Alert).join(Farm, Farm.id == Alert.farm_id)
-                            .where(Alert.outcome.is_(None), Farm.is_demo.is_(demo),
+                            .where(or_(Alert.outcome.is_(None), Alert.outcome.in_(("snoozed", "expired"))), Farm.is_demo.is_(demo),
                                    # This season, and a crop still in the ground: an
                                    # officer must not be sent to a field that was cut
                                    # last week.

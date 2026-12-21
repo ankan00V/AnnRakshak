@@ -936,6 +936,50 @@ def test_the_picker_says_which_field_is_in_trouble(client):
     assert farms[3]["alert"] is None
 
 
+def test_an_alert_nobody_answered_closes_after_a_day(client):
+    """An alert is "go and look now". One from ten days ago is not a task any
+    more, and a list that only grows teaches a farmer to stop reading it."""
+    with SessionLocal() as db:
+        db.add_all([
+            _alert(1, "rice_blast", "high", 10),                  # ten days, never answered
+            _alert(1, "rice_hispa", "medium", 2),                 # two days, snoozed
+            _alert(1, "rice_brown_spot", "low", 1),               # yesterday: still open
+            _alert(1, "rice_bacterial_leaf_blight", "high", 0),   # today
+            _alert(1, "rice_sheath_blight", "medium", 5),         # answered: stays answered
+        ])
+        db.commit()
+        db.query(Alert).filter(Alert.target == "rice_hispa").update({"outcome": "snoozed"})
+        db.query(Alert).filter(Alert.target == "rice_sheath_blight").update({"outcome": "nothing_found"})
+        db.commit()
+
+    home = client.get("/api/farms/1/home").json()
+    assert {a["target"] for a in home["alerts"]} == {"rice_brown_spot", "rice_bacterial_leaf_blight"}
+    listed = {a["target"]: a["outcome"] for a in client.get("/api/farms/1/alerts").json()}
+    assert "rice_blast" not in listed and "rice_hispa" not in listed, "expired alerts leave the farmer's list"
+    assert listed["rice_sheath_blight"] == "nothing_found", "an answer is history the farmer keeps"
+
+    with SessionLocal() as db:
+        closed = {a.target: a.outcome for a in db.query(Alert).all()}
+    # Kept, and kept as what it was: nobody checked. Not "nothing found".
+    assert closed["rice_blast"] == closed["rice_hispa"] == "expired"
+    assert closed["rice_brown_spot"] is None
+    # A farmer who rings the office can still give the answer afterwards.
+    with SessionLocal() as db:
+        aid = db.query(Alert).filter(Alert.target == "rice_blast").one().id
+    assert client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "nothing_found"}).status_code == 200
+
+
+def test_the_watcher_closes_unanswered_alerts_on_every_farm(client):
+    """The farmer may not open the app at all; the sweep closes them anyway, so
+    no reminder goes out about a warning from last week."""
+    with SessionLocal() as db:
+        db.add_all([_alert(i, "rice_blast", "high", 3) for i in (1, 2, 3)] + [_alert(1, "rice_hispa", "low", 0)])
+        db.commit()
+        assert services.expire_stale_alerts(db) == 3
+        assert services.expire_stale_alerts(db) == 0, "closing twice changes nothing"
+        assert db.query(Alert).filter(Alert.target == "rice_hispa").one().outcome is None
+
+
 def test_the_picker_reads_the_alerts_once_however_many_fields(client):
     """This runs on every landing; it must not walk the farms one at a time."""
     from sqlalchemy import event

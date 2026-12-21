@@ -17,12 +17,13 @@ from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 
 from PIL import Image
-from sqlalchemy import delete as sql_delete, func, or_, select
+from sqlalchemy import delete as sql_delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.i18n import month_name as i18n_month
 from app import config
 from app.config import (
+    ALERT_OPEN_DAYS,
     CASE_ETA_MINUTES_PER_POSITION,
     CASE_RESPONSE_HOURS,
     FOLLOWUP_DUE_DAYS,
@@ -497,6 +498,28 @@ def delete_farm(db: Session, farm: Farm) -> None:
     db.commit()
 
 
+ALERT_EXPIRED = "expired"
+ALERT_OPEN = (None, "snoozed")
+"""Outcomes of an alert still waiting for the farmer."""
+
+
+def expire_stale_alerts(db: Session, farm_ids: list[int] | None = None, today: date | None = None) -> int:
+    """Close every alert that went unanswered past ALERT_OPEN_DAYS.
+
+    Stored, not just hidden: the officer's numbers read "no answer" from it,
+    and it can still be answered afterwards (a farmer ringing the office)."""
+    today = today or date.today()
+    q = (update(Alert)
+         .where(or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"),
+                Alert.issued_on < today - timedelta(days=ALERT_OPEN_DAYS))
+         .values(outcome=ALERT_EXPIRED, outcome_at=datetime.now()))
+    if farm_ids is not None:
+        q = q.where(Alert.farm_id.in_(farm_ids))
+    n = db.execute(q).rowcount or 0
+    db.commit()
+    return n
+
+
 def alert_view(kb: KB, a: Alert, lang: str) -> dict:
     t = kb.targets[a.target]
     return {
@@ -536,7 +559,8 @@ def farm_flags(db: Session, kb: KB, farm_ids: list[int], lang: str,
         return {}
     since = (today or date.today()) - timedelta(days=PICKER_DAYS)
     rows = db.scalars(
-        select(Alert).where(Alert.farm_id.in_(farm_ids), Alert.issued_on >= since)
+        select(Alert).where(Alert.farm_id.in_(farm_ids), Alert.issued_on >= since,
+                            or_(Alert.outcome.is_(None), Alert.outcome != ALERT_EXPIRED))
     ).all()
     worst: dict[int, Alert] = {}
     for a in rows:
@@ -549,7 +573,7 @@ def farm_flags(db: Session, kb: KB, farm_ids: list[int], lang: str,
             "level": a.level,
             "name": tr(kb.targets[a.target]["names"], lang) if a.target in kb.targets else a.target,
             "issued_on": a.issued_on.isoformat(),
-            "answered": a.outcome is not None,
+            "answered": a.outcome in ("found", "nothing_found"),
         }
         for fid, a in worst.items()
     }

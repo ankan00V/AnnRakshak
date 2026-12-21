@@ -28,7 +28,7 @@ import io
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import devices
@@ -103,7 +103,7 @@ def farms_matching(db: Session, *, crop: str, districts: list[str], demo: bool,
             # addressed to "everyone I warned" must not reach a farmer whose
             # crop came off before it was written.
             select(Alert.farm_id).join(Farm, Farm.id == Alert.farm_id)
-            .where(Alert.target == target, Alert.outcome.is_(None),
+            .where(Alert.target == target, or_(Alert.outcome.is_(None), Alert.outcome.in_(("snoozed", "expired"))),
                    Alert.season_no == Farm.season_no, Farm.status == "growing",
                    Alert.issued_on >= date.today() - timedelta(days=14))
         ).all()}

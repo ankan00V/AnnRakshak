@@ -356,6 +356,14 @@ QUIET_HOURS = (21, 6)
 MAX_PUSH_PER_FARM_PER_DAY = 4
 """Non-warning phone notifications per farm per day. Warnings are never held back."""
 MAX_ALERT_EMAILS_PER_FARM_PER_DAY = 3
+
+ALERT_OPEN_DAYS = 1
+"""How long an alert waits for the farmer's answer before it closes as
+"expired": the day it was issued and the day after. An alert is "go and look
+now"; one from ten days ago is not a task any more, and a list that only grows
+teaches a farmer to stop reading it. The risk engine issues a fresh one if the
+weather still favours the pest, so closing an old one never loses a warning.
+Officers still see an expired alert counted as no answer, never as nothing found."""
 DIGEST_HOUR = 6
 """Local hour after which the daily farm summary email goes out."""
 PUBLIC_APP_URL = os.environ.get("ANNRAKSHAK_PUBLIC_URL", "http://localhost:5173").rstrip("/")
