@@ -1,15 +1,18 @@
-import { ArrowLeft, Camera, Clock, FlaskConical, History as HistoryIcon, UserCheck } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowLeft, Camera, Clock, FlaskConical, History as HistoryIcon, Loader2, UserCheck, UserRound } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../../api/client'
+import type { ProblemView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { bcp47 } from '../../lib/i18n'
 import { HistorySkeleton, ProblemDetailSkeleton } from '../components/Skeletons'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
+import { useReadOnlyFarm } from '../components/DemoNotice'
 import LastKnown from '../components/LastKnown'
 import ProblemRow, { problemStatus } from '../components/ProblemRow'
 import { useFarmer } from '../FarmerContext'
-import { PANEL, STATUS_PILL } from '../tokens'
+import { PANEL, SECONDARY, STATUS_PILL } from '../tokens'
 import { FarmerError, PanelHead, PhotoCurve } from '../ui'
 
 /** Every photo check on this field, newest first. */
@@ -109,6 +112,7 @@ export function ProblemDetail() {
               </dl>
             </section>
           )}
+          <AskExpert p={d} onAsked={p.reload} />
         </div>
         <div className="min-w-0 space-y-6">
           {d.closer_region && d.case?.status === 'open' && <CloserLook imageUrl={d.image_url} region={d.closer_region} />}
@@ -116,5 +120,42 @@ export function ProblemDetail() {
         </div>
       </div>
     </div>
+  )
+}
+
+/** Doubt about the AI's advice usually comes later — that evening, or after
+ *  a neighbour has looked — not on the result screen, which is gone by then.
+ *  So the way to an expert is here too, on any open problem that so far only
+ *  the AI (or the farmer's own answer to its question) has advised on. */
+function AskExpert({ p, onAsked }: { p: ProblemView; onAsked: () => void }) {
+  const { lang, t } = useFarmer()
+  const readOnly = useReadOnlyFarm() !== null
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<Error | null>(null)
+  const machineOnly = p.advisory_source === 'model' || p.advisory_source === 'doubt_doctor'
+  if (readOnly || !machineOnly || p.status !== 'open' || p.expert || p.case?.status === 'open') return null
+  const ask = async () => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      await api.escalate(p.id, lang)
+      // The problem read again shows the case waiting, with its place in the queue.
+      onAsked()
+    } catch (e) {
+      // Silence reads as "sent": the farmer would wait for an expert who was never asked.
+      setFailed(e as Error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className={`${PANEL} space-y-3 p-5`}>
+      <button onClick={ask} disabled={busy} className={`${SECONDARY} w-full`}>
+        {busy ? <Loader2 className="h-5 w-5 motion-safe:animate-spin" aria-hidden /> : <UserRound className="h-5 w-5" aria-hidden />}
+        {t('askExpert')}
+      </button>
+      <p className="text-[14px] text-soil-dark/75">{t('caseWaitSub')}</p>
+      {failed && <FarmerError error={failed} onRetry={() => { void ask() }} />}
+    </section>
   )
 }
