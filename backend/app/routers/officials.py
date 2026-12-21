@@ -644,7 +644,7 @@ def run_all(request: Request, db: Session = Depends(get_db), kb: KB = Depends(ge
            "started_at": datetime.now(UTC).isoformat(), "finished_at": None}
     cache.set_json(_sweep_key(job["id"]), job, SWEEP_TTL_S)
     cache.set_json(f"sweep:running:{int(demo)}", job["id"], SWEEP_TTL_S)
-    office.record(db, actor=_me(request, db), action="risk_sweep", subject="farms",
+    office.record(db, actor=_me(request, db), demo=demo, action="risk_sweep", subject="farms",
                   detail={"job": job["id"], "farms": len(farm_ids)})
     db.commit()
     threading.Thread(target=_sweep, args=(job, farm_ids, kb), name=f"sweep-{job['id']}",
