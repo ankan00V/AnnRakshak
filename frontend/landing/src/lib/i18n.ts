@@ -131,6 +131,8 @@ const en = {
   greetSub: 'Here\'s your field update for today.',
   statusHealthy: 'Healthy',
   statusAttention: 'Needs attention',
+  statusTreating: 'Under treatment',
+  statusQuiet: 'No warnings',
   qaTitle: 'Quick actions',
   qaSub: 'Solve crop problems in seconds.',
   qaScan: 'Scan a sick plant',

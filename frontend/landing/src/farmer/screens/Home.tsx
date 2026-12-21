@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
   AlertTriangle, ArrowRight, BookOpen, Bug, CalendarCheck, CalendarDays, Camera, Check, ChevronDown, ChevronRight,
-  Clock, CloudRain, Droplet, Droplets, FlaskConical, Leaf, Loader2, MapPin, ShieldCheck, Sparkles, Video, Wheat, Wind,
+  Clock, CloudRain, Droplet, Droplets, FlaskConical, Leaf, Loader2, MapPin, ShieldCheck, Sparkles, Stethoscope, Video, Wheat, Wind,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
@@ -22,6 +22,7 @@ import { PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import { TourButton } from '../tour/Tour'
 import { useFarmer } from '../FarmerContext'
+import { fieldState, type FieldState } from '../fieldState'
 
 export default function Home() {
   const { farmId, lang, t } = useFarmer()
@@ -44,7 +45,6 @@ export default function Home() {
   const lastKnown = home.error ? <LastKnown at={home.savedAt} onRetry={home.reload} /> : null
   const crop = crops.data?.find((c) => c.id === d.farm.crop)
   const openAlerts = d.alerts.filter((a) => a.outcome === null || a.outcome === 'snoozed')
-  const waiting = d.problems.filter((p) => p.case?.status === 'open').length
   const due = d.followups_due.filter((f) => !answered.includes(f.id))
 
   // The field's own lifecycle: close the season when the crop comes off, and
@@ -94,7 +94,7 @@ export default function Home() {
   }
 
   const stageName = crop?.stages.find((s) => s.key === d.farm.stage)?.name ?? d.farm.stage_name
-  const attention = waiting > 0 || openAlerts.some((a) => a.level === 'high')
+  const state = fieldState(d.problems, openAlerts)
   const recent = d.problems.filter((p) => p.gate_outcome !== 'retake')
 
   return (
@@ -103,7 +103,7 @@ export default function Home() {
       {location}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="space-y-6 min-w-0">
-          <FieldCard farm={d.farm} stages={crop?.stages ?? []} attention={attention} />
+          <FieldCard farm={d.farm} stages={crop?.stages ?? []} state={state} />
           {due.length > 0 && (
             <section className="space-y-3">
               {due.slice(0, 2).map((f) => (
@@ -135,7 +135,7 @@ export default function Home() {
 
 /** The field: its photograph, its name and age, how it is doing, and where it
  *  is in its season. */
-function FieldCard({ farm, stages, attention }: { farm: Farm; stages: CropInfo['stages']; attention: boolean }) {
+function FieldCard({ farm, stages, state }: { farm: Farm; stages: CropInfo['stages']; state: FieldState }) {
   const { t } = useFarmer()
   const navigate = useNavigate()
   const photo = fieldPhoto(farm)
@@ -166,11 +166,7 @@ function FieldCard({ farm, stages, attention }: { farm: Farm; stages: CropInfo['
               <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">{farm.village || farm.district} • {farm.area_acres}{'\u00a0'}{t('acres')}</span>
               <ChevronDown className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
             </button>
-            <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-[13px] font-semibold shadow-sm sm:px-3.5 sm:py-1.5 sm:text-[14px] ${
-              attention ? 'bg-white text-[#8a5a17]' : 'bg-white text-leaf-deep'}`}>
-              {attention ? <AlertTriangle className="h-4 w-4 text-ochre" aria-hidden /> : <Leaf className="h-4 w-4 text-[#4b8b3b]" aria-hidden />}
-              {attention ? t('statusAttention') : t('statusHealthy')}
-            </span>
+            <StatusPill state={state} />
           </div>
           <div className="pb-3">
             <h2 className="font-instrument-serif text-[42px] leading-none drop-shadow-sm lg:text-[52px]">{farm.crop_name}</h2>
@@ -206,6 +202,24 @@ function FieldCard({ farm, stages, attention }: { farm: Farm; stages: CropInfo['
         </div>
       )}
     </section>
+  )
+}
+
+/** How the field is doing, in one word and one colour: the largest claim on
+ *  Home, so it says no more than the app knows (see fieldState). */
+function StatusPill({ state }: { state: FieldState }) {
+  const { t } = useFarmer()
+  const look = {
+    attention: { Icon: AlertTriangle, icon: 'text-ochre', text: 'text-[#8a5a17]', key: 'statusAttention' },
+    treating: { Icon: Stethoscope, icon: 'text-[#9a6210]', text: 'text-[#7a4f12]', key: 'statusTreating' },
+    healthy: { Icon: Leaf, icon: 'text-[#4b8b3b]', text: 'text-leaf-deep', key: 'statusHealthy' },
+    quiet: { Icon: ShieldCheck, icon: 'text-[#4b8b3b]', text: 'text-leaf-deep', key: 'statusQuiet' },
+  }[state]
+  return (
+    <span data-state={state} className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 py-1 text-[13px] font-semibold shadow-sm sm:px-3.5 sm:py-1.5 sm:text-[14px] ${look.text}`}>
+      <look.Icon className={`h-4 w-4 ${look.icon}`} aria-hidden />
+      {t(look.key)}
+    </span>
   )
 }
 

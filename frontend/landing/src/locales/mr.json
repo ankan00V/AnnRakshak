@@ -735,6 +735,8 @@
  "stage": "अवस्था",
  "staleData": "जतन केलेले हवामान दिसत आहे — सध्या ताजी माहिती मिळत नाही.",
  "statusAttention": "लक्ष द्या",
+ "statusTreating": "उपचार सुरू",
+ "statusQuiet": "कोणताही इशारा नाही",
  "statusHealthy": "निरोगी",
  "stop": "थांबा",
  "surface": "पृष्ठभाग",
