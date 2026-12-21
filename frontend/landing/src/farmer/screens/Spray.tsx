@@ -3,7 +3,8 @@ import { Ban, ChevronDown, FlaskConical, HelpCircle, Info, Leaf, Loader2, Search
 import { api } from '../../api/client'
 import type { LabelVerdict } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { ErrorBox, ListenButton, VoiceButton } from '../../ui/kit'
+import { ListenButton, VoiceButton } from '../../ui/kit'
+import { FarmerError } from '../ui'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import { useFarmer } from '../FarmerContext'
 import SprayTimes from '../components/SprayTimes'
@@ -199,7 +200,7 @@ export default function Spray() {
           </div>
         </section>
 
-        {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+        {error && <FarmerError error={error} />}
 
         {/* One live region that stays mounted, so a farmer who asked by voice
             hears the verdict come back, the AI note when it follows, and a

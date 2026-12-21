@@ -3,7 +3,6 @@ import { Link, useParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
 import { bcp47 } from '../../lib/i18n'
-import { ErrorBox } from '../../ui/kit'
 import { HistorySkeleton, ProblemDetailSkeleton } from '../components/Skeletons'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
@@ -11,14 +10,14 @@ import LastKnown from '../components/LastKnown'
 import ProblemRow, { problemStatus } from '../components/ProblemRow'
 import { useFarmer } from '../FarmerContext'
 import { PANEL, STATUS_PILL } from '../tokens'
-import { PanelHead, PhotoCurve } from '../ui'
+import { FarmerError, PanelHead, PhotoCurve } from '../ui'
 
 /** Every photo check on this field, newest first. */
 export default function History() {
   const { farmId, lang, t } = useFarmer()
   const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
   if (home.loading && !home.data) return <HistorySkeleton />
-  if (home.error && !home.data) return <ErrorBox offlineLabel={t('offline')} error={home.error} onRetry={home.reload} retryLabel={t('retry')} />
+  if (home.error && !home.data) return <FarmerError error={home.error} onRetry={home.reload} />
   const problems = home.data!.problems.filter((p) => p.gate_outcome !== 'retake')
   return (
     <section className={`${PANEL} p-5 lg:p-6`}>
@@ -50,7 +49,7 @@ export function ProblemDetail() {
   // received must still open when they are back in the field without signal.
   const p = useAsync(() => api.problem(Number(id), lang), [id, lang], ['problem', id, lang].join(':'))
   if (p.loading && !p.data) return <ProblemDetailSkeleton />
-  if (p.error && !p.data) return <ErrorBox offlineLabel={t('offline')} error={p.error} onRetry={p.reload} retryLabel={t('retry')} />
+  if (p.error && !p.data) return <FarmerError error={p.error} onRetry={p.reload} />
   const d = p.data!
   const s = problemStatus(d, t)
   const Icon = s.icon

@@ -1349,7 +1349,9 @@ def test_a_photograph_is_refused_before_it_is_expanded(client):
     r = client.post("/api/farms/1/diagnose", files={"image": ("bomb.png", _pixel_bomb(), "image/png")},
                     data={"lang": "en"})
     assert r.status_code == 422
-    assert "could not read" in r.json()["detail"]
+    # A code the app shows in the farmer's language, and the sentence for anyone else.
+    assert r.json()["detail"]["code"] == "image_unreadable"
+    assert "could not read" in r.json()["detail"]["message"]
 
 
 def test_an_oversized_upload_is_refused_without_being_held(client, monkeypatch):
@@ -1362,6 +1364,7 @@ def test_an_oversized_upload_is_refused_without_being_held(client, monkeypatch):
     r = client.post("/api/farms/1/diagnose", files={"image": ("big.jpg", big, "image/jpeg")},
                     data={"lang": "en"})
     assert r.status_code == 413
+    assert r.json()["detail"]["code"] == "image_too_large"
 
 
 def test_a_field_check_can_show_a_real_photo_of_the_problem(client):

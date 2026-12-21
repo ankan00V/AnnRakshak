@@ -3,7 +3,8 @@ import { Sprout, Wheat } from 'lucide-react'
 import { api } from '../../api/client'
 import type { CropInfo, Farm } from '../../api/types'
 import { useFarmer } from '../FarmerContext'
-import { Card, ErrorBox } from '../../ui/kit'
+import { Card } from '../../ui/kit'
+import { FarmerError } from '../ui'
 
 /** Closing a season, and opening the next one on the same field.
  *
@@ -48,7 +49,7 @@ export default function SeasonSwitch({ farm, crops, onChange }: {
         <p className="mt-0.5 text-sm text-soil-dark/65">
           {t('seasonFallowNote').replace('{on}', farm.harvested_on ?? '')}
         </p>
-        {error && <div className="mt-3"><ErrorBox offlineLabel={t('offline')} error={error} /></div>}
+        {error && <div className="mt-3"><FarmerError error={error} /></div>}
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <label className="block text-[13px] text-soil-dark/70">
             {t('crop')}
@@ -87,7 +88,7 @@ export default function SeasonSwitch({ farm, crops, onChange }: {
       <p className="mt-0.5 text-sm text-soil-dark/65">
         {farm.season_over ? t('seasonOverNote') : t('seasonGrowingNote')}
       </p>
-      {error && <div className="mt-3"><ErrorBox offlineLabel={t('offline')} error={error} /></div>}
+      {error && <div className="mt-3"><FarmerError error={error} /></div>}
       {/* Dark text on ochre: cream on it was ~2.8:1, unreadable in sunlight. */}
       {!open ? (
         <button onClick={() => setOpen(true)}

@@ -5,7 +5,7 @@ import { api, ApiError } from '../../api/client'
 import type { CropInfo, Farm } from '../../api/types'
 import WherePicker, { type Where } from '../../auth/WherePicker'
 import { useAsync } from '../../lib/hooks'
-import { ErrorBox, ListenButton } from '../../ui/kit'
+import { ListenButton } from '../../ui/kit'
 import { FarmPickerSkeleton } from '../components/Skeletons'
 import LanguagePicker from '../components/LanguagePicker'
 import { useFarmer } from '../FarmerContext'
@@ -14,7 +14,7 @@ import { Chips } from '../../auth/parts'
 import type { Irrigation } from '../../api/types'
 import type { TKey } from '../../lib/i18n'
 import { FIELD, LABEL, PANEL, PRIMARY } from '../tokens'
-import { PanelHead, PhotoCurve, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead, PhotoCurve } from '../ui'
 import { fieldPhoto } from '../fieldPhoto'
 
 /** A field's title with the speaker that reads its help aloud — the same
@@ -168,7 +168,7 @@ export default function Onboard() {
         </section>
 
         {farms.loading && !farms.data && <FarmPickerSkeleton />}
-        {farms.error && <ErrorBox offlineLabel={t('offline')} error={farms.error} onRetry={farms.reload} retryLabel={t('retry')} />}
+        {farms.error && <FarmerError error={farms.error} onRetry={farms.reload} />}
 
         {filterable && (
           <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:px-0">
@@ -374,7 +374,7 @@ function RegisterForm({ crops, onDone }: {
           placeholder="6.8" onChange={(e) => setPh(e.target.value)} />
         <span className="mt-1 block text-[13px] font-normal text-soil-dark/70">{t('soilPhCardHint')}</span>
       </label>
-      {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+      {error && <FarmerError error={error} />}
       {whereBad && <p className="text-[14px] leading-snug text-soil-dark/75">{t('authNeedWhere')}</p>}
       <button
         onClick={submit}

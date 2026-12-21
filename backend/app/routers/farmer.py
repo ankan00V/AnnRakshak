@@ -388,11 +388,14 @@ async def diagnose(
     limit(f"diagnose:{farm_id}", 30, 60)
     data = await _read_capped(image)
     if not data:
-        raise HTTPException(422, "empty image")
+        raise HTTPException(422, {"code": "image_empty", "message": "empty image"})
     try:
         return services.diagnose(db, kb, farm, data, lang, demo_scenario, client_ref=client_ref)
     except vision.UnreadableImage as exc:
-        raise HTTPException(422, "could not read the image — try another photo") from exc
+        # A code as well as the sentence: the farmer reads it in their own
+        # language (the app maps the code), an officer or a script reads this.
+        raise HTTPException(422, {"code": "image_unreadable",
+                                  "message": "could not read the image — try another photo"}) from exc
 
 
 class ClarifyIn(BaseModel):
@@ -677,7 +680,7 @@ async def _read_capped(upload: UploadFile) -> bytes:
             break
         total += len(chunk)
         if total > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "image too large (max 12 MB)")
+            raise HTTPException(413, {"code": "image_too_large", "message": "image too large (max 12 MB)"})
         chunks.append(chunk)
     return b"".join(chunks)
 

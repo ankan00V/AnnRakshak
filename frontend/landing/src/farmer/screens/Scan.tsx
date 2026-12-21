@@ -8,11 +8,10 @@ import type { ProblemView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { shrink } from '../../lib/image'
 import { EVENT, pendingPhotos, queuePhoto, type OutboxChange } from '../../lib/outbox'
-import { ErrorBox } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import ProblemRow from '../components/ProblemRow'
-import { PanelHead, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead } from '../ui'
 import { PANEL } from '../tokens'
 import type { Lang } from '../../api/types'
 
@@ -291,7 +290,7 @@ export default function Scan() {
                 </button>
               </div>
             )}
-            {error && <div className="mt-3"><ErrorBox offlineLabel={t('offline')} error={error} /></div>}
+            {error && <div className="mt-3"><FarmerError error={error} /></div>}
             {waiting > 0 && !saved && (
               <p role="status" className="mt-3 flex items-center gap-2 text-[14px] text-[#7a4f12]">
                 <CloudOff className="h-4 w-4 shrink-0" aria-hidden />

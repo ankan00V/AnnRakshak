@@ -3,7 +3,6 @@ import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Cpu, Loader2, ShieldChec
 import type { TargetView } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
-import { ErrorBox } from '../../ui/kit'
 import { AlertsSkeleton } from '../components/Skeletons'
 import AlertCard from '../components/AlertCard'
 import LastKnown from '../components/LastKnown'
@@ -11,7 +10,7 @@ import { useReadOnlyFarm } from '../components/DemoNotice'
 import { NoticeInbox, NotifySettings } from '../components/NotifyPanels'
 import { useFarmer } from '../FarmerContext'
 import { FIELD, LABEL, PANEL, PRIMARY } from '../tokens'
-import { PanelHead } from '../ui'
+import { FarmerError, PanelHead } from '../ui'
 
 
 export default function Alerts() {
@@ -25,7 +24,7 @@ export default function Alerts() {
   if ((alerts.loading && !alerts.data) || (home.loading && !home.data)) return <AlertsSkeleton />
   // The checks this phone kept are what a farmer with no signal came here for,
   // so the error only takes the screen when there is nothing kept to take it from.
-  if (alerts.error && !alerts.data) return <ErrorBox offlineLabel={t('offline')} error={alerts.error} onRetry={alerts.reload} retryLabel={t('retry')} />
+  if (alerts.error && !alerts.data) return <FarmerError error={alerts.error} onRetry={alerts.reload} />
   const crop = home.data?.farm.crop ?? ''
   const open = alerts.data!.filter((a) => (a.outcome === null || a.outcome === 'snoozed') && !answered.includes(a.id))
   const done = alerts.data!.filter((a) => a.outcome === 'nothing_found' || a.outcome === 'found')

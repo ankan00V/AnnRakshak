@@ -5,7 +5,7 @@ import type { CropInfo, Farm } from '../../api/types'
 import { useFarmer } from '../FarmerContext'
 import { FIELD } from '../tokens'
 import { bcp47 } from '../../lib/i18n'
-import { ErrorBox } from '../../ui/kit'
+import { FarmerError } from '../ui'
 
 /** Every field the farmer holds, with the two controls that keep the list
  *  honest: turn one off when the crop comes off it, and take one away for
@@ -100,7 +100,7 @@ function Row({ farm, crops, onChange }: { farm: Farm; crops: CropInfo[] | null; 
         </span>
       </div>
 
-      {error && <div className="mt-2.5"><ErrorBox offlineLabel={t('offline')} error={error} /></div>}
+      {error && <div className="mt-2.5"><FarmerError error={error} /></div>}
 
       {readOnly && (
         <p className="mt-2 pl-[14px] text-[13px] leading-relaxed text-soil-dark/70">

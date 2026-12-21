@@ -5,12 +5,12 @@ import {
 import { api } from '../../api/client'
 import type { Lang, WeatherAdvisory, WeatherDay, WeatherHour, WeatherView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { ErrorBox, ListenButton } from '../../ui/kit'
+import { ListenButton } from '../../ui/kit'
 import { WeatherSkeleton } from '../components/Skeletons'
 import LastKnown from '../components/LastKnown'
 import { bcp47 } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
-import { PanelHead, PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import SprayTimes from '../components/SprayTimes'
 
@@ -55,7 +55,7 @@ export default function Weather() {
   // A forecast kept on this phone still tells a farmer what the week looked
   // like when it was fetched, and `fetched_at` dates it. The error takes the
   // screen only when there is nothing kept.
-  if (w.error && !w.data) return <ErrorBox offlineLabel={t('offline')} error={w.error} onRetry={w.reload} retryLabel={t('retry')} />
+  if (w.error && !w.data) return <FarmerError error={w.error} onRetry={w.reload} />
   const v = w.data!
   const advice = v.advisories.filter((a) => a.rule !== 'spray_window')
 

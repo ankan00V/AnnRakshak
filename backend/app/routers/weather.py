@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -35,6 +36,8 @@ from app.kb import KB, get_kb, tr
 from app.limits import limit as rate_limit
 from app.mailer import valid_address
 from app.models import Farm, Notice, PushSubscription, SprayLog, User
+
+log = logging.getLogger("annrakshak.weather")
 
 router = APIRouter(prefix="/api", tags=["weather"], dependencies=[Depends(auth.require())])
 
@@ -358,7 +361,7 @@ def put_contact(farm_id: int, body: ContactIn, request: Request, db: Session = D
     farm = _writable_farm(db, farm_id, request)
     email = (body.email or "").strip() or None
     if email and not valid_address(email):
-        raise HTTPException(422, "that does not look like an email address")
+        raise HTTPException(422, {"code": "email_invalid", "message": "that does not look like an email address"})
     if body.email_pref not in EMAIL_PREFS:
         raise HTTPException(422, f"email_pref must be one of {EMAIL_PREFS}")
     if email != farm.email:
@@ -373,7 +376,7 @@ def put_contact(farm_id: int, body: ContactIn, request: Request, db: Session = D
 def email_test(farm_id: int, request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     farm = _writable_farm(db, farm_id, request)
     if not farm.email:
-        raise HTTPException(409, "add an email address first")
+        raise HTTPException(409, {"code": "email_missing", "message": "add an email address first"})
     rate_limit(f"email-test:{farm_id}", 5, 3600)
     try:
         b = agroweather.bundle(farm.lat, farm.lon)
@@ -382,7 +385,10 @@ def email_test(farm_id: int, request: Request, db: Session = Depends(get_db), kb
     status, err = notify.email_test(db, kb, farm, b, agroweather.now_ist())
     db.commit()
     if status == "failed":
-        raise HTTPException(502, f"email not sent ({err})")
+        # Why the mail server refused is for whoever runs the server, not the
+        # farmer: it can name hosts and accounts, and it is English either way.
+        log.warning("test email to farm %s not sent: %s", farm_id, err)
+        raise HTTPException(502, {"code": "email_not_sent", "message": "email not sent"})
     return {"status": status}
 
 
@@ -390,12 +396,12 @@ def email_test(farm_id: int, request: Request, db: Session = Depends(get_db), kb
 def email_summary(farm_id: int, request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     farm = _writable_farm(db, farm_id, request)
     if not farm.email:
-        raise HTTPException(409, "add an email address first")
+        raise HTTPException(409, {"code": "email_missing", "message": "add an email address first"})
     rate_limit(f"email-summary:{farm_id}", 5, 3600)
     status = notify.email_digest(db, kb, farm, _bundle(farm), agroweather.now_ist(), manual=True)
     db.commit()
     if status == "failed":
-        raise HTTPException(502, "email not sent")
+        raise HTTPException(502, {"code": "email_not_sent", "message": "email not sent"})
     return {"status": status}
 
 

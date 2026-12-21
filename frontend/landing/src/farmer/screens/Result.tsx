@@ -6,13 +6,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { CaseBrief, DiagnoseResult, Farm, TargetView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { ConfidenceMeter, ErrorBox, GradCamOverlay, ListenButton } from '../../ui/kit'
+import { ConfidenceMeter, GradCamOverlay, ListenButton } from '../../ui/kit'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
 import { useFarmer } from '../FarmerContext'
 import { bcp47 } from '../../lib/i18n'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
-import { PanelHead } from '../ui'
+import { FarmerError, PanelHead } from '../ui'
 
 export default function Result() {
   const { result, t } = useFarmer()
@@ -141,7 +141,7 @@ function ResultView({ r }: { r: DiagnoseResult }) {
                 {escalating ? <Loader2 className="h-5 w-5 animate-spin" /> : <UserRound className="h-5 w-5" aria-hidden />}
                 {t('askExpert')}
               </button>
-              {askFailed && <ErrorBox offlineLabel={t('offline')} error={askFailed} onRetry={() => { void askExpert() }} retryLabel={t('retry')} />}
+              {askFailed && <FarmerError error={askFailed} onRetry={() => { void askExpert() }} />}
             </section>
           )}
         </div>

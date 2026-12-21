@@ -10,11 +10,11 @@ import { useAsync, useCarryable } from '../../lib/hooks'
 import { Speaker } from '../../lib/speaker'
 import type { Grabber } from '../../lib/videoframes'
 import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, VideoError, openVideo } from '../../lib/videoframes'
-import { ErrorBox, ListenButton } from '../../ui/kit'
+import { ListenButton } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import { PANEL, PRIMARY, RISK, SECONDARY } from '../tokens'
-import { PanelHead, PhotoCurve, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead, PhotoCurve } from '../ui'
 import { lockScroll, onEscape } from '../../lib/sheet'
 
 type Phase = 'intro' | 'starting' | 'live' | 'finishing' | 'summary' | 'error'
@@ -828,7 +828,7 @@ export default function Live() {
                 {farm && !farm.photo_diagnosis && (
                   <p className="rounded-[18px] bg-sky-50 p-3.5 text-[15px] text-sky-950/85">{t('liveNoModel')}</p>
                 )}
-                {phase === 'error' && error && <ErrorBox offlineLabel={t('offline')} error={new Error(error)} />}
+                {phase === 'error' && error && <FarmerError error={new Error(error)} />}
                 {/* One route per device, not two. A phone walks the field with its
                     camera. A computer cannot, and its camera faces a desk, so there
                     the walk is a video of the field — offering the webcam as well

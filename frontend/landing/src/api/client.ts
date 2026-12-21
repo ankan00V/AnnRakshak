@@ -65,11 +65,15 @@ export class ApiError extends Error {
   /** The server's own name for the refusal, where it gave one. `demo_read_only`
    *  is the shared demo fields saying they are everybody's. */
   code?: string
-  constructor(status: number, message: string, field?: string, code?: string) {
+  /** The whole refusal when the server sent an object: the facts that go
+   *  with a code (`far_from_district` carries how many km, and which district). */
+  info?: Record<string, unknown>
+  constructor(status: number, message: string, field?: string, code?: string, info?: Record<string, unknown>) {
     super(message)
     this.status = status
     this.field = field
     this.code = code
+    this.info = info
   }
 }
 
@@ -106,9 +110,11 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = res.statusText
     let field: string | undefined
     let code: string | undefined
+    let info: Record<string, unknown> | undefined
     try {
       const body = await res.json()
       const d = body.detail
+      if (d && typeof d === 'object' && !Array.isArray(d)) info = d as Record<string, unknown>
       // A detail is usually the sentence to show. Some are an object carrying
       // that sentence plus the field at fault; read the sentence out of it
       // rather than printing the JSON at the person.
@@ -125,7 +131,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
       /* non-JSON error body */
     }
     if (res.status === 401 && !path.startsWith('/api/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED))
-    throw new ApiError(res.status, detail, field, code)
+    throw new ApiError(res.status, detail, field, code, info)
   }
   // 204 has no body to parse; a delete answers with one.
   if (res.status === 204) return undefined as T

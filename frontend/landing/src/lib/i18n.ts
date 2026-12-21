@@ -626,6 +626,15 @@ const en = {
   lastKnown: 'Cannot reach the server. This is what your phone last saved — it may have changed since.',
   lastKnownAt: 'Cannot reach the server. This is what your phone saved — {when}. It may have changed since.',
   notSaved: 'That did not save. Try again.',
+  errGeneric: 'That did not work. Try again.',
+  errServer: 'Something went wrong on our side. Try again in a little while.',
+  errBusy: 'Too many tries. Wait a minute, then try again.',
+  errImageUnreadable: 'This photo could not be read. Take another photo.',
+  errImageTooLarge: 'This photo is too large. Take it again with the app camera.',
+  errEmailInvalid: 'That does not look like an email address. Check it and try again.',
+  errEmailMissing: 'Add your email address first.',
+  errEmailNotSent: 'The email could not be sent just now. Try again later.',
+  weatherUnavailable: 'Weather could not be fetched',
   acres: 'acres',
 
   // Sign-in and sign-up
