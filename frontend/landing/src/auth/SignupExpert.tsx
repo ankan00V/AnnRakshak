@@ -12,6 +12,7 @@ import { emailOk, phoneOk } from './helpers'
 import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, Select, Steps } from './parts'
 import { usePublishDraft } from './progress'
 import Turnstile from './Turnstile'
+import { isoDay } from '../lib/dates'
 
 /** What an expert is asked, and why: it decides which cases reach them and
  *  whether their verdicts can be trusted. Their post and credentials (the
@@ -226,11 +227,11 @@ export default function SignupExpert() {
           <div className="grid grid-cols-2 gap-3 lg:gap-4">
             <Field label={t('authJoinedService')}>
               <Input value={f.joinedService} onChange={(e) => set('joinedService', e.target.value)}
-                type="date" max={new Date().toISOString().slice(0, 10)} />
+                type="date" max={isoDay()} />
             </Field>
             <Field label={t('authPostedSince')}>
               <Input value={f.postedSince} onChange={(e) => set('postedSince', e.target.value)}
-                type="date" max={new Date().toISOString().slice(0, 10)} />
+                type="date" max={isoDay()} />
             </Field>
           </div>
         </div>

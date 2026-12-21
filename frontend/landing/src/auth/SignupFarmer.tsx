@@ -13,6 +13,7 @@ import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, 
 import { usePublishDraft } from './progress'
 import Turnstile from './Turnstile'
 import WherePicker, { type Where } from './WherePicker'
+import { isoDay } from '../lib/dates'
 
 const IRRIGATION: Irrigation[] = ['rainfed', 'canal', 'borewell', 'open_well', 'farm_pond', 'drip', 'sprinkler']
 
@@ -26,7 +27,7 @@ interface FirstField {
   irrigation: Irrigation
   soil_ph: number | null
 }
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => isoDay()
 
 /** After a refused Next: put the farmer on the first field that is wrong, so
  *  the keyboard and a screen reader start where the fix is. Run after the
@@ -102,7 +103,7 @@ export default function SignupFarmer() {
   const [step, setStep] = useState(0)
   const [f, setF] = useState(() => ({
     name: '', phone: '', email: '', totalLand: '',
-    crop: 'rice', variety: '', sowing: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10),
+    crop: 'rice', variety: '', sowing: '',
     basis: '' as '' | 'sown' | 'transplanted',
     area: '', irrigation: 'rainfed' as Irrigation, ph: '',
     consent: false,

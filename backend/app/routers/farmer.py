@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 import re
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -206,11 +206,15 @@ class FarmIn(BaseModel):
     lang: Lang = "en"
     crop: str
     variety: str | None = None
-    sowing_date: date
+    sowing_date: Annotated[date, AfterValidator(services.sowing_not_in_future)]
     date_basis: Literal["sown", "transplanted"] = "sown"
     """What sowing_date means. Rice is transplanted about three weeks after the
     nursery is sown, so a rice farm must say which date this is; for every other
     crop here there is only one date and it is the sowing."""
+    state: str | None = Field(default=None, max_length=60)
+    """Rice's nursery time differs by state (kb nursery_days_by_state). The form
+    always sent it; without the field here it was dropped and every field
+    added after sign-up had no state."""
     district: str
     village: str | None = None
     lat: float = Field(ge=-90, le=90)

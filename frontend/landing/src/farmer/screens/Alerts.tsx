@@ -11,6 +11,7 @@ import { NoticeInbox, NotifySettings } from '../components/NotifyPanels'
 import { useFarmer } from '../FarmerContext'
 import { FIELD, LABEL, PANEL, PRIMARY } from '../tokens'
 import { FarmerError, PanelHead } from '../ui'
+import { isoDay } from '../../lib/dates'
 
 
 export default function Alerts() {
@@ -180,7 +181,7 @@ function SensorForm({ onSaved }: { onSaved: () => void }) {
     setBusy(true)
     setFailed(false)
     try {
-      await api.addSensor(farmId!, [{ on: new Date().toISOString().slice(0, 10), rh_max: num(rh), t_min: num(tmin), t_max: num(tmax), rain_mm: num(rain) }])
+      await api.addSensor(farmId!, [{ on: isoDay(), rh_max: num(rh), t_min: num(tmin), t_max: num(tmax), rain_mm: num(rain) }])
       await api.runRisk(farmId!)
       setDone(true)
       onSaved()

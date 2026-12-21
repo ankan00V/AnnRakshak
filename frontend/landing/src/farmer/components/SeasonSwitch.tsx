@@ -5,6 +5,7 @@ import type { CropInfo, Farm } from '../../api/types'
 import { useFarmer } from '../FarmerContext'
 import { Card } from '../../ui/kit'
 import { FarmerError } from '../ui'
+import { isoDay } from '../../lib/dates'
 
 /** Closing a season, and opening the next one on the same field.
  *
@@ -22,7 +23,7 @@ export default function SeasonSwitch({ farm, crops, onChange }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [crop, setCrop] = useState(farm.crop)
-  const [sown, setSown] = useState(() => new Date().toISOString().slice(0, 10))
+  const [sown, setSown] = useState(() => isoDay())
   const [basis, setBasis] = useState<'sown' | 'transplanted'>('sown')
   const nursery = !!crops?.find((c) => c.id === crop)?.nursery_days
 
@@ -59,7 +60,7 @@ export default function SeasonSwitch({ farm, crops, onChange }: {
           </label>
           <label className="block text-[13px] text-soil-dark/70">
             {nursery && basis === 'transplanted' ? t('transplantDate') : t('sowingDateOnly')}
-            <input type="date" className={label} value={sown} max={new Date().toISOString().slice(0, 10)}
+            <input type="date" className={label} value={sown} max={isoDay()}
               onChange={(e) => setSown(e.target.value)} />
           </label>
         </div>

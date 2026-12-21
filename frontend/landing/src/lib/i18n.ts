@@ -620,6 +620,7 @@ const en = {
 
   historyTitle: 'History',
   back: 'Back',
+  cancel: 'Cancel',
   loading: 'Loading…',
   offline: 'Cannot reach the server. Check your connection.',
   retry: 'Retry',

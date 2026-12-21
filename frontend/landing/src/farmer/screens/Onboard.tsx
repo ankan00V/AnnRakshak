@@ -13,9 +13,10 @@ import { useAuth } from '../../auth/AuthContext'
 import { Chips } from '../../auth/parts'
 import type { Irrigation } from '../../api/types'
 import type { TKey } from '../../lib/i18n'
-import { FIELD, LABEL, PANEL, PRIMARY } from '../tokens'
+import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
 import { FarmerError, hideBroken, PanelHead, PhotoCurve } from '../ui'
 import { fieldPhoto } from '../fieldPhoto'
+import { isFutureDay, isoDay } from '../../lib/dates'
 
 /** A field's title with the speaker that reads its help aloud — the same
  *  control the sign-up form uses, so one screen does not teach a farmer a
@@ -210,7 +211,7 @@ export default function Onboard() {
           </ul>
         )}
 
-        {adding && crops.data && <RegisterForm crops={crops.data} onDone={open} />}
+        {adding && crops.data && <RegisterForm crops={crops.data} onDone={open} onCancel={() => setAdding(false)} />}
       </div>
 
       {/* Before a field is chosen the language belongs on this screen — it is
@@ -228,19 +229,20 @@ export default function Onboard() {
   )
 }
 
-function RegisterForm({ crops, onDone }: {
+function RegisterForm({ crops, onDone, onCancel }: {
   // CropInfo itself, not a hand-copied shape of it: this form asks a different
   // question for a transplanted crop, and it can only know which those are
   // from nursery_days.
   crops: CropInfo[]
   onDone: (id: number) => void
+  onCancel: () => void
 }) {
   const { lang, t } = useFarmer()
   const { me } = useAuth()
   const [name, setName] = useState(me?.name ?? '')
   const [irrigation, setIrrigation] = useState<Irrigation>('rainfed')
   const [crop, setCrop] = useState(crops[0]?.id ?? 'rice')
-  const [sowing, setSowing] = useState(() => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10))
+  const [sowing, setSowing] = useState(() => '')
   const [basis, setBasis] = useState<'' | 'sown' | 'transplanted'>('')
   const [where, setWhere] = useState<Where>({
     state: me?.profile?.state ?? '', district: me?.profile?.district ?? '', village: me?.profile?.village ?? '',
@@ -292,7 +294,7 @@ function RegisterForm({ crops, onDone }: {
         area_acres: parseFloat(area),
         irrigation,
         village: where.village || null,
-        ...(phOk && ph ? { soil_ph: parseFloat(ph), soil_ph_on: new Date().toISOString().slice(0, 10) } : {}),
+        ...(phOk && ph ? { soil_ph: parseFloat(ph), soil_ph_on: isoDay() } : {}),
       })
       onDone(f.id)
     } catch (e) {
@@ -353,7 +355,10 @@ function RegisterForm({ crops, onDone }: {
         {selected?.nursery_days
           ? (basis === 'transplanted' ? t('transplantDate') : t('sowingDateOnly'))
           : <Ask label={t('sowingDateOnly')} say="helpSowing" />}
-        <input className={FIELD} type="date" value={sowing} onChange={(e) => setSowing(e.target.value)} />
+        {/* Empty until the farmer says: a date filled in for them was a guess
+            the stage, the warnings and the harvest estimate were all built on. */}
+        <input className={FIELD} type="date" value={sowing} max={isoDay()} required
+          onChange={(e) => setSowing(e.target.value)} />
       </label>
       {/* The picker is the only place this form asks where the field is. A
           second location button below used to set coordinates it could not
@@ -379,10 +384,15 @@ function RegisterForm({ crops, onDone }: {
       <button
         onClick={submit}
         disabled={busy || !name.trim() || !(parseFloat(area) > 0) || !phOk || whereBad
-          || (!!selected?.nursery_days && !basis)}
+          || (!!selected?.nursery_days && !basis) || !sowing || isFutureDay(sowing)}
         className={PRIMARY}
       >
         {t('save')}
+      </button>
+      {/* A way back that is not the browser's: opened by mistake, the form
+          was the whole screen until the app was reloaded. */}
+      <button onClick={onCancel} disabled={busy} className={`${SECONDARY} w-full`}>
+        {t('cancel')}
       </button>
     </section>
   )
