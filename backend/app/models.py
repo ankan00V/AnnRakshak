@@ -19,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -149,6 +150,10 @@ class ExpertProfile(Base):
     supervisor: Mapped[bool] = mapped_column(default=False)
     """May verify officers, route a backlog and move other people's cases.
     A reviewer verifying themselves is how a queue becomes nobody's."""
+    declined_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When the district office turned this sign-up down. Unverified is not
+    the same as declined: without this a fake sign-up sat in the waiting list
+    for ever, because the only answer the office could give was yes."""
 
     # --- what the district office needs to verify a stranger ---------------
     # Sign-up used to ask for a name, a post and an employee ID, and a
@@ -542,16 +547,36 @@ class Confirmation(Base):
     Problem.target, so the model's guess is unrecoverable afterwards."""
     final_label: Mapped[str] = mapped_column(String(60))
     expert_name: Mapped[str] = mapped_column(String(80))
+    expert_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    """The account that gave the verdict. The name above is frozen for the
+    farmer; this is what the office's own figures count by. They used to count
+    the case's holder, and any officer may answer a case nobody holds, so a
+    verdict was credited to whoever the case happened to sit with."""
     notes: Mapped[str | None] = mapped_column(Text)
+    notes_lang: Mapped[str | None] = mapped_column(String(2))
+    """The language the officer wrote the note in. It was assumed to be
+    English, so a note typed in Marathi went to the translator as English and
+    came back as nonsense."""
+    notes_i18n: Mapped[dict | None] = mapped_column(JSON)
+    """The note already translated, by language: the farmer's own at the
+    moment of the verdict, others as they are first asked for. Translated once
+    and kept, not once per screen a farmer opens."""
     referred_to_lab: Mapped[bool] = mapped_column(default=False)
     taught_prior: Mapped[bool | None] = mapped_column()
     """Whether label_prior learns from this verdict. False for a verdict
     on a demo farm and for a request for a new photo. NULL only on verdicts from
     before the column, which the boot (db._unlearn_demo_verdicts) settles."""
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
+    amended_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When a supervisor last changed this verdict. What it said before, who
+    changed it and why are in the office's record (OfficerAction)."""
 
     __table_args__ = (
         CheckConstraint("verdict IN ('confirmed', 'corrected')", name="ck_confirmation_verdict"),
+        # One verdict per case. Two officers pressing "send" on the same case
+        # used to file two, each bumping the label prior, warning the
+        # neighbours and notifying the farmer again.
+        Index("uq_confirmation_case", "case_id", unique=True),
     )
 
 

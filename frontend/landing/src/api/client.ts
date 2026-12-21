@@ -1,4 +1,8 @@
 import type {
+  CaseCounts,
+  Gaps,
+  RosterOfficer,
+  SweepJob,
   AdvisoryDraft,
   AdvisoryIssued,
   AdvisoryPreview,
@@ -20,7 +24,6 @@ import type {
   EmailPref,
   Farm,
   FarmDossier,
-  GapRow,
   Home,
   Hotspots,
   IndentRow,
@@ -296,14 +299,20 @@ export const api = {
   },
   bulkAssign: (caseIds: number[], toUserId: number | null) =>
     req<{ moved: number; skipped: number }>('/api/cases/bulk/assign', json({ case_ids: caseIds, to_user_id: toUserId })),
-  farmDossier: (id: number) => req<FarmDossier>(`/api/officials/farms/${id}`),
-  caseBundle: (id: number) => req<CaseBundle>(`/api/cases/${id}`),
+  farmDossier: (id: number, lang: Lang = 'en') => req<FarmDossier>(`/api/officials/farms/${id}?lang=${lang}`),
+  caseBundle: (id: number, lang: Lang = 'en') => req<CaseBundle>(`/api/cases/${id}?lang=${lang}`),
+  caseCounts: () => req<CaseCounts>('/api/cases/counts'),
+  takeCase: (id: number) => req<CaseBrief>(`/api/cases/${id}/take`, { method: 'POST' }),
+  amendCase: (id: number, body: { final_label: string; notes?: string | null; notes_lang?: Lang | null;
+    referred_to_lab?: boolean; reason: string }) =>
+    req<{ verdict: string; final_label: string; withdrawn_alerts: number; spread_alerts: number }>(
+      `/api/cases/${id}/amend`, json(body)),
   officers: (district?: string) =>
     req<OfficerLoad[]>(`/api/cases/officers/list${district ? `?district=${encodeURIComponent(district)}` : ''}`),
   reassignCase: (id: number, toUserId: number | null) =>
     req<CaseBrief>(`/api/cases/${id}/reassign`, json({ to_user_id: toUserId })),
   workload: () => req<Workload>('/api/officials/workload'),
-  worklist: () => req<Worklist>('/api/officials/worklist'),
+  worklist: (lang: Lang = 'en') => req<Worklist>(`/api/officials/worklist?lang=${lang}`),
   darpanHello: () => req<{ greeting: string; suggestions: { label: string; text: string }[] }>('/api/darpan/hello'),
   darpanAsk: (text: string) => req<DarpanAnswer>('/api/darpan/ask', json({ text })),
   officeActions: () => req<OfficeAction[]>('/api/officials/actions'),
@@ -311,7 +320,8 @@ export const api = {
   followupOutcomes: () => req<FollowupOutcomes>('/api/officials/followups'),
   smsRecent: () => req<SmsRecent>('/api/officials/sms'),
   performance: () => req<OfficerPerformance[]>('/api/officials/performance'),
-  newCasesSince: (caseId: number) => req<{ new_cases: number }>(`/api/cases/since/${caseId}`),
+  newCasesSince: (caseId: number, scope: 'all' | 'mine' | 'unassigned' = 'all') =>
+    req<{ new_cases: number }>(`/api/cases/since/${caseId}?scope=${scope}`),
   snoozeCase: (id: number, hours = 24) => req<CaseBrief>(`/api/cases/${id}/snooze`, json({ hours })),
   wakeCase: (id: number) => req<CaseBrief>(`/api/cases/${id}/wake`, { method: 'POST' }),
   recordInspection: (alertId: number, outcome: 'found' | 'nothing_found') =>
@@ -320,34 +330,43 @@ export const api = {
     req<AdvisoryTargetRow[]>(`/api/officials/advisories/targets?crop=${crop}&lang=${lang}`),
   advisoryPreview: (d: AdvisoryDraft) => req<AdvisoryPreview>('/api/officials/advisories/preview', json(d)),
   issueAdvisory: (d: AdvisoryDraft) => req<AdvisoryIssued>('/api/officials/advisories', json(d)),
-  advisoryHistory: () => req<AdvisoryRow[]>('/api/officials/advisories'),
+  advisoryHistory: (lang: Lang = 'en') => req<AdvisoryRow[]>(`/api/officials/advisories?lang=${lang}`),
   pendingOfficers: () => req<PendingOfficer[]>('/api/officials/officers/pending'),
-  verifyOfficer: (userId: number, verified: boolean) =>
-    req<{ user_id: number; verified: boolean }>(`/api/officials/officers/${userId}/verify`, json({ verified })),
-  gaps: () => req<GapRow[]>('/api/officials/gaps'),
-  indent: () => req<IndentRow[]>('/api/officials/indent'),
+  roster: (district?: string) =>
+    req<RosterOfficer[]>(`/api/officials/officers/roster${district ? `?district=${encodeURIComponent(district)}` : ''}`),
+  /** `supervisor` left out keeps the rank as it is. */
+  verifyOfficer: (userId: number, verified: boolean, supervisor?: boolean) =>
+    req<{ user_id: number; verified: boolean }>(`/api/officials/officers/${userId}/verify`,
+      json(supervisor === undefined ? { verified } : { verified, supervisor })),
+  declineOfficer: (userId: number, reason?: string) =>
+    req<{ user_id: number; declined: boolean }>(`/api/officials/officers/${userId}/decline`,
+      json({ reason: reason || null })),
+  gaps: () => req<Gaps>('/api/officials/gaps'),
+  indent: (lang: Lang = 'en') => req<IndentRow[]>(`/api/officials/indent?lang=${lang}`),
   routeCases: () => req<{ considered: number; assigned: number }>('/api/officials/cases/route', { method: 'POST' }),
   /** Re-read the open model cases with the deployed model. Closes nothing. */
   rereadCases: () => req<{ reread: number; skipped: number; left: number; actions: Record<string, number> }>('/api/officials/cases/reread', { method: 'POST' }),
   resolveCase: (id: number, body: Record<string, unknown>) =>
-    req<{ verdict: string; final_label: string; model_label: string | null; spread_alerts: number }>(
+    req<{ verdict: string; final_label: string; model_label: string | null; spread_alerts: number; radius_km: number }>(
       `/api/cases/${id}/resolve`,
       json(body),
     ),
 
-  summary: () => req<Summary>('/api/officials/summary'),
-  hotspots: () => req<Hotspots>('/api/officials/hotspots'),
+  summary: (lang: Lang = 'en') => req<Summary>(`/api/officials/summary?lang=${lang}`),
+  hotspots: (q: { days?: number; crop?: string; target?: string; lang?: Lang } = {}) => {
+    const p = new URLSearchParams()
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') p.set(k, String(v))
+    return req<Hotspots>(`/api/officials/hotspots?${p.toString()}`)
+  },
   modelCard: () => req<ModelCard>('/api/officials/model'),
-  outlook: () => req<OutlookRow[]>('/api/officials/outlook'),
+  outlook: (lang: Lang = 'en') => req<OutlookRow[]>(`/api/officials/outlook?lang=${lang}`),
   pesticideBaseline: () => req<PesticideBaseline>('/api/officials/pesticides'),
   kcc: () => req<KccPanel>('/api/officials/kcc'),
   addSensor: (farmId: number, readings: Record<string, unknown>[]) =>
     req<{ stored: number }>(`/api/farms/${farmId}/sensor`, json(readings)),
-  runAll: () =>
-    req<{ farms: number; alerts_issued: number; weather_sources: Record<string, number> }>(
-      '/api/officials/risk/run-all',
-      { method: 'POST' },
-    ),
+  /** Starts the district sweep and answers at once; read its progress with sweepProgress. */
+  runAll: () => req<SweepJob>('/api/officials/risk/run-all', { method: 'POST' }),
+  sweepProgress: (id: string) => req<SweepJob>(`/api/officials/risk/run-all/${id}`),
 
   weather: (farmId: number, lang: Lang) => req<WeatherView>(`/api/farms/${farmId}/weather?lang=${lang}`),
   satellite: (farmId: number) => req<SatelliteView>(`/api/farms/${farmId}/satellite`),

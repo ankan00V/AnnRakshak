@@ -25,10 +25,11 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 from collections import Counter
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.engine import labelcheck
@@ -48,11 +49,18 @@ from app.models import (
     User,
 )
 
+# The headline an officer's advisory carries. It read "{officer} … reports
+# {name} building in {district}", and the translation memory took "building"
+# for the noun: a house. Every machine-translated language told farmers about
+# a leaf-folder building in Bhandara. A verb that cannot be read as a thing,
+# the instruction before anything long, and one district — the farmer's own —
+# rather than every district the officer covers, which ran to 500 characters
+# and pushed "check your field" out of the notification.
 ADVISORY_REASON = {
     "advisory": {
-        "en": "{officer} of the district agriculture office reports {name} building in {district}. Check your field.",
-        "hi": "जिला कृषि कार्यालय के {officer} ने {district} में {name} बढ़ने की सूचना दी है। अपना खेत जाँचें।",
-        "mr": "जिल्हा कृषी कार्यालयाचे {officer} यांनी {district} मध्ये {name} वाढत असल्याचे कळवले आहे. तुमचे शेत तपासा.",
+        "en": "{officer}, district agriculture office: {name} is spreading in {district}. Check your field.",
+        "hi": "{officer}, जिला कृषि कार्यालय: {district} में {name} फैल रहा है। अपना खेत जाँचें।",
+        "mr": "{officer}, जिल्हा कृषी कार्यालय: {district} मध्ये {name} पसरत आहे. तुमचे शेत तपासा.",
     },
     "inspection": {
         "en": "{officer} has asked for this field to be checked for {name}.",
@@ -71,6 +79,31 @@ NOTE = {"en": "Officer's note: {note}", "hi": "अधिकारी की ट�
 # memory as the knowledge base (translate_i18n.py reads this module).
 from app.i18n import LANGS  # noqa: E402
 from app import clock
+
+OFFICE_TRIGGERS = ("officer", "inspection")
+"""Alerts the office raised itself. They are the office speaking, not evidence
+that something is building: counted as evidence, every broadcast made the
+dashboards say the problem was growing, the indent ordered against the
+officer's own message, and the next "already alerted" send went to everyone
+the blunt one reached."""
+
+
+def signal() -> tuple:
+    """The alerts that are evidence something is building: raised by the risk
+    engine (weather, crop stage, traps, a confirmed case nearby), this season,
+    on a crop still in the ground, and not since checked and found clean.
+
+    One definition, read by the outlook, the advisory dropdown and audience,
+    the indent and Today, so one problem shows one number on every screen.
+    The query must join Farm."""
+    return (Alert.trigger.not_in(OFFICE_TRIGGERS), Alert.season_no == Farm.season_no,
+            Farm.status == "growing",
+            or_(Alert.outcome.is_(None), Alert.outcome.not_in(("nothing_found", "withdrawn"))))
+
+
+NEARBY_DAYS = 45
+"""How recent a confirmed case must be to make a farm "near a confirmed case".
+Last year's outbreak is not this week's neighbour."""
 
 MAX_FARMS_PER_ISSUE = 5000
 """A single advisory cannot quietly become a state-wide broadcast."""
@@ -129,12 +162,13 @@ def farms_matching(db: Session, *, crop: str, districts: list[str], demo: bool,
 
     if audience == "alerted":
         alerted = {fid for (fid,) in db.execute(
-            # Only fields still carrying this season's warning. An advisory
-            # addressed to "everyone I warned" must not reach a farmer whose
-            # crop came off before it was written.
+            # The risk engine's own warnings this season, the farms that
+            # answered "found it" included — they are where the problem is,
+            # and the sharpest audience used to leave exactly them out. Not
+            # the office's earlier broadcasts: "everyone I warned" would
+            # otherwise grow with every blunt send.
             select(Alert.farm_id).join(Farm, Farm.id == Alert.farm_id)
-            .where(Alert.target == target, Alert.outcome.is_(None),
-                   Alert.season_no == Farm.season_no, Farm.status == "growing",
+            .where(Alert.target == target, *signal(),
                    Alert.issued_on >= clock.today() - timedelta(days=14))
         ).all()}
         return [f for f in farms if f.id in alerted]
@@ -146,7 +180,11 @@ def farms_matching(db: Session, *, crop: str, districts: list[str], demo: bool,
             select(Farm.lat, Farm.lon)
             .join(Problem, Problem.farm_id == Farm.id)
             .join(Confirmation, Confirmation.problem_id == Problem.id)
-            .where(Confirmation.final_label == target, Farm.is_demo.is_(demo))
+            .where(Confirmation.final_label == target, Farm.is_demo.is_(demo),
+                   # This season's confirmations, and recent ones: a case
+                   # confirmed last year is history, not a neighbour.
+                   Problem.season_no == Farm.season_no,
+                   Confirmation.created_at >= clock.now() - timedelta(days=NEARBY_DAYS))
         ).all()
         if not origins:
             return []
@@ -191,8 +229,7 @@ def advisory_targets(db: Session, kb: KB, *, crop: str, demo: bool, lang: str = 
         # as in the panel beside it.
         select(Alert.target, Alert.farm_id)
         .join(Farm, Farm.id == Alert.farm_id)
-        .where(Alert.issued_on >= since, Farm.crop == crop, Farm.is_demo.is_(demo),
-               Alert.season_no == Farm.season_no, Farm.status == "growing")
+        .where(Alert.issued_on >= since, Farm.crop == crop, Farm.is_demo.is_(demo), *signal())
         .distinct()
     ).all():
         alerted[target] += 1
@@ -207,30 +244,73 @@ def advisory_targets(db: Session, kb: KB, *, crop: str, demo: bool, lang: str = 
     return sorted(rows, key=lambda r: (-r["alerted"], r["name"]))
 
 
+def _note_versions(note: str | None, source: str, readers: set[str]) -> tuple[dict[str, str], list[str]]:
+    """The officer's note in every language the app speaks: translated for the
+    languages its readers actually use, as written for the rest.
+
+    It went into every language's sentence untranslated, so an English note
+    sat inside a Marathi advisory and a Marathi one inside a Tamil household's.
+    Translations come through the same cached layer as an expert's verdict
+    note (services.translate_note); one that fails is not kept, so the next
+    send tries again. Returns the versions and the languages that could not
+    be translated, so the officer is told rather than left to find out."""
+    from app import services  # noqa: PLC0415
+
+    if not note:
+        return {}, []
+    out, missed = {}, []
+    for lang in LANGS:
+        if lang == source or lang not in readers:
+            out[lang] = note
+            continue
+        text, done = services.translate_note(note, lang, source)
+        out[lang] = text
+        if not done:
+            missed.append(lang)
+    return out, missed
+
+
+def _reason(kind: str, officer: str, names: dict, district: str, notes: dict[str, str]) -> dict:
+    """The sentence each farm reads, in every language, for one district.
+
+    The leading space before the note is ours, not the sentence's: the
+    translation memory is keyed by stripped English, so looking the note up
+    with its space attached missed every machine-translated language and left
+    "Officer's note:" in English in front of Tamil text."""
+    note_tmpl = {k: v.strip() for k, v in NOTE.items()}
+    return {
+        lang: tr(ADVISORY_REASON[kind], lang).format(officer=officer, name=tr(names, lang), district=district)
+        + (" " + tr(note_tmpl, lang).format(note=notes[lang]) if notes else "")
+        for lang in LANGS
+    }
+
+
 def preview(db: Session, kb: KB, *, target: str, crop: str, districts: list[str],
             kind: str, note: str | None, officer: str, demo: bool,
-            audience: str = "all") -> dict:
-    """What would be sent, to how many, in every language — before it is sent."""
+            audience: str = "all", note_lang: str | None = None) -> dict:
+    """What would be sent, to how many, in every language — before it is sent.
+
+    Each farm is told about its own district, so the sentence shown is the
+    one the largest district in this send will read."""
+    from app import services  # noqa: PLC0415
+
     farms = farms_matching(db, crop=crop, districts=districts, demo=demo,
                            audience=audience, target=target, kb=kb)
     rule = kb.rules.get(target, {})
     names = kb.targets[target]["names"]
-    where = ", ".join(districts) if districts else "your district"
-    reason = {
-        lang: tr(ADVISORY_REASON[kind], lang).format(
-            officer=officer, name=tr(names, lang), district=where)
-        # The leading space is ours, not the sentence's: the translation memory
-        # is keyed by stripped English, so looking the note up with its space
-        # attached missed every machine-translated language and left "Officer's
-        # note:" in English in front of Tamil text.
-        + (" " + tr({k: v.strip() for k, v in NOTE.items()}, lang).format(note=note) if note else "")
-        for lang in LANGS
-    }
+    by_district = _count_by_district(farms)
+    sample = (max(sorted(by_district), key=lambda d: by_district[d]) if by_district
+              else districts[0] if districts else "")
+    source = services.note_lang(note, note_lang) if note else "en"
+    notes, missed = _note_versions(note, source, {f.lang or "en" for f in farms})
     return {
         "target": target, "name": tr(names, "en"), "crop": crop, "kind": kind,
         "districts": districts, "farms": len(farms), "audience": audience,
-        "over_limit": len(farms) > MAX_FARMS_PER_ISSUE,
-        "reason": reason,
+        "over_limit": len(farms) > MAX_FARMS_PER_ISSUE, "max_farms": MAX_FARMS_PER_ISSUE,
+        "sample_district": sample,
+        "reason": _reason(kind, officer, names, sample, notes),
+        "note_lang": source if note else None,
+        "note_untranslated": missed,
         # Resolved for every language the app speaks, not just the three the
         # rule file authors by hand. A farmer reading Tamil already received
         # Tamil — trl() falls back to the translation memory — but the officer
@@ -238,7 +318,7 @@ def preview(db: Session, kb: KB, *, target: str, crop: str, districts: list[str]
         # and an empty list for the rest, which reads as a product that only
         # speaks three.
         "tasks": {lang: trl(rule.get("tasks"), lang) for lang in LANGS},
-        "by_district": dict(sorted(_count_by_district(farms).items())),
+        "by_district": dict(sorted(by_district.items())),
         "level_effects": LEVEL_EFFECT,
     }
 
@@ -252,9 +332,11 @@ def _count_by_district(farms: list[Farm]) -> dict[str, int]:
 
 def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], kind: str,
           level: str, note: str | None, officer: User, demo: bool,
-          audience: str = "all", today: date | None = None) -> dict:
+          audience: str = "all", today: date | None = None, note_lang: str | None = None) -> dict:
     """Send it. One alert per farm, skipping any farm that already has this
     officer advisory today, so a double click does not double the message."""
+    from app import services  # noqa: PLC0415
+
     if kind not in ADVISORY_REASON:
         raise ValueError("kind must be 'advisory' or 'inspection'")
     if target not in kb.targets:
@@ -268,28 +350,20 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
     if audience not in AUDIENCES:
         raise ValueError("unknown audience")
     today = today or clock.today()
-    view = preview(db, kb, target=target, crop=crop, districts=districts, kind=kind,
-                   note=note, officer=officer.name, demo=demo, audience=audience)
-    if view["over_limit"]:
-        raise ValueError(f"{view['farms']} farms is more than one advisory may reach")
-
     farms = farms_matching(db, crop=crop, districts=districts, demo=demo,
                            audience=audience, target=target, kb=kb)
+    if len(farms) > MAX_FARMS_PER_ISSUE:
+        raise ValueError(f"{len(farms)} farms is more than one advisory may reach")
+
     trigger = "officer" if kind == "advisory" else "inspection"
+    ids = [f.id for f in farms]
     already = {
         fid for (fid,) in db.execute(
             select(Alert.farm_id).where(
                 Alert.target == target, Alert.trigger == trigger, Alert.issued_on == today,
-                Alert.farm_id.in_([f.id for f in farms]))
+                Alert.farm_id.in_(ids))
         ).all()
     }
-    row = OfficerAdvisory(
-        issued_by=officer.id, issued_at=clock.now(), target=target, crop=crop,
-        districts=districts, kind=kind, level=level, note=note, farms=0, is_demo=demo,
-    )
-    db.add(row)
-    db.flush()
-
     # Several desks cover one district, and each may send a dozen advisories
     # an hour on different problems. Per target per day stops a double click;
     # this stops one farmer hearing from the office five times before lunch.
@@ -297,37 +371,59 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
         fid for fid, n in db.execute(
             select(Alert.farm_id, func.count(Alert.id)).where(
                 Alert.advisory_id.is_not(None), Alert.issued_on == today,
-                Alert.farm_id.in_([f.id for f in farms]))
+                Alert.farm_id.in_(ids))
             .group_by(Alert.farm_id)).all()
         if n >= MAX_OFFICE_ALERTS_PER_FARM_PER_DAY
     }
+    todo = [f for f in farms if f.id not in already and f.id not in busy]
+    skipped, capped = len(already & set(ids)), len(busy - already)
+    if not todo:
+        # Nothing went out, so nothing was issued: no row in the office's
+        # history reading "0 farms · none checked yet".
+        return {"id": None, "sent": 0, "skipped": skipped, "capped": capped, "alert_ids": [],
+                "districts": districts, "target": target, "kind": kind, "note_untranslated": []}
+
+    source = services.note_lang(note, note_lang) if note else "en"
+    notes, missed = _note_versions(note, source, {f.lang or "en" for f in todo})
+    names = kb.targets[target]["names"]
+    row = OfficerAdvisory(
+        issued_by=officer.id, issued_at=clock.now(), target=target, crop=crop,
+        districts=districts, kind=kind, level=level, note=note, farms=0, is_demo=demo,
+    )
+    db.add(row)
+    db.flush()
+
+    reasons: dict[str, dict] = {}
     made: list[Alert] = []
-    for farm in farms:
-        if farm.id in already or farm.id in busy:
-            continue
+    for farm in todo:
+        reason = reasons.get(farm.district)
+        if reason is None:
+            reason = reasons[farm.district] = _reason(kind, officer.name, names, farm.district, notes)
         a = Alert(farm_id=farm.id, target=target, trigger=trigger, level=level,
-                  reason=view["reason"], tasks=rule["tasks"], issued_on=today,
-                  advisory_id=row.id)
+                  reason=reason, tasks=rule["tasks"], issued_on=today, advisory_id=row.id)
         db.add(a)
         made.append(a)
-    sent = len(made)
-    row.farms = sent
+    row.farms = len(made)
     db.flush()
     record(db, actor=officer, action=f"issue_{kind}", subject="advisory", subject_id=row.id,
-           detail={"target": target, "districts": districts, "farms": sent})
+           detail={"target": target, "districts": districts, "farms": len(made)})
     db.commit()
-    return {"id": row.id, "sent": sent, "skipped": len(already & {f.id for f in farms}),
-            "capped": len(busy - already), "alert_ids": [a.id for a in made],
-            "districts": districts, "target": target, "kind": kind}
+    return {"id": row.id, "sent": len(made), "skipped": skipped, "capped": capped,
+            "alert_ids": [a.id for a in made], "districts": districts, "target": target, "kind": kind,
+            "note_untranslated": missed}
 
 
-def history(db: Session, *, demo: bool, limit: int = 40) -> list[dict]:
+def history(db: Session, *, demo: bool, limit: int = 40, kb: KB | None = None, lang: str = "en") -> list[dict]:
     """What the office has issued, most recent first — and what came back.
 
     An advisory that nobody acts on is worth knowing about: the alerts it
     created carry the farmer's answer, so each row can say how many went and
     looked and how many found the thing. That is the only honest measure of
-    whether sending it was worth anything."""
+    whether sending it was worth anything.
+
+    Each row names its problem in the reader's language when the knowledge
+    base is at hand; the screen made a name out of the id ("Brown
+    planthopper"), which no Marathi-reading officer could read."""
     rows = db.execute(
         select(OfficerAdvisory, User.name)
         .join(User, User.id == OfficerAdvisory.issued_by)
@@ -354,6 +450,8 @@ def history(db: Session, *, demo: bool, limit: int = 40) -> list[dict]:
         out.append({
             "id": a.id, "issued_by": name, "issued_at": a.issued_at.isoformat() if a.issued_at else None,
             "target": a.target, "crop": a.crop, "districts": a.districts or [], "kind": a.kind,
+            "name": (tr(kb.targets[a.target]["names"], lang) if kb is not None and a.target in kb.targets
+                     else None),
             "level": a.level, "note": a.note, "farms": a.farms,
             "inspected": inspected, "found": c.get("found", 0),
             "still_waiting": max(a.farms - inspected, 0),
@@ -365,15 +463,41 @@ def history(db: Session, *, demo: bool, limit: int = 40) -> list[dict]:
 # Officers waiting to be let in
 # --------------------------------------------------------------------------
 
-def pending_officers(db: Session, *, demo: bool) -> list[dict]:
+def _within(profile: ExpertProfile, mine: set[str] | None) -> bool:
+    """Whether a verifier covering `mine` may act on this officer: every
+    district of theirs is one the verifier holds (set_verified's own rule).
+    None is nobody to answer to — sign-in off, or the system itself."""
+    if mine is None:
+        return True
+    theirs = set(profile.districts or [])
+    return bool(theirs) and theirs <= mine
+
+
+def districts_of(db: Session, user: User | None) -> set[str] | None:
+    """The districts recorded against an officer's post; None for no account."""
+    if user is None:
+        return None
+    profile = db.get(ExpertProfile, user.id)
+    return set(profile.districts or []) if profile else set()
+
+
+def pending_officers(db: Session, *, demo: bool, viewer: User | None = None) -> list[dict]:
     """Sign-ups the district office has not verified. Until it does, they review
-    nothing and are handed no cases."""
+    nothing and are handed no cases.
+
+    Only the ones this viewer may actually decide on. The list was statewide
+    while verifying is limited to the verifier's own districts, so a
+    supervisor was shown strangers from across the state whose Verify button
+    answered 403. A declined sign-up has had its answer and is not waiting."""
+    mine = districts_of(db, viewer)
     rows = db.execute(
         select(User, ExpertProfile)
         .join(ExpertProfile, ExpertProfile.user_id == User.id)
-        .where(User.role == "expert", ExpertProfile.verified.is_(False), User.is_demo.is_(demo))
+        .where(User.role == "expert", ExpertProfile.verified.is_(False),
+               ExpertProfile.declined_at.is_(None), User.is_demo.is_(demo))
         .order_by(User.id.desc())
     ).all()
+    rows = [(u, p) for u, p in rows if _within(p, mine) and (viewer is None or u.id != viewer.id)]
     return [{
         "user_id": u.id, "name": u.name, "email": u.email, "phone": u.phone,
         "designation": p.designation, "organisation": p.organisation, "employee_id": p.employee_id,
@@ -398,6 +522,49 @@ def case_is_demo(db: Session, case: Case) -> bool:
     """Which side of the demo line a case is on: its farm's."""
     return bool(db.scalar(select(Farm.is_demo).join(Problem, Problem.farm_id == Farm.id)
                           .where(Problem.id == case.problem_id)))
+
+
+def roster(db: Session, *, demo: bool, viewer: User | None = None,
+           district: str | None = None) -> list[dict]:
+    """The officers the office has let in, for the supervisor who answers for
+    them: who holds the rank, and who may be taken off or promoted. Only those
+    the viewer covers, the same line verifying takes."""
+    mine = districts_of(db, viewer)
+    rows = db.execute(
+        select(User, ExpertProfile)
+        .join(ExpertProfile, ExpertProfile.user_id == User.id)
+        .where(User.role == "expert", ExpertProfile.verified.is_(True), User.is_demo.is_(demo))
+        .order_by(User.name)
+    ).all()
+    return [{
+        "user_id": u.id, "name": u.name, "email": u.email, "phone": u.phone,
+        "designation": p.designation, "organisation": p.organisation,
+        "districts": p.districts or [], "crops": p.crops or [], "specialities": p.specialities or [],
+        "supervisor": bool(p.supervisor), "is_me": viewer is not None and u.id == viewer.id,
+        "may_change": viewer is None or (u.id != viewer.id and _within(p, mine)),
+    } for u, p in rows if (not district or district in (p.districts or []))]
+
+
+def decline(db: Session, user_id: int, *, by: User | None, reason: str | None = None) -> dict:
+    """Turn a sign-up down. It leaves the waiting list and stays out of it;
+    the account is kept, with the reason, so the decision can be read back."""
+    profile = db.get(ExpertProfile, user_id)
+    subject = db.get(User, user_id)
+    if profile is None or subject is None:
+        raise ValueError("not an officer")
+    if by is not None and by.id == user_id:
+        raise ValueError("an officer cannot decide on their own account")
+    if by is not None and subject.is_demo != by.is_demo:
+        raise ValueError("not an officer")
+    if profile.verified:
+        raise ValueError("already verified: take the badge back instead")
+    if not _within(profile, districts_of(db, by)):
+        raise PermissionError("this officer works districts you do not cover")
+    profile.declined_at = clock.now()
+    record(db, actor=by, demo=None if by else subject.is_demo, action="decline_officer", subject="officer", subject_id=user_id,
+           detail={"name": subject.name, "reason": reason})
+    db.commit()
+    return {"user_id": user_id, "declined": True}
 
 
 def record(db: Session, *, actor: User | None, action: str, subject: str | None = None,
@@ -481,51 +648,74 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
             raise PermissionError(
                 "this officer works districts you do not cover: "
                 + (", ".join(outside) or "none are recorded against their post"))
+    was = (profile.verified, profile.supervisor)
     profile.verified = verified
+    if verified:
+        profile.declined_at = None   # let in after all: no longer a declined sign-up
+    released = 0
     if not verified:
         profile.supervisor = False   # the badge goes, and the rank with it
+        # And the cases they were holding go back to the open queue: an
+        # officer who has left reviews nothing, so a farmer's photograph
+        # waiting on their desk would wait until the clock ran out.
+        for case in db.scalars(select(Case).where(Case.assigned_to == user_id, Case.status == "open")):
+            case.assigned_to = None
+            case.assigned_at = None
+            released += 1
     elif supervisor is not None:
         profile.supervisor = supervisor
+    # Saying which act it was, so the record reads as what happened: letting
+    # someone in, taking the badge back, or changing the rank of an officer
+    # already in.
+    action = ("verify_officer" if verified and not was[0]
+              else "unverify_officer" if not verified
+              else "grant_supervisor" if profile.supervisor and not was[1]
+              else "revoke_supervisor" if was[1] and not profile.supervisor
+              else "verify_officer")
     # With no verifier (a script letting someone in) the line goes on the
     # officer's own side: a demo officer's badge is the demo line's business.
-    record(db, actor=by, demo=None if by else subject.is_demo,
-           action="verify_officer" if verified else "unverify_officer",
+    record(db, actor=by, demo=None if by else subject.is_demo, action=action,
            subject="officer", subject_id=user_id,
-           detail={"name": subject.name if subject else None, "supervisor": profile.supervisor})
+           detail={"name": subject.name if subject else None, "supervisor": profile.supervisor,
+                   **({"released": released} if released else {})})
     db.commit()
-    return {"user_id": user_id, "verified": verified, "supervisor": profile.supervisor}
+    return {"user_id": user_id, "verified": verified, "supervisor": profile.supervisor,
+            "released": released}
 
 
 # --------------------------------------------------------------------------
 # What the model cannot name yet
 # --------------------------------------------------------------------------
 
-def gaps(db: Session, *, demo: bool, limit: int = 50) -> list[dict]:
+def _unnamed(demo: bool):
+    return (select(Confirmation, Farm.district, Farm.crop)
+            .join(Problem, Problem.id == Confirmation.problem_id)
+            .join(Farm, Farm.id == Problem.farm_id)
+            .where(Confirmation.final_label == "other", Farm.is_demo.is_(demo)))
+
+
+def gaps_total(db: Session, *, demo: bool) -> int:
+    return db.scalar(select(func.count()).select_from(_unnamed(demo).subquery())) or 0
+
+
+def gaps(db: Session, *, demo: bool, limit: int = 50) -> dict:
     """Every case an officer closed as 'something else'. This is the training
     backlog, in the officers' own words: a problem seen in the field often
-    enough here should become a class the model knows."""
-    rows = db.execute(
-        select(Confirmation, Farm.district, Farm.crop)
-        .join(Problem, Problem.id == Confirmation.problem_id)
-        .join(Farm, Farm.id == Problem.farm_id)
-        .where(Confirmation.final_label == "other", Farm.is_demo.is_(demo))
-        .order_by(Confirmation.id.desc()).limit(limit)
-    ).all()
-    return [{
-        "id": c.id, "on": c.created_at.date().isoformat() if c.created_at else None,
+    enough here should become a class the model knows.
+
+    The newest `limit`, with the total beside them: the page's count stopped
+    at fifty while Today's, counting all of them, went on past it."""
+    rows = db.execute(_unnamed(demo).order_by(Confirmation.id.desc()).limit(limit)).all()
+    return {"total": gaps_total(db, demo=demo), "rows": [{
+        "id": c.id, "case_id": c.case_id, "on": c.created_at.date().isoformat() if c.created_at else None,
         "district": district, "crop": crop, "model_label": c.model_label,
         "expert": c.expert_name, "note": c.notes, "referred_to_lab": c.referred_to_lab,
-    } for c, district, crop in rows]
+    } for c, district, crop in rows]}
 
 
 # --------------------------------------------------------------------------
 # What to order, and when
 # --------------------------------------------------------------------------
-
-LEAD_DAYS = 45
-"""NRRI Tricho-cards are reared to order. Ordering when the damage shows is
-ordering six weeks late, which is why the outlook is a procurement screen."""
-
 
 REGISTERED_HERE = {
     "en": "registered for this crop and problem",
@@ -556,7 +746,7 @@ def stock_for(kb: KB, target: str, lang: str) -> tuple[list[dict], list[dict]]:
             [{"input": x["short"], "why": tr(NOT_REGISTERED_HERE, lang)} for x in refused])
 
 
-def _biological_step(kb: KB, target: str, lang: str) -> str | None:
+def _biological_step(kb: KB, target: str, lang: str, *, now: bool = True) -> str | None:
     """What the office would stock for this problem when the ICAR catalogue is
     silent, in `lang`.
 
@@ -566,41 +756,97 @@ def _biological_step(kb: KB, target: str, lang: str) -> str | None:
     ladder. Not every one of those is a thing to buy — brown planthopper's is
     "protect the spiders and mirid bugs already in the field" — so the screen
     labels it as the biological step rather than as stock, and the officer
-    reads which it is."""
+    reads which it is.
+
+    `now` keeps to what can be done this season: brown spot's is a seed
+    treatment for the next sowing, which was shown as this week's stock.
+    With `now` False it is that next-sowing step alone; a registered spray is
+    this season's, so it is never offered as next season's."""
     adv = kb.advisories.get(target, {})
-    products = list(dict.fromkeys(kb.pesticides[o["ingredient"]]["name"] for o in adv.get("organic") or []))
-    if products:
-        return f"{', '.join(products)} — {tr(REGISTERED_HERE, lang)}"
+    if now:
+        products = list(dict.fromkeys(kb.pesticides[o["ingredient"]]["name"] for o in adv.get("organic") or []))
+        if products:
+            return f"{', '.join(products)} — {tr(REGISTERED_HERE, lang)}"
     for rung in (adv.get("ladder") or []):
-        if rung.get("tier") == "biological":
+        if rung.get("tier") == "biological" and (rung.get("when") == "next_season") != now:
             return tr(rung["action"], lang)
     return None
 
 
-def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en") -> list[dict]:
+ACRES_PER_HA = 2.471
+
+
+def _stock(tech: dict, hectares: float, today: date) -> dict:
+    """How much of one input to order for this area, and when.
+
+    A quantity only where the catalogue states a dose per hectare (the
+    Tricho-card T.j: three cards a hectare, five releases); anything else is
+    a rate for the officer to read, never a figure made up to fill the cell.
+    "acre-sets" and "units" equal to the farm count were both of those.
+
+    The lead time is the institute's own: cards reared to order arrive about
+    that many days after the order, so the date shown is the arrival, and the
+    instruction is to order now. Where the institute sets it only above a
+    number of cards, it applies only above that number."""
+    dose = tech.get("dose")
+    amount = None
+    if dose:
+        amount = math.ceil(hectares * dose["amount"] * dose.get("releases", 1))
+    lead, above = tech.get("lead_time_days"), tech.get("lead_time_above")
+    if lead and (above is None or (amount is not None and amount > above)):
+        arrives, when = (today + timedelta(days=lead)).isoformat(), "order_now"
+    elif lead and amount is None:
+        # Above a threshold we cannot count against: say the rule.
+        arrives, when = (today + timedelta(days=lead)).isoformat(), "order_now_if_above"
+    else:
+        arrives, when = None, None
+    return {
+        "input": tech["short"], "institute": _institute_name(tech), "pack": tech.get("pack"),
+        "amount": amount, "dose": dose, "hectares": round(hectares, 2),
+        "quantity": (f"{amount} {tech.get('pack')}{'' if amount == 1 else 's'}" if amount is not None
+                     else f"for {round(hectares, 1)} ha; dose not stated in the catalogue"),
+        "order": when, "arrives_by": arrives, "lead_time_days": lead, "lead_time_above": above,
+        "supply": tech.get("supply"),
+    }
+
+
+def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en",
+           today: date | None = None) -> list[dict]:
     """One row per problem building: how many farms, in which districts, and the
-    ICAR inputs to stock for it."""
-    since = clock.today() - timedelta(days=days)
-    farms = {f.id: f for f in db.scalars(select(Farm).where(Farm.is_demo.is_(demo))).all()}
+    ICAR inputs to stock for it.
+
+    Read from the same evidence as the outlook (signal()): the risk engine's
+    alerts this season, on crops still standing, not since checked and found
+    clean. It read every alert of the week, the office's own broadcasts and
+    harvested fields included, so an advisory alone could put a hundred acres
+    of a cut field on the indent."""
+    today = today or clock.today()
+    since = today - timedelta(days=days)
     groups: dict[str, dict] = {}
-    for a in db.scalars(select(Alert).where(Alert.issued_on >= since)).all():
-        farm = farms.get(a.farm_id)
-        if farm is None:
+    for a, farm in db.execute(
+            select(Alert, Farm).join(Farm, Farm.id == Alert.farm_id)
+            .where(Alert.issued_on >= since, Farm.is_demo.is_(demo), *signal())).all():
+        if a.target not in kb.targets:
             continue
         g = groups.setdefault(a.target, {
             "target": a.target, "name": tr(kb.targets[a.target]["names"], lang),
-            "crop": kb.targets[a.target]["crop"], "farm_ids": set(), "districts": set(),
-            "high": 0, "acres": 0.0,
+            "crop": kb.targets[a.target]["crop"], "farms": {}, "districts": set(), "high": set(),
         })
-        if farm.id not in g["farm_ids"]:
-            g["acres"] += farm.area_acres or 0
-        g["farm_ids"].add(farm.id)
+        g["farms"][farm.id] = farm.area_acres or 0
         g["districts"].add(farm.district)
-        g["high"] += a.level == "high"
+        if a.level == "high":
+            g["high"].add(farm.id)   # farms at high risk, not alerts: one farm, one count
 
     out = []
     for g in groups.values():
+        acres = sum(g["farms"].values())
+        hectares = acres / ACRES_PER_HA
         inputs, withheld = stock_for(kb, g["target"], lang)
+        # What can be bought and used this season. A variety is next season's
+        # seed, and a product the catalogue says is not yet on sale is not an
+        # indent line.
+        now = [x for x in inputs if x["type"] != "variety" and x["purchasable"]]
+        later = [x for x in inputs if x["type"] == "variety"]
         # The ICAR repository is a curated list and it reaches ten of our
         # forty-eight problems, so most rows had nothing in the column an
         # officer indents from — which reads as "nothing to stock" rather than
@@ -608,20 +854,19 @@ def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en") 
         # biological step for each problem, authored and translated and
         # already going to farmers; where the repository is silent, that is
         # what the office would be buying.
-        bio = None if inputs else _biological_step(kb, g["target"], lang)
+        bio = None if now else _biological_step(kb, g["target"], lang)
         out.append({
             "target": g["target"], "name": g["name"], "crop": g["crop"],
-            "farms": len(g["farm_ids"]), "acres": round(g["acres"], 1),
-            "districts": sorted(g["districts"]), "high": g["high"],
-            "inputs": inputs, "biological": bio, "withheld": withheld,
-            # Tricho-cards are quoted per acre; the rest is a count of farms to
-            # supply. Both are a starting quantity for the office, not a bill.
-            "suggested": [{"input": i["short"], "institute": _institute_name(i),
-                           "quantity": (f"{round(g['acres'])} acre-set" + ("" if round(g["acres"]) == 1 else "s")) if "tricho" in i["short"].lower()
-                           else f"{len(g['farm_ids'])} unit" + ("" if len(g["farm_ids"]) == 1 else "s"),
-                           "order_by": (clock.today() + timedelta(days=LEAD_DAYS)).isoformat()
-                           if "tricho" in i["short"].lower() else None}
-                          for i in inputs],
+            "farms": len(g["farms"]), "acres": round(acres, 1), "hectares": round(hectares, 2),
+            "districts": sorted(g["districts"]), "high": len(g["high"]),
+            "inputs": now, "biological": bio, "withheld": withheld,
+            "suggested": [_stock(i, hectares, today) for i in now],
+            # Next sowing's stock, kept apart so it is neither lost nor
+            # ordered this week: resistant varieties, and seed treatments.
+            "next_season": [{"input": v["short"], "institute": _institute_name(v), "kind": "variety"}
+                            for v in later]
+            + ([{"input": step, "institute": None, "kind": "seed_treatment"}]
+               if (step := _biological_step(kb, g["target"], lang, now=False)) else []),
         })
     return sorted(out, key=lambda r: (-r["high"], -r["farms"]))
 
@@ -670,18 +915,25 @@ def indent_csv(rows: list[dict]) -> str:
     """The same table as a file the office can attach to an indent."""
     buf = io.StringIO()
     w = _Sheet(buf)
-    w.writerow(["Problem", "Crop", "Farms", "Acres", "Districts", "High alerts",
-                "Input", "Institute", "Suggested quantity", "Order by"])
+    w.writerow(["Problem", "Crop", "Farms", "Acres", "Hectares", "Districts", "Farms at high risk",
+                "Input", "Institute", "Quantity", "When to order", "Arrives about"])
+
+    def line(r: dict, item: str, inst: str, qty: str, when: str, arrives: str) -> None:
+        w.writerow([r["name"], r["crop"], r["farms"], r["acres"], r["hectares"],
+                    "; ".join(r["districts"]), r["high"], item, inst, qty, when, arrives])
+
     for r in rows:
         if not r["suggested"]:
             # No catalogued product: carry the biological step across, so the
             # file an office attaches to an indent says what it is buying for.
-            w.writerow([r["name"], r["crop"], r["farms"], r["acres"], "; ".join(r["districts"]),
-                        r["high"], r.get("biological") or "", "", "", ""])
+            line(r, r.get("biological") or "", "", "", "", "")
         for s in r["suggested"]:
-            w.writerow([r["name"], r["crop"], r["farms"], r["acres"], "; ".join(r["districts"]),
-                        r["high"], s["input"], s.get("institute") or "", s["quantity"],
-                        s.get("order_by") or ""])
+            when = {"order_now": "Order now",
+                    "order_now_if_above": f"Order now if more than {s.get('lead_time_above')} {s.get('pack') or 'unit'}s"}
+            line(r, s["input"], s.get("institute") or "", s["quantity"], when.get(s.get("order") or "", ""),
+                 s.get("arrives_by") or "")
+        for n in r.get("next_season") or []:
+            line(r, n["input"], n.get("institute") or "", "", "Next season", "")
     return buf.getvalue()
 
 
@@ -707,8 +959,11 @@ def trends(db: Session, *, demo: bool, days: int = 14) -> dict:
         if key in cases:
             cases[key] += 1
     for issued, n in db.execute(
+        # The risk engine's warnings: an office broadcast is the office
+        # speaking, and counting it here made every advisory a rising trend.
         select(Alert.issued_on, func.count(Alert.id))
-        .where(Alert.farm_id.in_(farm_ids), Alert.issued_on >= start).group_by(Alert.issued_on)
+        .where(Alert.farm_id.in_(farm_ids), Alert.issued_on >= start,
+               Alert.trigger.not_in(OFFICE_TRIGGERS)).group_by(Alert.issued_on)
     ).all():
         key = issued.isoformat()
         if key in alerts:
@@ -747,10 +1002,16 @@ def performance(db: Session, *, demo: bool) -> list[dict]:
         .where(User.role == "expert", ExpertProfile.verified.is_(True), User.is_demo.is_(demo))
     ).all()
     out = []
+    # Credit for a verdict goes to whoever gave it. It went to whoever held the
+    # case, and any officer may answer a case nobody holds, so a colleague's
+    # work was counted on the wrong desk. Verdicts from before the officer's
+    # account was recorded on them fall back to the holder.
+    given_by = func.coalesce(Confirmation.expert_user_id, Case.assigned_to)
     for uid, name in rows:
         done = db.execute(
             select(Case.created_at, Case.resolved_at)
-            .where(Case.assigned_to == uid, Case.status == "resolved",
+            .join(Confirmation, Confirmation.case_id == Case.id)
+            .where(given_by == uid, Case.status == "resolved",
                    Case.resolved_at.is_not(None), Case.created_at.is_not(None))
         ).all()
         hours = sorted((r.total_seconds() / 3600 for r in
@@ -758,7 +1019,7 @@ def performance(db: Session, *, demo: bool) -> list[dict]:
         verdicts = db.execute(
             select(Confirmation.verdict, func.count(Confirmation.id))
             .join(Case, Case.id == Confirmation.case_id)
-            .where(Case.assigned_to == uid, services.judged(Confirmation.final_label))
+            .where(given_by == uid, services.judged(Confirmation.final_label))
             .group_by(Confirmation.verdict)
         ).all()
         counts = {v: n for v, n in verdicts}
@@ -780,13 +1041,14 @@ def weekly_report(db: Session, kb: KB, *, demo: bool) -> str:
     farms = _farms_by_district(db, demo)
     w.writerow(["AnnRakshak — week to", clock.today().isoformat()])
     w.writerow([])
-    w.writerow(["District", "Farms", "Open cases", "Resolved this week", "High alerts", "Inspected", "Found"])
+    w.writerow(["District", "Farms", "Open cases", "Resolved this week", "High risk alerts", "Inspected", "Found"])
     for district, ids in sorted(farms.items()):
         cases = db.execute(
             select(Case.status, Case.resolved_at).join(Problem, Problem.id == Case.problem_id)
             .where(Problem.farm_id.in_(ids))
         ).all()
-        alerts = db.scalars(select(Alert).where(Alert.farm_id.in_(ids), Alert.issued_on >= since)).all()
+        alerts = db.scalars(select(Alert).where(Alert.farm_id.in_(ids), Alert.issued_on >= since,
+                                                Alert.trigger.not_in(OFFICE_TRIGGERS))).all()
         answered = [a for a in alerts if a.outcome in ("found", "nothing_found")]
         w.writerow([
             district, len(ids),
@@ -796,7 +1058,7 @@ def weekly_report(db: Session, kb: KB, *, demo: bool) -> str:
             len(answered), sum(1 for a in answered if a.outcome == "found"),
         ])
     w.writerow([])
-    w.writerow(["Problem", "Farms alerted", "Districts"])
+    w.writerow(["Problem", "Farms at risk", "Districts"])
     for row in indent(db, kb, demo=demo):
         w.writerow([row["name"], row["farms"], "; ".join(row["districts"])])
     return buf.getvalue()
@@ -837,7 +1099,10 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
     ).all()[:10]
     answered = [a for a in alerts if a.outcome in ("found", "nothing_found")]
     return {
-        "farm": services.farm_view(kb, farm, lang),
+        # The number is what the dossier is for: ringing the farmer back before
+        # sending a scout. The route only answers an officer who may open
+        # this farm (auth.can_open_farm).
+        "farm": services.farm_view(kb, farm, lang) | {"phone": services.farmer_phone(db, farm)},
         "open_problems": sum(1 for p in problems if p.status == "open"),
         "problems": [{"id": p.id, "target": p.target,
                       "name": tr(kb.targets[p.target]["names"], lang) if p.target in kb.targets else None,
@@ -845,6 +1110,7 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
                       "opened": p.opened_at.date().isoformat() if p.opened_at else None}
                      for p in problems[:10]],
         "cases": [{"id": c.id, "status": c.status, "reason": c.reason, "target": target,
+                   "name": tr(kb.targets[target]["names"], lang) if target in kb.targets else None,
                    "assigned_to": c.assigned_to,
                    "created": c.created_at.isoformat() if c.created_at else None} for c, target in cases[:10]],
         "alerts": [{"id": a.id, "target": a.target,
@@ -854,8 +1120,11 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
         "inspection_rate": round(len(answered) / len(alerts), 2) if alerts else None,
         "found_rate": round(sum(1 for a in answered if a.outcome == "found") / len(answered), 2)
         if answered else None,
-        "confirmations": [{"final_label": c.final_label, "verdict": c.verdict, "expert": c.expert_name,
+        "confirmations": [{"case_id": c.case_id, "final_label": c.final_label,
+                           "final_name": services.case_verdict(kb, c, lang)["final_name"],
+                           "verdict": c.verdict, "expert": c.expert_name,
                            "on": c.created_at.date().isoformat() if c.created_at else None,
+                           "amended": c.amended_at is not None,
                            "notes": c.notes} for c in confirmations],
     }
 
@@ -868,47 +1137,65 @@ SLA_HOURS = 24
 """A farmer waiting longer than this for a person has waited too long."""
 
 
-def worklist(db: Session, kb: KB, *, demo: bool, lang: str = "en") -> dict:
-    """What needs a person today, in the order it should be dealt with."""
+def worklist(db: Session, kb: KB, *, demo: bool, lang: str = "en", viewer: User | None = None) -> dict:
+    """What needs a person today, in the order it should be dealt with.
+
+    Counted over the cases this viewer's queue lists — their own desk and the
+    unplaced, or everything for a supervisor — so a tile and the queue it
+    links to agree, and an officer is not shown colleagues' case numbers.
+    Overdue leaves out cases set aside (the queue's overdue view hides them
+    too; they are counted on their own) and audits of the model's advice,
+    which no farmer is waiting on."""
+    from app import services  # noqa: PLC0415
+
     now = clock.now()
-    cases = db.execute(
-        select(Case, Farm.district)
-        .join(Problem, Problem.id == Case.problem_id)
-        .join(Farm, Farm.id == Problem.farm_id)
-        .where(Case.status == "open", Farm.is_demo.is_(demo))
-    ).all()
+    q = (select(Case, Farm.district)
+         .join(Problem, Problem.id == Case.problem_id)
+         .join(Farm, Farm.id == Problem.farm_id)
+         .where(Case.status == "open", Farm.is_demo.is_(demo)))
+    if viewer is not None and not services.is_supervisor(db, viewer):
+        q = q.where(or_(Case.assigned_to == viewer.id, Case.assigned_to.is_(None)))
+    cases = db.execute(q).all()
+
+    def snoozed(c: Case) -> bool:
+        return bool(c.snoozed_until and c.snoozed_until > now)
+
+    late = [(c, district) for c, district in cases
+            if c.created_at and (now - c.created_at) > timedelta(hours=SLA_HOURS)
+            and c.reason != services.AI_AUDIT]
     overdue = [
         {"id": c.id, "district": district,
          "hours": round((now - c.created_at).total_seconds() / 3600, 1)}
-        for c, district in cases
-        if c.created_at and (now - c.created_at) > timedelta(hours=SLA_HOURS)
+        for c, district in late if not snoozed(c)
     ]
-    unrouted = [c.id for c, _ in cases if c.assigned_to is None]
+    unrouted = [c.id for c, _ in cases if c.assigned_to is None and not snoozed(c)]
 
     since = clock.today() - timedelta(days=7)
     building: dict[str, dict] = {}
-    farm_ids = {f for (f,) in db.execute(
-        select(Farm.id).where(Farm.is_demo.is_(demo))).all()}
-    for a in db.scalars(select(Alert).where(
-            Alert.issued_on >= since, Alert.level == "high", Alert.farm_id.in_(farm_ids))).all():
-        g = building.setdefault(a.target, {"target": a.target,
-                                           "name": tr(kb.targets[a.target]["names"], lang),
-                                           "crop": kb.targets[a.target]["crop"], "farms": set()})
-        g["farms"].add(a.farm_id)
+    for target, farm_id in db.execute(
+            # The same evidence as the outlook and the indent (signal()), so
+            # "building" on this page is the number on theirs.
+            select(Alert.target, Alert.farm_id).join(Farm, Farm.id == Alert.farm_id)
+            .where(Alert.issued_on >= since, Alert.level == "high", Farm.is_demo.is_(demo),
+                   *signal())).all():
+        if target not in kb.targets:
+            continue
+        g = building.setdefault(target, {"target": target,
+                                         "name": tr(kb.targets[target]["names"], lang),
+                                         "crop": kb.targets[target]["crop"], "farms": set()})
+        g["farms"].add(farm_id)
 
     return {
         "overdue_cases": sorted(overdue, key=lambda r: -r["hours"])[:20],
         "overdue_count": len(overdue),
+        "overdue_snoozed": sum(1 for c, _ in late if snoozed(c)),
+        "open_count": sum(1 for c, _ in cases if not snoozed(c)),
         "unrouted": unrouted,
-        "pending_officers": len(pending_officers(db, demo=demo)),
+        "pending_officers": len(pending_officers(db, demo=demo, viewer=viewer)),
         "building": sorted(
             [{"target": g["target"], "name": g["name"], "crop": g["crop"], "farms": len(g["farms"])}
              for g in building.values()], key=lambda r: -r["farms"])[:6],
-        "unnamed_problems": db.scalar(
-            select(func.count(Confirmation.id))
-            .join(Problem, Problem.id == Confirmation.problem_id)
-            .join(Farm, Farm.id == Problem.farm_id)
-            .where(Confirmation.final_label == "other", Farm.is_demo.is_(demo))) or 0,
+        "unnamed_problems": gaps_total(db, demo=demo),
         "sla_hours": SLA_HOURS,
     }
 

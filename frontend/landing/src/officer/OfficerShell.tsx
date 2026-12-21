@@ -1,12 +1,14 @@
-import { useState } from 'react'
-import { BrainCircuit, ClipboardList, Loader2, Map as MapIcon, Megaphone, Package, RefreshCw, Sunrise, Users } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { BrainCircuit, ClipboardList, Loader2, Map as MapIcon, Megaphone, Package, RefreshCw, Sunrise, Users, X } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../api/client'
+import type { SweepJob } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import AccountMenu from '../auth/AccountMenu'
 import { useAsync } from '../lib/hooks'
-import { DemoDataTag, many } from './panels'
+import { DemoDataTag } from './panels'
 import Darpan from './Darpan'
+import { OfficerLangPicker, OfficerLangProvider, useOT } from './lang'
 import { Toasts } from '../ui/Toast'
 import BrandMark from '../ui/BrandMark'
 
@@ -19,26 +21,79 @@ import BrandMark from '../ui/BrandMark'
  */
 const TABS: { to: string; end?: boolean; icon: typeof Sunrise; label: string;
   count?: 'queue' | 'gaps' | 'officers'; supervisorOnly?: boolean }[] = [
-  { to: '/officer', end: true, icon: Sunrise, label: 'Today' },
-  { to: '/officer/queue', icon: ClipboardList, label: 'Queue', count: 'queue' },
-  { to: '/officer/map', icon: MapIcon, label: 'Map' },
-  { to: '/officer/advisories', icon: Megaphone, label: 'Advisories' },
-  { to: '/officer/inputs', icon: Package, label: 'Inputs' },
-  { to: '/officer/model', icon: BrainCircuit, label: 'Model & gaps', count: 'gaps' },
+  { to: '/officer', end: true, icon: Sunrise, label: 'offToday' },
+  { to: '/officer/queue', icon: ClipboardList, label: 'offQueue', count: 'queue' },
+  { to: '/officer/map', icon: MapIcon, label: 'offMap' },
+  { to: '/officer/advisories', icon: Megaphone, label: 'offAdvisories' },
+  { to: '/officer/inputs', icon: Package, label: 'offInputs' },
+  { to: '/officer/model', icon: BrainCircuit, label: 'offModelGaps', count: 'gaps' },
   // Staffing — colleagues' names, their loads, who is waiting to be let in —
   // is the office's business and not every officer's.
-  { to: '/officer/officers', icon: Users, label: 'Officers', count: 'officers', supervisorOnly: true },
+  { to: '/officer/officers', icon: Users, label: 'offOfficers', count: 'officers', supervisorOnly: true },
 ]
 
+const SWEEP_POLL_MS = 1500
+
 export default function OfficerShell() {
+  return (
+    <OfficerLangProvider>
+      <Desk />
+    </OfficerLangProvider>
+  )
+}
+
+/** The district sweep runs on the server and is watched from here: the
+ *  request used to hold every farm's weather call, time out on a real
+ *  district, and leave the button spinning with nothing said. */
+function useSweep(onFinished: () => void) {
+  const [job, setJob] = useState<SweepJob | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const timer = useRef<number | null>(null)
+  const finished = useRef(onFinished)
+  finished.current = onFinished
+
+  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current) }, [])
+
+  const watch = (id: string) => {
+    timer.current = window.setTimeout(async () => {
+      try {
+        const next = await api.sweepProgress(id)
+        setJob(next)
+        if (next.status === 'running') watch(id)
+        else finished.current()
+      } catch {
+        // A missed reading is not the end of the sweep: look again.
+        watch(id)
+      }
+    }, SWEEP_POLL_MS)
+  }
+
+  const start = async () => {
+    setError(null)
+    try {
+      const j = await api.runAll()
+      setJob(j)
+      if (j.status === 'running') watch(j.id)
+      else finished.current()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return { job, error, start, clear: () => { setJob(null); setError(null) } }
+}
+
+function Desk() {
   const { me } = useAuth()
-  const [sweep, setSweep] = useState<string | null>(null)
-  const [sweeping, setSweeping] = useState(false)
+  const { t, lang } = useOT()
   const { key } = useLocation()
-  // Both reads are cached under a name the screens share, so the rail and the
-  // strip cost nothing on top of the page you opened.
-  const work = useAsync(() => api.worklist(), [], 'worklist')
-  const summary = useAsync(() => api.summary(), [], 'summary')
+  // Cached under a name the screens share, so the rail costs nothing on top
+  // of the page you opened. The queue badge counts the officer's own queue,
+  // as the queue does — it counted every open case in the state.
+  const work = useAsync(() => api.worklist(lang), [lang], 'worklist')
+  const caseCounts = useAsync(() => api.caseCounts(), [key], 'caseCounts')
+  // The same cached summary the Today page reads: it says whether this
+  // console is looking at the demo line.
+  const summary = useAsync(() => api.summary(lang), [lang], 'summary')
   const states = me?.profile?.states ?? []
 
   const boss = me?.profile?.supervisor === true
@@ -46,30 +101,31 @@ export default function OfficerShell() {
   // inspections are made up (panels.DemoDataTag). Said in the frame, on every
   // page, not only beside the one number somebody thought to label.
   const demoData = summary.data?.includes_demo_data === true || me?.is_demo === true
-  const tabs = TABS.filter((t) => !t.supervisorOnly || boss)
+  const tabs = TABS.filter((tab) => !tab.supervisorOnly || boss)
 
   const counts: Record<string, number | null> = {
-    queue: summary.data?.totals.open_cases ?? null,
+    queue: caseCounts.data?.open ?? null,
     gaps: work.data?.unnamed_problems ?? null,
     officers: work.data?.pending_officers ?? null,
   }
 
-  const runSweep = async () => {
-    setSweeping(true)
-    try {
-      const r = await api.runAll()
-      const src = Object.entries(r.weather_sources).map(([k, v]) => `${v} ${k}`).join(', ')
-      setSweep(`${many(r.alerts_issued, 'new alert')} across ${many(r.farms, 'farm')} · weather: ${src}`)
-      work.reload()
-      summary.reload()
-    } finally {
-      setSweeping(false)
-    }
-  }
+  const sweep = useSweep(() => { work.reload(); caseCounts.reload() })
+  const job = sweep.job
+  const sweeping = job?.status === 'running'
+  const sources = job ? Object.entries(job.weather_sources).map(([k, v]) => `${v} ${k}`).join(', ') : ''
+  const sweepLine = sweep.error ? t('offSweepCouldNotStart', { error: sweep.error })
+    : !job ? null
+      : job.status === 'running' ? t('offSweepRunning', { done: job.done, farms: job.farms, alerts: job.alerts_issued })
+        : job.status === 'failed' ? t('offSweepFailed')
+          : [t('offSweepDone', { alerts: job.alerts_issued, farms: job.farms }),
+            sources && t('offSweepWeather', { sources }),
+            job.failed ? (job.failed === 1 ? t('offSweepSkippedOne') : t('offSweepSkipped', { n: job.failed })) : '',
+          ].filter(Boolean).join(' ')
+  const sweepBad = !!sweep.error || job?.status === 'failed'
 
   return (
-    <Toasts>
-    <div className="min-h-screen bg-[#1d4a2c] text-soil-dark">
+    <Toasts undoLabel={t('offUndo')} dismissLabel={t('offDismiss')}>
+    <div lang={lang} className="min-h-screen bg-[#1d4a2c] text-soil-dark">
       <header className="fixed inset-x-0 top-0 z-30 bg-[#1d4a2c] text-white">
         <div className="flex h-16 items-center justify-between gap-3 px-4 lg:px-5">
           <div className="flex min-w-0 items-center gap-3">
@@ -79,18 +135,19 @@ export default function OfficerShell() {
             <span className="min-w-0">
               <span className="block text-[18px] font-semibold leading-tight tracking-tight">AnnRakshak</span>
               <span className="block truncate text-[12px] text-white/70">
-                District office{states.length ? ` · ${states.join(' · ')}` : ''}
+                {t('offDistrictOffice')}{states.length ? ` · ${states.join(' · ')}` : ''}
               </span>
             </span>
             {demoData && <DemoDataTag tone="dark" />}
           </div>
           <div className="flex items-center gap-2.5">
-            {boss && <button onClick={runSweep} disabled={sweeping} title="Score every farm against today's weather"
+            <OfficerLangPicker />
+            {boss && <button onClick={() => void sweep.start()} disabled={sweeping} title={t('offRunSweepTitle')}
               className="flex min-h-[40px] items-center gap-2 rounded-full bg-[#d29a3a] px-4 text-[14px] font-semibold text-white shadow-[0_6px_16px_-8px_rgba(0,0,0,0.5)] transition hover:brightness-110 disabled:opacity-60">
               {sweeping ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-              <span className="hidden sm:inline">Run risk sweep</span>
+              <span className="hidden sm:inline">{t('offRunSweep')}</span>
             </button>}
-            <AccountMenu profile={{ to: '/officer/profile', label: 'My record' }} />
+            <AccountMenu profile={{ to: '/officer/profile', label: t('offMyRecord') }} />
           </div>
         </div>
 
@@ -103,7 +160,7 @@ export default function OfficerShell() {
               {({ isActive }) => (
                 <>
                   <Icon className="h-4 w-4" />
-                  {label}
+                  {t(label)}
                   {count && counts[count] ? <Badge n={counts[count]!} on={isActive} /> : null}
                 </>
               )}
@@ -120,16 +177,14 @@ export default function OfficerShell() {
             {({ isActive }) => (
               <>
                 <Icon className="h-5 w-5 shrink-0" strokeWidth={isActive ? 2.2 : 1.8} />
-                <span className="flex-1">{label}</span>
+                <span className="flex-1">{t(label)}</span>
                 {count && counts[count] ? <Badge n={counts[count]!} on={isActive} /> : null}
               </>
             )}
           </NavLink>
         ))}
         <p className="mb-5 mt-auto px-3.5 text-[12px] leading-relaxed text-white/55">
-          {demoData
-            ? "Demonstration data: the photos are real test photos, but the fields, verdicts and inspections are made up to show the console. No district's record is here."
-            : "Every number here is this district's own, read live. Nothing reaches a farmer without an officer's name on it."}
+          {t(demoData ? 'offRailDemoNote' : 'offRailNote')}
         </p>
       </nav>
 
@@ -139,7 +194,21 @@ export default function OfficerShell() {
           <img aria-hidden src="/photos/hills.webp" alt=""
             className="pointer-events-none absolute inset-x-0 top-0 h-56 w-full object-cover opacity-30 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
           <div className="relative mx-auto max-w-[1240px] space-y-6 px-4 py-6 lg:px-10 lg:py-8">
-            {sweep && <div role="status" className="rounded-2xl bg-[#e3efd9] px-4 py-3 text-[14px] text-leaf-deep">{sweep}</div>}
+            {sweepLine && (
+              <div role="status" className={`flex items-start gap-3 rounded-2xl px-4 py-3 text-[14px] ${
+                sweepBad ? 'bg-[#fdf0ed] text-[#9a2f17]' : 'bg-[#e3efd9] text-leaf-deep'}`}>
+                {sweeping && <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden />}
+                <span className="flex-1">{sweepLine}</span>
+                {!sweeping && (
+                  <button onClick={sweep.clear} aria-label={t('offDismiss')} className="shrink-0 opacity-70 hover:opacity-100">
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+                {sweeping && job && job.farms > 0 && (
+                  <span className="tabular-nums">{Math.round((job.done / job.farms) * 100)}%</span>
+                )}
+              </div>
+            )}
             <div key={key} className="animate-fadein space-y-6">
               <Outlet />
             </div>

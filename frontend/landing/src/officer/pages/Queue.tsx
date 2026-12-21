@@ -8,7 +8,8 @@ import type { CaseBrief, CaseListItem, CaseQuery } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { Card, ErrorBox } from '../../ui/kit'
 import { useToast } from '../../ui/Toast'
-import { many, PageHead } from '../panels'
+import { PageHead } from '../panels'
+import { useOT, type OT } from '../lang'
 import { useAuth } from '../../auth/AuthContext'
 import { CaseView, QueueSkeleton, reasonText, RespondBy } from '../../expert/ExpertConsole'
 
@@ -26,7 +27,6 @@ function savedViews(): SavedView[] {
 }
 
 const CROPS = ['rice', 'maize', 'cotton', 'soybean']
-const SLA_HOURS = 24
 
 /** The queue, inside the console rather than in a separate app.
  *
@@ -37,7 +37,9 @@ const SLA_HOURS = 24
  *  filtered queue. */
 export default function Queue() {
   const [params, setParams] = useSearchParams()
-  // A notification about one case links here with ?case=<id>, which opens it.
+  // A notification about one case, or a link from a farm's page, names the
+  // case to open (?case=12): it used to search the queue by the farmer's name
+  // and leave the officer to find it.
   const [selected, setSelected] = useState<number | null>(() => {
     const id = Number(params.get('case'))
     return Number.isInteger(id) && id > 0 ? id : null
@@ -49,6 +51,7 @@ export default function Queue() {
   const [showKeys, setShowKeys] = useState(false)
   const { say, complain } = useToast()
   const { me } = useAuth()
+  const { t, tn, lang } = useOT()
   // Moving somebody else's cases is a supervisor's call, so an ordinary desk
   // gets "take it" rather than a bulk control the server declines. Taking a
   // case onto your own desk is everybody's.
@@ -66,10 +69,15 @@ export default function Queue() {
     snoozed: params.get('snoozed') === '1',
     q_text: params.get('q') ?? undefined,
     sort: (params.get('sort') as CaseQuery['sort']) ?? 'oldest',
-  }), [params])
+    lang,
+  }), [params, lang])
 
   const key = JSON.stringify(query)
   const list = useAsync(() => api.cases(query), [key])
+  // The same count the rail's badge shows, and the promise the overdue
+  // filter measures against, both from the server.
+  const counts = useAsync(() => api.caseCounts(), [key], 'caseCounts')
+  const slaHours = counts.data?.sla_hours ?? 24
   // Only a supervisor may place a case by name, so only a supervisor asks
   // who is on the books.
   const mayMoveOthers = me?.profile?.supervisor === true
@@ -105,7 +113,7 @@ export default function Queue() {
       const r = await api.bulkAssign(ids, toUserId)
       setPicked(new Set())
       list.reload()
-      say(`${r.moved} case${r.moved === 1 ? '' : 's'} moved${r.skipped ? `, ${r.skipped} skipped` : ''}.`,
+      say(r.skipped ? t('offMoved', { moved: r.moved, skipped: r.skipped }) : t('offMovedAll', { moved: r.moved }),
         async () => {
           // Put each one back where it was, one call per previous holder.
           const groups = new Map<number | null, number[]>()
@@ -124,22 +132,25 @@ export default function Queue() {
     try {
       await api.snoozeCase(id, 24)
       list.reload()
-      say('Set aside until tomorrow.', async () => { await api.wakeCase(id); list.reload() })
+      say(t('offSetAsideToast'), async () => { await api.wakeCase(id); list.reload() })
     } catch (e) {
       complain((e as Error).message)
     }
-  }, [list, say, complain])
+  }, [list, say, complain, t])
 
+  // Taking a case is every officer's to do, and has its own call: it went
+  // through "reassign by name", which only a supervisor may use, so the
+  // button the queue offered an ordinary desk was refused every time.
   const takeIt = useCallback(async (id: number) => {
     try {
-      const me = await api.me()
-      await api.reassignCase(id, me.id)
+      await api.takeCase(id)
       list.reload()
-      say('On your desk.')
+      counts.reload()
+      say(t('offOnYourDesk'))
     } catch (e) {
       complain((e as Error).message)
     }
-  }, [list, say, complain])
+  }, [list, counts, say, complain, t])
 
   // A case handed on is no longer this desk's to read, so there is nothing
   // left to show in the pane: close it and say where the case went. It used to
@@ -150,32 +161,37 @@ export default function Queue() {
     if (to.assigned_to !== null && to.assigned_to === me?.id) {
       // One officer covers this district, so the router had nowhere to send it
       // and gave it back. Saying "handed on" there would be a lie.
-      say(`Nobody else covers this district — case #${to.id} is still on your desk.`)
+      say(t('offStillYours', { id: to.id }))
       return
     }
     setSelected(null)
     say(to.assigned_name
-      ? `Case #${to.id} is now with ${to.assigned_name}.`
-      : `Case #${to.id} is back in the queue — no officer covers that district yet.`)
-  }, [list, me, say])
+      ? t('offNowWith', { id: to.id, name: to.assigned_name })
+      : t('offBackInQueue', { id: to.id }))
+  }, [list, me, say, t])
 
   const activeFilters = ['district', 'crop', 'target', 'overdue', 'snoozed', 'q'].filter((k) => params.get(k))
 
   // A queue that never changes while you watch it looks broken. Ask quietly,
   // only while the tab is in front of somebody.
-  const newest = rows[rows.length - 1]?.id ?? 0
+  //
+  // The newest case is the highest id, whichever way the list is sorted: it
+  // was the last row, which under "newest first" is the oldest, so the banner
+  // announced every case on the screen as new.
+  const newest = rows.reduce((m, c) => Math.max(m, c.id), 0)
+  const scope = query.scope ?? 'all'
   useEffect(() => {
     if (!newest) return
     const tick = async () => {
       if (document.hidden) return
       try {
-        const { new_cases } = await api.newCasesSince(newest)
+        const { new_cases } = await api.newCasesSince(newest, scope)
         setFresh(new_cases)
       } catch { /* a queue that cannot count is still a queue */ }
     }
     const id = setInterval(tick, POLL_MS)
     return () => clearInterval(id)
-  }, [newest])
+  }, [newest, scope])
 
   // Triage is a keyboard job: j and k walk the list, a takes the case, s sets
   // it aside, x picks it for a bulk move, and ? says so.
@@ -205,14 +221,14 @@ export default function Queue() {
   }, [rows, selected, takeIt, snooze])
 
   const saveView = () => {
-    const name = window.prompt('Name this view', params.toString() ? 'My district, overdue' : 'Everything')
+    const name = window.prompt(t('offNameView'), params.toString() ? t('offNameViewDefault') : t('offEverything'))
     if (!name) return
     const next = [...views.filter((v) => v.name !== name), { name, query: params.toString() }]
     setViews(next)
     try {
       localStorage.setItem(VIEWS_KEY, JSON.stringify(next))
     } catch { /* private mode: the view lasts this session */ }
-    say(`Saved “${name}”.`)
+    say(t('offSavedView', { name }))
   }
 
   const split = selected !== null
@@ -223,10 +239,10 @@ export default function Queue() {
 
   return (
     <>
-      <PageHead title="Queue" purpose="Every case a farmer escalated, pre-packed: the photographs, the model's guesses, the farmer's own answers and the field's history.">
+      <PageHead title={t('offQueue')} purpose={t('offQueuePurpose')}>
         <button onClick={() => setShowKeys((v) => !v)}
           className="flex min-h-[40px] items-center gap-2 rounded-full bg-white px-4 text-[13px] font-medium text-soil-dark/80 shadow-sm ring-1 ring-soil-dark/10 hover:bg-[#f8f6f0]">
-          <Keyboard className="h-4 w-4" aria-hidden /> Shortcuts
+          <Keyboard className="h-4 w-4" aria-hidden /> {t('offShortcuts')}
         </button>
       </PageHead>
     <div className={`grid items-start gap-5 ${split ? 'lg:grid-cols-[minmax(340px,420px)_1fr]' : ''}`}>
@@ -234,42 +250,49 @@ export default function Queue() {
           long case does not leave an empty column beside it. */}
       <div className={`min-w-0 space-y-4 ${split ? 'no-scrollbar lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pb-4' : ''}`}>
         <Card className="space-y-3 p-4 lg:p-5">
-          <div className="grid grid-cols-3 gap-1 rounded-full bg-[#f1ede2] p-1">
-            {([['all', 'All'], ['mine', 'My desk'], ['unassigned', 'Unassigned']] as const).map(([k, label]) => (
-              <button key={k} onClick={() => set('scope', k)}
-                className={`min-h-[40px] rounded-full text-[14px] font-semibold transition-colors ${
-                  query.scope === k ? 'bg-[#1d4a2c] text-white shadow-sm' : 'text-soil-dark/70 hover:text-soil-dark'}`}>
-                {label}{query.scope === k && list.data ? ` (${rows.length})` : ''}
-              </button>
-            ))}
-          </div>
+          {/* The server lists an ordinary officer's own desk and the unplaced
+              cases whatever scope is asked for, so the three tabs did nothing
+              for them; they are a supervisor's control. */}
+          {mayMoveOthers ? (
+            <div className="grid grid-cols-3 gap-1 rounded-full bg-[#f1ede2] p-1">
+              {([['all', 'offScopeAll'], ['mine', 'offScopeMine'], ['unassigned', 'offScopeUnassigned']] as const).map(([k, label]) => (
+                <button key={k} onClick={() => set('scope', k)}
+                  className={`min-h-[40px] rounded-full text-[14px] font-semibold transition-colors ${
+                    query.scope === k ? 'bg-[#1d4a2c] text-white shadow-sm' : 'text-soil-dark/70 hover:text-soil-dark'}`}>
+                  {t(label)}{query.scope === k && list.data ? ` (${rows.length})` : ''}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[14px] text-soil-dark/75">{t('offScopeOfficer')}</p>
+          )}
 
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-soil-dark/70" aria-hidden />
             <input value={params.get('q') ?? ''} onChange={(e) => set('q', e.target.value)}
-              placeholder="Search by farmer, village or district" aria-label="Search cases"
+              placeholder={t('offSearchCases')} aria-label={t('offSearchCases')}
               className={`${field} pl-10`} />
           </div>
 
           <div className={`grid gap-2 ${split ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-[1fr_1fr_auto_auto_auto]'}`}>
-            <select value={params.get('district') ?? ''} onChange={(e) => set('district', e.target.value)} aria-label="District" className={field}>
-              <option value="">Every district</option>
+            <select value={params.get('district') ?? ''} onChange={(e) => set('district', e.target.value)} aria-label={t('offDistrict')} className={field}>
+              <option value="">{t('offEveryDistrict')}</option>
               {districts.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
-            <select value={params.get('crop') ?? ''} onChange={(e) => set('crop', e.target.value)} aria-label="Crop" className={field}>
-              <option value="">Every crop</option>
-              {CROPS.map((c) => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}
+            <select value={params.get('crop') ?? ''} onChange={(e) => set('crop', e.target.value)} aria-label={t('offCrop')} className={field}>
+              <option value="">{t('offEveryCrop')}</option>
+              {CROPS.map((c) => <option key={c} value={c}>{t(`crop_${c}`)}</option>)}
             </select>
             <button onClick={() => set('overdue', query.overdue ? null : '1')} className={chip(!!query.overdue, 'ember')}>
-              <Timer className="h-4 w-4" aria-hidden /> Past {SLA_HOURS} h
+              <Timer className="h-4 w-4" aria-hidden /> {t('offPastHours', { n: slaHours })}
             </button>
             <button onClick={() => set('sort', query.sort === 'newest' ? null : 'newest')} className={chip(query.sort === 'newest')}>
-              <ArrowUpDown className="h-4 w-4" aria-hidden /> {query.sort === 'newest' ? 'Newest' : 'Oldest'}
+              <ArrowUpDown className="h-4 w-4" aria-hidden /> {query.sort === 'newest' ? t('offNewest') : t('offOldest')}
             </button>
-            <select value={params.get('status') ?? 'open'} onChange={(e) => set('status', e.target.value)} aria-label="Status" className={field}>
-              <option value="open">Open</option>
-              <option value="resolved">Resolved</option>
-              <option value="all">All</option>
+            <select value={params.get('status') ?? 'open'} onChange={(e) => set('status', e.target.value)} aria-label={t('offStatus')} className={field}>
+              <option value="open">{t('offOpen')}</option>
+              <option value="resolved">{t('offResolved')}</option>
+              <option value="all">{t('offAll')}</option>
             </select>
           </div>
 
@@ -278,7 +301,7 @@ export default function Queue() {
               {activeFilters.length > 0 && (
                 <button onClick={() => { setParams(new URLSearchParams(), { replace: true }); setPicked(new Set()) }}
                   className="flex min-h-[34px] items-center gap-1 rounded-full bg-soil-dark/5 px-3 text-[13px] text-soil-dark/80 hover:bg-soil-dark/10">
-                  <X className="h-3.5 w-3.5" /> Clear {many(activeFilters.length, 'filter')}
+                  <X className="h-3.5 w-3.5" /> {tn('offClearFilters', activeFilters.length)}
                 </button>
               )}
               {views.map((v) => (
@@ -289,7 +312,7 @@ export default function Queue() {
               ))}
               <button onClick={saveView}
                 className="flex min-h-[34px] items-center gap-1 rounded-full px-2 text-[13px] text-soil-dark/70 hover:text-soil-dark">
-                <BookmarkPlus className="h-4 w-4" /> Save this view
+                <BookmarkPlus className="h-4 w-4" /> {t('offSaveView')}
               </button>
             </div>
           )}
@@ -298,20 +321,20 @@ export default function Queue() {
         {fresh > 0 && (
           <button onClick={() => { setFresh(0); list.reload() }}
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#2f6a39] text-[14px] font-semibold text-white">
-            <Bell className="h-4 w-4" /> {many(fresh, 'new case')} — show
+            <Bell className="h-4 w-4" /> {tn('offNewCases', fresh)}
           </button>
         )}
 
         {picked.size > 0 && (
           <Card className="bg-[#eef6ea] p-4">
             <p className="flex items-center gap-1.5 text-[14px] font-semibold">
-              <Users className="h-4 w-4" /> {picked.size} selected
+              <Users className="h-4 w-4" /> {t('offSelected', { n: picked.size })}
             </p>
             {mayMoveOthers ? (
               <div className="mt-3 flex flex-wrap gap-2">
                 <button onClick={() => move(null)} disabled={busy}
                   className="flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#2f6a39] px-4 text-[13px] font-semibold text-white disabled:opacity-60">
-                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Route to whoever is freest
+                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {t('offRouteFreest')}
                 </button>
                 {(officers.data ?? []).slice(0, 3).map((o) => (
                   <button key={o.user_id} onClick={() => move(o.user_id)} disabled={busy}
@@ -321,20 +344,16 @@ export default function Queue() {
                 ))}
               </div>
             ) : (
-              <p className="mt-2 text-[13px] text-soil-dark/75">
-                Only a supervisor — the Agriculture Officer or the KVK scientist — can hand these to
-                another desk. Open a case and press <span className="font-medium">Take it</span> to
-                put it on yours.
-              </p>
+              <p className="mt-2 text-[13px] text-soil-dark/75">{t('offOnlySupervisorMoves')}</p>
             )}
           </Card>
         )}
 
         {showKeys && (
           <Card className="space-y-1.5 p-4 text-[13px] text-soil-dark/80">
-            <p><kbd className="font-semibold">j</kbd> / <kbd className="font-semibold">k</kbd> — next, previous case</p>
-            <p><kbd className="font-semibold">a</kbd> — put it on my desk · <kbd className="font-semibold">s</kbd> — set aside until tomorrow</p>
-            <p><kbd className="font-semibold">x</kbd> — pick for a bulk move · <kbd className="font-semibold">Esc</kbd> — close the case</p>
+            <p>{t('offKeysWalk')}</p>
+            <p>{t('offKeysTake')}</p>
+            <p>{t('offKeysPick')}</p>
           </Card>
         )}
 
@@ -342,35 +361,35 @@ export default function Queue() {
           <div className="flex items-center justify-between px-2 pb-2 pt-1">
             <span className="flex items-center gap-1.5 text-[14px] font-medium text-soil-dark/80">
               <Filter className="h-4 w-4" aria-hidden />
-              {list.data ? many(rows.length, 'case') : 'Loading…'}
+              {list.data ? tn('offCases', rows.length) : t('offLoading')}
             </span>
             <span className="flex items-center gap-3">
               <button onClick={() => set('snoozed', params.get('snoozed') ? null : '1')}
                 className={`flex items-center gap-1 text-[13px] ${params.get('snoozed') ? 'font-semibold text-[#9a6210]' : 'text-soil-dark/70 hover:text-soil-dark'}`}>
-                <Clock className="h-4 w-4" /> Set aside
+                <Clock className="h-4 w-4" /> {t('offSetAsideFilter')}
               </button>
               {rows.length > 0 && (
                 <button onClick={() => setPicked(picked.size === rows.length ? new Set() : new Set(rows.map((c) => c.id)))}
                   className="flex items-center gap-1 text-[13px] text-soil-dark/70 hover:text-soil-dark">
                   {picked.size === rows.length ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
-                  Select all
+                  {t('offSelectAll')}
                 </button>
               )}
             </span>
           </div>
 
-          {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
+          {list.error && <ErrorBox error={list.error} onRetry={list.reload} retryLabel={t('offTryAgain')} offlineLabel={t('offOffline')} />}
           {list.loading && !list.data && <QueueSkeleton />}
           {list.data && rows.length === 0 && (
             <p className="m-2 rounded-2xl bg-[#f8f6f0] p-6 text-center text-[14px] text-soil-dark/75">
-              Nothing matches. {activeFilters.length > 0 ? 'Try clearing a filter.' : 'The queue is clear.'}
+              {t('offNothingMatches')} {activeFilters.length > 0 ? t('offTryClearing') : t('offQueueClear')}
             </p>
           )}
 
           <ul className="divide-y divide-soil-dark/[0.06]">
             {rows.map((c) => (
               <li key={c.id}>
-                <QueueRow c={c} compact={split} active={selected === c.id} picked={picked.has(c.id)}
+                <QueueRow c={c} t={t} slaHours={slaHours} compact={split} active={selected === c.id} picked={picked.has(c.id)}
                   onPick={() => toggle(c.id)} onOpen={() => setSelected(c.id)} />
               </li>
             ))}
@@ -381,7 +400,8 @@ export default function Queue() {
       {split && (
         <div className="min-w-0">
           <CaseView id={selected!} onBack={() => setSelected(null)} onHandedOff={handedOff}
-            onResolved={() => { list.reload() }} />
+            onTake={() => takeIt(selected!)} onSetAside={() => { void snooze(selected!); setSelected(null) }}
+            onResolved={() => { list.reload(); counts.reload() }} />
         </div>
       )}
     </div>
@@ -390,31 +410,34 @@ export default function Queue() {
 }
 
 const RISK = {
-  high: { cls: 'bg-[#fdf0ed] text-[#b5381c]', label: 'High risk' },
-  medium: { cls: 'bg-[#fdf5e6] text-[#9a6210]', label: 'Moderate' },
-  low: { cls: 'bg-[#eef6ea] text-[#2f6a39]', label: 'Low' },
+  high: { cls: 'bg-[#fdf0ed] text-[#b5381c]', label: 'offRiskHigh' },
+  medium: { cls: 'bg-[#fdf5e6] text-[#9a6210]', label: 'offRiskMedium' },
+  low: { cls: 'bg-[#eef6ea] text-[#2f6a39]', label: 'offRiskLow' },
 } as const
 
 /** "54 min ago", "3 h ago", "2 days ago". */
-function ago(iso: string | null) {
+function ago(iso: string | null, t: OT) {
   if (!iso) return ''
   const m = (Date.now() - new Date(iso).getTime()) / 6e4
-  if (m < 60) return `${Math.max(1, Math.round(m))} min ago`
-  if (m < 48 * 60) return `${Math.round(m / 60)} h ago`
-  return `${Math.round(m / 1440)} days ago`
+  if (m < 60) return t('offMinAgo', { n: Math.max(1, Math.round(m)) })
+  if (m < 48 * 60) return t('offHoursAgo', { n: Math.round(m / 60) })
+  return t('offDaysAgo', { n: Math.round(m / 1440) })
 }
 
 /** One case on the list: the photo, who and where, why it is here, how long it
  *  has waited, and the way into it. */
-function QueueRow({ c, compact, active, picked, onPick, onOpen }: {
-  c: CaseListItem; compact: boolean; active: boolean; picked: boolean; onPick: () => void; onOpen: () => void
+function QueueRow({ c, t, slaHours, compact, active, picked, onPick, onOpen }: {
+  c: CaseListItem; t: OT; slaHours: number; compact: boolean; active: boolean; picked: boolean
+  onPick: () => void; onOpen: () => void
 }) {
   const risk = RISK[(c.severity as keyof typeof RISK)] ?? RISK.medium
   const hours = c.created_at ? (Date.now() - new Date(c.created_at).getTime()) / 3.6e6 : 0
-  const late = c.status === 'open' && hours > SLA_HOURS
+  const audit = c.reason === 'AI_AUDIT'
+  // An audit of the model's advice is not a farmer waiting: never "late".
+  const late = c.status === 'open' && hours > slaHours && !audit
   return (
     <div className={`flex items-center gap-3 rounded-2xl px-2 py-2.5 transition-colors ${active ? 'bg-[#e3efd9]' : 'hover:bg-[#f8f6f0]'}`}>
-      <button onClick={onPick} aria-label={`Select case ${c.id}`} aria-pressed={picked}
+      <button onClick={onPick} aria-label={t('offSelectCase', { id: c.id })} aria-pressed={picked}
         className="shrink-0 text-soil-dark/70 hover:text-leaf-deep">
         {picked ? <CheckSquare className="h-5 w-5 text-leaf-deep" /> : <Square className="h-5 w-5" />}
       </button>
@@ -425,29 +448,29 @@ function QueueRow({ c, compact, active, picked, onPick, onOpen }: {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold">#{c.id} · {c.farmer_name}</span>
           <span className="block truncate text-[13px] text-soil-dark/70">
-            <span className="capitalize">{c.crop}</span> · {c.district}
+            {t(`crop_${c.crop}`)} · {c.district}
             {c.model_top ? ` · ${c.model_top.name} ${Math.round((c.model_top.confidence ?? 0) * 100)}%` : ''}
           </span>
           <span className="mt-1 flex flex-wrap gap-1.5">
-            <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[12px] font-medium text-sky-800">{reasonText(c.reason)}</span>
+            <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-medium ${audit ? 'bg-[#f1ede2] text-soil-dark/80' : 'bg-sky-50 text-sky-800'}`}>{reasonText(c.reason, t)}</span>
             <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-medium ${c.assigned_name ? 'bg-[#eef6ea] text-[#2f6a39]' : 'bg-[#fdf5e6] text-[#9a6210]'}`}>
-              {c.assigned_name ?? 'Unassigned'}
+              {c.assigned_name ?? t('offUnassigned')}
             </span>
-            <RespondBy c={c} />
+            <RespondBy c={c} t={t} />
           </span>
         </span>
       </button>
       {!compact && (
         <>
           <span className={`hidden w-24 shrink-0 text-right text-[13px] tabular-nums md:block ${late ? 'font-semibold text-[#b5381c]' : 'text-soil-dark/70'}`}>
-            {ago(c.created_at)}
+            {ago(c.created_at, t)}
           </span>
           <span className={`hidden shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[13px] font-semibold sm:inline-flex ${risk.cls}`}>
-            {c.severity === 'high' && <AlertTriangle className="h-3.5 w-3.5" aria-hidden />}{risk.label}
+            {c.severity === 'high' && <AlertTriangle className="h-3.5 w-3.5" aria-hidden />}{t(risk.label)}
           </span>
           <button onClick={onOpen}
             className="hidden min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-[#1d4a2c] px-4 text-[14px] font-semibold text-white hover:bg-[#245a35] sm:flex">
-            Review <ArrowRight className="h-4 w-4" aria-hidden />
+            {t('offReview')} <ArrowRight className="h-4 w-4" aria-hidden />
           </button>
         </>
       )}

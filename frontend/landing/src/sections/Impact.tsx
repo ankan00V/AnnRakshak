@@ -14,8 +14,11 @@ const FARMER_POINTS = [
   'landFarmerP3',
 ]
 
+// The map also plots cases the model only suspects, in their own colour; what
+// is confirmed-only is the spread ring. The line said "hotspots", which the
+// map does not keep to.
 const OFFICIAL_POINTS = [
-  'landOfficialP1',
+  'landOfficialSpread',
   'landOfficialP2',
   'landOfficialP3',
 ]

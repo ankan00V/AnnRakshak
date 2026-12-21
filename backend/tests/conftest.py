@@ -41,6 +41,11 @@ os.environ["AGRO_API_KEY"] = ""
 os.environ["EMAIL_BACKEND"] = "outbox"
 os.environ["SMTP_HOST"] = ""
 os.environ["REDIS_URL"] = ""  # in-process fallbacks; never the shared Redis
+# A person checks a random sample of the model's own advice. Random has no
+# place in a test that counts cases: off here, and the tests that pin the
+# sample down make the draw certain themselves.
+os.environ["ANNRAKSHAK_AI_AUDIT_RATE"] = "0"
+os.environ["ANNRAKSHAK_AI_AUDIT_RATE_UNPROVEN"] = "0"
 os.environ["ANNRAKSHAK_AUTH"] = "off"  # the older flow tests; tests/test_auth.py switches it on
 # Tests never touch the cloud database or Redis from .env.
 #

@@ -18,6 +18,22 @@ def limit(key: str, max_hits: int, window_s: int) -> None:
                             headers={"Retry-After": str(window_s)})
 
 
+def room(key: str, max_hits: int, window_s: int) -> None:
+    """Refuse when the window is already full, without using any of it.
+
+    For a limit that should count only what succeeded: an advisory that
+    failed validation, or reached nobody, used to spend one of the officer's
+    allowance, so a few mistakes locked them out of the one that mattered.
+    Count it with `spend` once it has gone."""
+    if cache.peek(key, window_s) >= max_hits:
+        raise HTTPException(429, "too many requests — please wait a moment and try again",
+                            headers={"Retry-After": str(window_s)})
+
+
+def spend(key: str, window_s: int) -> None:
+    cache.hit(key, window_s)
+
+
 def client_ip(request: Request) -> str:
     """Who to count a request against.
 

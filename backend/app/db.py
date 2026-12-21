@@ -73,7 +73,8 @@ ADDED_COLUMNS = {
              "handovers": "INTEGER DEFAULT 0", "passed_over": "JSON",
              "model_note": "JSON", "warned_at": "DATETIME"},
     "problem": {"season_no": "INTEGER DEFAULT 1", "client_ref": "VARCHAR(64)"},
-    "confirmation": {"taught_prior": "BOOLEAN"},
+    "confirmation": {"taught_prior": "BOOLEAN", "expert_user_id": "INTEGER REFERENCES app_user(id)",
+                     "notes_lang": "VARCHAR(2)", "notes_i18n": "JSON", "amended_at": "DATETIME"},
     "followup": {"reminded_at": "DATETIME"},
     "trap_reading": {"season_no": "INTEGER DEFAULT 1"},
     "live_scan": {"season_no": "INTEGER DEFAULT 1"},
@@ -91,7 +92,7 @@ ADDED_COLUMNS = {
                        "office_phone": "VARCHAR(20)", "joined_service_on": "DATE",
                        "posted_since": "DATE", "reporting_name": "VARCHAR(120)",
                        "reporting_designation": "VARCHAR(60)", "reporting_contact": "VARCHAR(120)",
-                       "declared_at": "DATETIME"},
+                       "declared_at": "DATETIME", "declined_at": "DATETIME"},
     "sensor_reading": {"season_no": "INTEGER DEFAULT 1", "soil_ph": "FLOAT", "soil_moisture_pct": "FLOAT"},
     "otp_challenge": {"holder_hash": "VARCHAR(64)", "asked_from": "VARCHAR(64)"},
     "push_subscription": {"user_id": "INTEGER REFERENCES app_user(id)"},
@@ -157,7 +158,10 @@ def _add_indexes(bind) -> list[str]:
                 continue
             have = {ix["name"] for ix in insp.get_indexes(table.name)}
             for index in sorted(table.indexes, key=lambda ix: ix.name or ""):
-                if index.name in have:
+                # A guarded unique index is _add_unique_indexes' to build: it
+                # checks for the duplicates it forbids first, where a plain
+                # CREATE would fail the whole boot on them.
+                if index.name in have or index.name in UNIQUE_INDEXES:
                     continue
                 index.create(bind=conn, checkfirst=True)
                 made.append(index.name)
@@ -236,6 +240,38 @@ def _take_migration_lock(conn: Connection) -> None:
             f"objid = {MIGRATION_LOCK}, and end it with pg_terminate_backend(pid)") from e
 
 
+UNIQUE_INDEXES = {
+    # One verdict per case: two officers sending at once used to file two.
+    "uq_confirmation_case": ("confirmation", "case_id"),
+}
+
+
+def _add_unique_indexes(bind) -> None:
+    """Create a unique index a table gained after it was first created.
+
+    Unlike a plain index this can fail on a database that already holds the
+    duplicates it forbids, and a boot that fails on that is worse than one
+    that runs without the guard. So the duplicates are counted first; if
+    there are any the index is left off and the log says so, for a person to
+    settle — which of two verdicts stands is not a migration's decision."""
+    from sqlalchemy import inspect, text  # noqa: PLC0415
+
+    with _transaction(bind) as conn:
+        insp = inspect(conn)
+        for name, (table, col) in UNIQUE_INDEXES.items():
+            if table not in insp.get_table_names():
+                continue
+            if any(ix["name"] == name for ix in insp.get_indexes(table)):
+                continue
+            dupes = conn.scalar(text(
+                f'SELECT COUNT(*) FROM (SELECT {col} FROM "{table}" WHERE {col} IS NOT NULL '
+                f'GROUP BY {col} HAVING COUNT(*) > 1) d'))
+            if dupes:
+                log.warning("%s not created: %s values of %s.%s appear more than once", name, dupes, table, col)
+                continue
+            conn.execute(text(f'CREATE UNIQUE INDEX IF NOT EXISTS {name} ON "{table}" ({col})'))
+
+
 def init_db(bind=None) -> None:
     """Bring the database up to the models, in one transaction under one lock.
 
@@ -268,6 +304,7 @@ def _migrate(conn: Connection) -> None:
                 conn.execute(text(f"ALTER TABLE \"{table}\" ADD COLUMN {col} {typ}"))
     _widen_columns(conn, insp)
     _add_indexes(conn)
+    _add_unique_indexes(conn)
     _backfill_expert_ranks(conn)
     _dedupe_open_followups(conn)
     _unlearn_demo_verdicts(conn)

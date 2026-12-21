@@ -446,7 +446,7 @@ def _district(db, kb, *, demo, args, officer, text):
 
 
 def _building(db, kb, *, demo, args, officer, text):
-    work = office.worklist(db, kb, demo=demo)
+    work = office.worklist(db, kb, demo=demo, viewer=officer)
     if not work["building"]:
         return {"lines": ["Nothing is building: no high alert in the last seven days."],
                 "go": [_link("Risk outlook", "/officer/advisories")]}
@@ -485,7 +485,7 @@ def _officers(db, kb, *, demo, args, officer, text):
     if not services.is_supervisor(db, officer):
         return _mine(db, kb, demo=demo, args=args, officer=officer, text=text)
     load = services.workload(db, demo=demo)
-    pending = office.pending_officers(db, demo=demo)
+    pending = office.pending_officers(db, demo=demo, viewer=officer)
     carrying = sorted([o for o in load if o["open_cases"]], key=lambda o: -o["open_cases"])
     lines = []
     if carrying:
@@ -532,11 +532,12 @@ def _model(db, kb, *, demo, args, officer, text):
 
 
 def _gaps(db, kb, *, demo, args, officer, text):
-    rows = office.gaps(db, demo=demo)
+    found = office.gaps(db, demo=demo)
+    rows, total = found["rows"], found["total"]
     if not rows:
         return {"lines": ["Nothing yet: every case so far fitted a problem the knowledge base knows."],
                 "go": [_link("Model and gaps", "/officer/model")]}
-    lines = [f"{len(rows)} case{'s' if len(rows) != 1 else ''} closed as something the model cannot name:"]
+    lines = [f"{total} case{'s' if total != 1 else ''} closed as something the model cannot name:"]
     lines += [f"· {r['district']} · {r['crop']} — “{(r['note'] or '').strip()[:90]}”" for r in rows[:4]]
     return {"lines": lines, "go": [_link("The whole list", "/officer/model")]}
 
@@ -549,8 +550,10 @@ def _inputs(db, kb, *, demo, args, officer, text):
     lines = ["To stock for what is building:"]
     for r in rows[:3]:
         for s in r["suggested"][:2]:
-            by = f", order by {s['order_by']}" if s.get("order_by") else ""
-            lines.append(f"· {r['name']}: {s['quantity']} of {s['input']}{by}.")
+            by = (f", order now — arrives about {s['arrives_by']}" if s.get("order") == "order_now"
+                  else f", order now if more than {s['lead_time_above']} — arrives about {s['arrives_by']}"
+                  if s.get("order") == "order_now_if_above" else "")
+            lines.append(f"· {r['name']}: {s['input']}, {s['quantity']}{by}.")
     if len(lines) == 1:
         lines.append("No ICAR input is listed against the problems building this week.")
     return {"lines": lines, "go": [_link("Inputs", "/officer/inputs")]}
@@ -630,7 +633,7 @@ def _mine(db, kb, *, demo, args, officer, text):
                      f"{_where(districts, how).lower().removeprefix('in ')} "
                      f"{'is' if len(unrouted) == 1 else 'are'} on nobody's desk.")
     if me["supervisor"]:
-        pending = office.pending_officers(db, demo=demo)
+        pending = office.pending_officers(db, demo=demo, viewer=officer)
         if pending:
             lines.append(f"{len(pending)} officer{'s' if len(pending) != 1 else ''} waiting for you to verify.")
     go = [_link("My queue", "/officer/queue?scope=mine")]
@@ -656,7 +659,7 @@ def _brief(db, kb, *, demo, args, officer, text):
     if outside:
         lines.append(outside)
 
-    work = office.worklist(db, kb, demo=demo)
+    work = office.worklist(db, kb, demo=demo, viewer=officer)
     building = work.get("building") or []
     if building:
         top = building[:2]
@@ -672,7 +675,7 @@ def _brief(db, kb, *, demo, args, officer, text):
                      f"{'has' if len(unchecked) == 1 else 'have'} had no response."
                      if unchecked else "Every recent advisory has been inspected by someone.")
     if me["supervisor"]:
-        pending = office.pending_officers(db, demo=demo)
+        pending = office.pending_officers(db, demo=demo, viewer=officer)
         if pending:
             lines.append(f"{len(pending)} officer{'s' if len(pending) != 1 else ''} waiting to be verified.")
 

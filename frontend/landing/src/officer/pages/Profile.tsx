@@ -9,6 +9,7 @@ import { Card, Pill } from '../../ui/kit'
 import { Field, Fixed, ProfileCard, SaveBar, input, useProfileSave } from '../../ui/ProfileForm'
 import { MAIN, SIDE, SPLIT } from '../../ui/layout'
 import { PageHead } from '../panels'
+import { useOT } from '../lang'
 
 /** The officer's own record.
  *
@@ -21,7 +22,8 @@ import { PageHead } from '../panels'
  */
 export default function Profile() {
   const { me } = useAuth()
-  const options = useAsync(() => api.authOptions('en'), [])
+  const { t, lang } = useOT()
+  const options = useAsync(() => api.authOptions(lang), [lang])
   const places = useAsync(() => api.places(), [], 'places')
   const { save, busy, done, error } = useProfileSave()
   const p = me?.profile
@@ -63,70 +65,64 @@ export default function Profile() {
 
   return (
     <>
-      <PageHead title="Your record"
-        purpose="What this office knows about you. The lines the district office checked are shown but not yours to change." />
+      <PageHead title={t('offYourRecord')} purpose={t('offYourRecordPurpose')} />
 
       <div className={`gap-5 ${SPLIT}`}>
         <fieldset disabled={shared} className={`${MAIN} m-0 min-w-0 space-y-5 border-0 p-0`}>
           {shared && (
             <Card className="p-5 bg-ochre/[0.07] border-ochre/30">
               <p className="flex items-center gap-2 text-sm font-semibold">
-                <Eye className="w-4 h-4 text-ochre" /> This is the shared demo record
+                <Eye className="w-4 h-4 text-ochre" /> {t('offSharedDemoRecord')}
               </p>
-              <p className="mt-2 text-sm text-soil-dark/75">
-                Everyone trying the console signs in to this same officer, so its details stay as they are.
-                Register as an officer to keep a record of your own.
-              </p>
+              <p className="mt-2 text-sm text-soil-dark/75">{t('offSharedDemoRecordSub')}</p>
               <Link to="/signup/expert"
                 className="mt-4 inline-flex items-center min-h-[46px] px-5 rounded-full bg-leaf-deep text-cream text-sm font-semibold">
-                Register as an officer
+                {t('offRegisterOfficer')}
               </Link>
             </Card>
           )}
-          <ProfileCard title="Your post">
-            <Field label="Organisation / office">
+          <ProfileCard title={t('offYourPost')}>
+            <Field label={t('offOrganisation')}>
               <input className={input} value={org} onChange={(e) => setOrg(e.target.value)} />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Years of field experience">
+              <Field label={t('offYearsExperience')}>
                 <input className={input} type="number" min="0" max="60" value={years}
                   onChange={(e) => setYears(e.target.value)} />
               </Field>
-              <Field label="Office phone">
+              <Field label={t('offOfficePhone')}>
                 <input className={input} value={phone} onChange={(e) => setPhone(e.target.value)} />
               </Field>
             </div>
-            <Field label="Office address">
+            <Field label={t('offOfficeAddress')}>
               <input className={input} value={address} onChange={(e) => setAddress(e.target.value)} />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Block / taluka">
+              <Field label={t('offBlock')}>
                 <input className={input} value={block} onChange={(e) => setBlock(e.target.value)} />
               </Field>
-              <Field label="PIN code">
+              <Field label={t('offPincode')}>
                 <input className={input} maxLength={6} value={pincode} onChange={(e) => setPincode(e.target.value)} />
               </Field>
             </div>
           </ProfileCard>
 
-          <ProfileCard title="What you cover"
-            sub={p?.supervisor
-              ? 'New cases and outbreak alerts from these districts reach you first.'
-              : 'New cases and outbreak alerts from these districts reach you first. The district office adds a district to your patch — you can drop one here.'}>
+          <ProfileCard title={t('offWhatYouCover')}
+            sub={p?.supervisor ? t('offCoverSub') : `${t('offCoverSub')} ${t('offCoverSubOfficer')}`}>
             <div className="flex flex-wrap gap-1.5">
               {choices.map((d) => (
                 <button key={d} type="button" onClick={() => toggle(districts, setDistricts, d)}
                   className={chip(districts.includes(d))}>{d}</button>
               ))}
             </div>
-            <p className="text-[12px] font-medium text-soil-dark/70 pt-1">Crops you advise on</p>
+            <p className="text-[12px] font-medium text-soil-dark/70 pt-1">{t('offCropsYouAdvise')}</p>
             <div className="flex flex-wrap gap-1.5">
               {(options.data?.crops ?? []).map((c) => (
                 <button key={c.id} type="button" onClick={() => toggle(crops, setCrops, c.id)}
                   className={chip(crops.includes(c.id))}>{c.name}</button>
               ))}
             </div>
-            <p className="text-[12px] font-medium text-soil-dark/70 pt-1">Your specialities</p>
+            <p className="text-[12px] font-medium text-soil-dark/70 pt-1">{t('offYourSpecialities')}</p>
             <div className="flex flex-wrap gap-1.5">
               {(options.data?.specialities ?? []).map((x) => (
                 <button key={x.id} type="button" onClick={() => toggle(specialities, setSpecialities, x.id)}
@@ -136,7 +132,7 @@ export default function Profile() {
           </ProfileCard>
 
           {!shared && (
-            <SaveBar busy={busy} done={done} error={error} label="Save my record"
+            <SaveBar busy={busy} done={done} error={error} label={t('offSaveRecord')}
               onSave={() => save({
                 organisation: org.trim(), office_address: address.trim(), block: block.trim(),
                 pincode: pincode.trim(), office_phone: phone.trim(),
@@ -150,23 +146,20 @@ export default function Profile() {
           <CaseAlerts />
           <Card className="p-5 lg:p-6 space-y-2">
             <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight">
-              <ShieldCheck className="w-4 h-4 text-leaf" /> Checked by the office
+              <ShieldCheck className="w-4 h-4 text-leaf" /> {t('offCheckedByOffice')}
             </h2>
-            <p className="text-[13px] text-soil-dark/70">
-              These were verified when you were let in, so they are not editable here. The district office
-              can change them.
-            </p>
+            <p className="text-[13px] text-soil-dark/70">{t('offCheckedByOfficeSub')}</p>
             <div className="flex flex-wrap gap-1.5 pt-1">
-              <Pill tone={p?.verified ? 'leaf' : 'ochre'}>{p?.verified ? 'Verified' : 'Awaiting verification'}</Pill>
-              {p?.supervisor && <Pill tone="dark">Supervisor</Pill>}
+              <Pill tone={p?.verified ? 'leaf' : 'ochre'}>{p?.verified ? t('offVerified') : t('offAwaitingVerification')}</Pill>
+              {p?.supervisor && <Pill tone="dark">{t('offSupervisor')}</Pill>}
             </div>
             <div className="space-y-2 pt-1">
-              <Fixed label="Name" value={me?.name} />
-              <Fixed label="Post" value={p?.designation_name} />
-              <Fixed label="Employee / staff ID" value={p?.employee_id} />
-              <Fixed label="Department" value={departmentName} />
-              <Fixed label="Reports to" value={[p?.reporting_name, p?.reporting_designation].filter(Boolean).join(' · ')} />
-              <Fixed label="Sign-in email" value={me?.email} />
+              <Fixed label={t('offName')} value={me?.name} />
+              <Fixed label={t('offPost')} value={p?.designation_name} />
+              <Fixed label={t('offEmployeeId')} value={p?.employee_id} />
+              <Fixed label={t('offDepartment')} value={departmentName} />
+              <Fixed label={t('offReportsTo')} value={[p?.reporting_name, p?.reporting_designation].filter(Boolean).join(' · ')} />
+              <Fixed label={t('offSignInEmail')} value={me?.email} />
             </div>
           </Card>
         </aside>
@@ -179,6 +172,7 @@ export default function Profile() {
  *  goes whatever this says; this is the phone or desktop notification, which
  *  is the one that is seen while the queue is closed. */
 function CaseAlerts() {
+  const { t } = useOT()
   const [state, setState] = useState<PushState | 'busy'>('busy')
   const [tested, setTested] = useState<string | null>(null)
   useEffect(() => { void officerPushState().then(setState) }, [])
@@ -190,34 +184,28 @@ function CaseAlerts() {
   }
   const test = async () => {
     const r = await api.officerPushTest().catch(() => null)
-    setTested(r && r.sent > 0 ? 'Sent. It should show on this screen now.' : 'Could not reach this browser. Turn it off and on again.')
+    setTested(t(r && r.sent > 0 ? 'offPushTestSent' : 'offPushTestFailed'))
   }
 
-  const line = {
-    on: 'On in this browser. A new case, one that moved to you, and one about to leave you show here in office hours.',
-    off: 'Off in this browser. You still get an email for each case.',
-    blocked: 'Blocked in this browser\'s settings. Allow notifications for this site, then turn it on.',
-    unsupported: 'This browser cannot show notifications. You still get an email for each case.',
-    busy: '…',
-  }[state]
+  const line = state === 'busy' ? '…' : t(`offPush_${state}`)
 
   return (
     <Card className="p-5 lg:p-6 space-y-2">
       <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight">
-        <BellRing className="w-4 h-4 text-leaf" /> Case alerts
+        <BellRing className="w-4 h-4 text-leaf" /> {t('offCaseAlerts')}
       </h2>
       <p className="text-[13px] text-soil-dark/70">{line}</p>
       <div className="flex flex-wrap gap-2 pt-1">
         {(state === 'on' || state === 'off') && (
           <button type="button" onClick={() => void flip()}
             className="rounded-full bg-[#1d4a2c] px-4 py-2 text-[13px] font-semibold text-white">
-            {state === 'on' ? 'Turn off here' : 'Turn on here'}
+            {t(state === 'on' ? 'offPushTurnOff' : 'offPushTurnOn')}
           </button>
         )}
         {state === 'on' && (
           <button type="button" onClick={() => void test()}
             className="rounded-full border border-soil-dark/15 bg-white px-4 py-2 text-[13px] font-medium">
-            Send a test
+            {t('offPushSendTest')}
           </button>
         )}
       </div>

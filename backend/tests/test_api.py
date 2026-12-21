@@ -794,10 +794,53 @@ def test_the_map_and_the_sweep_stay_on_one_side_of_the_demo_line(client):
                    for a in spots["active_alerts"])
 
     before = _alert_count()
-    client.post("/api/officials/risk/run-all")
+    sweep(client)
     assert _alert_count() >= before                     # it may issue for real farms
     with SessionLocal() as db:                          # but never for the demo one
         assert not db.scalars(select(Alert).where(Alert.farm_id == demo_id)).all()
+
+
+def sweep(client, timeout_s: float = 60) -> dict:
+    """Start the district risk sweep and wait for it to finish, as the console
+    does: the request answers at once and the work runs behind it."""
+    import time
+
+    started = client.post("/api/officials/risk/run-all")
+    assert started.status_code == 202, started.text
+    job = started.json()
+    end = time.monotonic() + timeout_s
+    while job["status"] == "running":
+        assert time.monotonic() < end, "the sweep did not finish"
+        time.sleep(0.05)
+        job = client.get(f"/api/officials/risk/run-all/{job['id']}").json()
+    return job
+
+
+def test_risk_sweep_answers_at_once_and_reports_its_progress(client):
+    """It ran every farm inside the request, so a district of a few hundred
+    farms timed the request out and the button stopped with nothing said."""
+    job = sweep(client)
+    assert job["status"] == "done"
+    assert job["done"] == job["farms"] and job["farms"] > 0
+    assert job["failed"] == 0 and job["finished_at"]
+    assert client.get("/api/officials/risk/run-all/nosuchjob").status_code == 404
+
+
+def test_one_farm_failing_does_not_stop_the_sweep(client, monkeypatch):
+    from app import services
+
+    real = services.run_risk
+    calls = {"n": 0}
+
+    def flaky(db, kb, farm, *a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("weather source down")
+        return real(db, kb, farm, *a, **k)
+
+    monkeypatch.setattr(services, "run_risk", flaky)
+    job = sweep(client)
+    assert job["status"] == "done" and job["failed"] == 1 and job["done"] == job["farms"]
 
 
 def _alert_count() -> int:
@@ -865,7 +908,7 @@ def test_expert_bundle_carries_icar_referral(client):
 
 
 def test_outlook_lists_icar_inputs_to_stock(client):
-    client.post("/api/officials/risk/run-all")
+    sweep(client)
     rows = client.get("/api/officials/outlook").json()
     assert rows
     for row in rows:

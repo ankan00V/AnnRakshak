@@ -626,6 +626,7 @@
     "ingredients": [
      "pseudomonas_0_5wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    },
    {
@@ -1734,6 +1735,7 @@
     "ingredients": [
      "trichoderma_harzianum_2wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    },
    {
@@ -4436,6 +4438,7 @@
     "ingredients": [
      "trichoderma_viride_1wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    },
    {
@@ -4539,6 +4542,7 @@
     "ingredients": [
      "trichoderma_viride_1wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    }
   ],
@@ -4858,6 +4862,7 @@
      "trichoderma_viride_1wp",
      "pseudomonas_0_5wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    }
   ],
@@ -4926,6 +4931,7 @@
      "trichoderma_viride_1wp",
      "pseudomonas_0_5wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    }
   ],
@@ -4993,6 +4999,7 @@
      "trichoderma_viride_1wp",
      "pseudomonas_0_5wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    }
   ],
@@ -5059,6 +5066,7 @@
     "ingredients": [
      "trichoderma_viride_1wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    },
    {
@@ -5162,6 +5170,7 @@
     "ingredients": [
      "trichoderma_viride_1wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    },
    {
@@ -5265,6 +5274,7 @@
     "ingredients": [
      "trichoderma_viride_1wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    }
   ],
@@ -6142,6 +6152,7 @@
     "ingredients": [
      "trichoderma_viride_1wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    },
    {
@@ -6238,6 +6249,7 @@
     "ingredients": [
      "trichoderma_viride_1wp"
     ],
+    "when": "next_season",
     "backing": "recommended"
    },
    {

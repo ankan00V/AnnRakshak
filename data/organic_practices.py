@@ -463,6 +463,10 @@ def main() -> None:
         ladder = adv[tid]["ladder"]
         for tier, action, source, *extra in steps:
             rung = {"tier": tier, "action": action, "source": source, "added_by": TAG, **(extra[0] if extra else {})}
+            # A seed treatment for the next sowing is not something to stock
+            # for this season's outbreak; the office's indent reads this.
+            if tier == "biological" and action["en"].startswith("Next season"):
+                rung["when"] = "next_season"
             if backing(source):
                 rung["backing"] = backing(source)
             # keep the ladder in order: after the last rung of the same or an earlier tier
