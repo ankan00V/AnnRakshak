@@ -1722,6 +1722,8 @@ def resolve_case(
     return {
         "confirmation_id": conf.id, "verdict": verdict, "final_label": final_label,
         "model_label": model_label, "spread_alerts": spread, "followup": advice["followup"],
+        # The console said "within 5 km" in its own words; the radius is ours.
+        "radius_km": SPREAD_RADIUS_KM,
     }
 
 

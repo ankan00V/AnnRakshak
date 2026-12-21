@@ -367,13 +367,17 @@ def issue(db: Session, kb: KB, *, target: str, crop: str, districts: list[str], 
             "districts": districts, "target": target, "kind": kind, "note_untranslated": missed}
 
 
-def history(db: Session, *, demo: bool, limit: int = 40) -> list[dict]:
+def history(db: Session, *, demo: bool, limit: int = 40, kb: KB | None = None, lang: str = "en") -> list[dict]:
     """What the office has issued, most recent first — and what came back.
 
     An advisory that nobody acts on is worth knowing about: the alerts it
     created carry the farmer's answer, so each row can say how many went and
     looked and how many found the thing. That is the only honest measure of
-    whether sending it was worth anything."""
+    whether sending it was worth anything.
+
+    Each row names its problem in the reader's language when the knowledge
+    base is at hand; the screen made a name out of the id ("Brown
+    planthopper"), which no Marathi-reading officer could read."""
     rows = db.execute(
         select(OfficerAdvisory, User.name)
         .join(User, User.id == OfficerAdvisory.issued_by)
@@ -400,6 +404,8 @@ def history(db: Session, *, demo: bool, limit: int = 40) -> list[dict]:
         out.append({
             "id": a.id, "issued_by": name, "issued_at": a.issued_at.isoformat() if a.issued_at else None,
             "target": a.target, "crop": a.crop, "districts": a.districts or [], "kind": a.kind,
+            "name": (tr(kb.targets[a.target]["names"], lang) if kb is not None and a.target in kb.targets
+                     else None),
             "level": a.level, "note": a.note, "farms": a.farms,
             "inspected": inspected, "found": c.get("found", 0),
             "still_waiting": max(a.farms - inspected, 0),
@@ -581,8 +587,16 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
     profile.verified = verified
     if verified:
         profile.declined_at = None   # let in after all: no longer a declined sign-up
+    released = 0
     if not verified:
         profile.supervisor = False   # the badge goes, and the rank with it
+        # And the cases they were holding go back to the open queue: an
+        # officer who has left reviews nothing, so a farmer's photograph
+        # waiting on their desk would wait until the clock ran out.
+        for case in db.scalars(select(Case).where(Case.assigned_to == user_id, Case.status == "open")):
+            case.assigned_to = None
+            case.assigned_at = None
+            released += 1
     elif supervisor is not None:
         profile.supervisor = supervisor
     # Saying which act it was, so the record reads as what happened: letting
@@ -595,9 +609,11 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
               else "verify_officer")
     record(db, actor=by, action=action,
            subject="officer", subject_id=user_id,
-           detail={"name": subject.name if subject else None, "supervisor": profile.supervisor})
+           detail={"name": subject.name if subject else None, "supervisor": profile.supervisor,
+                   **({"released": released} if released else {})})
     db.commit()
-    return {"user_id": user_id, "verified": verified, "supervisor": profile.supervisor}
+    return {"user_id": user_id, "verified": verified, "supervisor": profile.supervisor,
+            "released": released}
 
 
 # --------------------------------------------------------------------------

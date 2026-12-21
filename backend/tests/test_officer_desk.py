@@ -455,8 +455,19 @@ def test_the_officers_page_can_decline_revoke_and_promote(client, mail):
     r = client.post(f"/api/officials/officers/{working}/verify", json={"verified": True, "supervisor": True})
     assert r.status_code == 200
     assert {o["user_id"]: o for o in client.get("/api/officials/officers/roster").json()}[working]["supervisor"]
-    client.post(f"/api/officials/officers/{working}/verify", json={"verified": False})
+    held = _case(assigned_to=working)
+    closed = _case(assigned_to=working)
+    with SessionLocal() as db:
+        db.get(Case, closed).status = "resolved"
+        db.commit()
+    r = client.post(f"/api/officials/officers/{working}/verify", json={"verified": False})
+    assert r.json()["released"] == 1
     assert working not in {o["user_id"] for o in client.get("/api/officials/officers/roster").json()}
+    with SessionLocal() as db:
+        # Their open case goes back to the queue rather than waiting on a desk
+        # nobody sits at; a closed one keeps the name that closed it.
+        assert db.get(Case, held).assigned_to is None
+        assert db.get(Case, closed).assigned_to == working
     log = [a["action"] for a in client.get("/api/officials/actions").json()]
     assert {"decline_officer", "grant_supervisor", "unverify_officer"} <= set(log)
 
@@ -474,3 +485,11 @@ def test_the_dashboard_counts_the_offices_broadcasts_apart_from_risk_alerts(clie
     after = client.get("/api/officials/summary").json()
     assert after["totals"]["advisories_sent"] == before["totals"]["advisories_sent"] + 1
     assert after["totals"]["alerts_issued"] == before["totals"]["alerts_issued"]
+
+
+def test_a_verdict_says_the_spread_radius_the_server_used(client, mail):
+    """The console wrote "within 5 km" itself; the number belongs to the server."""
+    _expert(client, mail, verified=True, supervisor=True)
+    r = _resolve(client, _case())
+    assert r.status_code == 200, r.text
+    assert r.json()["radius_km"] == services.SPREAD_RADIUS_KM

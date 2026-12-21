@@ -154,6 +154,13 @@ def test_the_history_says_whether_anyone_acted_on_it(client):
         assert row["farms"] == 3
         assert row["inspected"] == 2 and row["found"] == 1 and row["still_waiting"] == 1
 
+        # The row names the problem in the reader's language, not by its id.
+        kb = get_kb()
+        en = office.history(db, demo=True, kb=kb)[0]["name"]
+        mr = office.history(db, demo=True, kb=kb, lang="mr")[0]["name"]
+        assert en and "_" not in en
+        assert mr and mr != en
+
 
 def test_a_problem_with_no_authored_tasks_cannot_be_broadcast(client):
     """Every alert carries something to check; without that it is just noise."""

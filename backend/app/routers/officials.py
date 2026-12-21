@@ -675,8 +675,9 @@ def issue_advisory(body: AdvisoryIn, request: Request,
 
 
 @router.get("/advisories")
-def advisory_history(request: Request, db: Session = Depends(get_db)):
-    return office.history(db, demo=_demo(request, db))
+def advisory_history(request: Request, lang: str = "en", db: Session = Depends(get_db),
+                     kb: KB = Depends(get_kb)):
+    return office.history(db, demo=_demo(request, db), kb=kb, lang=lang)
 
 
 @router.get("/officers/pending", dependencies=[Depends(auth.require_supervisor)])
