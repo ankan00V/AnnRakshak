@@ -1127,9 +1127,13 @@ export interface KrishiChip {
   text: string
 }
 
+/** A language an answer can come back in. Odia ('od') is read and written,
+ *  but is not one of the app's languages: the voice cannot speak it. */
+export type AnswerLang = Lang | 'od'
+
 export interface KrishiAnswer {
   /** The language Krishi answered in: the one the farmer wrote in. */
-  lang?: Lang
+  lang?: AnswerLang
   /** The same answer in proper script, for the voice, when `text` is romanised. */
   speak?: string
   topic: string | null
