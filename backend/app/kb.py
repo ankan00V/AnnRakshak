@@ -215,6 +215,12 @@ class KB:
             "supply": tr(t.get("supply"), lang) or None,
             "link_reason": tr(t.get("link_reason"), lang) or None,
             "lead_time_days": t.get("lead_time_days"),
+            # The numbers the office's indent computes from, restated from the
+            # entry's own text (see the file's _source.structured).
+            "pack": t.get("pack"),
+            "dose": t.get("dose"),
+            "lead_time_above": t.get("lead_time_above"),
+            "purchasable": t.get("purchasable", True),
             "crops": t["crops"],
             "targets": t["targets"],
             "institute": {"id": t["institute"], **inst},
@@ -380,6 +386,11 @@ def validate(kb: KB) -> list[str]:
                 errors.append(f"technology {tid}: unknown target {x}")
             elif kb.targets[x]["crop"] not in t.get("crops", []):
                 errors.append(f"technology {tid}: target {x} is not on one of its crops")
+        dose = t.get("dose")
+        if dose is not None and not (isinstance(dose.get("amount"), (int, float)) and dose["amount"] > 0
+                                     and dose.get("per") == "ha" and int(dose.get("releases", 1)) >= 1
+                                     and t.get("pack")):
+            errors.append(f"technology {tid}: a dose is an amount of its pack per ha, with releases")
         needed = LANGS if t.get("audience") == "farmer" else ("en",)
         for key in ("summary", "claim", "supply", "link_reason"):
             text = t.get(key)

@@ -206,7 +206,8 @@
      "en": "Next season, coat the seed with Trichoderma viride at 4 g per kg or Pseudomonas fluorescens at 10 g per kg.",
      "hi": "अगले मौसम में बीज को ट्राइकोडर्मा विरिडी 4 ग्राम प्रति किलो या स्यूडोमोनास 10 ग्राम प्रति किलो से उपचारित करें।",
      "mr": "पुढील हंगामात बियाण्यास ट्रायकोडर्मा व्हिरिडी 4 ग्रॅम प्रति किलो किंवा स्युडोमोनास 10 ग्रॅम प्रति किलो लावा."
-    }
+    },
+    "when": "next_season"
    },
    {
     "tier": "chemical",
@@ -642,7 +643,8 @@
     },
     "source": "IRRI Rice Knowledge Bank, False smut; NCIPM & DPPQS, Integrated Pest Management Package for Rice (seed treatment for seed-borne disease)",
     "added_by": "organic_practices",
-    "backing": "recommended"
+    "backing": "recommended",
+    "when": "next_season"
    },
    {
     "tier": "chemical",
@@ -1679,7 +1681,8 @@
      "en": "Mix Pseudomonas fluorescens or Trichoderma into the soil at sowing next season.",
      "hi": "अगले मौसम में बुवाई के समय स्यूडोमोनास या ट्राइकोडर्मा मिट्टी में दें।",
      "mr": "पुढील हंगामात पेरणीवेळी स्युडोमोनास किंवा ट्रायकोडर्मा जमिनीत द्या."
-    }
+    },
+    "when": "next_season"
    },
    {
     "tier": "biological",
@@ -1690,7 +1693,8 @@
     },
     "source": "NCIPM & DPPQS, Integrated Pest Management Package for Maize",
     "added_by": "organic_practices",
-    "backing": "recommended"
+    "backing": "recommended",
+    "when": "next_season"
    },
    {
     "tier": "chemical",
@@ -4093,7 +4097,8 @@
      "en": "Treat next season's seed with Trichoderma viride at 5 g per kg.",
      "hi": "अगले मौसम के बीज को ट्राइकोडर्मा विरिडी 5 ग्राम प्रति किलो से उपचारित करें।",
      "mr": "पुढील हंगामाच्या बियाण्यास ट्रायकोडर्मा व्हिरिडी 5 ग्रॅम प्रति किलो प्रक्रिया करा."
-    }
+    },
+    "when": "next_season"
    },
    {
     "tier": "chemical",
@@ -4474,7 +4479,8 @@
      "en": "Next season, coat the seed with Pseudomonas fluorescens at 10 g per kg and soak-dry before sowing.",
      "hi": "अगले मौसम में बीज को स्यूडोमोनास फ्लोरेसेंस 10 ग्राम प्रति किलो से उपचारित करें और बोने से पहले सुखा लें।",
      "mr": "पुढील हंगामात बियाण्यास स्युडोमोनास फ्लुरोसेन्स 10 ग्रॅम प्रति किलो लावा आणि पेरणीपूर्वी वाळवा."
-    }
+    },
+    "when": "next_season"
    }
   ],
   "expert_trigger": {
@@ -4528,7 +4534,8 @@
      "en": "Next season, coat the seed with Pseudomonas fluorescens at 10 g per kg; there is no proven spray once panicles are hit.",
      "hi": "अगले मौसम में बीज को स्यूडोमोनास फ्लोरेसेंस 10 ग्राम प्रति किलो से उपचारित करें; बाली पर रोग आने के बाद कोई प्रमाणित छिड़काव नहीं है।",
      "mr": "पुढील हंगामात बियाण्यास स्युडोमोनास फ्लुरोसेन्स 10 ग्रॅम प्रति किलो लावा; लोंबीवर रोग आल्यानंतर सिद्ध झालेली फवारणी नाही."
-    }
+    },
+    "when": "next_season"
    }
   ],
   "expert_trigger": {
@@ -4582,7 +4589,8 @@
      "en": "Next season, coat the seed with Trichoderma viride at 4 g per kg and raise the nursery on a well-drained bed.",
      "hi": "अगले मौसम में बीज को ट्राइकोडर्मा विरिडी 4 ग्राम प्रति किलो से उपचारित करें और नर्सरी अच्छी निकासी वाली क्यारी पर लगाएँ।",
      "mr": "पुढील हंगामात बियाण्यास ट्रायकोडर्मा व्हिरिडी 4 ग्रॅम प्रति किलो लावा आणि रोपवाटिका उत्तम निचरा असलेल्या वाफ्यावर करा."
-    }
+    },
+    "when": "next_season"
    }
   ],
   "expert_trigger": {
@@ -4636,7 +4644,8 @@
      "en": "Treat next season's seed with Trichoderma viride at 5 g per kg.",
      "hi": "अगले मौसम के बीज को ट्राइकोडर्मा विरिडी 5 ग्राम प्रति किलो से उपचारित करें।",
      "mr": "पुढील हंगामाच्या बियाण्यास ट्रायकोडर्मा व्हिरिडी 5 ग्रॅम प्रति किलो प्रक्रिया करा."
-    }
+    },
+    "when": "next_season"
    },
    {
     "tier": "chemical",
@@ -4726,7 +4735,8 @@
      "en": "Treat next season's seed with Trichoderma viride at 5 g per kg.",
      "hi": "अगले मौसम के बीज को ट्राइकोडर्मा विरिडी 5 ग्राम प्रति किलो से उपचारित करें।",
      "mr": "पुढील हंगामाच्या बियाण्यास ट्रायकोडर्मा व्हिरिडी 5 ग्रॅम प्रति किलो प्रक्रिया करा."
-    }
+    },
+    "when": "next_season"
    },
    {
     "tier": "chemical",
@@ -4816,7 +4826,8 @@
      "en": "Treat next season's seed with Trichoderma viride at 5 g per kg.",
      "hi": "अगले मौसम के बीज को ट्राइकोडर्मा विरिडी 5 ग्राम प्रति किलो से उपचारित करें।",
      "mr": "पुढील हंगामाच्या बियाण्यास ट्रायकोडर्मा व्हिरिडी 5 ग्रॅम प्रति किलो प्रक्रिया करा."
-    }
+    },
+    "when": "next_season"
    }
   ],
   "expert_trigger": {
@@ -4870,7 +4881,8 @@
      "en": "Treat next season's seed with Pseudomonas fluorescens at 10 g per kg.",
      "hi": "अगले मौसम के बीज को स्यूडोमोनास फ्लोरेसेंस 10 ग्राम प्रति किलो से उपचारित करें।",
      "mr": "पुढील हंगामाच्या बियाण्यास स्युडोमोनास फ्लुरोसेन्स 10 ग्रॅम प्रति किलो लावा."
-    }
+    },
+    "when": "next_season"
    }
   ],
   "expert_trigger": {
