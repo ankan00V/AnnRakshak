@@ -153,6 +153,7 @@ const en = {
   pctComplete: '~{p}% complete',
   expectedHarvest: 'Expected harvest',
   seeAll: 'See all',
+  moreFollowups: 'Show {n} more questions',
   problemUnnamed: 'Not named yet',
   authCodeSentSms: 'We sent a 6-digit code by SMS to {to}',
   authCodeSmsWait: 'It can take a minute to arrive. Keep this screen open.',

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  AlertTriangle, ArrowRight, BookOpen, Bug, CalendarCheck, CalendarDays, Camera, Check, ChevronDown, ChevronRight,
+  AlertTriangle, ArrowRight, ArrowRightLeft, BookOpen, Bug, CalendarCheck, CalendarDays, Camera, Check, ChevronDown, ChevronRight,
   Clock, CloudRain, Droplet, Droplets, FlaskConical, Leaf, Loader2, MapPin, ShieldCheck, Sparkles, Stethoscope, Video, Wheat, Wind,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -19,7 +19,7 @@ import LocationAsk from '../components/LocationAsk'
 import ProblemRow from '../components/ProblemRow'
 import { askKrishi } from '../../krishi/bus'
 import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
-import { PANEL, RISK, wmoKey } from '../tokens'
+import { PANEL, RISK, SECONDARY, wmoKey } from '../tokens'
 import { TourButton } from '../tour/Tour'
 import { useFarmer } from '../FarmerContext'
 import { fieldState, type FieldState } from '../fieldState'
@@ -33,6 +33,12 @@ export default function Home() {
   // Questions answered on this screen. They leave at once; the reload that
   // confirms it runs behind them, and is not something to make a farmer watch.
   const [answered, setAnswered] = useState<number[]>([])
+  // Two questions first, so the field and the quick actions stay in view; the
+  // rest open here in place, never on another screen.
+  const [allDue, setAllDue] = useState(false)
+  // The farmer's fields, from the request and cache the field list shares:
+  // with more than one, changing field is said in words, not only by a chevron.
+  const farms = useAsync(() => api.farms(lang), [lang], ['farms', lang].join(':'))
 
   if (home.loading && !home.data) return <HomeSkeleton />
   // Only with nothing at all to show does the error become the screen. Where
@@ -103,13 +109,18 @@ export default function Home() {
       {location}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="space-y-6 min-w-0">
-          <FieldCard farm={d.farm} stages={crop?.stages ?? []} state={state} />
+          <FieldCard farm={d.farm} stages={crop?.stages ?? []} state={state} several={(farms.data?.length ?? 0) > 1} />
           {due.length > 0 && (
             <section className="space-y-3">
-              {due.slice(0, 2).map((f) => (
+              {(allDue ? due : due.slice(0, 2)).map((f) => (
                 <FollowUp key={f.id} id={f.id} name={f.name} dueOn={f.due_on}
                   onDone={() => { setAnswered((a) => [...a, f.id]); home.reload() }} />
               ))}
+              {!allDue && due.length > 2 && (
+                <button onClick={() => setAllDue(true)} className={`${SECONDARY} w-full`}>
+                  {t('moreFollowups').replace('{n}', String(due.length - 2))}
+                </button>
+              )}
             </section>
           )}
           <QuickActions />
@@ -135,7 +146,9 @@ export default function Home() {
 
 /** The field: its photograph, its name and age, how it is doing, and where it
  *  is in its season. */
-function FieldCard({ farm, stages, state }: { farm: Farm; stages: CropInfo['stages']; state: FieldState }) {
+function FieldCard({ farm, stages, state, several }: {
+  farm: Farm; stages: CropInfo['stages']; state: FieldState; several: boolean
+}) {
   const { t } = useFarmer()
   const navigate = useNavigate()
   const photo = fieldPhoto(farm)
@@ -159,12 +172,21 @@ function FieldCard({ farm, stages, state }: { farm: Farm; stages: CropInfo['stag
                 running under the status pill. -my keeps the row's height. */}
             <button onClick={() => navigate('/app/fields')}
               aria-label={`${farm.village || farm.district}, ${farm.area_acres} ${t('acres')} — ${t('switchFarm')}`}
-              className="-my-2.5 flex min-h-[44px] min-w-0 items-center gap-1.5 py-2.5 pr-2 text-left text-[14px] font-medium leading-tight drop-shadow active:opacity-80 sm:text-[15px]">
-              <MapPin className="h-4 w-4 shrink-0" aria-hidden />
-              {/* Wraps to a second line rather than cutting: "Bhandāra • 2 a…"
-                  beside the status pill at 360 px dropped the field's size. */}
-              <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">{farm.village || farm.district} • {farm.area_acres}{'\u00a0'}{t('acres')}</span>
-              <ChevronDown className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
+              className="-my-2.5 flex min-h-[44px] min-w-0 flex-col items-start gap-1.5 py-2.5 pr-2 text-left text-[14px] font-medium leading-tight drop-shadow active:opacity-80 sm:text-[15px]">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden />
+                {/* Wraps to a second line rather than cutting: "Bhandāra • 2 a…"
+                    beside the status pill at 360 px dropped the field's size. */}
+                <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">{farm.village || farm.district} • {farm.area_acres}{'\u00a0'}{t('acres')}</span>
+                <ChevronDown className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
+              </span>
+              {/* With several fields the way to the others is said in words: a
+                  place name with a chevron was not read as a control. */}
+              {several && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[14px] font-semibold text-leaf-deep shadow-sm drop-shadow-none">
+                  <ArrowRightLeft className="h-4 w-4" aria-hidden /> {t('switchFarm')}
+                </span>
+              )}
             </button>
             <StatusPill state={state} />
           </div>
@@ -491,8 +513,8 @@ function RecentProblems({ problems }: { problems: ProblemView[] }) {
   )
 }
 
-export function FollowUp({ id, name, dueOn, onDone, row = false }: {
-  id: number; name: string | null; dueOn: string; onDone: () => void; row?: boolean
+export function FollowUp({ id, name, dueOn, onDone }: {
+  id: number; name: string | null; dueOn: string; onDone: () => void
 }) {
   const { t, lang } = useFarmer()
   const [busy, setBusy] = useState<string | null>(null)
@@ -551,38 +573,6 @@ export function FollowUp({ id, name, dueOn, onDone, row = false }: {
   // Two treatments of the same disease give two cards with the same name on
   // them. Without the date a farmer cannot tell which one they are answering.
   const when = new Date(dueOn + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
-  if (row) {
-    return (
-      <div className="flex items-center gap-6 px-5 py-4">
-        <p className="flex-1 min-w-0 font-semibold truncate">
-          {name ?? t('followupDue')}
-          <span className="ml-2 font-normal text-soil-dark/75">{when}</span>
-        </p>
-        {done ? (
-          <p role="status" className={`text-sm ${escalated ? 'text-ember' : 'text-leaf-deep'}`}>{msg}</p>
-        ) : readOnly ? (
-          <p className="text-[13px] text-soil-dark/75 shrink-0">{t('demoReadOnlyShort')}</p>
-        ) : (
-          <>
-          {failed && <p role="alert" className="shrink-0 text-sm text-ember">{msg}</p>}
-          <div className="grid grid-cols-3 gap-2 w-[22rem] shrink-0">
-            {choices.map(([r, label, cls]) => (
-              <button key={r} onClick={() => choose(r)} disabled={busy !== null} className={`min-h-[44px] rounded-xl text-sm font-medium active:brightness-95 ${cls}`}>
-                {busy === r ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : label}
-              </button>
-            ))}
-          </div>
-          </>
-        )}
-        {reporting && (
-          <div className="basis-full">
-            <ReportSheet busy={busy !== null} onCancel={() => setReporting(false)}
-              onSend={(ev) => void send('got_worse', ev)} />
-          </div>
-        )}
-      </div>
-    )
-  }
   return (
     <Card className="p-4 border-ochre/40 bg-ochre/5">
       <div className="flex items-baseline justify-between gap-3">

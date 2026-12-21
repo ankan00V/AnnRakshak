@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import type { Farm, Home as HomeData, ProblemView } from '../../api/types'
@@ -13,6 +14,7 @@ import Home from './Home'
 const t = makeT('en')
 const home = vi.fn()
 const weather = vi.fn()
+const farms = vi.fn()
 
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
@@ -23,7 +25,7 @@ vi.mock('../../api/client', async (orig) => {
       home: (...a: unknown[]) => home(...a),
       weather: (...a: unknown[]) => weather(...a),
       crops: async () => [],
-      farms: async () => [],
+      farms: (...a: unknown[]) => farms(...a),
     },
   }
 })
@@ -55,6 +57,8 @@ beforeEach(() => {
   clearCache()
   home.mockReset()
   weather.mockReset()
+  farms.mockReset()
+  farms.mockResolvedValue([])
 })
 
 describe('Home', () => {
@@ -73,5 +77,24 @@ describe('Home', () => {
     expect((await screen.findAllByText(t('weatherUnavailable'))).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: t('retry') }).length).toBeGreaterThan(0)
     expect(screen.getByText(t('statusQuiet'))).toBeInTheDocument()
+  })
+
+  it('shows every question due, two first and the rest in place, not just two', async () => {
+    const due = [1, 2, 3].map((id) => ({ id, problem_id: id, due_on: '2026-12-20', name: `Problem ${id}` }))
+    home.mockResolvedValue({ ...data([]), followups_due: due })
+    weather.mockRejectedValue(new ApiError(0, 'offline'))
+    open()
+    expect(await screen.findByText('Problem 2')).toBeInTheDocument()
+    expect(screen.queryByText('Problem 3')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t('moreFollowups').replace('{n}', '1') }))
+    expect(screen.getByText('Problem 3')).toBeInTheDocument()
+  })
+
+  it('says "switch field" in words when the farmer has more than one', async () => {
+    home.mockResolvedValue(data([]))
+    weather.mockRejectedValue(new ApiError(0, 'offline'))
+    farms.mockResolvedValue([farm, { ...farm, id: 8 }])
+    open()
+    expect(await screen.findByText(t('switchFarm'))).toBeInTheDocument()
   })
 })

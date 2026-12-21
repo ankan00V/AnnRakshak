@@ -100,13 +100,18 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
   const [msg, setMsg] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const readings = useAsync(() => api.traps(farmId!), [farmId], ['traps', farmId!].join(':'))
+  // Whole numbers only, and at least one trap: an emptied box was sent as NaN
+  // and the server refused it with a message the farmer could not read.
+  const moths = /^\d+$/.test(count.trim()) ? parseInt(count, 10) : null
+  const trapsSet = /^\d+$/.test(traps.trim()) && parseInt(traps, 10) >= 1 ? parseInt(traps, 10) : null
 
   const save = async () => {
     setBusy(true)
     setMsg(null)
     setFailed(false)
     try {
-      const r = await api.addTrap(farmId!, { target, count: parseInt(count, 10), traps: parseInt(traps, 10), nights: 1, trap_type: 'pheromone' })
+      if (moths === null || trapsSet === null) return
+      const r = await api.addTrap(farmId!, { target, count: moths, traps: trapsSet, nights: 1, trap_type: 'pheromone' })
       const fired = r.fired.some((f) => f.trigger === 'trap' && f.target === target)
       setMsg(fired ? `⚠ ${t('level_high')} — ${t('trig_trap')}` : etl == null ? t('trapNoEtl') : t('trapRecorded'))
       setCount('')
@@ -140,7 +145,7 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
           <input className={FIELD} type="number" inputMode="numeric" min="1" value={traps} onChange={(e) => setTraps(e.target.value)} />
         </label>
       </div>
-      <button onClick={save} disabled={busy || count === ''} className={PRIMARY}>
+      <button onClick={save} disabled={busy || moths === null || trapsSet === null} className={PRIMARY}>
         {busy && <Loader2 className="h-5 w-5 animate-spin" />}
         {t('record')}
       </button>
