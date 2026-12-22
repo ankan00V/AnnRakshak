@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 
 from PIL import Image
-from sqlalchemy import delete as sql_delete, func, or_, select
+from sqlalchemy import delete as sql_delete, func, or_, select, update as sql_update
 from sqlalchemy.orm import Session
 
 from app.i18n import month_name as i18n_month
@@ -491,8 +491,12 @@ def delete_farm(db: Session, farm: Farm) -> None:
         db.execute(sql_delete(Confirmation).where(Confirmation.case_id.in_(cids)))
     if pids:
         db.execute(sql_delete(Confirmation).where(Confirmation.problem_id.in_(pids)))
-    # Alerts carry a case id, so they clear before the cases do.
+    # Alerts carry a case id, so they clear before the cases do. A neighbour's
+    # warning stays, without the case it came from: the disease was confirmed,
+    # and taking the field off the app does not make it any less so.
     db.execute(sql_delete(Alert).where(Alert.farm_id == farm.id))
+    if cids:
+        db.execute(sql_update(Alert).where(Alert.source_case_id.in_(cids)).values(source_case_id=None))
     if pids:
         for model in (Diagnosis, Observation, Advisory, FollowUp):
             db.execute(sql_delete(model).where(model.problem_id.in_(pids)))

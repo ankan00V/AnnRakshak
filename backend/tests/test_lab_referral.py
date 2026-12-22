@@ -534,3 +534,12 @@ def test_a_case_too_far_off_or_of_something_else_does_not_keep_the_warning(clien
     with SessionLocal() as db:
         assert db.scalar(select(Alert).where(Alert.farm_id == 2, Alert.trigger == "spread",
                                              Alert.target == "rice_brown_spot")) is None
+
+
+def test_a_field_whose_case_warned_a_neighbour_can_still_be_deleted(client):
+    case_id = _case(client)
+    _neighbour()
+    _refer(client, case_id, label="rice_brown_spot")
+    assert client.delete("/api/farms/1").status_code == 204
+    with SessionLocal() as db:
+        assert db.scalar(select(Alert).where(Alert.farm_id == 2)).source_case_id is None
