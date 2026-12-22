@@ -359,8 +359,8 @@ export const api = {
   emailTest: (farmId: number) => req<{ status: string }>(`/api/farms/${farmId}/email/test`, { method: 'POST' }),
   emailSummary: (farmId: number) => req<{ status: string }>(`/api/farms/${farmId}/email/summary`, { method: 'POST' }),
 
-  tts: async (text: string, lang: Lang): Promise<Blob> => {
-    const res = await fetch('/api/voice/tts', json({ text, lang }))
+  tts: async (text: string, lang: Lang, signal?: AbortSignal): Promise<Blob> => {
+    const res = await fetch('/api/voice/tts', { ...json({ text, lang }), signal })
     if (!res.ok) throw new ApiError(res.status, 'tts failed')
     return res.blob()
   },
