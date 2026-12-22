@@ -12,7 +12,9 @@ import ErrorBoundary from './ui/ErrorBoundary'
  *  render means a Hindi farmer's Home is drawn in Hindi, not in English and
  *  then again in Hindi a moment later. A slow link must not hold the screen
  *  blank, though: past ~1.5 s we draw anyway, and FarmerContext redraws when
- *  the strings land (the same load, shared). */
+ *  the strings land (the same load, shared). The table is usually here already:
+ *  the built index.html starts it downloading beside this bundle
+ *  (lib/localePreload.ts), so this await is for the arrival, not the request. */
 async function boot() {
   const lang = savedLang()
   if (lang !== 'en') {
