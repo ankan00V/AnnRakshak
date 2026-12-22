@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Bell, Camera, CloudSun, FlaskConical, Headphones, Home as HomeIcon, LandPlot, Search, X } from 'lucide-react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import ErrorBoundary from '../ui/ErrorBoundary'
 import { api, ApiError } from '../api/client'
 import type { Farm, Lang, LiveEvent } from '../api/types'
 import { markStale, useWide } from '../lib/hooks'
@@ -345,7 +346,11 @@ function Shell() {
           )}
           {/* Picking a field comes before the screens about a field — but not
               before your own details, which belong to you and not to a plot. */}
-          {farmId == null && pathname !== '/app/profile' ? <Onboard /> : <Outlet />}
+          {/* Its own boundary per screen: a crash in one leaves the menu and
+              every other tab working, and moving to another tab starts over. */}
+          <ErrorBoundary inline home="/app" resetKey={pathname}>
+            {farmId == null && pathname !== '/app/profile' ? <Onboard /> : <Outlet />}
+          </ErrorBoundary>
         </div>
       </main>
 

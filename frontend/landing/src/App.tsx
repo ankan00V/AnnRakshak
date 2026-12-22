@@ -7,6 +7,7 @@ import FarmerFields from './farmer/screens/Onboard'
 import Home from './farmer/screens/Home'
 import { AuthProvider } from './auth/AuthContext'
 import RequireRole from './auth/RequireRole'
+import { homeFor } from './lib/home'
 import { savedLang } from './lib/i18n'
 import { PageSkeleton } from './ui/kit'
 
@@ -50,13 +51,6 @@ const NEEDS_SIGNAL: Record<string, { title: string; body: string; again: string;
     again: 'ପୁଣିଥରେ ଚେଷ୍ଟା କରନ୍ତୁ', home: 'ଘର' },
 }
 
-/** Where "Home" goes from a screen that could not open: the console's own
- *  front page for an officer, the farmer's for a farmer, else the front page. */
-function homeFor(path: string): string {
-  if (path === '/officer' || path.startsWith('/officer/')) return '/officer'
-  if (path === '/app' || path.startsWith('/app/')) return '/app'
-  return '/'
-}
 
 /** Outside FarmerProvider on purpose: this can stand in for any screen,
  *  the sign-in forms and the officer console included. */

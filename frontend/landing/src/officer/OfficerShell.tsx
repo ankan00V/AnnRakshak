@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BrainCircuit, ClipboardList, Loader2, Map as MapIcon, Megaphone, Package, RefreshCw, Sunrise, Users } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import ErrorBoundary from '../ui/ErrorBoundary'
 import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import AccountMenu from '../auth/AccountMenu'
@@ -34,7 +35,7 @@ export default function OfficerShell() {
   const { me } = useAuth()
   const [sweep, setSweep] = useState<string | null>(null)
   const [sweeping, setSweeping] = useState(false)
-  const { key } = useLocation()
+  const { key, pathname } = useLocation()
   // Both reads are cached under a name the screens share, so the rail and the
   // strip cost nothing on top of the page you opened.
   const work = useAsync(() => api.worklist(), [], 'worklist')
@@ -135,7 +136,9 @@ export default function OfficerShell() {
           <div className="relative mx-auto max-w-[1240px] space-y-6 px-4 py-6 lg:px-10 lg:py-8">
             {sweep && <div role="status" className="rounded-2xl bg-[#e3efd9] px-4 py-3 text-[14px] text-leaf-deep">{sweep}</div>}
             <div key={key} className="animate-fadein space-y-6">
-              <Outlet />
+              <ErrorBoundary inline home="/officer" resetKey={pathname}>
+                <Outlet />
+              </ErrorBoundary>
             </div>
           </div>
         </div>

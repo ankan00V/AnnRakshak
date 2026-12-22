@@ -29,7 +29,7 @@ from app.kb import get_kb
 from app import voice
 from app import cache, mosdac, notify, runtime, watch
 from app import krishi as krishi_kb
-from app.routers import auth, darpan, expert, farmer, geo, krishi, live, officials, weather
+from app.routers import auth, client_errors, darpan, expert, farmer, geo, krishi, live, officials, weather
 from app.routers import sms as sms_replies
 
 
@@ -218,6 +218,7 @@ app.include_router(officials.router)
 app.include_router(live.router)
 app.include_router(weather.router)
 app.include_router(voice.router)
+app.include_router(client_errors.router)
 # Replies by SMS from farmers without the app (the provider's callback).
 app.include_router(sms_replies.router)
 
