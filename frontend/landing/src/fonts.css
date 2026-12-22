@@ -15,6 +15,15 @@
  * times. The unicode-range on each face is Google's own and is load-bearing: a
  * farmer reading Marathi fetches the Devanagari piece and leaves the rest
  * alone. See public/fonts/README.md before changing the set.
+ *
+ * The Indian-script Noto faces look on the phone first. Android ships Noto
+ * Sans for every one of these scripts, so a Marathi farmer's first visit
+ * spent ~120 KB of 2G — about half a minute — on a font already in their
+ * pocket, and watched the text reflow when it landed. local() names the
+ * family and its PostScript name; the file here is only for a phone without
+ * it. Regular and bold are separate faces so a phone that ships a static
+ * Bold uses it rather than thickening the Regular; a phone with only one
+ * (or a variable one) falls back to that before it downloads anything.
  */
 @font-face {
   font-family: 'Instrument Serif';
@@ -67,25 +76,49 @@
 @font-face {
   font-family: 'Noto Sans Bengali';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansBengali-bengali.woff2) format('woff2');
+  src: local('Noto Sans Bengali'), local('NotoSansBengali-Regular'), url(/fonts/NotoSansBengali-bengali.woff2) format('woff2');
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+1CD0, U+1CD2, U+1CD5-1CD6, U+1CD8, U+1CE1, U+1CEA, U+1CED, U+1CF2, U+1CF5-1CF7, U+200C-200D, U+20B9, U+25CC, U+A8F1, U+11DF0-11DF1;
+}
+@font-face {
+  font-family: 'Noto Sans Bengali';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Noto Sans Bengali Bold'), local('NotoSansBengali-Bold'), local('Noto Sans Bengali SemiBold'), local('NotoSansBengali-SemiBold'), local('Noto Sans Bengali'), url(/fonts/NotoSansBengali-bengali.woff2) format('woff2');
   unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+1CD0, U+1CD2, U+1CD5-1CD6, U+1CD8, U+1CE1, U+1CEA, U+1CED, U+1CF2, U+1CF5-1CF7, U+200C-200D, U+20B9, U+25CC, U+A8F1, U+11DF0-11DF1;
 }
 @font-face {
   font-family: 'Noto Sans Devanagari';
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansDevanagari-devanagari.woff2) format('woff2');
+  src: local('Noto Sans Devanagari'), local('NotoSansDevanagari-Regular'), url(/fonts/NotoSansDevanagari-devanagari.woff2) format('woff2');
+  unicode-range: U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B0A;
+}
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: local('Noto Sans Devanagari Bold'), local('NotoSansDevanagari-Bold'), local('Noto Sans Devanagari SemiBold'), local('NotoSansDevanagari-SemiBold'), local('Noto Sans Devanagari'), url(/fonts/NotoSansDevanagari-devanagari.woff2) format('woff2');
   unicode-range: U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B0A;
 }
 @font-face {
   font-family: 'Noto Sans Gujarati';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansGujarati-gujarati.woff2) format('woff2');
+  src: local('Noto Sans Gujarati'), local('NotoSansGujarati-Regular'), url(/fonts/NotoSansGujarati-gujarati.woff2) format('woff2');
+  unicode-range: U+0951-0952, U+0964-0965, U+0A80-0AFF, U+200C-200D, U+20B9, U+25CC, U+A830-A839;
+}
+@font-face {
+  font-family: 'Noto Sans Gujarati';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Noto Sans Gujarati Bold'), local('NotoSansGujarati-Bold'), local('Noto Sans Gujarati SemiBold'), local('NotoSansGujarati-SemiBold'), local('Noto Sans Gujarati'), url(/fonts/NotoSansGujarati-gujarati.woff2) format('woff2');
   unicode-range: U+0951-0952, U+0964-0965, U+0A80-0AFF, U+200C-200D, U+20B9, U+25CC, U+A830-A839;
 }
 @font-face {
@@ -107,49 +140,97 @@
 @font-face {
   font-family: 'Noto Sans Gurmukhi';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansGurmukhi-gurmukhi.woff2) format('woff2');
+  src: local('Noto Sans Gurmukhi'), local('NotoSansGurmukhi-Regular'), url(/fonts/NotoSansGurmukhi-gurmukhi.woff2) format('woff2');
+  unicode-range: U+0951-0952, U+0964-0965, U+0A01-0A76, U+200C-200D, U+20B9, U+25CC, U+262C, U+A830-A839;
+}
+@font-face {
+  font-family: 'Noto Sans Gurmukhi';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Noto Sans Gurmukhi Bold'), local('NotoSansGurmukhi-Bold'), local('Noto Sans Gurmukhi SemiBold'), local('NotoSansGurmukhi-SemiBold'), local('Noto Sans Gurmukhi'), url(/fonts/NotoSansGurmukhi-gurmukhi.woff2) format('woff2');
   unicode-range: U+0951-0952, U+0964-0965, U+0A01-0A76, U+200C-200D, U+20B9, U+25CC, U+262C, U+A830-A839;
 }
 @font-face {
   font-family: 'Noto Sans Kannada';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansKannada-kannada.woff2) format('woff2');
+  src: local('Noto Sans Kannada'), local('NotoSansKannada-Regular'), url(/fonts/NotoSansKannada-kannada.woff2) format('woff2');
+  unicode-range: U+0951-0952, U+0964-0965, U+0B83, U+0C80-0CF3, U+1CD0, U+1CD2-1CD3, U+1CDA, U+1CF2, U+1CF4, U+200C-200D, U+20B9, U+25CC, U+A830-A835;
+}
+@font-face {
+  font-family: 'Noto Sans Kannada';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Noto Sans Kannada Bold'), local('NotoSansKannada-Bold'), local('Noto Sans Kannada SemiBold'), local('NotoSansKannada-SemiBold'), local('Noto Sans Kannada'), url(/fonts/NotoSansKannada-kannada.woff2) format('woff2');
   unicode-range: U+0951-0952, U+0964-0965, U+0B83, U+0C80-0CF3, U+1CD0, U+1CD2-1CD3, U+1CDA, U+1CF2, U+1CF4, U+200C-200D, U+20B9, U+25CC, U+A830-A835;
 }
 @font-face {
   font-family: 'Noto Sans Malayalam';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansMalayalam-malayalam.woff2) format('woff2');
+  src: local('Noto Sans Malayalam'), local('NotoSansMalayalam-Regular'), url(/fonts/NotoSansMalayalam-malayalam.woff2) format('woff2');
+  unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0B83, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC, U+A830-A832;
+}
+@font-face {
+  font-family: 'Noto Sans Malayalam';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Noto Sans Malayalam Bold'), local('NotoSansMalayalam-Bold'), local('Noto Sans Malayalam SemiBold'), local('NotoSansMalayalam-SemiBold'), local('Noto Sans Malayalam'), url(/fonts/NotoSansMalayalam-malayalam.woff2) format('woff2');
   unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0B83, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC, U+A830-A832;
 }
 @font-face {
   font-family: 'Noto Sans Oriya';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansOriya-oriya.woff2) format('woff2');
+  src: local('Noto Sans Oriya'), local('NotoSansOriya-Regular'), url(/fonts/NotoSansOriya-oriya.woff2) format('woff2');
+  unicode-range: U+0951-0952, U+0964-0965, U+0B01-0B77, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC;
+}
+@font-face {
+  font-family: 'Noto Sans Oriya';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Noto Sans Oriya Bold'), local('NotoSansOriya-Bold'), local('Noto Sans Oriya SemiBold'), local('NotoSansOriya-SemiBold'), local('Noto Sans Oriya'), url(/fonts/NotoSansOriya-oriya.woff2) format('woff2');
   unicode-range: U+0951-0952, U+0964-0965, U+0B01-0B77, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC;
 }
 @font-face {
   font-family: 'Noto Sans Tamil';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansTamil-tamil.woff2) format('woff2');
+  src: local('Noto Sans Tamil'), local('NotoSansTamil-Regular'), url(/fonts/NotoSansTamil-tamil.woff2) format('woff2');
+  unicode-range: U+0964-0965, U+0B82-0BFA, U+200C-200D, U+20B9, U+25CC;
+}
+@font-face {
+  font-family: 'Noto Sans Tamil';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Noto Sans Tamil Bold'), local('NotoSansTamil-Bold'), local('Noto Sans Tamil SemiBold'), local('NotoSansTamil-SemiBold'), local('Noto Sans Tamil'), url(/fonts/NotoSansTamil-tamil.woff2) format('woff2');
   unicode-range: U+0964-0965, U+0B82-0BFA, U+200C-200D, U+20B9, U+25CC;
 }
 @font-face {
   font-family: 'Noto Sans Telugu';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400 500;
   font-display: swap;
-  src: url(/fonts/NotoSansTelugu-telugu.woff2) format('woff2');
+  src: local('Noto Sans Telugu'), local('NotoSansTelugu-Regular'), url(/fonts/NotoSansTelugu-telugu.woff2) format('woff2');
+  unicode-range: U+0951-0952, U+0964-0965, U+0B83, U+0C00-0C7F, U+1CD5-1CD6, U+1CD8, U+1CDA, U+1CF2, U+200C-200D, U+25CC;
+}
+@font-face {
+  font-family: 'Noto Sans Telugu';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Noto Sans Telugu Bold'), local('NotoSansTelugu-Bold'), local('Noto Sans Telugu SemiBold'), local('NotoSansTelugu-SemiBold'), local('Noto Sans Telugu'), url(/fonts/NotoSansTelugu-telugu.woff2) format('woff2');
   unicode-range: U+0951-0952, U+0964-0965, U+0B83, U+0C00-0C7F, U+1CD5-1CD6, U+1CD8, U+1CDA, U+1CF2, U+200C-200D, U+25CC;
 }
 
