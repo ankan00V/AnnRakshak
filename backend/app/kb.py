@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.config import KB_DIR
+from app.distance import haversine_km
 from app.i18n import AUTHORED, lookup, lookup_reviewed
 
 LANGS = ("en", "hi", "mr")
@@ -133,39 +134,49 @@ class KB:
             "in_district": district is not None and lab["district"] == district,
         }
 
-    def labs_for(self, district: str | None, crop: str | None = None) -> list[dict]:
+    def labs_for(self, district: str | None, crop: str | None = None,
+                 at: tuple[float, float] | None = None) -> list[dict]:
         """The labs to offer, nearest first.
 
-        "Nearest" here is the administrative kind rather than the kilometre
-        kind, and on purpose: the extension service is organised by district, a
-        farmer carrying a sample in a cloth bag goes by bus to their own
-        district town, and this directory holds no coordinates that could be
-        sourced. So the order is the farmer's own district first, then the rest
-        of the jurisdiction of the university that covers that district — the
-        office the sample would travel to anyway — then a national institute
-        that holds the mandate for this crop, then everybody else.
+        The farmer's own district comes first, then the rest of the
+        jurisdiction of the university that covers it — the office the sample
+        would travel to anyway — then everybody else. Inside the last two the
+        order is by distance between district towns, because that is the bus
+        journey; sorting them by name sent a rice farmer in Ratnagiri to the
+        cotton institute in Nagpur, at the other end of the state.
+
+        An institute that lists the crops it works on goes last for any other
+        crop, even in its own district: it is not a place to carry a rice leaf
+        merely because it is close. `at` is the field itself, for a district
+        this directory holds no town for.
         """
         unis = self.clinics.get("universities", {})
+        towns = self.clinics.get("district_towns", {})
         mine = next((key for key, u in unis.items() if district in u.get("districts", [])), None)
+        home = towns.get(district or "")
+        origin = (home["lat"], home["lon"]) if home else at
 
-        def rank(lab: dict) -> tuple[int, int, str]:
-            if district and lab["district"] == district:
+        def rank(lab: dict) -> tuple[int, float, int, str]:
+            if crop and lab.get("crops") and crop not in lab["crops"]:
+                tier = 3
+            elif district and lab["district"] == district:
                 tier = 0
             elif mine and lab.get("university") == mine:
                 tier = 1
-            elif crop and crop in (lab.get("crops") or []):
-                tier = 2
             else:
-                tier = 3
-            # Within a tier, a centre that publishes its own telephone comes
-            # first: the farmer can ring and ask before travelling.
-            return tier, 0 if lab.get("phone") else 1, lab["id"]
+                tier = 2
+            town = towns.get(lab["district"])
+            km = haversine_km(*origin, town["lat"], town["lon"]) if origin and town else 0.0
+            # At the same distance, a centre that publishes its own telephone
+            # comes first: the farmer can ring and ask before travelling.
+            return tier, km, 0 if lab.get("phone") else 1, lab["id"]
 
         return sorted(self.clinics.get("labs", []), key=rank)
 
-    def suggested_lab(self, district: str | None, crop: str | None = None) -> dict | None:
+    def suggested_lab(self, district: str | None, crop: str | None = None,
+                      at: tuple[float, float] | None = None) -> dict | None:
         """The one the officer is offered first for this field."""
-        labs = self.labs_for(district, crop)
+        labs = self.labs_for(district, crop, at)
         return labs[0] if labs else None
 
     def sampling_steps(self, target_kind: str | None, lang: str) -> list[str]:
@@ -523,9 +534,13 @@ def validate_clinics(kb: KB) -> list[str]:
             errors.append(f"clinic university {key}: no jurisdiction")
         if not u.get("source"):
             errors.append(f"clinic university {key}: no source")
+    towns = c.get("district_towns", {})
     seen: set[str] = set()
     for lab in c.get("labs", []):
         lid = lab.get("id", "?")
+        if lab.get("district") and lab["district"] not in towns:
+            # Without a town the lab sorts as though it were next door.
+            errors.append(f"clinic {lid}: no district town for {lab['district']}, so it cannot be placed")
         if lid in seen:
             errors.append(f"clinic {lid}: duplicate id")
         seen.add(lid)

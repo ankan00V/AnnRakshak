@@ -3,10 +3,11 @@
   "what": "Where a farmer in Maharashtra can take a plant sample: the Krishi Vigyan Kendra network of the three state agricultural universities whose jurisdiction covers the state's cropped districts, the universities themselves, and the ICAR institute that holds the national cotton mandate.",
   "read": "Each entry is copied from the institution's own page, named in its 'source'. Nothing here is reconstructed from memory: a KVK with no telephone number published is stored with phone null rather than a guessed one, and the app shows the university behind it instead.",
   "phones": "Institutional lines only, as published. Officers' personal mobile numbers are deliberately left out even where a site lists them.",
-  "gaps": "No lab is listed for the Konkan districts (Thane, Palghar, Raigad, Ratnagiri, Sindhudurg, Mumbai, Mumbai Suburban): Dr. Balasaheb Sawant Konkan Krishi Vidyapeeth's own site did not serve a contact page that could be read on 2026-12-22, and its numbers were only available third-hand. A farmer there is offered the nearest listed lab instead, and the officer can pick any other.",
+  "gaps": "No lab is listed for the Konkan districts (Thane, Palghar, Raigad, Ratnagiri, Sindhudurg, Mumbai, Mumbai Suburban): Dr. Balasaheb Sawant Konkan Krishi Vidyapeeth's own site did not serve a contact page that could be read on 2026-12-22, and its numbers were only available third-hand. A farmer there is offered the lab whose district town is closest to theirs instead, and the officer can pick any other.",
   "sampling": "The sampling steps are written from university plant-clinic submission guidance: Mississippi State University Extension M1562 'How to Collect and Package Plant Disease Specimens for Diagnosis' and the University of Illinois Plant Clinic's 'How to prepare your sample'. They are deliberately generic — what to cut, how to pack it, what to write on it — because no Indian lab publishes a submission form we could point at.",
   "licence": "Public directory information published by Government of Maharashtra agricultural universities and ICAR.",
-  "universities": "Each university is also listed as a lab in its own right: its campus is where the plant-pathology department sits, and it is what a district with no Krishi Vigyan Kendra in this directory is offered."
+  "universities": "Each university is also listed as a lab in its own right: its campus is where the plant-pathology department sits, and it is what a district with no Krishi Vigyan Kendra in this directory is offered.",
+  "district_towns": "Where each district's headquarters town is, for ordering labs by distance when a farmer's own district and university have none. Read from Wikidata (CC0) on 2026-12-23: the coordinates (P625) of each district's capital (P36), item id kept with each. The town and not the district item, because Wikidata's own points for Solapur, Dharashiv and Jalgaon districts were wrong by up to 200 km when checked. Good to a few kilometres, which is all that ordering districts needs."
  },
  "universities": {
   "mpkv": {
@@ -80,6 +81,44 @@
    ],
    "source": "https://www.vnmkv.ac.in/about_vnmkv.php (jurisdiction: the eight Marathwada districts; 'Osmanabad' there is Dharashiv in the Local Government Directory) and the telephone in the site footer, read 2026-12-22"
   }
+ },
+ "district_towns": {
+  "Ahmednagar": {"town": "Ahilyanagar", "lat": 19.083, "lon": 74.733, "wikidata": "Q223517"},
+  "Akola": {"town": "Akola", "lat": 20.733, "lon": 77, "wikidata": "Q213014"},
+  "Amravati": {"town": "Amravati", "lat": 20.933, "lon": 77.75, "wikidata": "Q269899"},
+  "Beed": {"town": "Beed", "lat": 18.99, "lon": 75.754, "wikidata": "Q814033"},
+  "Bhandara": {"town": "Bhandara", "lat": 21.167, "lon": 79.65, "wikidata": "Q759212"},
+  "Buldhana": {"town": "Buldhana", "lat": 20.533, "lon": 76.183, "wikidata": "Q47934"},
+  "Chandrapur": {"town": "Chandrapur", "lat": 19.95, "lon": 79.3, "wikidata": "Q861194"},
+  "Chhatrapati Sambhajinagar": {"town": "Aurangabad", "lat": 19.88, "lon": 75.32, "wikidata": "Q200713"},
+  "Dharashiv": {"town": "Dharashiv", "lat": 18.167, "lon": 76.05, "wikidata": "Q2462135"},
+  "Dhule": {"town": "Dhule", "lat": 20.9, "lon": 74.783, "wikidata": "Q773603"},
+  "Gadchiroli": {"town": "Gadchiroli", "lat": 20.167, "lon": 80, "wikidata": "Q1525175"},
+  "Gondia": {"town": "Gondia", "lat": 21.45, "lon": 80.2, "wikidata": "Q1707857"},
+  "Hingoli": {"town": "Hingoli", "lat": 19.72, "lon": 77.15, "wikidata": "Q1708167"},
+  "Jalgaon": {"town": "Jalgaon", "lat": 21.017, "lon": 75.567, "wikidata": "Q30951"},
+  "Jalna": {"town": "Jalna", "lat": 19.833, "lon": 75.883, "wikidata": "Q30771"},
+  "Kolhapur": {"town": "Kolhapur", "lat": 16.7, "lon": 74.233, "wikidata": "Q209698"},
+  "Latur": {"town": "Latur", "lat": 18.4, "lon": 76.583, "wikidata": "Q61394"},
+  "Mumbai": {"town": "Mumbai", "lat": 19.076, "lon": 72.877, "wikidata": "Q1156"},
+  "Mumbai Suburban": {"town": "Bandra", "lat": 19.054, "lon": 72.841, "wikidata": "Q257622"},
+  "Nagpur": {"town": "Nagpur", "lat": 21.15, "lon": 79.081, "wikidata": "Q1513"},
+  "Nanded": {"town": "Nanded", "lat": 19.15, "lon": 77.333, "wikidata": "Q855122"},
+  "Nandurbar": {"town": "Nandurbar", "lat": 21.367, "lon": 74.25, "wikidata": "Q2087583"},
+  "Nashik": {"town": "Nashik", "lat": 20, "lon": 73.783, "wikidata": "Q200235"},
+  "Palghar": {"town": "Palghar", "lat": 19.7, "lon": 72.77, "wikidata": "Q2724596"},
+  "Parbhani": {"town": "Parbhani", "lat": 19.267, "lon": 76.783, "wikidata": "Q1920284"},
+  "Pune": {"town": "Pune", "lat": 18.521, "lon": 73.855, "wikidata": "Q1538"},
+  "Raigad": {"town": "Alibag", "lat": 18.641, "lon": 72.879, "wikidata": "Q385394"},
+  "Ratnagiri": {"town": "Ratnagiri", "lat": 16.983, "lon": 73.3, "wikidata": "Q1922257"},
+  "Sangli": {"town": "Sangli", "lat": 16.867, "lon": 74.567, "wikidata": "Q429215"},
+  "Satara": {"town": "Satara", "lat": 17.683, "lon": 73.983, "wikidata": "Q581562"},
+  "Sindhudurg": {"town": "Sindhudurg Nagari", "lat": 16.109, "lon": 73.691, "wikidata": "Q1444880"},
+  "Solapur": {"town": "Solapur", "lat": 17.67, "lon": 75.901, "wikidata": "Q237847"},
+  "Thane": {"town": "Thane", "lat": 19.18, "lon": 72.963, "wikidata": "Q207749"},
+  "Wardha": {"town": "Wardha", "lat": 20.75, "lon": 78.617, "wikidata": "Q1772819"},
+  "Washim": {"town": "Washim", "lat": 20.1, "lon": 77.15, "wikidata": "Q2299018"},
+  "Yavatmal": {"town": "Yavatmal", "lat": 20.4, "lon": 78.133, "wikidata": "Q280709"}
  },
  "labs": [
   {

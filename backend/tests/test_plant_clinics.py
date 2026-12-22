@@ -102,3 +102,33 @@ def test_a_directory_whose_lab_can_be_reached_by_nobody_is_refused():
                                        cues=kb.cues, rules=kb.rules, pesticides=kb.pesticides,
                                        clinics=broken))
     assert any("nobody can be reached" in e for e in errors)
+
+
+def test_a_district_with_no_university_here_is_sent_to_the_closest_town_not_the_first_name():
+    """The Konkan is in nobody's jurisdiction in this directory. Sorted by name,
+    a rice farmer in Ratnagiri was sent to the cotton institute in Nagpur, at
+    the other end of the state."""
+    kb = get_kb()
+    assert kb.suggested_lab("Ratnagiri", "rice")["district"] in ("Satara", "Kolhapur", "Sangli")
+    assert kb.suggested_lab("Sindhudurg", "rice")["district"] == "Kolhapur"
+    assert kb.suggested_lab("Thane", "rice")["district"] in ("Pune", "Nashik")
+
+
+def test_a_cotton_institute_is_not_offered_for_rice_even_next_door():
+    kb = get_kb()
+    assert kb.suggested_lab("Nagpur", "rice")["id"] != "cicr_nagpur"
+    assert "cicr_nagpur" in [lab["id"] for lab in kb.labs_for("Nagpur", "cotton")[:2]]
+    assert kb.labs_for("Nagpur", "rice")[-1]["id"] == "cicr_nagpur"   # still there to be picked
+
+
+def test_a_field_outside_the_directorys_districts_is_placed_by_where_it_is():
+    """Belagavi, over the border: no town listed, but the field has a position."""
+    assert get_kb().suggested_lab("Belagavi", "rice", (15.85, 74.5))["district"] == "Kolhapur"
+
+
+def test_every_district_has_a_town_and_every_town_is_in_maharashtra():
+    towns = get_kb().clinics["district_towns"]
+    assert set(towns) == MAHARASHTRA
+    for name, t in towns.items():
+        assert 15.6 <= t["lat"] <= 22.1 and 72.6 <= t["lon"] <= 80.9, name
+        assert t["wikidata"].startswith("Q"), name
