@@ -27,6 +27,7 @@ import type {
   KrishiAnswer,
   KrishiChip,
   LabelVerdict,
+  LabReferral,
   Lang,
   LiveSummary,
   Me,
@@ -39,6 +40,7 @@ import type {
   OutlookRow,
   PendingOfficer,
   PlaceHit,
+  PlantClinic,
   ProblemView,
   Role,
   SatelliteView,
@@ -303,9 +305,22 @@ export const api = {
   indent: () => req<IndentRow[]>('/api/officials/indent'),
   routeCases: () => req<{ considered: number; assigned: number }>('/api/officials/cases/route', { method: 'POST' }),
   resolveCase: (id: number, body: Record<string, unknown>) =>
-    req<{ verdict: string; final_label: string; model_label: string | null; spread_alerts: number }>(
+    req<{ verdict: string; final_label: string; model_label: string | null; spread_alerts: number;
+      lab_referral: LabReferral | null }>(
       `/api/cases/${id}/resolve`,
       json(body),
+    ),
+  labDirectory: (district?: string, crop?: string, lang: Lang = 'en') => {
+    const p = new URLSearchParams({ lang })
+    if (district) p.set('district', district)
+    if (crop) p.set('crop', crop)
+    return req<PlantClinic[]>(`/api/cases/labs/directory?${p.toString()}`)
+  },
+  /** What the plant clinic found. Amends the verdict when they disagree. */
+  recordLabResult: (caseId: number, resultLabel: string, notes: string | null) =>
+    req<LabReferral & { label_changed: boolean; spread_alerts: number }>(
+      `/api/cases/${caseId}/referral/result`,
+      json({ result_label: resultLabel, notes }),
     ),
 
   summary: () => req<Summary>('/api/officials/summary'),

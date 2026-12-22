@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Bell, BrainCircuit, Bug, CheckCircle2, FlaskRound, HelpCircle, History, Loader2, MapPin, Send, Timer, Users, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import type { CaseBundle, CaseListItem, CaseSatellite, CaseBrief } from '../api/types'
+import type { CaseBundle, CaseListItem, CaseSatellite, CaseBrief, LabReferral, PlantClinic } from '../api/types'
 import { useAsync } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
 import { Bone, BoneLines, Card, ErrorBox, GradCamOverlay, Loading, Pill } from '../ui/kit'
@@ -309,6 +309,9 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
   const [photo, setPhoto] = useState(0)
   const [showCam, setShowCam] = useState(true)
   const open = b.case.status === 'open'
+  // Not open and not finished: the sample is out with a plant clinic and this
+  // desk is the one that writes down what comes back.
+  const waitingOnLab = b.case.status === 'pending_lab' && b.lab_referral?.status === 'pending'
   const top = b.model.hypotheses[0]
 
   const pctOf = (c: number | null | undefined) => Math.round((c ?? 0) * 100)
@@ -321,8 +324,9 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-instrument-serif text-[34px] leading-none text-[#1d3a24]">Case #{b.case.id}</h1>
-              <span className={`rounded-full px-3 py-1 text-[13px] font-semibold ${open ? 'bg-[#fdf5e6] text-[#9a6210]' : 'bg-[#eef6ea] text-[#2f6a39]'}`}>
-                {open ? 'Open' : 'Resolved'}
+              <span className={`rounded-full px-3 py-1 text-[13px] font-semibold ${
+                open ? 'bg-[#fdf5e6] text-[#9a6210]' : waitingOnLab ? 'bg-[#e8f1fa] text-[#1d5a8a]' : 'bg-[#eef6ea] text-[#2f6a39]'}`}>
+                {open ? 'Open' : waitingOnLab ? 'With the laboratory' : 'Resolved'}
               </span>
             </div>
             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] text-soil-dark/75">
@@ -507,11 +511,15 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
 
       {b.satellite && <SatelliteEvidence s={b.satellite} />}
 
-      {open ? <Decision b={b} top={top?.id} elapsed={timer.s} onResolved={onResolved} /> : (
-        <Card className="flex items-center gap-2 bg-[#eef6ea] p-5 text-[15px] font-semibold text-[#2f6a39]">
-          <CheckCircle2 className="h-5 w-5" /> Resolved
-        </Card>
-      )}
+      {open ? <Decision b={b} top={top?.id} elapsed={timer.s} onResolved={onResolved} />
+        : waitingOnLab ? <LabResult b={b} onRecorded={onResolved} /> : (
+          <Card className="flex items-center gap-2 bg-[#eef6ea] p-5 text-[15px] font-semibold text-[#2f6a39]">
+            <CheckCircle2 className="h-5 w-5" /> Resolved
+          </Card>
+        )}
+      {/* What was sent where, kept visible after the result is in: the case
+          record has to say which clinic answered, not only what they said. */}
+      {b.lab_referral && !waitingOnLab && <ReferralCard r={b.lab_referral} />}
 
       {b.icar_referral?.length > 0 && <IcarReferral b={b} />}
     </div>
@@ -534,8 +542,12 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
   const [label, setLabel] = useState(top && b.candidate_labels.some((c) => c.id === top) ? top : '')
   const [notes, setNotes] = useState('')
   const [lab, setLab] = useState(false)
+  // The farmer's own district first (the server orders the list), so the
+  // default is the centre they can actually reach.
+  const [labId, setLabId] = useState(b.labs[0]?.id ?? '')
+  const chosen = b.labs.find((l) => l.id === labId)
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<{ verdict: string; spread: number; secs: number; label: string } | null>(null)
+  const [done, setDone] = useState<{ verdict: string; spread: number; secs: number; label: string; lab: LabReferral | null } | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const groups = useMemo(() => {
     const photo = b.candidate_labels.filter((c) => c.tier === 'diagnosable')
@@ -549,9 +561,10 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
     setError(null)
     try {
       const r = await api.resolveCase(b.case.id, {
-        verdict: label === top ? 'confirmed' : 'corrected', final_label: label, expert_name: name, notes: notes || null, referred_to_lab: lab,
+        verdict: label === top ? 'confirmed' : 'corrected', final_label: label, expert_name: name, notes: notes || null,
+        referred_to_lab: lab, lab_id: lab ? labId || null : null,
       })
-      setDone({ verdict: r.verdict, spread: r.spread_alerts, secs: elapsed, label })
+      setDone({ verdict: r.verdict, spread: r.spread_alerts, secs: elapsed, label, lab: r.lab_referral })
       onResolved()
     } catch (e) {
       setError(e as Error)
@@ -581,6 +594,9 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
               <li>• {done.spread} nearby {b.farm.crop} farm{done.spread === 1 ? '' : 's'} within 5 km received an inspection alert.</li>
               <li>• District confirmation counts updated — this is how the system learns from field confirmations.</li>
             </>
+          )}
+          {done.lab?.lab && (
+            <li>• Sample referred to {done.lab.lab.name}. The case waits there; record the result on it when it comes.</li>
           )}
         </ul>
       </Card>
@@ -634,10 +650,31 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
           note and the referral. It is logged as a gap for the team.
         </p>
       )}
-      <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px]">
-        <input type="checkbox" checked={lab} onChange={(e) => setLab(e.target.checked)} className="h-4 w-4 accent-[#2f6a39]" />
-        <FlaskRound className="w-4 h-4 text-soil-dark/70" /> Refer sample to a diagnostic lab / KVK
-      </label>
+      <div className="rounded-2xl bg-[#f8f6f0] p-1">
+        <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 px-2.5 text-[14px]">
+          <input type="checkbox" checked={lab} onChange={(e) => setLab(e.target.checked)} className="h-4 w-4 accent-[#2f6a39]" />
+          <FlaskRound className="w-4 h-4 text-soil-dark/70" /> Refer sample to a plant clinic / KVK
+        </label>
+        {/* Ticking the box used to be the whole referral. Now it names the
+            clinic, and the case stays open until the clinic answers. */}
+        {lab && (
+          <div className="space-y-2 px-2.5 pb-2.5">
+            <label className="block text-[13px] font-semibold text-soil-dark/80">
+              Where the sample goes
+              <select value={labId} onChange={(e) => setLabId(e.target.value)} className={DFIELD}>
+                {b.labs.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}{l.in_district ? ' — in this district' : ''}</option>
+                ))}
+              </select>
+            </label>
+            {chosen && <ClinicLines c={chosen} />}
+            <p className="text-[13px] text-[#1d5a8a]">
+              The case waits with the laboratory instead of closing. The farmer is shown this address and
+              how to pack the sample, in their language; you record the result here when it arrives.
+            </p>
+          </div>
+        )}
+      </div>
       {error && <ErrorBox error={error} />}
       <button onClick={submit} disabled={busy || !label || !name.trim() || (label === 'other' && !notes.trim())}
         className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
@@ -645,6 +682,143 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
         {label === 'healthy' ? 'Record as healthy'
           : label === 'other' ? 'Record and refer'
             : label === top ? 'Confirm model diagnosis' : 'Correct and send'}
+      </button>
+    </Card>
+  )
+}
+
+/** Address, telephone and where the entry was read from. A KVK that publishes
+ *  no number of its own shows its university's — the officer must have somebody
+ *  to ring before telling a farmer to travel. */
+function ClinicLines({ c }: { c: PlantClinic }) {
+  const tel = (n: string) => `tel:${n.replace(/[^0-9+]/g, '')}`
+  return (
+    <div className="rounded-xl bg-white/70 p-3 text-[13px] leading-relaxed text-soil-dark/80">
+      {c.address && <p>{c.address}</p>}
+      <p>
+        {c.phone ? <a className="font-semibold text-leaf-deep" href={tel(c.phone)}>{c.phone}</a>
+          : c.university?.phone ? (
+            <>No direct line published — ring {c.university.name}:{' '}
+              <a className="font-semibold text-leaf-deep" href={tel(c.university.phone)}>{c.university.phone}</a>
+            </>
+          ) : null}
+        {c.email && <> · {c.email}</>}
+      </p>
+      <p className="mt-1 text-[12px] text-soil-dark/60">Directory: {c.source}</p>
+    </div>
+  )
+}
+
+/** The referral itself, once it exists: who sent what where, and the answer. */
+function ReferralCard({ r }: { r: LabReferral }) {
+  return (
+    <Card className="p-5 lg:p-6">
+      <h2 className="flex items-center gap-2 text-[17px] font-semibold">
+        <FlaskRound className="h-5 w-5 text-[#1d5a8a]" aria-hidden /> Laboratory referral
+      </h2>
+      <p className="mt-1 text-[13px] text-soil-dark/70">
+        Referred by {r.referred_by}{r.referred_at ? ` on ${new Date(r.referred_at + 'Z').toLocaleDateString()}` : ''}.
+      </p>
+      {r.lab && <div className="mt-3"><ClinicLines c={r.lab} /></div>}
+      {r.status === 'result_recorded' && (
+        <div className="mt-3 rounded-2xl bg-[#eef6ea] p-4 text-[14px]">
+          <p className="font-semibold text-[#2f6a39]">Result: {r.result_name ?? r.result_label}</p>
+          {r.result_notes && <p className="mt-1 leading-relaxed text-soil-dark/85">{r.result_notes}</p>}
+          <p className="mt-1 text-[13px] text-soil-dark/70">
+            Recorded by {r.result_by}{r.result_at ? ` on ${new Date(r.result_at + 'Z').toLocaleDateString()}` : ''}.
+          </p>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/** Writing down what the clinic said. This is the half of a referral that used
+ *  not to exist: the result can disagree with the officer who sent the sample,
+ *  and when it does it amends the verdict the farmer was given. */
+function LabResult({ b, onRecorded }: { b: CaseBundle; onRecorded: () => void }) {
+  const r = b.lab_referral!
+  const [label, setLabel] = useState('')
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<Error | null>(null)
+  const [done, setDone] = useState<{ changed: boolean; name: string | null } | null>(null)
+  const groups = useMemo(() => {
+    const photo = b.candidate_labels.filter((c) => c.tier === 'diagnosable')
+    const insp = b.candidate_labels.filter((c) => c.tier !== 'diagnosable')
+    return [['Photo-diagnosable', photo], ['Needs inspection', insp]] as const
+  }, [b.candidate_labels])
+
+  const submit = async () => {
+    if (!label) return
+    setBusy(true)
+    setError(null)
+    try {
+      const out = await api.recordLabResult(b.case.id, label, notes || null)
+      setDone({ changed: out.label_changed, name: out.result_name })
+      onRecorded()
+    } catch (e) {
+      setError(e as Error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (done) {
+    return (
+      <Card className="bg-[#eef6ea] p-5 lg:p-6">
+        <p className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]">
+          <CheckCircle2 className="h-5 w-5" /> Result recorded{done.name ? `: ${done.name}` : ''}
+        </p>
+        <ul className="mt-3 space-y-1.5 text-[14px] text-soil-dark/85">
+          <li>• The farmer has been told, and the case is closed.</li>
+          {done.changed
+            ? <li>• The laboratory disagreed, so the verdict, the advice and the district's counts were amended.</li>
+            : <li>• The laboratory agreed with the field verdict; nothing had to change.</li>}
+        </ul>
+      </Card>
+    )
+  }
+
+  return (
+    <Card className="space-y-4 p-5 ring-2 ring-[#1d5a8a]/25 lg:p-6">
+      <div>
+        <h2 className="flex items-center gap-2 text-[20px] font-semibold tracking-tight">
+          <FlaskRound className="h-5 w-5 text-[#1d5a8a]" aria-hidden /> What did the laboratory find?
+        </h2>
+        <p className="mt-1 text-[14px] text-soil-dark/70">
+          Sample sent to {r.lab?.name ?? 'the laboratory'} by {r.referred_by}. Recording the result closes the
+          case and tells the farmer — even if the laboratory agrees.
+        </p>
+      </div>
+      {r.lab && <ClinicLines c={r.lab} />}
+      <label className="block text-[13px] font-semibold text-soil-dark/80">
+        Laboratory's finding
+        <select value={label} onChange={(e) => setLabel(e.target.value)} className={DFIELD}>
+          {!label && <option value="" disabled>Choose what the report says…</option>}
+          {groups.map(([g, items]) => items.length > 0 && (
+            <optgroup key={g} label={g}>
+              {items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </optgroup>
+          ))}
+          <optgroup label="Neither">
+            <option value="healthy">No pathogen found</option>
+            <option value="other">Something else — not in this list</option>
+          </optgroup>
+        </select>
+      </label>
+      <label className="block text-[13px] font-semibold text-soil-dark/80">
+        {label === 'other' ? 'What did they find? (required — the farmer is shown this)' : "Report notes (optional)"}
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
+          placeholder={label === 'other' ? 'e.g. "Bacterial ooze test positive; culture pending"' : undefined}
+          className={`mt-1.5 w-full rounded-2xl bg-[#f8f6f0] px-3.5 py-2.5 text-[14px] font-normal ring-1 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b] ${
+            label === 'other' && !notes.trim() ? 'ring-[#b5381c]/50' : 'ring-soil-dark/10'}`} />
+      </label>
+      {error && <ErrorBox error={error} />}
+      <button onClick={submit} disabled={busy || !label || (label === 'other' && !notes.trim())}
+        className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        Record the result and tell the farmer
       </button>
     </Card>
   )
