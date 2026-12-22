@@ -190,7 +190,8 @@ def expected_harvest(kb: KB, farm: Farm, today: date | None = None,
     return phenology.predict(kb, farm, today=today, allow_fetch=allow_fetch)
 
 
-def season_end_on(kb: KB, farm: Farm, today: date | None = None) -> date:
+def season_end_on(kb: KB, farm: Farm, today: date | None = None,
+                  harvest: phenology.Harvest | None = None) -> date:
     """The day this field is taken to have gone quiet.
 
     The predicted harvest plus a grace, so a wet week or a late contractor does
@@ -200,8 +201,13 @@ def season_end_on(kb: KB, farm: Farm, today: date | None = None) -> date:
     What this replaced read the last stage's upper das bound, which is an open
     sentinel of 400 days: a field was flagged only after more than a year, and
     counted upward the whole time.
+
+    `harvest` is the prediction when the caller has made it already: each one
+    reads the field's weather series off disk, and a list of fields asked for
+    it three times a field.
     """
-    end = expected_harvest(kb, farm, today).on + timedelta(days=phenology.HARVEST_GRACE_DAYS)
+    harvest = harvest or expected_harvest(kb, farm, today)
+    end = harvest.on + timedelta(days=phenology.HARVEST_GRACE_DAYS)
     if farm.season_check_on:
         return max(end, farm.season_check_on + timedelta(days=STILL_STANDING_DAYS))
     return end
@@ -232,7 +238,8 @@ def note_canopy_collapse(db: Session, kb: KB, farm: Farm) -> date | None:
     return seen
 
 
-def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) -> bool:
+def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None,
+                  harvest: phenology.Harvest | None = None) -> bool:
     """Let a field that is past its season go quiet, without anyone asking.
 
     This is the half a button could never fix. The ordinary case is a farmer
@@ -247,15 +254,17 @@ def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) ->
     field moves to 'dormant' and asks. Idempotent, and cheap enough to run on
     every read of a farmer's own list.
     """
-    if farm.status != "growing" or (today or date.today()) <= season_end_on(kb, farm, today):
+    if farm.status != "growing" or (today or date.today()) <= season_end_on(kb, farm, today, harvest):
         return False
     farm.status = "dormant"
     return True
 
 
-def settle_seasons(db: Session, kb: KB, farms: list[Farm], today: date | None = None) -> int:
+def settle_seasons(db: Session, kb: KB, farms: list[Farm], today: date | None = None,
+                   harvests: dict[int, phenology.Harvest] | None = None) -> int:
     """settle_season over a list, committing once if anything moved."""
-    moved = sum(settle_season(db, kb, f, today) for f in farms)
+    harvests = harvests or {}
+    moved = sum(settle_season(db, kb, f, today, harvests.get(f.id)) for f in farms)
     if moved:
         db.commit()
     return moved
@@ -275,19 +284,25 @@ def still_standing(db: Session, kb: KB, farm: Farm, on: date | None = None) -> d
     return {"status": farm.status, "season_check_on": farm.season_check_on.isoformat()}
 
 
-def farm_view(kb: KB, farm: Farm, lang: str, today: date | None = None) -> dict:
+def farm_view(kb: KB, farm: Farm, lang: str, today: date | None = None, *,
+              harvest: phenology.Harvest | None = None, seasons: int | None = None) -> dict:
+    """One field as every screen shows it.
+
+    `harvest` and `seasons` are for a caller showing many fields at once
+    (farm_list_views), which works both out for the whole list in one go
+    rather than once per field."""
     # The clock stops at whichever end this field has reached, and neither
     # needs anyone's permission: a harvested field stops at its harvest, a
     # dormant one at its season end. Without that, a rice plot sown in June
     # gains a day every morning for ever, and by spring the app calls it 260
     # days old and reads a maturing stage off bare ground.
-    end = season_end_on(kb, farm, today)
+    harvest = harvest or expected_harvest(kb, farm, today)
+    end = season_end_on(kb, farm, today, harvest)
     # Derived, not just read off the row. settle_season persists this the next
     # time a write-capable path runs, but a field is past its season the day it
     # is past its season — not the day something happens to notice. Reading it
     # only from the stored status is how a single farm's own screen went on
     # saying 380 days while the list said 160.
-    harvest = expected_harvest(kb, farm, today)
     over = farm.status == "dormant" or (
         farm.status == "growing" and (today or date.today()) > end)
     status = "dormant" if over else farm.status
@@ -334,7 +349,7 @@ def farm_view(kb: KB, farm: Farm, lang: str, today: date | None = None) -> dict:
         # from the crop's typical duration where there is not.
         "expected_harvest": harvest.to_json(),
         "season_check_on": farm.season_check_on.isoformat() if farm.season_check_on else None,
-        "seasons": db_seasons_count(farm),
+        "seasons": db_seasons_count(farm) if seasons is None else seasons,
     }
 
 
@@ -348,6 +363,28 @@ def _pred_view(kb: KB, p: gate.Prediction, lang: str) -> dict:
     else:
         v = {"id": p.target, "name": p.target.replace("_", " "), "signature": "", "crop": gate.crop_of(p.target)}
     return v | {"confidence": round(p.confidence, 4)}
+
+
+def farm_list_views(db: Session, kb: KB, farms: list[Farm], lang: str) -> list[dict]:
+    """A farmer's whole list of fields, settled and shown.
+
+    Each field's harvest is predicted once — it reads that field's weather
+    series off disk — and shared by the settling and the view, where it used
+    to be worked out three times. The finished-season counts come from one
+    GROUP BY instead of loading every field's history to count it."""
+    harvests = {f.id: expected_harvest(kb, f) for f in farms}
+    # Any field that has run past its crop's season goes quiet here, on the
+    # way out. It is the farmer's own list, so this is the read that is
+    # guaranteed to happen, and it means the settling needs no scheduler.
+    settle_seasons(db, kb, farms, harvests=harvests)
+    ids = [f.id for f in farms]
+    counts = dict(db.execute(select(Season.farm_id, func.count(Season.id))
+                             .where(Season.farm_id.in_(ids)).group_by(Season.farm_id)).all()) if ids else {}
+    # What is standing against each field, so the picker can answer its own
+    # question rather than listing names. One query for the whole list.
+    flags = farm_flags(db, kb, ids, lang)
+    return [farm_view(kb, f, lang, harvest=harvests[f.id], seasons=counts.get(f.id, 0)) | {"alert": flags.get(f.id)}
+            for f in farms]
 
 
 def db_seasons_count(farm: Farm) -> int:

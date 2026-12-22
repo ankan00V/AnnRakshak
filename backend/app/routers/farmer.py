@@ -8,7 +8,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi.concurrency import run_in_threadpool
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -224,21 +224,18 @@ class FarmIn(BaseModel):
 
 
 @router.get("/farms")
-def list_farms(request: Request, lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    """The signed-in farmer's farms (a demo farmer: the demo farms; an expert: all)."""
+def list_farms(request: Request, lang: Lang = "en", limit: int = Query(200, ge=1, le=500),
+               offset: int = Query(0, ge=0), db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """The signed-in farmer's farms (a demo farmer: the demo farms; an expert: all).
+
+    In pages, oldest first. A farmer's own list is a handful of fields and
+    fits in the first; an expert's "all" is every field in the database and
+    must not be built, settled and serialised in one response."""
     ids = auth.farm_ids_for(db, auth.signed_in(request, db))
-    q = select(Farm).order_by(Farm.id)
+    q = select(Farm).order_by(Farm.id).limit(limit).offset(offset)
     if ids is not None:
         q = q.where(Farm.id.in_(ids))
-    farms = list(db.scalars(q).all())
-    # Any field that has run past its crop's season goes quiet here, on the
-    # way out. It is the farmer's own list, so this is the read that is
-    # guaranteed to happen, and it means the settling needs no scheduler.
-    services.settle_seasons(db, kb, farms)
-    # What is standing against each field, so the picker can answer its own
-    # question rather than listing names. One query for the whole list.
-    flags = services.farm_flags(db, kb, [f.id for f in farms], lang)
-    return [services.farm_view(kb, f, lang) | {"alert": flags.get(f.id)} for f in farms]
+    return services.farm_list_views(db, kb, list(db.scalars(q).all()), lang)
 
 
 @router.post("/farms", status_code=201)

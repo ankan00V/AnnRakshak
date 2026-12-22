@@ -1055,6 +1055,42 @@ def test_the_picker_reads_the_alerts_once_however_many_fields(client):
     assert len(reads) == 1, f"one read for the whole list, got {len(reads)}"
 
 
+def test_the_farm_list_predicts_each_harvest_once_and_counts_seasons_in_one_read(client, monkeypatch):
+    """Each harvest prediction reads the field's weather series off disk, and
+    the list asked for it three times a field; the season counts loaded every
+    field's history one field at a time."""
+    from sqlalchemy import event
+
+    from app.db import engine as eng
+
+    with SessionLocal() as db:
+        for fid in (1, 2, 3):
+            db.add(Season(farm_id=fid, season_no=1, crop="rice", sowing_date=date.today() - timedelta(days=200),
+                          harvested_on=date.today() - timedelta(days=80)))
+        db.commit()
+    predicted = []
+    real = phenology.predict
+    monkeypatch.setattr(phenology, "predict", lambda kb, farm, **k: predicted.append(farm.id) or real(kb, farm, **k))
+    reads = []
+
+    def count(conn, cursor, statement, *a):
+        if "FROM season" in statement:
+            reads.append(statement)
+
+    event.listen(eng, "before_cursor_execute", count)
+    try:
+        farms = client.get("/api/farms").json()
+    finally:
+        event.remove(eng, "before_cursor_execute", count)
+    assert sorted(predicted) == [f["id"] for f in farms], f"one prediction per field, got {predicted}"
+    assert len(reads) == 1, f"one read of the seasons for the whole list, got {len(reads)}"
+    assert [f["seasons"] for f in farms] == [1, 1, 1, 0]
+
+    # In pages, so an expert's "every field" is not one response.
+    page = client.get("/api/farms?limit=2&offset=1").json()
+    assert [f["id"] for f in page] == [farms[1]["id"], farms[2]["id"]]
+
+
 def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
     """The district promises a farmer 24 hours; one desk gets eight of them.
     Past that the case moves without anyone having to chase it."""
