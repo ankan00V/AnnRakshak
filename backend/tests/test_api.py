@@ -1136,6 +1136,21 @@ def test_a_field_outlives_its_crop(client):
         assert len(db.get(Farm, 1).seasons) == 1, "the finished season is kept as history"
 
 
+def test_a_second_harvested_tap_adds_no_season(client):
+    """The probe: two "harvested" taps made seasons [(1, cotton), (2, cotton)]
+    and moved season_no to 3 — a season that never grew. The second tap
+    changes nothing and answers with the field as it stands."""
+    first = client.post("/api/farms/4/harvest", json={"harvested_on": date.today().isoformat()})
+    again = client.post("/api/farms/4/harvest", json={})
+    assert first.status_code == again.status_code == 200
+    assert again.json()["status"] == "fallow"
+    assert again.json()["harvested_on"] == first.json()["harvested_on"]
+    with SessionLocal() as db:
+        farm = db.get(Farm, 4)
+        assert [(s.season_no, s.crop) for s in farm.seasons] == [(1, "cotton")]
+        assert farm.season_no == 2
+
+
 def test_a_fallow_field_is_not_warned_about(client, monkeypatch):
     """The risk engine must leave a field alone once the crop is off it."""
     client.post("/api/farms/2/harvest", json={})

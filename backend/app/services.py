@@ -361,8 +361,21 @@ def close_season(db: Session, farm: Farm, *, on: date | None = None, note: str |
 
     Nothing is deleted and nothing is cloned: the same row goes quiet until the
     farmer sows again, and the risk engine leaves a fallow field alone rather
-    than warning about a crop that is not there."""
+    than warning about a crop that is not there.
+
+    Once. A second "harvested" tap — a double tap, a retry on a slow line —
+    added a season that never grew and moved the season count on again, so
+    the field's history showed a crop that was never sown. The flip to fallow
+    is a conditional update, so two taps racing each other cannot both pass."""
     on = on or date.today()
+    taken = db.execute(update(Farm).where(Farm.id == farm.id, Farm.status != "fallow")
+                       .values(status="fallow")).rowcount
+    if not taken:
+        db.rollback()
+        db.refresh(farm)
+        return {"status": farm.status, "harvested_on": farm.harvested_on.isoformat() if farm.harvested_on else None,
+                "season_no": farm.season_no}
+    db.refresh(farm)
     ending = farm.season_no
     db.add(Season(farm_id=farm.id, season_no=ending, crop=farm.crop, variety=farm.variety,
                   sowing_date=farm.sowing_date, date_basis=farm.date_basis, harvested_on=on,
