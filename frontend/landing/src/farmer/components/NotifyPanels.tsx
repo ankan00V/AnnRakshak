@@ -5,11 +5,13 @@ import type { Contact, EmailPref } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useAsync } from '../../lib/hooks'
 import { disablePush, enablePush, pushState, type PushState } from '../../lib/push'
+import { farmerMessage } from '../errors'
 import { useFarmer } from '../FarmerContext'
 import { PANEL, PRIMARY, SECONDARY } from '../tokens'
-import { PanelHead } from '../ui'
+import { FarmerError, PanelHead } from '../ui'
 import { EmailConfirm } from './ContactConfirm'
 import DemoNotice, { useReadOnlyFarm } from './DemoNotice'
+import LastKnown from './LastKnown'
 import { Advisories } from '../screens/Weather'
 
 /** The weather notices issued to this farm, newest first; opening marks them read. */
@@ -30,8 +32,13 @@ export function NoticeInbox() {
   return (
     <section className={`${PANEL} p-5 lg:p-6`}>
       <PanelHead icon={CloudSun} title={t('noticesTitle')} />
+      {/* A failed request is not an empty inbox: "no warnings" said to a
+          farmer out of signal is reassurance the app has no grounds for. */}
+      {n.error && n.data && <div className="mt-3"><LastKnown at={n.savedAt} onRetry={n.reload} /></div>}
       <div className="mt-4">
-        {n.loading && !n.data ? null : active.length === 0 ? (
+        {n.error && !n.data ? (
+          <FarmerError error={n.error} onRetry={n.reload} />
+        ) : n.loading && !n.data ? null : active.length === 0 ? (
           <p className="rounded-[20px] bg-[#f5f7f1] p-4 text-[15px] text-soil-dark/80">{t('noNotices')}</p>
         ) : (
           <Advisories items={active} />
@@ -42,7 +49,7 @@ export function NoticeInbox() {
           {past.map((x) => (
             <li key={x.notice_id} className="flex items-center gap-3 py-2.5 text-[14px] text-soil-dark/75">
               <span className="min-w-0 flex-1 truncate">{x.title}</span>
-              <span className="shrink-0 rounded-full bg-soil-dark/5 px-2.5 py-0.5 text-[12px]">{t('expired')}</span>
+              <span className="shrink-0 rounded-full bg-soil-dark/5 px-2.5 py-0.5 text-[13px]">{t('expired')}</span>
             </li>
           ))}
         </ul>
@@ -63,8 +70,11 @@ export function NotifySettings() {
   const readOnly = useReadOnlyFarm() !== null
   const [push, setPush] = useState<PushState | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [msg, setMsg] = useState<string | null>(null)
+  // What the last press came to: good news in green, a failure in ember.
+  // A failure printed in green as a status read as though the email went.
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
   const [contact, setContact] = useState<Contact | null>(null)
+  const [contactError, setContactError] = useState<Error | null>(null)
   const [pref, setPref] = useState<EmailPref>('warnings')
   // A field's mail goes to the address the account proved and nowhere else:
   // typed here it was the one address nobody had to prove, and a typo had the
@@ -74,12 +84,17 @@ export function NotifySettings() {
   // whatever the choices below would say, so it reads as off until turned on.
   const mailOn = contact !== null && contact.email !== null && contact.email === proved
 
-  useEffect(() => {
-    pushState(farmId!).then(setPush).catch(() => setPush('unsupported'))
+  const loadContact = () => {
+    setContactError(null)
     api.contact(farmId!).then((c) => {
       setContact(c)
       setPref(c.email_pref)
-    }).catch(() => undefined)
+    }).catch((e: Error) => setContactError(e))
+  }
+  useEffect(() => {
+    pushState(farmId!).then(setPush).catch(() => setPush('unsupported'))
+    loadContact()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [farmId])
 
   const run = async (key: string, fn: () => Promise<unknown>) => {
@@ -88,7 +103,7 @@ export function NotifySettings() {
     try {
       await fn()
     } catch (e) {
-      setMsg((e as Error).message)
+      setMsg({ text: farmerMessage(e, t, lang), ok: false })
     } finally {
       setBusy(null)
     }
@@ -103,7 +118,7 @@ export function NotifySettings() {
     // What the server will actually do, not what was picked: the two once
     // differed, and the screen said "Saved" over a choice that did nothing.
     setPref(c.email_pref)
-    setMsg(t('saved'))
+    setMsg({ text: t('saved'), ok: true })
   })
   // One press puts the field back on the account's address. A field whose
   // choice was "no emails" is turned on to the default, or the press would do
@@ -113,7 +128,7 @@ export function NotifySettings() {
     setContact(c)
     setPref(c.email_pref)
   })
-  const sent = (status: string) => setMsg(status === 'sent' ? t('emailSentLive') : t('emailSentOutbox'))
+  const sent = (status: string) => setMsg({ text: status === 'sent' ? t('emailSentLive') : t('emailSentOutbox'), ok: true })
 
   if (readOnly) return <DemoNotice />
 
@@ -142,7 +157,11 @@ export function NotifySettings() {
         </button>
       )}
 
-      {proved ? (
+      {/* Until the field's saved choice has arrived the buttons below are not
+          the farmer's: saving over it would undo what they chose before. */}
+      {proved && contactError && !contact ? (
+        <FarmerError error={contactError} onRetry={loadContact} />
+      ) : proved ? (
         <div className="space-y-3">
           <p className="flex min-w-0 items-center gap-2 rounded-[20px] bg-[#f5f7f1] p-3.5 text-[15px]">
             <Mail className="h-5 w-5 shrink-0 text-leaf-deep" aria-label={t('emailLabel')} />
@@ -188,7 +207,9 @@ export function NotifySettings() {
         // looking for it on another screen.
         <EmailConfirm key={me?.pending_email ?? ''} pending={me?.pending_email ?? null} />
       )}
-      {msg && <p role="status" className="text-center text-[14px] text-leaf-deep">{msg}</p>}
+      {msg && (msg.ok
+        ? <p role="status" className="text-center text-[14px] text-leaf-deep">{msg.text}</p>
+        : <p role="alert" className="text-center text-[14px] font-medium text-ember">{msg.text}</p>)}
     </section>
   )
 }

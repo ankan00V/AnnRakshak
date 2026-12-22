@@ -10,13 +10,15 @@ export function nightsNeeded(r: TrapRule): number {
   return r.per === 'night' ? r.nights ?? 1 : 1
 }
 
-/** What goes beside the pest's name in the trap form. The run of nights is in
- *  it: the form says a catch at the level shown alerts, and "ETL 8" alone made
- *  one bad night answered "Recorded" look like a broken promise. */
+/** What goes beside the pest's name in the trap form, in the farmer's words:
+ *  "warning at 8 per trap per night", never the scientist's "ETL 8". The run of
+ *  nights is in it: the form says a catch at the level shown alerts, and the
+ *  level alone made one bad night answered "Recorded" look like a broken
+ *  promise. */
 export function trapRuleLabel(r: TargetView['trap'], t: (k: TKey) => string): string {
   if (!r) return ''
   if (r.per === 'arrival') return ` · ${t('trapArrival')}`
-  const level = ` · ETL ${r.etl} ${t(r.per === 'week' ? 'perTrapWeek' : 'perTrapNight')}`
+  const level = ` · ${t(r.per === 'week' ? 'trapWarnAtWeek' : 'trapWarnAt').replace('{n}', String(r.etl))}`
   const n = nightsNeeded(r)
   return n > 1 ? `${level}, ${t('trapNightsRun').replace('{n}', String(n))}` : level
 }

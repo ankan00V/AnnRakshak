@@ -436,6 +436,7 @@ def farm_view(kb: KB, farm: Farm, lang: str, today: date | None = None) -> dict:
         "crop_name": tr(kb.crops[farm.crop]["names"], lang),
         "photo_diagnosis": kb.crops[farm.crop]["photo_diagnosis"],
         "variety": farm.variety,
+        "irrigation": farm.irrigation,
         "state": farm.state,
         "district": farm.district,
         "village": farm.village,
@@ -533,6 +534,18 @@ def close_season(db: Session, farm: Farm, *, on: date | None = None, note: str |
     farm.season_no = ending + 1
     db.commit()
     return {"status": farm.status, "harvested_on": on.isoformat(), "season_no": farm.season_no}
+
+
+def sowing_not_in_future(value: date) -> date:
+    """A crop sown on a day that has not come yet has a negative age: every
+    stage-keyed warning, spray timing and harvest estimate is then wrong, and
+    Home said the crop was "-12 days old". Refused where a field is made.
+    "Today" is India's (clock.today), not the server's: a host on UTC said
+    tomorrow was today after 18:30 there, and today was the future before
+    05:30 here."""
+    if value > clock.today():
+        raise ValueError("the sowing date cannot be in the future")
+    return value
 
 
 def sow_again(db: Session, kb: KB, farm: Farm, *, crop: str, sowing_date: date,

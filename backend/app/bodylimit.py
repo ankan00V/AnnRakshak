@@ -137,7 +137,7 @@ async def _refuse(send: Send, cap: int) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
-async def read_capped(upload: UploadFile, cap: int, too_big: str) -> bytes:
+async def read_capped(upload: UploadFile, cap: int, too_big: str | dict[str, str]) -> bytes:
     """Read an upload, refusing it the moment it goes past the cap.
 
     `await upload.read()` with no argument returns the whole file, so the
@@ -145,7 +145,8 @@ async def read_capped(upload: UploadFile, cap: int, too_big: str) -> bytes:
     makes "too large" an answer you have to buy the memory for. Read it a chunk
     at a time instead and stop at the first chunk that crosses the line. The
     middleware above has already capped the request; this caps the file on its
-    own, which is the tighter promise."""
+    own, which is the tighter promise. `too_big` is the 413's detail: a
+    sentence, or a {code, message} the app can put in the farmer's language."""
     chunks, total = [], 0
     while True:
         chunk = await upload.read(CHUNK_BYTES)

@@ -101,7 +101,7 @@ export default function AlertCard({ alert, onDone }: {
         <ol className="mt-2.5 space-y-2.5">
           {alert.tasks.map((task, i) => (
             <li key={i} className="flex gap-2.5 text-[15px] leading-snug text-soil-dark">
-              <span className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e3efd9] text-[12px] font-semibold text-[#2f6a39]">
+              <span className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e3efd9] text-[13px] font-semibold text-[#2f6a39]">
                 {i + 1}
               </span>
               {task}

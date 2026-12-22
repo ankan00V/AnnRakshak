@@ -1,7 +1,7 @@
 import { FlaskConical, SprayCan } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Lang, WeatherView } from '../../api/types'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
 import { PANEL } from '../tokens'
 import { PanelHead } from '../ui'
@@ -20,10 +20,10 @@ function dayLabel(on: string, lang: Lang): string {
   today.setHours(0, 0, 0, 0)
   const diff = Math.round((d.getTime() - today.getTime()) / 864e5)
   if (diff === 0 || diff === 1) {
-    const s = new Intl.RelativeTimeFormat(bcp47(lang), { numeric: 'auto' }).format(diff, 'day')
+    const s = new Intl.RelativeTimeFormat(dateLocale(lang), { numeric: 'auto' }).format(diff, 'day')
     return s.charAt(0).toUpperCase() + s.slice(1)
   }
-  return d.toLocaleDateString(bcp47(lang), { weekday: 'short', day: 'numeric' })
+  return d.toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric' })
 }
 
 const hhmm = (iso: string) => iso.slice(11, 16)
@@ -55,7 +55,7 @@ export default function SprayTimes({ v, toCheck = true }: { v: WeatherView; toCh
               <span key={h.t} className={`h-8 flex-1 rounded-[5px] ${SPRAY[h.spray].bar} ${h.is_day ? '' : 'opacity-45'}`} />
             ))}
           </div>
-          <div className="mt-1.5 flex justify-between text-[12px] text-soil-dark/70 tabular-nums">
+          <div className="mt-1.5 flex justify-between text-[13px] text-soil-dark/70 tabular-nums">
             {hours.filter((_, i) => i % 6 === 0).map((h, i) => <span key={h.t}>{i === 0 ? t('wxNow') : hhmm(h.t)}</span>)}
           </div>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-soil-dark/75">

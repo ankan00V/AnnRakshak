@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { AlertTriangle, Loader2, Mic, MicOff, Square, Volume2, VolumeX, WifiOff } from 'lucide-react'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type { Heatmap, Lang } from '../api/types'
 
 /** One grey block where content will land. Screens assemble these into the
@@ -49,18 +49,21 @@ export function PageSkeleton({ label }: { label?: string }) {
   )
 }
 
-export function ErrorBox({ error, onRetry, retryLabel = 'Retry', offlineLabel = 'Cannot reach the AnnRakshak server.' }: {
+export function ErrorBox({ error, onRetry, retryLabel = 'Retry', offlineLabel = 'Cannot reach the AnnRakshak server.', describe }: {
   error: Error; onRetry?: () => void; retryLabel?: string
   /** The no-signal sentence in the reader's language. It was English for
    *  every farmer, on the screen they most need to understand. */
   offlineLabel?: string
+  /** The sentence to show for this error, where the reader should not see the
+   *  server's own (English) words: the farmer app passes farmerMessage. */
+  describe?: (e: Error) => string
 }) {
-  const offline = error.message === 'offline'
+  const offline = error.message === 'offline' || (error instanceof ApiError && error.status === 0)
   return (
     <div role="alert" className="rounded-2xl border border-ember/30 bg-ember/5 p-4 flex gap-3 items-start">
       {offline ? <WifiOff className="w-5 h-5 text-ember shrink-0" aria-hidden /> : <AlertTriangle className="w-5 h-5 text-ember shrink-0" aria-hidden />}
       <div className="flex-1 text-[15px]">
-        <p className="text-soil-dark/85">{offline ? offlineLabel : error.message}</p>
+        <p className="text-soil-dark/85">{describe ? describe(error) : offline ? offlineLabel : error.message}</p>
         {onRetry && (
           <button onClick={onRetry}
             className="-ml-3 mt-1 inline-flex min-h-[44px] items-center px-3 font-semibold text-ember underline underline-offset-2">
@@ -332,7 +335,7 @@ export function SectionTitle({ children, sub }: { children: ReactNode; sub?: Rea
   return (
     <div className="mb-3">
       <h2 className="font-instrument-serif text-2xl leading-tight text-soil-dark">{children}</h2>
-      {sub && <p className="text-xs text-soil-dark/60 mt-0.5">{sub}</p>}
+      {sub && <p className="text-xs text-soil-dark/75 mt-0.5">{sub}</p>}
     </div>
   )
 }

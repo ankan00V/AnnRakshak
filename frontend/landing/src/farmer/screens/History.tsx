@@ -1,25 +1,27 @@
-import { ArrowLeft, Camera, Clock, FlaskConical, History as HistoryIcon, UserCheck } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowLeft, Camera, Clock, FlaskConical, History as HistoryIcon, Loader2, UserCheck, UserRound } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../../api/client'
+import type { ProblemView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { bcp47 } from '../../lib/i18n'
-import { ErrorBox } from '../../ui/kit'
+import { dateLocale } from '../../lib/i18n'
 import { HistorySkeleton, ProblemDetailSkeleton } from '../components/Skeletons'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
 import { AnswerByTile } from '../components/AnswerBy'
+import { useReadOnlyFarm } from '../components/DemoNotice'
 import LastKnown from '../components/LastKnown'
 import ProblemRow, { problemStatus } from '../components/ProblemRow'
 import { useFarmer } from '../FarmerContext'
-import { PANEL, STATUS_PILL } from '../tokens'
-import { PanelHead, PhotoCurve } from '../ui'
+import { PANEL, SECONDARY, STATUS_PILL } from '../tokens'
+import { FarmerError, PanelHead, PhotoCurve } from '../ui'
 
 /** Every photo check on this field, newest first. */
 export default function History() {
   const { farmId, lang, t } = useFarmer()
   const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
   if (home.loading && !home.data) return <HistorySkeleton />
-  if (home.error && !home.data) return <ErrorBox offlineLabel={t('offline')} error={home.error} onRetry={home.reload} retryLabel={t('retry')} />
+  if (home.error && !home.data) return <FarmerError error={home.error} onRetry={home.reload} />
   const problems = home.data!.problems.filter((p) => p.gate_outcome !== 'retake')
   return (
     <section className={`${PANEL} p-5 lg:p-6`}>
@@ -51,12 +53,12 @@ export function ProblemDetail() {
   // received must still open when they are back in the field without signal.
   const p = useAsync(() => api.problem(Number(id), lang), [id, lang], ['problem', id, lang].join(':'))
   if (p.loading && !p.data) return <ProblemDetailSkeleton />
-  if (p.error && !p.data) return <ErrorBox offlineLabel={t('offline')} error={p.error} onRetry={p.reload} retryLabel={t('retry')} />
+  if (p.error && !p.data) return <FarmerError error={p.error} onRetry={p.reload} />
   const d = p.data!
   const s = problemStatus(d, t)
   const Icon = s.icon
   const date = d.opened_at
-    ? new Date(d.opened_at + 'Z').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'long', year: 'numeric' })
+    ? new Date(d.opened_at + 'Z').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'long', year: 'numeric' })
     : null
   return (
     <div className="space-y-5">
@@ -118,6 +120,7 @@ export function ProblemDetail() {
               </dl>
             </section>
           )}
+          <AskExpert p={d} onAsked={p.reload} />
         </div>
         <div className="min-w-0 space-y-6">
           {d.closer_region && d.case?.status === 'open' && <CloserLook imageUrl={d.image_url} region={d.closer_region} />}
@@ -125,5 +128,42 @@ export function ProblemDetail() {
         </div>
       </div>
     </div>
+  )
+}
+
+/** Doubt about the AI's advice usually comes later — that evening, or after
+ *  a neighbour has looked — not on the result screen, which is gone by then.
+ *  So the way to an expert is here too, on any open problem that so far only
+ *  the AI (or the farmer's own answer to its question) has advised on. */
+function AskExpert({ p, onAsked }: { p: ProblemView; onAsked: () => void }) {
+  const { lang, t } = useFarmer()
+  const readOnly = useReadOnlyFarm() !== null
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<Error | null>(null)
+  const machineOnly = p.advisory_source === 'model' || p.advisory_source === 'doubt_doctor'
+  if (readOnly || !machineOnly || p.status !== 'open' || p.expert || p.case?.status === 'open') return null
+  const ask = async () => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      await api.escalate(p.id, lang)
+      // The problem read again shows the case waiting, with its place in the queue.
+      onAsked()
+    } catch (e) {
+      // Silence reads as "sent": the farmer would wait for an expert who was never asked.
+      setFailed(e as Error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className={`${PANEL} space-y-3 p-5`}>
+      <button onClick={ask} disabled={busy} className={`${SECONDARY} w-full`}>
+        {busy ? <Loader2 className="h-5 w-5 motion-safe:animate-spin" aria-hidden /> : <UserRound className="h-5 w-5" aria-hidden />}
+        {t('askExpert')}
+      </button>
+      <p className="text-[14px] text-soil-dark/75">{t('caseWaitSub')}</p>
+      {failed && <FarmerError error={failed} onRetry={() => { void ask() }} />}
+    </section>
   )
 }

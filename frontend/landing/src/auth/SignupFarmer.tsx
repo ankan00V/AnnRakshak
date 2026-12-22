@@ -13,6 +13,7 @@ import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, 
 import { usePublishDraft } from './progress'
 import Turnstile from './Turnstile'
 import WherePicker, { type Where } from './WherePicker'
+import { isoDay } from '../lib/dates'
 
 const IRRIGATION: Irrigation[] = ['rainfed', 'canal', 'borewell', 'open_well', 'farm_pond', 'drip', 'sprinkler']
 
@@ -26,7 +27,7 @@ interface FirstField {
   irrigation: Irrigation
   soil_ph: number | null
 }
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => isoDay()
 
 /** After a refused Next: put the farmer on the first field that is wrong, so
  *  the keyboard and a screen reader start where the fix is. Run after the
@@ -102,7 +103,7 @@ export default function SignupFarmer() {
   const [step, setStep] = useState(0)
   const [f, setF] = useState(() => ({
     name: '', phone: '', email: '', totalLand: '',
-    crop: 'rice', variety: '', sowing: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10),
+    crop: 'rice', variety: '', sowing: '',
     basis: '' as '' | 'sown' | 'transplanted',
     area: '', irrigation: 'rainfed' as Irrigation, ph: '',
     consent: false,
@@ -206,7 +207,7 @@ export default function SignupFarmer() {
               {/* Not a lone Input, so Field cannot reach it: it hands the props over. */}
               {(aria) => (
                 <div className="flex gap-2">
-                  <span className="min-h-[48px] px-3 rounded-xl border border-soil-dark/20 bg-cream flex items-center text-[15px] text-soil-dark/60">+91</span>
+                  <span className="min-h-[48px] px-3 rounded-xl border border-soil-dark/20 bg-cream flex items-center text-[15px] text-soil-dark/75">+91</span>
                   <Input {...aria} value={f.phone} onChange={(e) => set('phone', e.target.value)} type="tel" inputMode="numeric"
                     autoComplete="tel-national" maxLength={14} placeholder="98XXXXXXXX" invalid={show('phone')} />
                 </div>
@@ -239,7 +240,7 @@ export default function SignupFarmer() {
 
       {step === 2 && (
         <div className="space-y-4">
-          <p className="text-sm text-soil-dark/60 -mt-2">{fields.length ? t('authFieldsHint') : t('authFirstField')}</p>
+          <p className="text-sm text-soil-dark/75 -mt-2">{fields.length ? t('authFieldsHint') : t('authFirstField')}</p>
           {fields.length > 0 && <FieldList fields={fields} crops={crops.data} onRemove={(i) =>
             setFields((list) => list.filter((_, j) => j !== i))} />}
           {!crops.data ? (

@@ -193,6 +193,9 @@ export default function App() {
               <Route path="live" element={<Live />} />
               <Route path="weather" element={<Weather />} />
               <Route path="result" element={<Result />} />
+              {/* The id in the address is what brings a result back after the
+                  phone has thrown the tab away (a call, a low-memory Android). */}
+              <Route path="result/:id" element={<Result />} />
               <Route path="spray" element={<Spray />} />
               <Route path="alerts" element={<Alerts />} />
               <Route path="history" element={<History />} />

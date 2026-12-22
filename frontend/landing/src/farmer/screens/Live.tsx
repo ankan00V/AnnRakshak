@@ -10,12 +10,12 @@ import { useAsync, useCarryable } from '../../lib/hooks'
 import { Speaker } from '../../lib/speaker'
 import type { Grabber } from '../../lib/videoframes'
 import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, VideoError, openVideo } from '../../lib/videoframes'
-import { ErrorBox, ListenButton } from '../../ui/kit'
+import { ListenButton } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import { AnswerByChip } from '../components/AnswerBy'
 import { PANEL, PRIMARY, RISK, SECONDARY } from '../tokens'
-import { PanelHead, PhotoCurve, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead, PhotoCurve } from '../ui'
 import { lockScroll, onEscape } from '../../lib/sheet'
 
 type Phase = 'intro' | 'starting' | 'live' | 'finishing' | 'summary' | 'error'
@@ -816,7 +816,7 @@ export default function Live() {
                 <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-black/10" />
                 <div className="relative flex h-full flex-col justify-between p-5 text-white lg:p-6">
                   <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-ember px-3 py-1 text-[13px] font-bold tracking-wide">
-                    <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> LIVE
+                    <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> {t('liveBadge')}
                   </span>
                   <div className="pb-3">
                     <h1 className="font-instrument-serif text-[36px] leading-none drop-shadow-sm lg:text-[44px]">{t('liveTitle')}</h1>
@@ -829,7 +829,7 @@ export default function Live() {
                 {farm && !farm.photo_diagnosis && (
                   <p className="rounded-[18px] bg-sky-50 p-3.5 text-[15px] text-sky-950/85">{t('liveNoModel')}</p>
                 )}
-                {phase === 'error' && error && <ErrorBox offlineLabel={t('offline')} error={new Error(error)} />}
+                {phase === 'error' && error && <FarmerError error={new Error(error)} />}
                 {/* One route per device, not two. A phone walks the field with its
                     camera. A computer cannot, and its camera faces a desk, so there
                     the walk is a video of the field — offering the webcam as well
@@ -890,8 +890,8 @@ export default function Live() {
 
         <div className="absolute inset-x-0 top-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] bg-gradient-to-b from-black/80 via-black/50 to-transparent">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ember px-2 py-0.5 text-[12px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> LIVE
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-ember px-2 py-0.5 text-[13px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-white motion-safe:animate-pulse" /> {t('liveBadge')}
             </span>
             {guide && guide.total > 0 && (
               <div className="flex-1 flex gap-1">
@@ -904,7 +904,7 @@ export default function Live() {
               <button onClick={() => { void flipTorch() }} aria-label={t('liveTorch')} aria-pressed={torch}
                 className={`w-11 h-11 shrink-0 rounded-full flex items-center justify-center ${torch ? 'bg-ochre text-soil-dark' : 'bg-black/40 ring-1 ring-white/30'} ${
                   // "Too dark" is not advice while the phone is holding the only lamp there is.
-                  !torch && quality?.hint === 'too_dark' ? '!ring-2 !ring-ochre animate-pulse' : ''}`}>
+                  !torch && quality?.hint === 'too_dark' ? '!ring-2 !ring-ochre motion-safe:animate-pulse' : ''}`}>
                 <Flashlight className="w-5 h-5" />
               </button>
             )}
@@ -915,7 +915,7 @@ export default function Live() {
           </div>
           {source === 'video' && (
             <div className="mt-3">
-              <p className="text-[12px] uppercase tracking-wide text-white/75">
+              <p className="text-[13px] uppercase tracking-wide text-white/75">
                 {t('liveWatching')}
                 {videoCut && <span className="ml-1.5 normal-case tracking-normal text-ochre">
                   {t('liveVideoCut').replace('{min}', String(Math.round(MAX_VIDEO_SECONDS / 60)))}
@@ -929,7 +929,7 @@ export default function Live() {
           )}
           {guide?.step && (
             <>
-              <p className="mt-3 text-[12px] uppercase tracking-wide text-white/75">
+              <p className="mt-3 text-[13px] uppercase tracking-wide text-white/75">
                 {t('liveStep').replace('{i}', String(guide.index + 1)).replace('{n}', String(guide.total))}
               </p>
               <p aria-live="polite" className="mt-0.5 text-lg font-semibold leading-snug">{guide.text}</p>
@@ -942,7 +942,7 @@ export default function Live() {
               ) : null}
             </>
           )}
-          <div className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
+          <div className="mt-2 flex flex-wrap gap-1.5 text-[13px]">
             {ctx?.weather_now?.temp_c != null && (
               <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5">
                 <CloudSun className="w-3 h-3" /> {Math.round(ctx.weather_now.temp_c)}° · {ctx.weather_now.rh_pct}%
@@ -999,7 +999,7 @@ export default function Live() {
             </p>
           )}
           {Object.keys(tally).length > 0 && (
-            <p className="text-center text-[12px] text-white/80">
+            <p className="text-center text-[13px] text-white/80">
               {t('liveSeenSoFar')}: {Object.values(tally).map((x) => `${x.name} ×${x.n}`).join(' · ')}
             </p>
           )}
@@ -1042,7 +1042,7 @@ export default function Live() {
 
         {ask && (
           <div className="absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] rounded-3xl bg-leaf-deep p-4 shadow-2xl">
-            <p className="text-[12px] uppercase tracking-wide text-cream/75">{t('liveAnswer')}</p>
+            <p className="text-[13px] uppercase tracking-wide text-cream/75">{t('liveAnswer')}</p>
             <p className="mt-1 text-lg font-semibold leading-snug">{ask.question}</p>
             <div className="mt-2 grid grid-cols-2 gap-2 text-[13px] leading-snug">
               {ask.candidates.map((c) => (
@@ -1292,7 +1292,7 @@ function SummaryView({ s, onAgain, onDone }: {
             <PanelHead icon={Video} title={t('liveReadTitle')}
               sub={t('liveReadLine').replace('{k}', String(readable)).replace('{n}', String(marks.length))} />
             <Timeline marks={marks} length={0} light className="mt-4" />
-            <div className="mt-1 flex justify-between text-[12px] text-soil-dark/70 tabular-nums">
+            <div className="mt-1 flex justify-between text-[13px] text-soil-dark/70 tabular-nums">
               <span>0:00</span><span>{clock(Math.max(...marks.map(([at]) => at)))}</span>
             </div>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-soil-dark/80">
@@ -1325,7 +1325,7 @@ function SummaryView({ s, onAgain, onDone }: {
               {w?.temp_c != null ? (
                 <>
                   <p className="mt-1 text-[24px] font-semibold tabular-nums">{Math.round(w.temp_c)}°C</p>
-                  <p className="text-[13px] text-soil-dark/75">{w.rh_pct}% · {w.text ?? ''}{w.rain_mm_1h ? ` · ${w.rain_mm_1h} mm` : ''}</p>
+                  <p className="text-[13px] text-soil-dark/75">{w.rh_pct}% · {w.text ?? ''}{w.rain_mm_1h ? ` · ${w.rain_mm_1h} ${t('unitMm')}` : ''}</p>
                 </>
               ) : <p className="mt-1 text-[15px] text-soil-dark/70">—</p>}
             </div>
@@ -1333,7 +1333,7 @@ function SummaryView({ s, onAgain, onDone }: {
               <p className={tileHead}>{t('liveNext')}</p>
               {c.forecast ? (
                 <>
-                  <p className="mt-1 text-[15px]"><span className="text-[20px] font-semibold tabular-nums">{c.forecast.rain_mm} mm</span> {t('liveRain')}</p>
+                  <p className="mt-1 text-[15px]"><span className="text-[20px] font-semibold tabular-nums">{c.forecast.rain_mm} {t('unitMm')}</span> {t('liveRain')}</p>
                   <p className="text-[13px] text-soil-dark/75">{c.forecast.t_min != null ? `${Math.round(c.forecast.t_min)}–${Math.round(c.forecast.t_max ?? 0)}°C` : ''}</p>
                 </>
               ) : <p className="mt-1 text-[15px] text-soil-dark/70">—</p>}

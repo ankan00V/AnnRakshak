@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 import re
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -315,11 +315,15 @@ class FarmIn(BaseModel):
     lang: Lang = "en"
     crop: str
     variety: str | None = None
-    sowing_date: date
+    sowing_date: Annotated[date, AfterValidator(services.sowing_not_in_future)]
     date_basis: Literal["sown", "transplanted"] = "sown"
     """What sowing_date means. Rice is transplanted about three weeks after the
     nursery is sown, so a rice farm must say which date this is; for every other
     crop here there is only one date and it is the sowing."""
+    state: str | None = Field(default=None, max_length=60)
+    """Rice's nursery time differs by state (kb nursery_days_by_state). The form
+    always sent it; without the field here it was dropped and every field
+    added after sign-up had no state."""
     district: str
     village: str | None = None
     lat: float = Field(ge=-90, le=90)
@@ -548,11 +552,14 @@ async def diagnose(
     limit(f"diagnose:{farm_id}", 30, 60)
     data = await _read_capped(image)
     if not data:
-        raise HTTPException(422, "empty image")
+        raise HTTPException(422, {"code": "image_empty", "message": "empty image"})
     try:
         return services.diagnose(db, kb, farm, data, lang, demo_scenario, client_ref=client_ref)
     except vision.UnreadableImage as exc:
-        raise HTTPException(422, "could not read the image — try another photo") from exc
+        # A code as well as the sentence: the farmer reads it in their own
+        # language (the app maps the code), an officer or a script reads this.
+        raise HTTPException(422, {"code": "image_unreadable",
+                                  "message": "could not read the image — try another photo"}) from exc
 
 
 class ClarifyIn(BaseModel):
@@ -850,8 +857,13 @@ class LabelCheckIn(BaseModel):
 
 
 async def _read_capped(upload: UploadFile) -> bytes:
-    """The photo's bytes, or a 413 the moment it passes MAX_UPLOAD_BYTES."""
-    return await bodylimit.read_capped(upload, MAX_UPLOAD_BYTES, "image too large (max 12 MB)")
+    """The photo's bytes, or a 413 the moment it passes MAX_UPLOAD_BYTES.
+
+    The refusal carries a code so the farmer's screen can say it in their own
+    language; the sentence beside it is for anyone reading the raw answer."""
+    return await bodylimit.read_capped(
+        upload, MAX_UPLOAD_BYTES,
+        {"code": "image_too_large", "message": "image too large (max 12 MB)"})
 
 
 def _label_target(db: Session, kb: KB, farm: Farm, problem_id: int | None, target: str | None = None) -> str | None:

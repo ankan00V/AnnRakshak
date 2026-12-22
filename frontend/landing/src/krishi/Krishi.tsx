@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, Bot, RotateCcw, Send, Sprout, X } from 'lucide-react'
 import { api } from '../api/client'
-import type { KrishiAnswer, KrishiChip, Lang } from '../api/types'
+import type { AnswerLang, KrishiAnswer, KrishiChip, Lang } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useFarmer } from '../farmer/FarmerContext'
 import { KRISHI_EVENT } from './bus'
-import { bcp47 } from '../lib/i18n'
+import { bcp47, LANGS } from '../lib/i18n'
+import { scrollBehavior } from '../lib/motion'
 import { ListenButton, VoiceButton } from '../ui/kit'
 import { lockScroll, onEscape } from '../lib/sheet'
 
@@ -26,12 +27,21 @@ interface Msg {
   text: string
   steps?: string[]
   go?: KrishiAnswer['go']
-  lang?: Lang // the language the answer is in (the farmer's own, not always the app's)
+  lang?: AnswerLang // the language the answer is in (the farmer's own, not always the app's)
   speak?: string // proper-script text for the voice when `text` is romanised
   ask?: Ask // what produced a Krishi message, so it can be asked again in a new language
 }
 
 let nextId = 1
+
+/** The answer read aloud, in a language the voice can speak — the ones a
+ *  farmer can choose. Nothing for any other. */
+function Listen({ text, lang }: { text: string; lang: AnswerLang }) {
+  const { t } = useFarmer()
+  const voice: Lang | undefined = LANGS.find((x) => x.code === lang)?.code
+  if (!voice) return null
+  return <ListenButton text={text} lang={voice} label={t('listen')} stopLabel={t('stop')} compact tone="light" />
+}
 
 /** A phone: focusing the box there opens the keyboard over half the panel,
  *  hiding the greeting and the answer the farmer is waiting to read. */
@@ -110,7 +120,7 @@ export default function Krishi({ aboveNav = false, anchor = 'float' }:
   }, [lang, msgs, screen, farmId])
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: scrollBehavior() })
   }, [msgs, busy])
 
   // While the panel is up: Escape closes it; focus moves in (to the box on a
@@ -239,7 +249,7 @@ export default function Krishi({ aboveNav = false, anchor = 'float' }:
             </span>
             <span className="flex-1 min-w-0">
               <span className="block font-semibold leading-tight">{t('krishiName')}</span>
-              <span className="block text-[12px] text-cream/80">{t('krishiSub')}</span>
+              <span className="block text-[13px] text-cream/80">{t('krishiSub')}</span>
             </span>
             <button onClick={() => { setMsgs([]); setAsked([]); void hello(true) }} aria-label={t('krishiNew')}
               className="w-11 h-11 rounded-full hover:bg-cream/10 flex items-center justify-center">
@@ -271,8 +281,8 @@ export default function Krishi({ aboveNav = false, anchor = 'float' }:
                   {m.steps && m.steps.length > 0 && (
                     <ol className="mt-2 space-y-1.5">
                       {m.steps.map((s, i) => (
-                        <li key={i} className="flex gap-2 text-[13px]">
-                          <span className="shrink-0 w-5 h-5 rounded-full bg-leaf/15 text-leaf-deep text-[12px] font-semibold flex items-center justify-center">{i + 1}</span>
+                        <li key={i} className="flex gap-2 text-[14px]">
+                          <span className="shrink-0 w-5 h-5 rounded-full bg-leaf/15 text-leaf-deep text-[13px] font-semibold flex items-center justify-center">{i + 1}</span>
                           <span>{s}</span>
                         </li>
                       ))}
@@ -287,10 +297,10 @@ export default function Krishi({ aboveNav = false, anchor = 'float' }:
                           <ArrowRight className="w-4 h-4" />
                         </button>
                       ))}
-                      {me && (
-                        <ListenButton text={m.speak ?? [m.text, ...(m.steps ?? [])].join(' ')} lang={m.lang ?? lang}
-                          label={t('listen')} stopLabel={t('stop')} compact tone="light" />
-                      )}
+                      {/* Only in a language the voice can speak. Odia answers come
+                          back in Odia, and the voice has no Odia: the button only
+                          ever said "could not play". */}
+                      {me && <Listen text={m.speak ?? [m.text, ...(m.steps ?? [])].join(' ')} lang={m.lang ?? lang} />}
                     </div>
                   )}
                 </div>
@@ -300,7 +310,7 @@ export default function Krishi({ aboveNav = false, anchor = 'float' }:
               <div className="flex gap-2 items-center text-[13px] text-soil-dark/70 pl-9">
                 <span className="flex gap-1">
                   {[0, 1, 2].map((i) => (
-                    <span key={i} className="w-1.5 h-1.5 rounded-full bg-leaf-deep/50 animate-bounce" style={{ animationDelay: `${i * 120}ms` }} />
+                    <span key={i} className="w-1.5 h-1.5 rounded-full bg-leaf-deep/50 motion-safe:animate-bounce" style={{ animationDelay: `${i * 120}ms` }} />
                   ))}
                 </span>
                 {t('krishiThinking')}

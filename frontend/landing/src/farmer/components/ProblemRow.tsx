@@ -2,7 +2,7 @@ import { ChevronRight, CircleCheck, Clock, HelpCircle, Stethoscope, UserCheck } 
 import { Link } from 'react-router-dom'
 import type { ProblemView } from '../../api/types'
 import { useFarmer } from '../FarmerContext'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { STATUS_PILL } from '../tokens'
 
 export function problemStatus(p: ProblemView, t: (k: string) => string) {
@@ -19,7 +19,7 @@ export default function ProblemRow({ p, size = 'md' }: { p: ProblemView; size?: 
   const { t, lang } = useFarmer()
   const s = problemStatus(p, t)
   const Icon = s.icon
-  const date = p.opened_at ? new Date(p.opened_at + 'Z').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' }) : ''
+  const date = p.opened_at ? new Date(p.opened_at + 'Z').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' }) : ''
   const thumb = size === 'sm' ? 'h-16 w-16' : 'h-[72px] w-[72px]'
   return (
     <Link to={`/app/history/${p.id}`}

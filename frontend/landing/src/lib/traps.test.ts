@@ -11,11 +11,11 @@ const bollworm = { per: 'night' as const, etl: 8, nights: 3 }
 
 describe('the trap form', () => {
   it('shows the run of nights beside a nightly level', () => {
-    expect(trapRuleLabel(bollworm, en)).toBe(' · ETL 8 per trap per night, 3 nights in a row')
+    expect(trapRuleLabel(bollworm, en)).toBe(' · warning at 8 per trap per night, 3 nights in a row')
   })
 
   it('shows no run for a weekly level or the first moths', () => {
-    expect(trapRuleLabel({ per: 'week', etl: 25 }, en)).toBe(' · ETL 25 per trap per week')
+    expect(trapRuleLabel({ per: 'week', etl: 25 }, en)).toBe(' · warning at 25 per trap per week')
     expect(trapRuleLabel({ per: 'arrival', etl: null }, en)).toBe(' · first moths = alert')
     expect(trapRuleLabel(null, en)).toBe('')
   })

@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { ApiError } from '../../api/client'
 import type { Me } from '../../api/types'
 import { AuthProvider } from '../../auth/AuthContext'
 import { clearCache } from '../../lib/hooks'
@@ -18,6 +19,7 @@ const addEmail = vi.fn()
 const verifyEmail = vi.fn()
 const addPhone = vi.fn()
 const verifyPhone = vi.fn()
+const farms = vi.fn()
 
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
@@ -26,7 +28,7 @@ vi.mock('../../api/client', async (orig) => {
     api: {
       ...real.api,
       me: async () => me,
-      farms: async () => [],
+      farms: (...a: unknown[]) => farms(...a),
       crops: async () => [],
       saveProfile: (...a: unknown[]) => saveProfile(...a),
       addEmail: (...a: unknown[]) => addEmail(...a),
@@ -57,6 +59,8 @@ beforeEach(() => {
   verifyEmail.mockReset()
   addPhone.mockReset()
   verifyPhone.mockReset()
+  farms.mockReset()
+  farms.mockResolvedValue([])
   clearCache()
   sessionStorage.clear()
 })
@@ -126,5 +130,15 @@ describe('the farmer profile', () => {
     expect(verifyPhone).toHaveBeenCalledWith('p1', '654321', 'en')
     expect(await screen.findByText(t('smsTitle'))).toBeInTheDocument()
     expect(screen.queryByText(t('phoneConfirmTitle'))).not.toBeInTheDocument()
+  })
+
+  it('shows a dash and a retry, not "0 fields", when the field list could not be fetched', async () => {
+    me = farmer({})
+    farms.mockRejectedValue(new ApiError(0, 'offline'))
+    open()
+    expect(await screen.findByText(t('offline'))).toBeInTheDocument()
+    const fields = screen.getByText(t('profileStatFields')).parentElement!
+    expect(fields).toHaveTextContent('–')
+    expect(fields).not.toHaveTextContent('0')
   })
 })

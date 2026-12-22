@@ -5,12 +5,12 @@ import {
 import { api } from '../../api/client'
 import type { Lang, WeatherAdvisory, WeatherDay, WeatherHour, WeatherView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { ErrorBox, ListenButton } from '../../ui/kit'
+import { ListenButton } from '../../ui/kit'
 import { WeatherSkeleton } from '../components/Skeletons'
 import LastKnown from '../components/LastKnown'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
-import { PanelHead, PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import SprayTimes from '../components/SprayTimes'
 import { WeatherAge } from '../components/WeatherSource'
@@ -41,10 +41,10 @@ function dayLabel(on: string, lang: Lang): string {
   today.setHours(0, 0, 0, 0)
   const diff = Math.round((d.getTime() - today.getTime()) / 864e5)
   if (diff === 0 || diff === 1) {
-    const s = new Intl.RelativeTimeFormat(bcp47(lang), { numeric: 'auto' }).format(diff, 'day')
+    const s = new Intl.RelativeTimeFormat(dateLocale(lang), { numeric: 'auto' }).format(diff, 'day')
     return s.charAt(0).toUpperCase() + s.slice(1)
   }
-  return d.toLocaleDateString(bcp47(lang), { weekday: 'short', day: 'numeric' })
+  return d.toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric' })
 }
 
 const hhmm = (iso: string) => iso.slice(11, 16)
@@ -57,7 +57,7 @@ export default function Weather() {
   // A forecast kept on this phone still tells a farmer what the week looked
   // like when it was fetched, and `fetched_at` dates it. The error takes the
   // screen only when there is nothing kept.
-  if (w.error && !w.data) return <ErrorBox offlineLabel={t('offline')} error={w.error} onRetry={w.reload} retryLabel={t('retry')} />
+  if (w.error && !w.data) return <FarmerError error={w.error} onRetry={w.reload} />
   const v = w.data!
   const advice = v.advisories.filter((a) => a.rule !== 'spray_window')
 
@@ -115,7 +115,7 @@ function NowPanel({ v }: { v: WeatherView }) {
                 <span className="truncate">{v.location.district}</span>
               </p>
               <WeatherAge v={v} />
-              <p className="mt-0.5 pl-[22px] text-[12px] opacity-80">{sourceParts(v, t).join(' · ')}</p>
+              <p className="mt-0.5 pl-[22px] text-[13px] opacity-80">{sourceParts(v, t).join(' · ')}</p>
             </div>
             {speech && <ListenButton text={speech} lang={lang} label={t('listen')} stopLabel={t('stop')} tone="light" />}
           </div>
@@ -148,8 +148,8 @@ function NowPanel({ v }: { v: WeatherView }) {
       <div className="grid grid-cols-2 gap-y-2 divide-soil-dark/10 px-2 pb-3 pt-1 sm:grid-cols-4 sm:divide-x">
         {stat(Droplets, `${c.rh ?? '–'}%`, t('humidity'))}
         {stat(CloudRain, `${c.prob_3h ?? '–'}%`, t('wxRainNext'))}
-        {stat(Wind, `${c.wind ?? '–'} km/h`, [t('wWind'), compass(c.wdir, t)].filter(Boolean).join(' · '))}
-        {stat(CloudSun, `${today?.rain ?? 0} mm`, t('wxRainToday'))}
+        {stat(Wind, `${c.wind ?? '–'} ${t('unitKmh')}`, [t('wWind'), compass(c.wdir, t)].filter(Boolean).join(' · '))}
+        {stat(CloudSun, `${today?.rain ?? 0} ${t('unitMm')}`, t('wxRainToday'))}
       </div>
     </section>
   )
@@ -238,7 +238,7 @@ function ToDoPanel({ v, items }: { v: WeatherView; items: WeatherAdvisory[] }) {
       {v.seasonal.length > 0 && (
         <div className="mt-6 rounded-[20px] bg-[#f5f7f1] p-4">
           <p className="text-[15px] text-soil-dark/85">
-            {t('kccSeasonal').replace('{month}', new Date().toLocaleDateString(bcp47(lang), { month: 'long' })).replace('{district}', v.location.district)}
+            {t('kccSeasonal').replace('{month}', new Date().toLocaleDateString(dateLocale(lang), { month: 'long' })).replace('{district}', v.location.district)}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {v.seasonal.map((s) => (
@@ -268,7 +268,7 @@ function HoursPanel({ hours }: { hours: WeatherHour[] }) {
             </span>
             <SkyIcon code={h.code} night={h.is_day === 0} className="h-7 w-7" />
             <span className="text-[17px] font-semibold tabular-nums">{deg(h.temp)}</span>
-            <span className={`flex items-center gap-0.5 text-[12px] tabular-nums ${(h.prob ?? 0) >= 20 ? 'text-sky-700' : 'text-soil-dark/70'}`}>
+            <span className={`flex items-center gap-0.5 text-[13px] tabular-nums ${(h.prob ?? 0) >= 20 ? 'text-sky-700' : 'text-soil-dark/70'}`}>
               <Droplets className="h-3 w-3" aria-hidden />{h.prob ?? 0}%
             </span>
           </li>
@@ -302,7 +302,7 @@ function DaysPanel({ days }: { days: WeatherDay[] }) {
               </div>
               <p className={`text-right text-[14px] sm:order-last ${wet ? 'font-medium text-sky-700' : 'text-soil-dark/70'}`}>
                 {wet
-                  ? <span className="inline-flex items-center gap-1"><Droplets className="h-4 w-4" aria-hidden />{d.prob ?? 0}% · {d.rain ?? 0} mm</span>
+                  ? <span className="inline-flex items-center gap-1"><Droplets className="h-4 w-4" aria-hidden />{d.prob ?? 0}% · {d.rain ?? 0} {t('unitMm')}</span>
                   : t('wxNoRain')}
               </p>
               <div className="col-span-2 flex items-center gap-2 text-[14px] tabular-nums sm:col-span-1">
@@ -335,7 +335,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
     <div>
       <div className="flex items-baseline justify-between text-[14px]">
         <span className="text-soil-dark/80">{label}</span>
-        <span className="font-semibold tabular-nums">{Math.round(mm)} mm</span>
+        <span className="font-semibold tabular-nums">{Math.round(mm)} {t('unitMm')}</span>
       </div>
       <div className="mt-1.5 h-3 rounded-full bg-soil-dark/[0.08]">
         <div className={`h-3 rounded-full ${cls}`} style={{ width: `${Math.max(mm > 0 ? 4 : 0, (mm / top) * 100)}%` }} />
@@ -365,7 +365,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
             </div>
             {!!w.deficit && (
               <p className="mt-3 text-[15px]">
-                {t('shortfall')}: <b className="tabular-nums">{Math.round(w.deficit)} mm</b>
+                {t('shortfall')}: <b className="tabular-nums">{Math.round(w.deficit)} {t('unitMm')}</b>
               </p>
             )}
           </>
@@ -375,7 +375,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
             <span className="flex items-center gap-2 text-[14px] text-sky-950/80">
               <Satellite className="h-4 w-4 shrink-0" aria-hidden />{t('satRainTitle')}
             </span>
-            <span className="shrink-0 text-[17px] font-semibold tabular-nums text-sky-900">{sat.mm} mm</span>
+            <span className="shrink-0 text-[17px] font-semibold tabular-nums text-sky-900">{sat.mm} {t('unitMm')}</span>
           </p>
         )}
         {ph && (
@@ -396,7 +396,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
 
 const GREEN = {
   sparse: 'bg-[#f6e6c4] text-[#7a4f12]', low: 'bg-[#eef3d6] text-[#55631a]',
-  moderate: 'bg-[#dcebd0] text-[#2f5a24]', dense: 'bg-[#4b8b3b] text-white',
+  moderate: 'bg-[#dcebd0] text-[#2f5a24]', dense: 'bg-[#2f6a39] text-white',
 } as const
 
 /** How green the field looked from the satellite, and whether that is falling. */
@@ -405,7 +405,7 @@ function SatellitePanel() {
   const s = useAsync(() => api.satellite(farmId!), [farmId], ['satellite', farmId!].join(':'))
   const d = s.data?.available && s.data.latest ? s.data : null
   if (!d) return null
-  const date = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' })
+  const date = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
   const series = d?.series ?? []
   const W = 300, H = 48
   const xs = (i: number) => (series.length > 1 ? (i / (series.length - 1)) * (W - 8) + 4 : W / 2)

@@ -5,7 +5,6 @@ import type { TargetView } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
 import { atLevelNotYet, nightsNeeded, trapRuleLabel } from '../../lib/traps'
-import { ErrorBox } from '../../ui/kit'
 import { AlertsSkeleton } from '../components/Skeletons'
 import AlertCard from '../components/AlertCard'
 import LastKnown from '../components/LastKnown'
@@ -13,7 +12,8 @@ import { useReadOnlyFarm } from '../components/DemoNotice'
 import { NoticeInbox, NotifySettings } from '../components/NotifyPanels'
 import { useFarmer } from '../FarmerContext'
 import { FIELD, LABEL, PANEL, PRIMARY } from '../tokens'
-import { PanelHead } from '../ui'
+import { FarmerError, PanelHead } from '../ui'
+import { isoDay } from '../../lib/dates'
 
 
 export default function Alerts() {
@@ -27,7 +27,7 @@ export default function Alerts() {
   if ((alerts.loading && !alerts.data) || (home.loading && !home.data)) return <AlertsSkeleton />
   // The checks this phone kept are what a farmer with no signal came here for,
   // so the error only takes the screen when there is nothing kept to take it from.
-  if (alerts.error && !alerts.data) return <ErrorBox offlineLabel={t('offline')} error={alerts.error} onRetry={alerts.reload} retryLabel={t('retry')} />
+  if (alerts.error && !alerts.data) return <FarmerError error={alerts.error} onRetry={alerts.reload} />
   const crop = home.data?.farm.crop ?? ''
   const open = alerts.data!.filter((a) => (a.outcome === null || a.outcome === 'snoozed') && !answered.includes(a.id))
   const done = alerts.data!.filter((a) => a.outcome === 'nothing_found' || a.outcome === 'found')
@@ -107,20 +107,25 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
   useEffect(() => {
     if (hash === '#traps') document.getElementById('traps')?.scrollIntoView({ block: 'start' })
   }, [hash, pests.length])
+  // Whole numbers only, and at least one trap: an emptied box was sent as NaN
+  // and the server refused it with a message the farmer could not read.
+  const moths = /^\d+$/.test(count.trim()) ? parseInt(count, 10) : null
+  const trapsSet = /^\d+$/.test(traps.trim()) && parseInt(traps, 10) >= 1 ? parseInt(traps, 10) : null
 
   const save = async () => {
     setBusy(true)
     setMsg(null)
     setFailed(false)
     try {
-      const r = await api.addTrap(farmId!, { target, count: parseInt(count, 10), traps: parseInt(traps, 10), nights: 1, trap_type: 'pheromone' })
+      if (moths === null || trapsSet === null) return
+      const r = await api.addTrap(farmId!, { target, count: moths, traps: trapsSet, nights: 1, trap_type: 'pheromone' })
       const fired = r.fired.find((f) => f.trigger === 'trap' && f.target === target)
       // At a nightly level that needs more nights than this one: no alert
       // yet, and the farmer is told how many more, not just "Recorded".
       setMsg(fired
         ? rule?.per === 'arrival' ? `⚠ ${t('trapArrived')}` : `⚠ ${t('level_high')} — ${t('trig_trap')}`
         : rule == null ? t('trapNoEtl')
-        : atLevelNotYet(rule, parseInt(count, 10), parseInt(traps, 10))
+        : atLevelNotYet(rule, moths, trapsSet)
           ? t('trapAboveOnce').replace('{n}', String(nightsNeeded(rule))) : t('trapRecorded'))
       setCount('')
       readings.reload()
@@ -153,7 +158,7 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
           <input className={FIELD} type="number" inputMode="numeric" min="1" value={traps} onChange={(e) => setTraps(e.target.value)} />
         </label>
       </div>
-      <button onClick={save} disabled={busy || count === ''} className={PRIMARY}>
+      <button onClick={save} disabled={busy || moths === null || trapsSet === null} className={PRIMARY}>
         {busy && <Loader2 className="h-5 w-5 animate-spin" />}
         {t('record')}
       </button>
@@ -166,7 +171,7 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
             return (
               <div key={r.id} className="flex-1 flex flex-col items-center gap-0.5" title={`${r.recorded_on}: ${r.per_trap_night} ${t('perTrapNight')}`}>
                 <span className={`w-full rounded-t-md ${over ? 'bg-ember' : 'bg-[#4b8b3b]/70'}`} style={{ height: `${Math.min(44, Math.max(3, r.per_trap_night * 3))}px` }} />
-                <span className="text-[12px] tabular-nums text-soil-dark/75">{r.per_trap_night}</span>
+                <span className="text-[13px] tabular-nums text-soil-dark/75">{r.per_trap_night}</span>
               </div>
             )
           })}
@@ -194,7 +199,7 @@ function SensorForm({ onSaved }: { onSaved: () => void }) {
     setBusy(true)
     setFailed(false)
     try {
-      await api.addSensor(farmId!, [{ on: new Date().toISOString().slice(0, 10), rh_max: num(rh), t_min: num(tmin), t_max: num(tmax), rain_mm: num(rain) }])
+      await api.addSensor(farmId!, [{ on: isoDay(), rh_max: num(rh), t_min: num(tmin), t_max: num(tmax), rain_mm: num(rain) }])
       await api.runRisk(farmId!)
       setDone(true)
       onSaved()

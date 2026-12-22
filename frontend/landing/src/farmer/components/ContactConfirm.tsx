@@ -3,9 +3,9 @@ import { Loader2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Me, OtpSent } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
-import { ErrorBox } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
 import { FIELD, PRIMARY, SECONDARY } from '../tokens'
+import { FarmerError } from '../ui'
 
 /** One way to prove an email or a mobile number: a code sent there, typed
  *  back. Nothing is sent to an address, and no field's alerts are tied to a
@@ -75,7 +75,7 @@ function CodeCard({ title, body, send, verify, sendLabel, confirmLabel, disabled
           <button onClick={ask} disabled={busy} className={`${SECONDARY} w-full`}>{t('authResend')}</button>
         </>
       )}
-      {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+      {error && <FarmerError error={error} />}
     </div>
   )
 }

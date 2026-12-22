@@ -8,11 +8,10 @@ import type { ProblemView, SamplePhoto } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { shrink } from '../../lib/image'
 import { EVENT, pendingPhotos, queuePhoto, type OutboxChange } from '../../lib/outbox'
-import { ErrorBox } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import ProblemRow from '../components/ProblemRow'
-import { PanelHead, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead } from '../ui'
 import { PANEL } from '../tokens'
 import type { Lang } from '../../api/types'
 
@@ -119,7 +118,7 @@ export default function Scan() {
     try {
       const r = await api.diagnose(farmId!, blob, lang, isStub ? scenario || undefined : undefined)
       setResult(r)
-      navigate('/app/result')
+      navigate(`/app/result/${r.problem_id}`)
     } catch (e) {
       // No signal at the edge of the field: keep the photo on the phone and
       // send it when there is, rather than losing what they walked out to take.
@@ -186,7 +185,7 @@ export default function Scan() {
             <span className="relative block">
               <img src={s.url} alt={s.name} loading="lazy" className="aspect-square w-full rounded-2xl object-cover ring-1 ring-soil-dark/10" />
               {s.expected && s.expected !== 'advise' && (
-                <span className={`absolute inset-x-1 bottom-1 rounded-md px-1 py-0.5 text-center text-[12px] font-semibold leading-tight ${EXPECT_TINT[s.expected]}`}>
+                <span className={`absolute inset-x-1 bottom-1 rounded-md px-1 py-0.5 text-center text-[13px] font-semibold leading-tight ${EXPECT_TINT[s.expected]}`}>
                   {t(`expect_${s.expected}`)}
                 </span>
               )}
@@ -211,7 +210,7 @@ export default function Scan() {
     return (
       <div className="space-y-6">
         {samplesEl}
-        {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+        {error && <FarmerError error={error} />}
         <DemoNotice body={t('demoSamplesBody')} />
       </div>
     )
@@ -313,7 +312,7 @@ export default function Scan() {
                 </button>
               </div>
             )}
-            {error && <div className="mt-3"><ErrorBox offlineLabel={t('offline')} error={error} /></div>}
+            {error && <div className="mt-3"><FarmerError error={error} /></div>}
             {waiting > 0 && !saved && (
               <p role="status" className="mt-3 flex items-center gap-2 text-[14px] text-[#7a4f12]">
                 <CloudOff className="h-4 w-4 shrink-0" aria-hidden />
@@ -385,7 +384,7 @@ function LivePanel() {
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15">
             <Video className="h-7 w-7" aria-hidden />
           </span>
-          <span className="rounded-full bg-ember px-2.5 py-0.5 text-[12px] font-bold tracking-wide">LIVE</span>
+          <span className="rounded-full bg-ember px-2.5 py-0.5 text-[13px] font-bold tracking-wide">{t('liveBadge')}</span>
         </div>
         <h2 className="mt-8 text-[22px] font-semibold leading-tight">{t('liveCta')}</h2>
         <p className="mt-1.5 text-[15px] leading-snug text-white/85">{t('liveCtaSub')}</p>

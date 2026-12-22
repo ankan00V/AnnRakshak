@@ -53,13 +53,13 @@ export default function LanguagePicker({ onPick, variant = 'button', wide = true
             l.code === lang ? 'border-leaf-deep bg-leaf/10' : 'border-soil-dark/10 bg-white hover:border-leaf/40'}`}>
           <span className="flex-1 min-w-0">
             <span className="block text-base font-semibold leading-tight">{l.label}</span>
-            <span className="block text-[12px] text-soil-dark/70">{l.english}</span>
+            <span className="block text-[13px] text-soil-dark/70">{l.english}</span>
           </span>
           {l.code === lang && <Check className="w-4 h-4 text-leaf-deep shrink-0" />}
         </button>
       ))}
       {soon.length > 0 && (
-        <p className="col-span-full text-[12px] text-soil-dark/70 pt-1">
+        <p className="col-span-full text-[13px] text-soil-dark/70 pt-1">
           {t('comingSoon')}: {soon.map((l) => l.label).join(' · ')}
         </p>
       )}
@@ -70,7 +70,7 @@ export default function LanguagePicker({ onPick, variant = 'button', wide = true
     return (
       <div className="space-y-2">
         {grid}
-        {!AUTHORED.includes(lang) && <p className="text-[12px] text-soil-dark/70">{t('machineNote')}</p>}
+        {!AUTHORED.includes(lang) && <p className="text-[13px] text-soil-dark/70">{t('machineNote')}</p>}
       </div>
     )
   }
@@ -92,7 +92,7 @@ export default function LanguagePicker({ onPick, variant = 'button', wide = true
         aria-haspopup="dialog" aria-expanded={open}
         className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 min-w-[44px] min-h-[44px] justify-center font-medium transition-colors ${
           light ? 'bg-white text-soil-dark text-sm shadow-[0_4px_14px_-8px_rgba(43,29,18,0.35)] ring-1 ring-soil-dark/5 hover:bg-cream'
-            : 'bg-cream/10 hover:bg-cream/20 text-xs'}`}>
+            : 'bg-cream/10 hover:bg-cream/20 text-[13px]'}`}>
         <Languages className="w-4 h-4 shrink-0" />
         <span className="hidden sm:inline">{current?.label}</span>
         {light && <ChevronDown className="hidden sm:block w-3.5 h-3.5 shrink-0 opacity-70" aria-hidden />}
@@ -109,7 +109,7 @@ export default function LanguagePicker({ onPick, variant = 'button', wide = true
               </button>
             </div>
             {grid}
-            {!AUTHORED.includes(lang) && <p className="mt-3 text-[12px] text-soil-dark/70">{t('machineNote')}</p>}
+            {!AUTHORED.includes(lang) && <p className="mt-3 text-[13px] text-soil-dark/70">{t('machineNote')}</p>}
           </div>
         </div>,
         document.body,  // outside the sticky header's stacking context, above the nav

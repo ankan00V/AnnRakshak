@@ -134,6 +134,8 @@ const en = {
   greetSub: 'Here\'s your field update for today.',
   statusHealthy: 'Healthy',
   statusAttention: 'Needs attention',
+  statusTreating: 'Under treatment',
+  statusQuiet: 'No warnings',
   qaTitle: 'Quick actions',
   qaSub: 'Solve crop problems in seconds.',
   qaScan: 'Scan a sick plant',
@@ -154,6 +156,7 @@ const en = {
   pctComplete: '~{p}% complete',
   expectedHarvest: 'Expected harvest',
   seeAll: 'See all',
+  moreFollowups: 'Show {n} more questions',
   problemUnnamed: 'Not named yet',
   authCodeSentSms: 'We sent a 6-digit code by SMS to {to}',
   authCodeSmsWait: 'It can take a minute to arrive. Keep this screen open.',
@@ -195,6 +198,15 @@ const en = {
   how_modelled: 'modelled, not measured',
   liveMoreRisks: 'Show {n} more risks',
   liveTitle: 'Live field check',
+  liveBadge: 'LIVE',
+  unitMm: 'mm',
+  unitKmh: 'km/h',
+  qcMancozeb: 'Mancozeb',
+  qcCopperOxychloride: 'Copper oxychloride',
+  qcEmamectin: 'Emamectin',
+  qcTricyclazole: 'Tricyclazole',
+  qcChlorantraniliprole: 'Chlorantraniliprole',
+  qcGlyphosate: 'Glyphosate',
   liveCta: 'Show me your field — live',
   liveCtaSub: 'Video call with the AI: it guides you, looks at your crop, and tells you what it sees.',
   liveHow1: 'Point your camera where the AI asks — it speaks to you in your language.',
@@ -631,12 +643,13 @@ const en = {
   nights: 'Nights',
   record: 'Record count',
   trapRecorded: 'Recorded',
-  perTrapWeek: 'per trap per week',
   trapArrival: 'first moths = alert',
   trapArrived: 'The moths have arrived. Walk the field and look for egg masses and young larvae.',
   perTrapNight: 'per trap per night',
   trapNightsRun: '{n} nights in a row',
   trapAboveOnce: "Recorded. Tonight's catch is at the level. If it stays there {n} nights in a row, we alert you and your officer.",
+  trapWarnAt: 'warning at {n} per trap per night',
+  trapWarnAtWeek: 'warning at {n} per trap per week',
   answered: 'Answered',
   trapNoEtl: 'No published action level for this pest yet — the count goes to your expert, not an automatic alert.',
   sensorTitle: 'Field sensor / rain gauge',
@@ -648,12 +661,22 @@ const en = {
 
   historyTitle: 'History',
   back: 'Back',
+  cancel: 'Cancel',
   loading: 'Loading…',
   offline: 'Cannot reach the server. Check your connection.',
   retry: 'Retry',
   lastKnown: 'Cannot reach the server. This is what your phone last saved — it may have changed since.',
   lastKnownAt: 'Cannot reach the server. This is what your phone saved — {when}. It may have changed since.',
   notSaved: 'That did not save. Try again.',
+  errGeneric: 'That did not work. Try again.',
+  errServer: 'Something went wrong on our side. Try again in a little while.',
+  errBusy: 'Too many tries. Wait a minute, then try again.',
+  errImageUnreadable: 'This photo could not be read. Take another photo.',
+  errImageTooLarge: 'This photo is too large. Take it again with the app camera.',
+  errEmailInvalid: 'That does not look like an email address. Check it and try again.',
+  errEmailMissing: 'Add your email address first.',
+  errEmailNotSent: 'The email could not be sent just now. Try again later.',
+  weatherUnavailable: 'Weather could not be fetched',
   acres: 'acres',
 
   // Sign-in and sign-up
@@ -878,6 +901,10 @@ const en = {
   locAskTitle: 'Where exactly is your field?',
   locAskBody: 'Weather, the spraying window, irrigation advice and warnings about outbreaks within 5 km are all read at your field\'s own spot. Right now we are using the {district} district headquarters, which can be far away.',
   locAskCta: 'Use my field\'s location',
+  locConfirmTitle: 'Are you standing in this field now?',
+  locConfirmBody: 'The spot where your phone is now will be saved as this field.',
+  locConfirmYes: 'Yes, I am in the field',
+  locConfirmNo: 'No, I am elsewhere',
   // App tour (farmer/tour): captions, also voiced (public/tour/<lang>/<step>.mp3)
   tourInviteTitle: "New here? Take a 1-minute spoken tour",
   tourInviteBody: "We'll show you around the app and read it out in your language.",
@@ -1720,8 +1747,18 @@ export function makeT(lang: Lang) {
     ((TABLES[lang] ?? {}) as Record<string, string>)[key] ?? (en as Record<string, string>)[key] ?? key
 }
 
-/** Browser locale for dates and speech. */
-export const bcp47 = (lang: Lang): string => `${lang}-IN`
+/** Browser locale for speech and for the page's own lang attribute. The app's
+ *  code for Odia is 'od'; the standard's (ISO 639-1) is 'or', and a screen
+ *  reader given 'od-IN' does not know which voice to read it in. */
+export const bcp47 = (lang: Lang | 'od'): string => `${lang === 'od' ? 'or' : lang}-IN`
+
+/** Locale for dates and numbers shown to the farmer: the language's words,
+ *  Latin digits. Marathi and Bengali default to their own digits, so a
+ *  forecast day read '२५ बुध' beside '28°' and '4 mm' on the same card — two
+ *  digit systems that a farmer comparing days at a glance has to switch
+ *  between. Every other number in the app (and every message the server
+ *  writes) is in Latin digits, so the dates follow them. */
+export const dateLocale = (lang: Lang | 'od'): string => `${bcp47(lang)}-u-nu-latn`
 
 /** Every language a farmer can choose, in their own script. Odia is off for now:
  *  the voice provider does not answer Odia speech requests. Its translations stay

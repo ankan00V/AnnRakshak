@@ -341,6 +341,26 @@ def test_farmers_see_only_their_own_farms(client, mail):
     assert len(client.get("/api/farms").json()) == 2
 
 
+def test_a_field_cannot_be_sown_in_the_future_and_keeps_its_state(client, mail):
+    """A sowing date that has not come yet gives the crop a negative age, and
+    every stage-keyed warning after it is wrong. Refused at sign-up and when a
+    field is added. The state the form sends is kept: rice's nursery time
+    depends on it, and it used to be dropped on the floor."""
+    future = (date.today() + timedelta(days=3)).isoformat()
+    r = farmer_signup(client, mail, farms=[{"crop": "rice", "sowing_date": future, "area_acres": 1,
+                                            "irrigation": "rainfed"}])
+    assert r.status_code == 422
+    farmer_signup(client, mail)
+    body = {"farmer_name": "Ramesh Patil", "crop": "rice", "district": "Bhandara", "state": "Maharashtra",
+            "lat": 21.3, "lon": 79.7, "area_acres": 1, "irrigation": "borewell", "date_basis": "transplanted"}
+    assert client.post("/api/farms", json=body | {"sowing_date": future}).status_code == 422
+    r = client.post("/api/farms", json=body | {"sowing_date": SOWN})
+    assert r.status_code == 201, r.text
+    farm = r.json()
+    assert (farm["state"], farm["irrigation"], farm["date_basis"]) == ("Maharashtra", "borewell", "transplanted")
+    assert farm["das"] >= 0
+
+
 def test_an_officer_opens_the_farm_behind_their_own_case_and_no_other(client, mail):
     """Scoping the case list and leaving the farm open would be no scoping at
     all: the farmer's name, village, photographs and history are on that side

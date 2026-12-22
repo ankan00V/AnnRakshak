@@ -3,13 +3,21 @@ import { AlertTriangle, Ban, ChevronDown, FileSearch, FlaskConical, HelpCircle, 
 import { api } from '../../api/client'
 import type { LabelVerdict } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { ErrorBox, ListenButton, VoiceButton } from '../../ui/kit'
+import { bcp47 } from '../../lib/i18n'
+import { ListenButton, VoiceButton } from '../../ui/kit'
+import { FarmerError } from '../ui'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import { useFarmer } from '../FarmerContext'
 import SprayTimes from '../components/SprayTimes'
 import { PANEL } from '../tokens'
 
-const QUICK = ['Mancozeb', 'Copper oxychloride', 'Emamectin', 'Tricyclazole', 'Chlorantraniliprole', 'Glyphosate']
+/** Six common bottles: the name printed on the label, which is what the check
+ *  matches, and the same name written in the farmer's own script. A farmer
+ *  who reads only Devanagari could not tell these chips apart. */
+const QUICK = [
+  ['Mancozeb', 'qcMancozeb'], ['Copper oxychloride', 'qcCopperOxychloride'], ['Emamectin', 'qcEmamectin'],
+  ['Tricyclazole', 'qcTricyclazole'], ['Chlorantraniliprole', 'qcChlorantraniliprole'], ['Glyphosate', 'qcGlyphosate'],
+] as const
 
 export default function Spray() {
   const { farmId, lang, t } = useFarmer()
@@ -129,7 +137,7 @@ export default function Spray() {
               </span>
               <span className="min-w-0">
                 <label htmlFor="spray-target" className="block text-[14px] font-medium text-soil-dark/80">{t('forProblem')}</label>
-                {!latest && home.data && <span className="block text-[12px] text-soil-dark/65">{t('noDiagnosisYet')}</span>}
+                {!latest && home.data && <span className="block text-[13px] text-soil-dark/65">{t('noDiagnosisYet')}</span>}
               </span>
             </div>
             <span className="relative mt-2.5 block">
@@ -171,7 +179,7 @@ export default function Spray() {
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder={t('productName')}
-                  className="min-h-[56px] w-full rounded-full bg-[#f5f7f1] pl-12 pr-4 text-[16px] ring-1 ring-soil-dark/10 placeholder:text-soil-dark/55 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]"
+                  className="min-h-[56px] w-full rounded-full bg-[#f5f7f1] pl-12 pr-4 text-[16px] ring-1 ring-soil-dark/10 placeholder:text-soil-dark/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]"
                 />
               </div>
               <VoiceButton lang={lang} label={t('speak')} recordingLabel={t('recording')} onText={(txt) => {
@@ -188,18 +196,20 @@ export default function Spray() {
 
           <p className="mt-5 text-[14px] text-soil-dark/75">{t('sprayCommon')}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {QUICK.map((p) => (
+            {QUICK.map(([p, key]) => (
               <button key={p} onClick={() => {
                 setQ(p)
                 check(p)
-              }} className="min-h-[44px] rounded-full bg-white px-4 text-[14px] font-medium ring-1 ring-soil-dark/15 transition-colors hover:bg-[#f5f7f1] active:bg-[#eef3e6]">
-                {p}
+              }} className="flex min-h-[44px] flex-col items-start justify-center rounded-2xl bg-white px-4 py-1.5 text-left text-[15px] font-medium leading-tight ring-1 ring-soil-dark/15 transition-colors hover:bg-[#f5f7f1] active:bg-[#eef3e6]">
+                <span lang={lang === 'en' ? undefined : bcp47(lang)}>{t(key)}</span>
+                {/* The label's own spelling as well, to match against the bottle. */}
+                {t(key) !== p && <span lang="en" className="text-[13px] font-normal text-soil-dark/75">{p}</span>}
               </button>
             ))}
           </div>
         </section>
 
-        {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+        {error && <FarmerError error={error} />}
 
         {/* One live region that stays mounted, so a farmer who asked by voice
             hears the verdict come back, the AI note when it follows, and a

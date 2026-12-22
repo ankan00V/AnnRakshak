@@ -411,6 +411,26 @@ def test_warning_email_right_away_and_one_summary_a_day(world):
     assert len(body.split()) < 160
 
 
+def test_email_refusals_carry_a_code_and_never_the_mail_servers_words(world, monkeypatch):
+    """The farmer reads these in their own language, which the app can only do
+    from a code. And why the mail server refused (its host, its account) is
+    for the log, never the farmer's screen."""
+    c, _ = world
+    bad = c.put("/api/farms/1/contact", json={"email": "not-an-email"})
+    assert bad.status_code == 422 and bad.json()["detail"]["code"] == "email_invalid"
+    none = c.post("/api/farms/1/email/test")
+    assert none.status_code == 409 and none.json()["detail"]["code"] == "email_missing"
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in"})
+
+    def refuse(*a, **kw):
+        raise agroweather.AgroWeatherUnavailable("offline in tests")
+    monkeypatch.setattr(agroweather, "bundle", refuse)
+    monkeypatch.setattr(mailer, "send", lambda *a, **kw: ("failed", "smtp.internal.example:587 535 auth for ops@x"))
+    r = c.post("/api/farms/1/email/test")
+    assert r.status_code == 502 and r.json()["detail"]["code"] == "email_not_sent"
+    assert "smtp.internal" not in r.text and "ops@x" not in r.text
+
+
 def test_a_fields_mail_goes_only_to_the_address_the_account_proved(world):
     """Typed freely, a field's email was the one address nobody had to prove:
     a typo or a stranger's address got the farmer's crop and village mailed to

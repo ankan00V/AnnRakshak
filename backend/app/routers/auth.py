@@ -36,10 +36,10 @@ from __future__ import annotations
 
 import json
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -480,7 +480,7 @@ def _verified(db: Session, request: Request, body, purpose: str, role: str):
 class FirstFarm(BaseModel):
     crop: str
     variety: str | None = Field(default=None, max_length=80)
-    sowing_date: date
+    sowing_date: Annotated[date, AfterValidator(services.sowing_not_in_future)]
     date_basis: Literal["sown", "transplanted"] = "sown"
     """What sowing_date means. Rice is transplanted about three weeks after the
     nursery is sown, so a rice farm must say which date this is; for every other
