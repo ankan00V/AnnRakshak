@@ -95,14 +95,17 @@ describe('the home request', () => {
       signal = s
       return new Promise<string>((r) => { answer = r })
     })
-    let go!: () => void
     function Tabs() {
       const [tab, setTab] = useState<'home' | 'alerts'>('home')
-      go = () => setTab('alerts')
-      return tab === 'home' ? <Reader key="home" fn={fn} id="home" /> : <Reader key="alerts" fn={fn} id="alerts" />
+      return (
+        <>
+          <button onClick={() => setTab('alerts')}>alerts tab</button>
+          {tab === 'home' ? <Reader key="home" fn={fn} id="home" /> : <Reader key="alerts" fn={fn} id="alerts" />}
+        </>
+      )
     }
     render(<Tabs />)
-    act(() => go())
+    act(() => screen.getByText('alerts tab').click())
     expect(screen.queryByTestId('home')).toBeNull()
     expect(signal?.aborted).toBe(false)
     await act(async () => answer('the morning'))
