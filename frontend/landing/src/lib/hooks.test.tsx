@@ -129,3 +129,52 @@ describe('the home request', () => {
     }
   })
 })
+
+// A visitor's first "who am I?" comes back 401 and clears the cache, which
+// ends whatever session there was. A screen that is still up — the sign-up
+// form, asking how codes are sent and which person check to show — must get
+// its answer all the same, not lose it to a session it never belonged to.
+describe('a session that ends while a screen is still up', () => {
+  function Unnamed({ fn }: { fn: (s: AbortSignal) => Promise<string> }) {
+    const q = useAsync(fn, [])
+    return <span data-testid="u">{q.error ? `error: ${q.error.message}` : q.data ?? '…'}</span>
+  }
+
+  it('asks an unnamed request again, and shows its answer', async () => {
+    const answers: ((v: string) => void)[] = []
+    const fn = vi.fn(() => new Promise<string>((res) => { answers.push(res) }))
+    render(<Unnamed fn={fn} />)
+    act(() => clearCache())
+    expect(fn).toHaveBeenCalledTimes(2)
+    await act(async () => { answers.forEach((res) => res('sms codes')) })
+    expect(screen.getByTestId('u')).toHaveTextContent('sms codes')
+  })
+
+  it('asks a named request again rather than leaving it cancelled', async () => {
+    const signals: AbortSignal[] = []
+    const fn = vi.fn((s: AbortSignal) => {
+      signals.push(s)
+      return new Promise<string>((res, rej) => {
+        s.addEventListener('abort', () => rej(new Error('aborted')))
+        if (signals.length > 1) res('the sitekey')
+      })
+    })
+    render(<Reader fn={fn} id="k" />)
+    await act(async () => clearCache())
+    expect(signals[0].aborted).toBe(true)
+    expect(fn).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText('the sitekey')).toBeInTheDocument()
+  })
+
+  it('does not keep the ended session\'s answer on screen while it asks again', async () => {
+    let call = 0
+    let second: (v: string) => void = () => undefined
+    const fn = vi.fn(() => (++call === 1 ? Promise.resolve('asha\'s field') : new Promise<string>((res) => { second = res })))
+    render(<Unnamed fn={fn} />)
+    expect(await screen.findByText('asha\'s field')).toBeInTheDocument()
+    act(() => clearCache())
+    expect(screen.getByTestId('u')).toHaveTextContent('…')
+    await act(async () => second('nobody\'s'))
+    expect(screen.getByTestId('u')).toHaveTextContent('nobody\'s')
+  })
+})

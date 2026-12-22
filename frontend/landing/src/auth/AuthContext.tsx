@@ -90,6 +90,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Bumped by sign-in and log-out: an answer to /me asked before either is
   // about a session that no longer exists and must not overwrite the new one.
   const epoch = useRef(0)
+  // Who is signed in, for the expiry listener below, which is set up once.
+  const signedIn = useRef(me)
+  useEffect(() => { signedIn.current = me }, [me])
 
   useEffect(() => {
     const asked = epoch.current
@@ -138,6 +141,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // farmer and drops them if it is not (leaveOnly). Only a log-out ends
     // them at once.
     const expired = () => {
+      // Nobody signed in: there is no session to end, and its data went when
+      // it did. Clearing again would only make every screen still up ask
+      // again (lib/hooks.ts), and a screen whose request is the 401 would ask
+      // round in a loop.
+      if (signedIn.current === null) return
       setMe(null)
       remember(null)
       clearCache()   // same reasoning as above: the session is gone, so is its data

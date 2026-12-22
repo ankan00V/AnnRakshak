@@ -172,6 +172,19 @@ function fly<T>(key: string | undefined, fn: (signal: AbortSignal) => Promise<T>
   return { promise: mine.promise as Promise<T>, release }
 }
 
+/** Screens to tell when a session ends (clearCache), so each one still on
+ *  screen asks again under the new one. Without this a screen that outlived
+ *  the change was left with nothing: the sign-up page's own options request,
+ *  set off just before the visitor's first "who am I?" came back 401 and
+ *  cleared the cache, was cancelled or its answer dropped, and the form never
+ *  learned that codes can go by SMS, or which person check to show. */
+const ENDED = new Set<() => void>()
+const onSessionEnd = (changed: () => void) => {
+  ENDED.add(changed)
+  return () => { ENDED.delete(changed) }
+}
+const currentGeneration = () => generation
+
 /** Forget every answer, in memory and on this phone. A farmer's home screen is
  *  their own; it must not be waiting here for whoever signs in next. */
 export const clearCache = () => {
@@ -179,6 +192,7 @@ export const clearCache = () => {
   CACHE.clear()
   WHEN.clear()
   for (const [k, f] of [...INFLIGHT]) cancel(k, f)
+  ENDED.forEach((f) => f())
   try {
     const mine: string[] = []
     for (let i = 0; i < localStorage.length; i++) {
@@ -212,6 +226,9 @@ export function useAsync<T>(fn: (signal: AbortSignal) => Promise<T>, deps: unkno
   const shown = useRef(key)
   const release = useRef<(() => void) | null>(null)
   const freshMs = opts.freshMs
+  // A session that ends while this screen is up re-runs the request below.
+  const session = useSyncExternalStore(onSessionEnd, currentGeneration)
+  const shownSession = useRef(session)
 
   const run = useCallback((force: boolean) => {
     const id = ++seq.current
@@ -220,8 +237,10 @@ export function useAsync<T>(fn: (signal: AbortSignal) => Promise<T>, deps: unkno
     // A new key (another language, another farm) with nothing cached: drop the
     // old data rather than keep showing it — a slow or failed fetch must never
     // leave the previous language on screen. A reload of the same key keeps it.
-    else if (key !== shown.current) setData(null)
+    // Nor is an answer given to a session that has since ended kept on screen.
+    else if (key !== shown.current || session !== shownSession.current) setData(null)
     shown.current = key
+    shownSession.current = session
     setError(null)
     release.current?.()
     release.current = null
@@ -241,14 +260,16 @@ export function useAsync<T>(fn: (signal: AbortSignal) => Promise<T>, deps: unkno
         if (born !== generation) return   // asked by a session that has since ended
         if (id === seq.current) setData(d)
       })
-      .catch((e) => id === seq.current && setError(e))
+      // A request cancelled because its session ended is not an error: the
+      // screen has already asked again (`session` below).
+      .catch((e) => born === generation && id === seq.current && setError(e))
       .finally(() => {
-        if (id !== seq.current) return
+        if (id !== seq.current || born !== generation) return
         setLoading(false)
         release.current = null
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, key, freshMs])
+  }, [...deps, key, freshMs, session])
 
   useEffect(() => {
     run(false)

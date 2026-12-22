@@ -1,8 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { ApiError } from '../api/client'
+import { ApiError, UNAUTHORIZED } from '../api/client'
 import type { Me } from '../api/types'
+import { useAsync } from '../lib/hooks'
 import { AuthProvider, useAuth } from './AuthContext'
 import RequireRole from './RequireRole'
 
@@ -145,5 +146,34 @@ describe('a demo account', () => {
     expect(await screen.findByText('Your fields')).toBeInTheDocument()
     expect(logout).not.toHaveBeenCalled()
     expect(localStorage.getItem('ar.me')).toBeNull()
+  })
+})
+
+describe('a request turned away while nobody is signed in', () => {
+  // A screen asks again whenever a session ends (lib/hooks.ts). If a 401 to a
+  // visitor, who has no session to end, counted as one ending, a screen whose
+  // own request is the 401 would ask, be turned away, and ask again for ever.
+  function Asks({ fn }: { fn: () => Promise<string> }) {
+    const q = useAsync(() => fn(), [])
+    return <p>{q.error ? 'turned away' : 'asking'}</p>
+  }
+
+  it('is asked once, not round in a loop', async () => {
+    localStorage.clear()
+    me.mockRejectedValue(new ApiError(401, 'Please sign in.'))
+    const fn = vi.fn(async () => {
+      window.dispatchEvent(new Event(UNAUTHORIZED))
+      throw new ApiError(401, 'Please sign in.')
+    })
+    render(
+      <MemoryRouter>
+        <AuthProvider><Asks fn={fn} /></AuthProvider>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('turned away')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 50))
+    // Once on opening, and at most once more when the visitor's own "who am
+    // I?" came back 401 and cleared whatever the phone kept.
+    expect(fn.mock.calls.length).toBeLessThanOrEqual(2)
   })
 })
