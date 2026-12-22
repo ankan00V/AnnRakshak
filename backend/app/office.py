@@ -32,6 +32,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import devices
+from app.db import SALUTATIONS
 from app.kb import KB, tr, trl
 from app.models import (
     Advisory,
@@ -333,6 +334,9 @@ def pending_officers(db: Session, *, demo: bool) -> list[dict]:
         "user_id": u.id, "name": u.name, "email": u.email, "phone": u.phone,
         "designation": p.designation, "organisation": p.organisation, "employee_id": p.employee_id,
         "qualification": p.qualification, "experience_years": p.experience_years,
+        "qualification_other": p.qualification_other, "salutation": p.salutation,
+        "salutation_name": SALUTATIONS.get(p.salutation or ""),
+        "speciality_other": p.speciality_other,
         "districts": p.districts or [], "crops": p.crops or [],
         "joined": u.created_at.isoformat() if getattr(u, "created_at", None) else None,
         # What the sign-up now asks for, because a supervisor verifying a

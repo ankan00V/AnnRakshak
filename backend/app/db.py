@@ -85,7 +85,8 @@ ADDED_COLUMNS = {
                        "office_phone": "VARCHAR(20)", "joined_service_on": "DATE",
                        "posted_since": "DATE", "reporting_name": "VARCHAR(120)",
                        "reporting_designation": "VARCHAR(60)", "reporting_contact": "VARCHAR(120)",
-                       "declared_at": "DATETIME"},
+                       "declared_at": "DATETIME", "salutation": "VARCHAR(10)",
+                       "qualification_other": "VARCHAR(120)", "speciality_other": "VARCHAR(120)"},
     "sensor_reading": {"season_no": "INTEGER DEFAULT 1", "soil_ph": "FLOAT", "soil_moisture_pct": "FLOAT"},
     "otp_challenge": {"holder_hash": "VARCHAR(64)"},
     # An officer's one-tap sign-in on a trusted browser (app.devices).
@@ -185,6 +186,11 @@ def init_db(bind=None) -> None:
 
 # Designation ids that were in use before the sign-up form fixed the vocabulary.
 RENAMED_DESIGNATIONS = {"agriculture_officer": "agri_officer", "agronomist": "private_agronomist"}
+SALUTATIONS = {"shri": "Shri", "smt": "Smt.", "kumari": "Kumari", "dr": "Dr.", "prof": "Prof.",
+               "er": "Er.", "mr": "Mr.", "mrs": "Mrs.", "ms": "Ms."}
+"""How an officer is addressed. Government letters in India use Shri / Smt. /
+Kumari; Dr. and Prof. are how KVK and university scientists are known."""
+
 SUPERVISOR_DESIGNATIONS = ("agri_officer", "kvk_scientist")
 """The posts that carry a supervisor's authority: the Agriculture Officer of a
 taluka or district, and the KVK scientist who heads the subject-matter team.

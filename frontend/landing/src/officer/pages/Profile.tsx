@@ -8,6 +8,7 @@ import { Field, Fixed, ProfileCard, SaveBar, input, useProfileSave } from '../..
 import { MAIN, SIDE, SPLIT } from '../../ui/layout'
 import { PageHead } from '../panels'
 import DevicesCard from '../DevicesCard'
+import { MultiSelect } from '../../auth/parts'
 
 /** The officer's own record.
  *
@@ -34,6 +35,8 @@ export default function Profile() {
   const [districts, setDistricts] = useState<string[]>(p?.districts ?? [])
   const [crops, setCrops] = useState<string[]>(p?.crops ?? [])
   const [specialities, setSpecialities] = useState<string[]>(p?.specialities ?? [])
+  const [specialityOther, setSpecialityOther] = useState(p?.speciality_other ?? '')
+  const otherMissing = specialities.includes('other') && specialityOther.trim().length < 2
 
   // Which districts this officer may put on their own record. Taking one on
   // is reach — a case from that district gets routed to them, carrying a
@@ -107,21 +110,24 @@ export default function Profile() {
                   className={chip(crops.includes(c.id))}>{c.name}</button>
               ))}
             </div>
-            <p className="text-[12px] font-medium text-soil-dark/70 pt-1">Your specialities</p>
-            <div className="flex flex-wrap gap-1.5">
-              {(options.data?.specialities ?? []).map((x) => (
-                <button key={x.id} type="button" onClick={() => toggle(specialities, setSpecialities, x.id)}
-                  className={chip(specialities.includes(x.id))}>{x.name}</button>
-              ))}
-            </div>
+            <p id="my-specialities" className="text-[12px] font-medium text-soil-dark/70 pt-1">Your specialities</p>
+            <MultiSelect aria-labelledby="my-specialities" value={specialities} onChange={setSpecialities}
+              placeholder="Choose your specialities"
+              options={(options.data?.specialities ?? []).map((x) => ({ id: x.id, label: x.name }))} />
+            {specialities.includes('other') && (
+              <Field label="Your other speciality">
+                <input className={input} value={specialityOther} maxLength={120}
+                  onChange={(e) => setSpecialityOther(e.target.value)} />
+              </Field>
+            )}
           </ProfileCard>
 
-          <SaveBar busy={busy} done={done} error={error} label="Save my record"
+          <SaveBar busy={busy} disabled={otherMissing} done={done} error={error} label="Save my record"
             onSave={() => save({
               organisation: org.trim(), office_address: address.trim(), block: block.trim(),
               pincode: pincode.trim(), office_phone: phone.trim(),
               experience_years: years === '' ? undefined : Number(years),
-              districts, crops, specialities,
+              districts, crops, specialities, speciality_other: specialityOther.trim() || null,
             })} />
         </div>
 
@@ -139,9 +145,10 @@ export default function Profile() {
               {p?.supervisor && <Pill tone="dark">Supervisor</Pill>}
             </div>
             <div className="space-y-2 pt-1">
-              <Fixed label="Name" value={me?.name} />
+              <Fixed label="Name" value={[p?.salutation_name, me?.name].filter(Boolean).join(' ')} />
               <Fixed label="Post" value={p?.designation_name} />
               <Fixed label="Employee / staff ID" value={p?.employee_id} />
+              <Fixed label="Qualification" value={p?.qualification_name ?? p?.qualification} />
               <Fixed label="Department" value={departmentName} />
               <Fixed label="Reports to" value={[p?.reporting_name, p?.reporting_designation].filter(Boolean).join(' · ')} />
               <Fixed label="Sign-in email" value={me?.email} />

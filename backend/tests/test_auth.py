@@ -66,7 +66,7 @@ def farmer_signup(c: TestClient, mail, phone="9876543210", email="ramesh@example
     return c.post("/api/auth/signup/farmer", json=body)
 
 
-def expert_signup(c: TestClient, mail, email="dr.kale@kvk.org.in", phone="9123456780"):
+def expert_signup(c: TestClient, mail, email="dr.kale@kvk.org.in", phone="9123456780", **over):
     r = c.post("/api/auth/otp", json={"role": "expert", "purpose": "signup", "email": email, "phone": phone})
     assert r.status_code == 200, r.text
     return c.post("/api/auth/signup/expert", json={
@@ -84,7 +84,7 @@ def expert_signup(c: TestClient, mail, email="dr.kale@kvk.org.in", phone="912345
         "reporting_designation": "District Superintending Agriculture Officer",
         "reporting_contact": "dsao.bhandara@maha.gov.in", "declaration": True,
         "qualification": "phd", "experience_years": 12, "districts": ["Bhandara", "Gondia"],
-        "crops": ["rice", "soybean"], "specialities": ["plant_pathology"], "languages": ["mr", "hi", "en"]})
+        "crops": ["rice", "soybean"], "specialities": ["plant_pathology"], "languages": ["mr", "hi", "en"]} | over)
 
 
 def login(c: TestClient, mail, identifier: str, role="farmer"):
@@ -1745,3 +1745,32 @@ def test_an_officer_sees_and_manages_their_browsers(client, mail):
     assert not [d for d in r["devices"] if d["trusted_until"]]
     # Nobody else's browser can be touched.
     assert client.post("/api/auth/devices/99999/untrust").status_code == 404
+
+
+def test_an_officer_gives_a_salutation_and_their_own_words_for_other(client, mail):
+    """Shri, Dr., Prof. ... from a list; a degree or speciality that is not on
+    the list is typed in, and "Other" with nothing typed is refused."""
+    o = client.get("/api/auth/options").json()
+    assert {"shri", "smt", "dr", "prof"} <= {x["id"] for x in o["salutations"]}
+    quals = {q["id"]: q for q in o["qualifications"]}
+    assert len(quals) > 20 and quals["bsc_horti"]["group"] == "Bachelor's" and quals["other"]["group"] is None
+    assert {"nematology", "plant_breeding", "other"} <= {x["id"] for x in o["specialities"]}
+
+    assert expert_signup(client, mail, salutation="sir").status_code == 422
+    assert expert_signup(client, mail, qualification="other").status_code == 422
+    assert expert_signup(client, mail, specialities=["other"]).status_code == 422
+    r = expert_signup(client, mail, salutation="dr", qualification="other",
+                      qualification_other="M.Sc. (Agri) Plant Pathology, IARI",
+                      specialities=["plant_pathology", "other"], speciality_other="Mushroom cultivation")
+    assert r.status_code == 201, r.text
+    p = r.json()["profile"]
+    assert p["salutation_name"] == "Dr." and p["qualification_name"] == "M.Sc. (Agri) Plant Pathology, IARI"
+    assert p["speciality_other"] == "Mushroom cultivation"
+
+
+def test_an_officer_may_cover_a_whole_large_state(client, mail):
+    from app import geo
+
+    up = [d["name"] for d in geo.places()["Uttar Pradesh"]["districts"]]
+    assert len(up) > 40
+    assert expert_signup(client, mail, state="Uttar Pradesh", districts=up).status_code == 201

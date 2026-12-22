@@ -278,6 +278,10 @@ export interface PendingOfficer {
   organisation: string
   employee_id: string
   qualification: string
+  qualification_other?: string | null
+  salutation?: string | null
+  salutation_name?: string | null
+  speciality_other?: string | null
   experience_years: number
   districts: string[]
   crops: string[]
@@ -1062,6 +1066,8 @@ export interface Me {
     taluka?: string | null
     village?: string | null
     total_land_acres?: number | null
+    salutation?: string | null
+    salutation_name?: string | null
     designation?: string
     designation_name?: string
     organisation?: string
@@ -1080,6 +1086,8 @@ export interface Me {
     experience_years?: number
     employee_id?: string
     qualification?: string
+    qualification_name?: string | null
+    speciality_other?: string | null
     department?: string | null
     office_address?: string | null
     block?: string | null
@@ -1107,9 +1115,10 @@ export interface AuthOptions {
   crops: { id: string; name: string }[]
   languages: { code: Lang; name: string }[]
   irrigation: Irrigation[]
+  salutations: { id: string; name: string }[]
   designations: { id: string; name: string }[]
   departments: { id: string; name: string }[]
-  qualifications: { id: string; name: string }[]
+  qualifications: { id: string; name: string; group?: string | null }[]
   specialities: { id: string; name: string }[]
   otp: { digits: number; minutes: number; channel: 'email' | 'sms'; sms?: boolean }
   demo_login: boolean

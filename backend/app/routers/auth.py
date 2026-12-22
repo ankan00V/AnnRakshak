@@ -47,7 +47,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import auth, config, devices, erasure, geo, mailer, notify, report, services, sms, turnstile
-from app.db import SUPERVISOR_DESIGNATIONS, get_db
+from app.db import SALUTATIONS, SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
 from app.limits import client_ip, limit
@@ -77,11 +77,56 @@ DEPARTMENTS = {
 """Which service an officer belongs to. A district office verifying a stranger
 asks this first, because where somebody works decides who can vouch for them."""
 
-QUALIFICATIONS = {"diploma": "Diploma in agriculture", "bsc_agri": "B.Sc. (Agri) or equivalent",
-                  "msc_agri": "M.Sc. (Agri)", "phd": "Ph.D.", "other": "Other"}
+QUALIFICATIONS = {
+    # Diplomas, from state agricultural universities and polytechnics
+    "diploma": "Diploma in Agriculture",
+    "diploma_horti": "Diploma in Horticulture",
+    "diploma_allied": "Diploma in Seed / Plant protection / Agri engineering",
+    # Bachelor's: the degrees ICAR's Deans' Committee frames for agricultural
+    # universities, then the general science degrees many extension staff hold
+    "bsc_agri": "B.Sc. (Hons.) Agriculture",
+    "bsc_horti": "B.Sc. (Hons.) Horticulture",
+    "bsc_forestry": "B.Sc. (Hons.) Forestry",
+    "bsc_community": "B.Sc. (Hons.) Community Science / Home Science",
+    "bsc_sericulture": "B.Sc. (Hons.) Sericulture",
+    "bsc_abm": "B.Sc. (Hons.) Agribusiness Management",
+    "btech_agengg": "B.Tech. Agricultural Engineering",
+    "btech_biotech": "B.Tech. Biotechnology",
+    "btech_food": "B.Tech. Food / Dairy Technology",
+    "bfsc": "B.F.Sc. (Fisheries Science)",
+    "bvsc": "B.V.Sc. & A.H. (Veterinary)",
+    "bsc_science": "B.Sc. (Botany, Zoology, Chemistry, Microbiology)",
+    # Master's
+    "msc_agri": "M.Sc. (Agri)",
+    "msc_horti": "M.Sc. (Horticulture)",
+    "msc_forestry": "M.Sc. (Forestry)",
+    "mtech_agengg": "M.Tech. Agricultural Engineering",
+    "mba_agri": "MBA / PGDM (Agribusiness)",
+    "mvsc_mfsc": "M.V.Sc. / M.F.Sc.",
+    "msc_science": "M.Sc. (Botany, Zoology, Microbiology, Biotechnology)",
+    # Doctoral
+    "phd": "Ph.D. (Agricultural sciences)",
+    "phd_science": "Ph.D. (Other sciences)",
+    "other": "Other (type it in)",
+}
+QUALIFICATION_GROUPS = {"Diploma": ["diploma", "diploma_horti", "diploma_allied"],
+                        "Bachelor's": ["bsc_agri", "bsc_horti", "bsc_forestry", "bsc_community", "bsc_sericulture",
+                                       "bsc_abm", "btech_agengg", "btech_biotech", "btech_food", "bfsc", "bvsc",
+                                       "bsc_science"],
+                        "Master's": ["msc_agri", "msc_horti", "msc_forestry", "mtech_agengg", "mba_agri",
+                                     "mvsc_mfsc", "msc_science"],
+                        "Doctorate": ["phd", "phd_science"]}
+
+# The ids case routing reads (engine/assign.SPECIALITY_FOR_KIND) stay as
+# they were: plant_pathology, entomology, agronomy, weed_science.
 SPECIALITIES = {"plant_pathology": "Plant pathology (diseases)", "entomology": "Entomology (pests)",
-                "agronomy": "Agronomy", "soil_science": "Soil science", "extension": "Extension",
-                "weed_science": "Weed science"}
+                "nematology": "Nematology", "agronomy": "Agronomy", "soil_science": "Soil science",
+                "weed_science": "Weed science", "horticulture": "Horticulture",
+                "plant_breeding": "Genetics & plant breeding", "seed_science": "Seed science & technology",
+                "plant_physiology": "Plant physiology", "microbiology": "Agricultural microbiology",
+                "agrometeorology": "Agrometeorology", "agri_engineering": "Agricultural engineering",
+                "extension": "Extension", "agri_economics": "Agricultural economics",
+                "natural_farming": "Organic / natural farming", "other": "Other (type it in)"}
 MESSAGES = {
     "bad_email": {"en": "Enter a valid email address.", "hi": "सही ईमेल पता डालें।", "mr": "योग्य ईमेल पत्ता टाका."},
     "bad_phone": {"en": "Enter a 10-digit Indian mobile number.", "hi": "10 अंकों का भारतीय मोबाइल नंबर डालें।",
@@ -205,9 +250,12 @@ def options(lang: str = "en", kb: KB = Depends(get_kb)):
         "crops": [{"id": c, "name": tr(v["names"], lang)} for c, v in kb.crops.items()],
         "languages": [{"code": c, "name": LANG_NAMES[c]} for c in LANGS],
         "irrigation": list(Irrigation.__args__),
+        "salutations": [{"id": k, "name": v} for k, v in SALUTATIONS.items()],
         "designations": [{"id": k, "name": v} for k, v in DESIGNATIONS.items()],
         "departments": [{"id": k, "name": v} for k, v in DEPARTMENTS.items()],
-        "qualifications": [{"id": k, "name": v} for k, v in QUALIFICATIONS.items()],
+        "qualifications": [{"id": k, "name": v, "group": next((g for g, ids in QUALIFICATION_GROUPS.items()
+                                                               if k in ids), None)}
+                           for k, v in QUALIFICATIONS.items()],
         "specialities": [{"id": k, "name": v} for k, v in SPECIALITIES.items()],
         # `channel` is where a farmer's code goes; `sms` tells the sign-up form
         # whether a mobile number alone is enough, or an email is still needed.
@@ -477,6 +525,7 @@ class ExpertSignup(BaseModel):
     challenge_id: str
     code: str = Field(min_length=4, max_length=8)
     name: str = Field(min_length=2, max_length=120)
+    salutation: str | None = None
     phone: str = Field(max_length=20)
 
     # The post
@@ -500,10 +549,13 @@ class ExpertSignup(BaseModel):
     reporting_contact: str = Field(min_length=5, max_length=120)
 
     qualification: str
+    qualification_other: str | None = Field(default=None, max_length=120)
     experience_years: int = Field(ge=0, le=60)
-    districts: list[str] = Field(min_length=1, max_length=40)
+    # A whole state is a fair answer, and Uttar Pradesh has 75 districts.
+    districts: list[str] = Field(min_length=1, max_length=100)
     crops: list[str] = Field(min_length=1)
     specialities: list[str] = Field(min_length=1)
+    speciality_other: str | None = Field(default=None, max_length=120)
     languages: list[str] = Field(min_length=1)
     device: str | None = Field(default=None, max_length=64)
     """The browser, as FingerprintJS names it (app.devices)."""
@@ -542,7 +594,8 @@ def _me(db: Session, user: User) -> dict:
         # `supervisor` travels with the profile so a screen can show the actions
         # this desk may actually take. Without it the console offered every
         # officer the supervisor-only buttons and let the server refuse them.
-        out["profile"] = {"designation": p.designation, "designation_name": _designation_name(p.designation),
+        out["profile"] = {"salutation": p.salutation, "salutation_name": SALUTATIONS.get(p.salutation or ""),
+                          "designation": p.designation, "designation_name": _designation_name(p.designation),
                           "organisation": p.organisation, "districts": p.districts,
                           # The states those districts sit in. The console says
                           # where it is watching, and it used to say Maharashtra
@@ -551,6 +604,8 @@ def _me(db: Session, user: User) -> dict:
                           "specialities": p.specialities, "languages": p.languages, "verified": p.verified,
                           "supervisor": p.supervisor, "experience_years": p.experience_years,
                           "employee_id": p.employee_id, "qualification": p.qualification,
+                          "qualification_name": p.qualification_other or QUALIFICATIONS.get(p.qualification),
+                          "speciality_other": p.speciality_other,
                           "department": p.department, "office_address": p.office_address,
                           "block": p.block, "state": p.state, "pincode": p.pincode,
                           "office_phone": p.office_phone,
@@ -623,8 +678,18 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
                                 (body.qualification, QUALIFICATIONS)) if x not in allowed] \
         + [d for d in body.districts if d not in districts] + [c for c in body.crops if c not in kb.crops] \
         + [s for s in body.specialities if s not in SPECIALITIES] + [x for x in body.languages if x not in LANGS]
+    if body.salutation is not None and body.salutation not in SALUTATIONS:
+        bad.append(body.salutation)
     if bad:
         raise HTTPException(422, _say("pick_lists", lang, items=", ".join(bad[:5])))
+    # "Other" means the officer typed their own; a blank one says nothing a
+    # district office could check.
+    q_other = (body.qualification_other or "").strip() or None
+    s_other = (body.speciality_other or "").strip() or None
+    if body.qualification == "other" and not q_other:
+        raise HTTPException(422, _say("pick_lists", lang, items="qualification_other"))
+    if "other" in body.specialities and not s_other:
+        raise HTTPException(422, _say("pick_lists", lang, items="speciality_other"))
     phone = _phone(body.phone, lang)
     # Officer accounts can open farmers' cases: one browser making many of
     # them in a day is held back whatever network it is on.
@@ -640,8 +705,11 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
     db.add(user)
     db.flush()
     state, _ = geo.match_district(body.state, body.districts[0])
-    db.add(ExpertProfile(user_id=user.id, designation=body.designation, organisation=body.organisation.strip(),
+    db.add(ExpertProfile(user_id=user.id, salutation=body.salutation,
+                         designation=body.designation, organisation=body.organisation.strip(),
                          employee_id=body.employee_id.strip(), qualification=body.qualification,
+                         qualification_other=q_other if body.qualification == "other" else None,
+                         speciality_other=s_other if "other" in body.specialities else None,
                          experience_years=body.experience_years, districts=sorted(set(body.districts)),
                          crops=sorted(set(body.crops)), specialities=sorted(set(body.specialities)),
                          languages=sorted(set(body.languages)), verified=config.EXPERT_AUTO_VERIFY,
@@ -877,7 +945,7 @@ def demo(body: DemoIn, request: Request, response: Response, db: Session = Depen
         else:
             db.add(ExpertProfile(user_id=user.id, designation="kvk_scientist", organisation="Demo KVK",
                                  employee_id="DEMO", qualification="msc_agri", experience_years=10,
-                                 districts=_districts(), crops=list(kb.crops), specialities=list(SPECIALITIES),
+                                 districts=_districts(), crops=list(kb.crops), specialities=[x for x in SPECIALITIES if x != "other"],
                                  languages=["en", "hi", "mr"], verified=True, supervisor=True,
                                  **DEMO_OFFICE))
     elif user.role == "expert":
@@ -930,6 +998,7 @@ class ProfileIn(BaseModel):
     districts: list[str] | None = None
     crops: list[str] | None = None
     specialities: list[str] | None = None
+    speciality_other: str | None = Field(default=None, max_length=120)
     languages: list[str] | None = None
     office_address: str | None = Field(default=None, max_length=240)
     block: str | None = Field(default=None, max_length=80)
@@ -1012,6 +1081,10 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
         for f in ("districts", "crops", "specialities", "languages"):
             if sent.get(f):
                 setattr(p, f, sent[f])
+        if "speciality_other" in sent:
+            p.speciality_other = (sent["speciality_other"] or "").strip() or None
+        if "other" not in (p.specialities or []):
+            p.speciality_other = None
         for f in ("organisation", "office_address", "block", "pincode", "office_phone"):
             if f in sent:
                 setattr(p, f, (sent[f] or "").strip() or None if isinstance(sent[f], str) else sent[f])

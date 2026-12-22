@@ -121,14 +121,21 @@ class ExpertProfile(Base):
     __tablename__ = "expert_profile"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), primary_key=True)
+    salutation: Mapped[str | None] = mapped_column(String(10))
+    """Shri, Smt., Dr., Prof. ...: how the officer is addressed. An id from
+    SALUTATIONS in routers/auth.py; null on accounts made before it was asked."""
     designation: Mapped[str] = mapped_column(String(30))
     organisation: Mapped[str] = mapped_column(String(160))
     employee_id: Mapped[str] = mapped_column(String(60))
     qualification: Mapped[str] = mapped_column(String(20))
+    qualification_other: Mapped[str | None] = mapped_column(String(120))
+    """The degree in the officer's own words, when none on the list is theirs."""
     experience_years: Mapped[int] = mapped_column(Integer)
     districts: Mapped[list] = mapped_column(JSON)
     crops: Mapped[list] = mapped_column(JSON)
     specialities: Mapped[list] = mapped_column(JSON)
+    speciality_other: Mapped[str | None] = mapped_column(String(120))
+    """A speciality in the officer's own words, beside "other" in the list."""
     languages: Mapped[list] = mapped_column(JSON)
     verified: Mapped[bool] = mapped_column(default=False)
     """Checked by the district office before this officer reviews anything.

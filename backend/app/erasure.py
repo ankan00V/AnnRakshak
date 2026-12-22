@@ -73,6 +73,8 @@ def _officer_section(db: Session, user: User) -> dict:
     return {
         "designation": p.designation, "department": p.department, "organisation": p.organisation,
         "employee_id": p.employee_id, "qualification": p.qualification,
+        "qualification_other": p.qualification_other, "salutation": p.salutation,
+        "speciality_other": p.speciality_other,
         "experience_years": p.experience_years, "districts": p.districts, "crops": p.crops,
         "office_address": p.office_address, "office_phone": p.office_phone,
         "reporting_officer": p.reporting_name, "verified": p.verified,
