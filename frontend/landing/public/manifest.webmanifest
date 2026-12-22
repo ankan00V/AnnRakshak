@@ -2,27 +2,27 @@
   "name": "AnnRakshak — crop health",
   "short_name": "AnnRakshak",
   "description": "Photo diagnosis, weather risk alerts and expert help for crop diseases and pests.",
-  "start_url": "./app",
-  "scope": "./",
+  "start_url": "/app",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f7f3ec",
   "theme_color": "#1f3d2b",
   "lang": "mr",
   "icons": [
     {
-      "src": "icon-192.png",
+      "src": "/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-512.png",
+      "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-maskable-512.png",
+      "src": "/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
