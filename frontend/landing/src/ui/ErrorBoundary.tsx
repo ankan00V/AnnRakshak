@@ -21,7 +21,7 @@ type Props = {
   home?: string
 }
 
-type State = { failed: boolean; tries: number }
+type State = { failed: boolean; tries: number; key?: string }
 
 /** The last thing between a bug and a white screen.
  *
@@ -42,7 +42,7 @@ type State = { failed: boolean; tries: number }
  *  happens on every load cannot become a loop.
  */
 export default class ErrorBoundary extends Component<Props, State> {
-  state: State = { failed: false, tries: 0 }
+  state: State = { failed: false, tries: 0, key: this.props.resetKey }
 
   static getDerivedStateFromError(): Partial<State> {
     return { failed: true }
@@ -54,10 +54,9 @@ export default class ErrorBoundary extends Component<Props, State> {
     reportCrash(error, info.componentStack)
   }
 
-  componentDidUpdate(prev: Props) {
-    if (prev.resetKey !== this.props.resetKey && (this.state.failed || this.state.tries)) {
-      this.setState({ failed: false, tries: 0 })
-    }
+  /** A new route is a new screen: it gets drawn, not the last one's crash. */
+  static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
+    return props.resetKey === state.key ? null : { failed: false, tries: 0, key: props.resetKey }
   }
 
   private retry = () => {
