@@ -166,7 +166,7 @@ def erase_account(db: Session, user: User) -> dict:
     # to tell the answer to.
     if problem_ids:
         for case in db.scalars(select(Case).where(Case.problem_id.in_(problem_ids),
-                                                  Case.status == "open")).all():
+                                                  Case.status.in_(("open", "pending_lab")))).all():
             case.status = "resolved"
             case.resolved_at = datetime.now()
 

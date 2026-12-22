@@ -50,6 +50,7 @@ from app.models import (
     Farm,
     FollowUp,
     LabelPrior,
+    LabReferral,
     LiveScan,
     Notice,
     Observation,
@@ -385,7 +386,8 @@ def close_season(db: Session, farm: Farm, *, on: date | None = None, note: str |
         # routed and chased, for a plant nobody can go and look at — the
         # officer's time is the scarcest thing in this system.
         now = datetime.now(UTC)
-        for case in db.scalars(select(Case).where(Case.problem_id.in_(pids), Case.status == "open")):
+        for case in db.scalars(select(Case).where(Case.problem_id.in_(pids),
+                                                  Case.status.in_(("open", "pending_lab")))):
             case.status, case.resolved_at = "resolved", now
 
     # The field moves on to the next season here rather than when it is sown
@@ -898,7 +900,12 @@ def sweep_overdue_cases(db: Session, demo: bool = False, kb: KB | None = None,
 
 
 def escalate(db: Session, problem: Problem, reason: str) -> Case:
-    existing = db.scalar(select(Case).where(Case.problem_id == problem.id, Case.status == "open"))
+    # A case waiting on a plant clinic counts as already with the office: the
+    # officer has seen this problem and sent a sample. Opening a second case
+    # for it would put the same field in the queue twice and leave the
+    # referral attached to the one nobody is looking at.
+    existing = db.scalar(select(Case).where(Case.problem_id == problem.id,
+                                            Case.status.in_(("open", "pending_lab"))))
     if existing:
         return existing
     case = Case(problem_id=problem.id, reason=reason)
@@ -1135,15 +1142,17 @@ def problem_views(db: Session, kb: KB, problems: list[Problem], lang: str) -> li
     cases = _latest(db, Case, ids)
     confs = _latest(db, Confirmation, ids)
     fus = _latest(db, FollowUp, ids, FollowUp.response.is_(None))
+    labs = _latest(db, LabReferral, ids)
     return [_problem_view(db, kb, p, lang, diags.get(p.id), advs.get(p.id), cases.get(p.id),
-                          confs.get(p.id), fus.get(p.id)) for p in problems]
+                          confs.get(p.id), fus.get(p.id), labs.get(p.id)) for p in problems]
 
 
 def problem_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     return problem_views(db, kb, [problem], lang)[0]
 
 
-def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, advisory_row, case, conf, fu) -> dict:
+def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, advisory_row, case, conf, fu,
+                  referral=None) -> dict:
     target = problem.target
     return {
         "id": problem.id,
@@ -1176,6 +1185,14 @@ def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, a
             "notes_translated": translate_note(conf.notes, lang)[1] if conf.notes else False,
             "referred_to_lab": conf.referred_to_lab,
         } if conf else None,
+        # Where the sample went, what to put in the bag, and what came back.
+        # The pill that used to say "Sent to a laboratory" and nothing else is
+        # the reason this is on the farmer's own screen rather than only the
+        # officer's.
+        "lab_referral": referral_view(
+            kb, referral, lang, district=problem.farm.district,
+            target_kind=kb.targets.get(target, {}).get("kind"),
+        ) if referral else None,
         "followup": {"id": fu.id, "due_on": fu.due_on.isoformat(),
                      "due": fu.due_on <= date.today()} if fu else None,
     }
@@ -1262,7 +1279,22 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
         ],
         "icar_referral": icar_referral(kb, [p["target"] for p in (last.topk if last else [])], farm.crop, lang),
         "satellite": case_satellite(db, kb, farm),
+        # The plant clinics this field's sample can go to, the farmer's own
+        # district first, so referring is a choice from a list rather than a
+        # tick that means nothing.
+        "labs": [kb.lab_view(x, lang, district=farm.district) for x in kb.labs_for(farm.district, farm.crop)],
+        "lab_referral": _case_referral_view(db, kb, case, farm, problem, lang),
     }
+
+
+def _case_referral_view(db: Session, kb: KB, case: Case, farm: Farm, problem: Problem, lang: str) -> dict | None:
+    """This case's referral, for the officer reading it."""
+    referral = db.scalar(select(LabReferral).where(LabReferral.case_id == case.id)
+                         .order_by(LabReferral.id.desc()))
+    if referral is None:
+        return None
+    return referral_view(kb, referral, lang, district=farm.district,
+                         target_kind=kb.targets.get(problem.target or "", {}).get("kind"))
 
 
 def case_satellite(db: Session, kb: KB, farm: Farm) -> dict | None:
@@ -1349,9 +1381,48 @@ def verdict_name(final_label: str | None, lang: str) -> str | None:
 
 
 
+def _count_confirmation(db: Session, kb: KB, farm: Farm, model_label: str | None,
+                        final_label: str, sign: int = 1) -> None:
+    """Learning from field confirmations: counts only.
+
+    `sign` is -1 to take a verdict back out again, which is what a lab result
+    that disagrees with the officer has to do — otherwise the district's prior
+    would carry both answers and the wrong one for ever."""
+    def bump(target: str, field: str) -> None:
+        row = db.get(LabelPrior, (farm.district, farm.crop, target))
+        if row is None:
+            row = LabelPrior(district=farm.district, crop=farm.crop, target=target, confirmed=0, corrected=0)
+            db.add(row)
+        setattr(row, field, max(0, getattr(row, field) + sign))
+
+    # A sentinel is not one of the model's labels, so it teaches the prior
+    # nothing about what to predict — but being wrong still counts against the
+    # label the model did put forward.
+    if final_label not in SPECIAL_VERDICTS:
+        bump(final_label, "confirmed")
+    if model_label and model_label != final_label and model_label in kb.targets:
+        bump(model_label, "corrected")
+
+
+def refer_to_lab(db: Session, kb: KB, case: Case, conf: Confirmation, farm: Farm,
+                 *, lab_id: str | None, expert_name: str) -> LabReferral:
+    """Send the sample to a plant clinic and hold the case open for the answer.
+
+    The lab the officer picked, or the one this district is offered first —
+    an officer who ticks the box without choosing still sends the farmer
+    somewhere real rather than to the word "laboratory"."""
+    lab = kb.lab(lab_id) if lab_id else kb.suggested_lab(farm.district, farm.crop)
+    if lab is None:
+        raise ValueError("no such lab in the plant-clinic directory")
+    referral = LabReferral(case_id=case.id, problem_id=conf.problem_id, confirmation_id=conf.id,
+                           lab_id=lab["id"], status="pending", referred_by=expert_name)
+    db.add(referral)
+    return referral
+
+
 def resolve_case(
     db: Session, kb: KB, case: Case, *, verdict: str, final_label: str, expert_name: str,
-    notes: str | None, referred_to_lab: bool, today: date | None = None,
+    notes: str | None, referred_to_lab: bool, lab_id: str | None = None, today: date | None = None,
 ) -> dict:
     if case.status != "open":
         raise ValueError("case already resolved")
@@ -1362,6 +1433,8 @@ def resolve_case(
         raise ValueError(f"{final_label} is not a {farm.crop} target")
     if final_label == OTHER_VERDICT and not (notes or "").strip():
         raise ValueError("say what it is: a note naming the problem is required")
+    if lab_id and not referred_to_lab:
+        raise ValueError("a lab was named but the sample is not being referred")
     last = problem.diagnoses[-1] if problem.diagnoses else None
     model_label = last.topk[0]["target"] if last and last.topk else None
     if verdict == "confirmed" and model_label and model_label != final_label:
@@ -1372,28 +1445,26 @@ def resolve_case(
         final_label=final_label, expert_name=expert_name, notes=notes, referred_to_lab=referred_to_lab,
     )
     db.add(conf)
-    case.status, case.resolved_at = "resolved", datetime.now(UTC)
+    db.flush()  # the referral below points at this confirmation
+    referral = (refer_to_lab(db, kb, case, conf, farm, lab_id=lab_id, expert_name=expert_name)
+                if referred_to_lab else None)
+    # A case waiting on a clinic is not a closed case. It leaves the officer's
+    # queue — there is nothing to do but wait — and it is not counted as
+    # answered either, because the answer is a fortnight away in a jiffy bag.
+    if referral is not None:
+        case.status = "pending_lab"
+    else:
+        case.status, case.resolved_at = "resolved", datetime.now(UTC)
 
-    # Learning from field confirmations: counts only.
-    def bump(target: str, field: str):
-        row = db.get(LabelPrior, (farm.district, farm.crop, target))
-        if row is None:
-            row = LabelPrior(district=farm.district, crop=farm.crop, target=target, confirmed=0, corrected=0)
-            db.add(row)
-        setattr(row, field, getattr(row, field) + 1)
-
-    # A sentinel is not one of the model's labels, so it teaches the prior
-    # nothing about what to predict — but being wrong still counts against the
-    # label the model did put forward.
-    if not special:
-        bump(final_label, "confirmed")
-    if model_label and model_label != final_label and model_label in kb.targets:
-        bump(model_label, "corrected")
+    _count_confirmation(db, kb, farm, model_label, final_label)
 
     if special:
         problem.target = None  # neither sentinel is a label the rest of the app can act on
-        problem.status = "resolved"
-        problem.resolved_at = datetime.now(UTC)
+        # A sentinel with a sample on its way to a clinic is not a finished
+        # problem: "something else" is precisely what the clinic is being asked.
+        if referral is None:
+            problem.status = "resolved"
+            problem.resolved_at = datetime.now(UTC)
         advice, spread = {"followup": None}, 0
     else:
         advice = _advise(db, kb, problem, final_label, "expert", farm.lang, farm)
@@ -1412,6 +1483,100 @@ def resolve_case(
     return {
         "confirmation_id": conf.id, "verdict": verdict, "final_label": final_label,
         "model_label": model_label, "spread_alerts": spread, "followup": advice["followup"],
+        "lab_referral": referral_view(kb, referral, farm.lang, district=farm.district,
+                                      target_kind=kb.targets.get(final_label, {}).get("kind"))
+        if referral else None,
+    }
+
+
+def referral_view(kb: KB, referral: LabReferral, lang: str, *, district: str | None = None,
+                  target_kind: str | None = None) -> dict:
+    """A referral as the farmer and the officer both read it: where the sample
+    goes, what to do with it, and what came back."""
+    lab = kb.lab(referral.lab_id)
+    return {
+        "id": referral.id,
+        "status": referral.status,
+        "lab": kb.lab_view(lab, lang, district=district) if lab else None,
+        "referred_by": referral.referred_by,
+        "referred_at": referral.referred_at.isoformat() if referral.referred_at else None,
+        "sampling_steps": kb.sampling_steps(target_kind, lang) if referral.status == "pending" else [],
+        "result_label": referral.result_label,
+        "result_name": (tr(kb.targets[referral.result_label]["names"], lang)
+                        if referral.result_label in kb.targets
+                        else verdict_name(referral.result_label, lang)),
+        "result_notes": translate_note(referral.result_notes, lang)[0] if referral.result_notes else None,
+        "result_notes_translated": (translate_note(referral.result_notes, lang)[1]
+                                    if referral.result_notes else False),
+        "result_by": referral.result_by,
+        "result_at": referral.result_at.isoformat() if referral.result_at else None,
+    }
+
+
+def pending_referral(db: Session, problem_id: int) -> LabReferral | None:
+    """The referral this problem is waiting on, if any."""
+    return db.scalar(select(LabReferral).where(LabReferral.problem_id == problem_id,
+                                               LabReferral.status == "pending"))
+
+
+def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_label: str,
+                      notes: str | None, officer_name: str, today: date | None = None) -> dict:
+    """What the clinic found, written back onto the case the sample came from.
+
+    This is the half of a referral that never existed. The result can disagree
+    with the officer who sent the sample — that is the point of sending it —
+    so when it does, the Confirmation is amended, the district's label prior is
+    corrected rather than left holding both answers, the advice is rebuilt for
+    the label that is actually there, and the neighbours are warned about it.
+    The farmer is told either way: "the laboratory agrees" is also news when
+    you have been waiting a fortnight.
+    """
+    if referral.status != "pending":
+        raise ValueError("this referral already has a result")
+    problem = db.get(Problem, referral.problem_id)
+    farm = problem.farm
+    special = result_label in SPECIAL_VERDICTS
+    if not special and (result_label not in kb.targets or kb.targets[result_label]["crop"] != farm.crop):
+        raise ValueError(f"{result_label} is not a {farm.crop} target")
+    if result_label == OTHER_VERDICT and not (notes or "").strip():
+        raise ValueError("say what the laboratory found: a note is required")
+
+    conf = db.get(Confirmation, referral.confirmation_id) if referral.confirmation_id else None
+    before = conf.final_label if conf else None
+    changed = conf is not None and before != result_label
+    if changed:
+        # Take the officer's verdict back out of the prior before putting the
+        # clinic's in, so the count stays one case = one answer.
+        _count_confirmation(db, kb, farm, conf.model_label, before, sign=-1)
+        _count_confirmation(db, kb, farm, conf.model_label, result_label, sign=1)
+        conf.final_label = result_label
+        conf.verdict = "corrected" if conf.model_label and conf.model_label != result_label else "confirmed"
+
+    referral.status = "result_recorded"
+    referral.result_label = result_label
+    referral.result_notes = notes
+    referral.result_by = officer_name
+    referral.result_at = datetime.now(UTC)
+    case = db.get(Case, referral.case_id)
+    if case is not None and case.status == "pending_lab":
+        case.status, case.resolved_at = "resolved", datetime.now(UTC)
+
+    spread, advice = 0, {"followup": None}
+    if special:
+        problem.target = None
+        problem.status = "resolved"
+        problem.resolved_at = datetime.now(UTC)
+    elif changed or problem.target != result_label:
+        advice = _advise(db, kb, problem, result_label, "expert", farm.lang, farm)
+        spread = propagate(db, kb, farm, result_label, referral.case_id, today)
+    db.commit()
+    try:
+        from app import notify  # noqa: PLC0415  notify imports this module
+        notify.verdict_reached(db, kb, farm, problem.id, None if special else result_label)
+    except Exception:  # noqa: BLE001  a dead push endpoint is not a lost result
+        log.exception("lab result notification failed for farm %s", farm.id)
+    return referral_view(kb, referral, farm.lang) | {
+        "label_changed": changed, "spread_alerts": spread, "followup": advice["followup"],
     }
 
 

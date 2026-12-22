@@ -14,14 +14,14 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app import auth, office, services
 from app.db import get_db
 from app.kb import KB, get_kb
-from app.models import Case, Farm, Problem
+from app.models import Case, Farm, LabReferral, Problem
 
 router = APIRouter(prefix="/api/cases", tags=["expert"],
                    dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified)])
 
 
 @router.get("")
-def list_cases(status: Literal["open", "resolved", "all"] = "open",
+def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open",
                scope: Literal["mine", "all", "unassigned"] = "all",
                district: str | None = None, crop: str | None = None, target: str | None = None,
                severity: str | None = None, overdue: bool = False, snoozed: bool = False,
@@ -230,6 +230,9 @@ class ResolveIn(BaseModel):
     expert_name: str = Field(min_length=1, max_length=80)
     notes: str | None = Field(default=None, max_length=2000)
     referred_to_lab: bool = False
+    lab_id: str | None = Field(default=None, max_length=40)
+    """Which plant clinic the sample goes to (kb/plant_clinics.json). Absent
+    with referred_to_lab set, the district's own centre is used."""
 
 
 @router.post("/{case_id}/resolve")
@@ -241,6 +244,65 @@ def resolve(case_id: int, body: ResolveIn, request: Request, db: Session = Depen
     if expert is not None:  # signed in: the verdict carries who gave it, not a typed name
         verdict["expert_name"] = expert.name[:80]
     try:
-        return services.resolve_case(db, kb, case, **verdict)
+        out = services.resolve_case(db, kb, case, **verdict)
     except ValueError as exc:
         raise HTTPException(409 if "already" in str(exc) else 422, str(exc)) from exc
+    if out.get("lab_referral"):
+        office.record(db, actor=expert, action="refer_to_lab", subject="case", subject_id=case.id,
+                      detail={"lab_id": out["lab_referral"]["lab"]["id"] if out["lab_referral"]["lab"] else None,
+                              "label": out["final_label"]})
+        db.commit()
+    return out
+
+
+@router.get("/labs/directory")
+def labs(request: Request, district: str | None = None, crop: str | None = None, lang: str = "en",
+         db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """The plant clinics a sample can go to, nearest first.
+
+    Separate from the case bundle because an officer also looks this up
+    without a case in front of them — a farmer rings and asks where to take a
+    sample, and the answer is the same directory."""
+    return [kb.lab_view(x, lang, district=district) for x in kb.labs_for(district, crop)]
+
+
+class LabResultIn(BaseModel):
+    result_label: str = Field(min_length=1, max_length=60)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+@router.get("/{case_id}/referral")
+def referral(case_id: int, request: Request, lang: str = "en",
+             db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """Where this case's sample went, and what came back."""
+    case = _case_for(request, db, case_id)
+    row = db.scalar(select(LabReferral).where(LabReferral.case_id == case.id)
+                    .order_by(LabReferral.id.desc()))
+    if row is None:
+        raise HTTPException(404, "no lab referral on this case")
+    problem = db.get(Problem, case.problem_id)
+    return services.referral_view(kb, row, lang, district=problem.farm.district,
+                                  target_kind=kb.targets.get(problem.target or "", {}).get("kind"))
+
+
+@router.post("/{case_id}/referral/result")
+def record_result(case_id: int, body: LabResultIn, request: Request,
+                  db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """The clinic has answered. The verdict is amended if they disagree, the
+    farmer is told, and the case finally closes."""
+    case = _case_for(request, db, case_id)
+    row = db.scalar(select(LabReferral).where(LabReferral.case_id == case.id,
+                                              LabReferral.status == "pending"))
+    if row is None:
+        raise HTTPException(404, "no sample is out with a laboratory on this case")
+    me = auth.current_user(request, db)
+    try:
+        out = services.record_lab_result(db, kb, row, result_label=body.result_label, notes=body.notes,
+                                         officer_name=(me.name[:80] if me else "officer"))
+    except ValueError as exc:
+        raise HTTPException(409 if "already" in str(exc) else 422, str(exc)) from exc
+    office.record(db, actor=me, action="lab_result", subject="case", subject_id=case.id,
+                  detail={"lab_id": row.lab_id, "label": body.result_label,
+                          "label_changed": out["label_changed"]})
+    db.commit()
+    return out
