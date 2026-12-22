@@ -160,6 +160,9 @@ TEXT = {
     "case_waiting": {"en": "{name}: waiting for an expert — number {pos} in the queue, about {eta} min.",
                      "hi": "{name}: विशेषज्ञ का इंतज़ार — कतार में {pos}वाँ, लगभग {eta} मिनट।",
                      "mr": "{name}: तज्ज्ञांची प्रतीक्षा — रांगेत {pos} वा, सुमारे {eta} मिनिटे."},
+    "case_at_lab": {"en": "The sample is with {lab}; the result has not come yet.",
+                    "hi": "नमूना {lab} के पास है; परिणाम अभी नहीं आया है।",
+                    "mr": "नमुना {lab} येथे आहे; निकाल अजून आलेला नाही."},
     "case_confirmed": {"en": "{name}: confirmed by {expert}.", "hi": "{name}: {expert} ने पुष्टि की।",
                        "mr": "{name}: {expert} यांनी खात्री केली."},
     "case_corrected": {"en": "{name}: corrected by {expert}.", "hi": "{name}: {expert} ने सुधारा।",
@@ -795,6 +798,9 @@ def _cases(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
             line = _t(f"case_{p['expert']['verdict']}", lang, name=name, expert=p["expert"]["expert_name"])
             if p["expert"].get("notes"):
                 line += " " + _t("case_note", lang, note=p["expert"]["notes"])
+            sample = p["lab_referral"]
+            if sample and sample["status"] == "pending" and sample["lab"]:
+                line += " " + _t("case_at_lab", lang, lab=sample["lab"]["name"])
         elif p["case"] and p["case"]["status"] == "open":
             line = _t("case_waiting", lang, name=name, pos=p["case"]["queue_position"], eta=p["case"]["eta_minutes"])
         elif p["status"] == "resolved":
@@ -859,7 +865,9 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> str:
             name = p["name"] or "an unidentified problem"
             if p["expert"]:
                 out.append(f"  Field {i} problem: {name} — the expert {p['expert']['expert_name']} "
-                           f"{p['expert']['verdict']} it.")
+                           f"{p['expert']['verdict']} it."
+                           + (" A sample is with a laboratory and its result has not come yet."
+                              if p["lab_referral"] and p["lab_referral"]["status"] == "pending" else ""))
             elif p["case"] and p["case"]["status"] == "open":
                 out.append(f"  Field {i} problem: {name} — waiting for an expert.")
             else:

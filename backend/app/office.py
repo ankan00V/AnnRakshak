@@ -612,9 +612,14 @@ def performance(db: Session, *, demo: bool) -> list[dict]:
     out = []
     for uid, name in rows:
         done = db.execute(
-            select(Case.created_at, Case.resolved_at)
+            # When the officer answered, not when the case closed: a case sent
+            # to a laboratory closes a fortnight later, and those two weeks are
+            # the laboratory's and the bus's, not this desk's.
+            select(Case.created_at, func.coalesce(func.min(Confirmation.created_at), Case.resolved_at))
+            .outerjoin(Confirmation, Confirmation.case_id == Case.id)
             .where(Case.assigned_to == uid, Case.status == "resolved",
                    Case.resolved_at.is_not(None), Case.created_at.is_not(None))
+            .group_by(Case.id, Case.created_at, Case.resolved_at)
         ).all()
         hours = sorted((r.total_seconds() / 3600 for r in
                         ((resolved.replace(tzinfo=None) - created) for created, resolved in done)))

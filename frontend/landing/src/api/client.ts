@@ -323,6 +323,9 @@ export const api = {
     if (crop) p.set('crop', crop)
     return req<PlantClinic[]>(`/api/cases/labs/directory?${p.toString()}`)
   },
+  /** No result is coming: the case goes back in the queue to be answered. */
+  withdrawReferral: (caseId: number, note: string | null) =>
+    req<CaseBrief>(`/api/cases/${caseId}/referral/withdraw`, json({ note })),
   /** What the plant clinic found. Amends the verdict when they disagree. */
   recordLabResult: (caseId: number, resultLabel: string, notes: string | null) =>
     req<LabReferral & { label_changed: boolean; spread_alerts: number }>(

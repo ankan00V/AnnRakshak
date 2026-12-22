@@ -286,6 +286,25 @@ def referral(case_id: int, request: Request, lang: str = "en",
                                   target_kind=kb.targets.get(problem.target or "", {}).get("kind"))
 
 
+class WithdrawIn(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{case_id}/referral/withdraw")
+def withdraw(case_id: int, body: WithdrawIn, request: Request, db: Session = Depends(get_db)):
+    """No result is coming. The case goes back in this desk's queue, to be
+    answered from what is known instead of waiting on a letter for ever."""
+    case = _case_for(request, db, case_id)
+    row = services.pending_referral(db, case.problem_id)
+    if row is None or row.case_id != case.id:
+        raise HTTPException(404, "no sample is out with a laboratory on this case")
+    services.withdraw_referral(db, row, note=body.note)
+    office.record(db, actor=auth.current_user(request, db), action="lab_withdrawn", subject="case",
+                  subject_id=case.id, detail={"lab_id": row.lab_id, "note": body.note})
+    db.commit()
+    return services.case_brief(db, case)
+
+
 @router.post("/{case_id}/referral/result")
 def record_result(case_id: int, body: LabResultIn, request: Request,
                   db: Session = Depends(get_db), kb: KB = Depends(get_kb)):

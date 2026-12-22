@@ -95,6 +95,14 @@ L = {
     "level": {"en": "Level", "hi": "स्तर", "mr": "पातळी"},
     "issued": {"en": "Sent on", "hi": "कब भेजी", "mr": "कधी पाठवले"},
     "found": {"en": "What you found", "hi": "आपको क्या मिला", "mr": "तुम्हाला काय आढळले"},
+    "samples": {"en": "Samples sent to a laboratory", "hi": "प्रयोगशाला भेजे गए नमूने",
+                "mr": "प्रयोगशाळेत पाठवलेले नमुने"},
+    "laboratory": {"en": "Laboratory", "hi": "प्रयोगशाला", "mr": "प्रयोगशाळा"},
+    "result": {"en": "Result", "hi": "परिणाम", "mr": "निकाल"},
+    "devices": {"en": "Traps and sensors in your fields", "hi": "आपके खेतों के ट्रैप और सेंसर",
+                "mr": "तुमच्या शेतातील सापळे व सेन्सर"},
+    "device": {"en": "Device", "hi": "उपकरण", "mr": "उपकरण"},
+    "readings": {"en": "Readings", "hi": "रीडिंग", "mr": "नोंदी"},
     "sprays": {"en": "Sprays you recorded", "hi": "आपने दर्ज किए छिड़काव",
                "mr": "तुम्ही नोंदवलेली फवारणी"},
     "product": {"en": "Product", "hi": "उत्पाद", "mr": "उत्पादन"},
@@ -363,6 +371,24 @@ def render(data: dict, lang: str = "en") -> bytes:
                [3, 1, 1.4, 1.6],
                [[str(a.get("target") or ""), str(a.get("level") or ""),
                  _day(a.get("issued_on")), str(a.get("what_you_found") or "")] for a in alerts])
+
+    _heading(pdf, _t("samples", lang))
+    samples = data.get("laboratory_samples") or []
+    if not samples:
+        _empty(pdf, lang)
+    if samples:
+        _table(pdf, [_t("laboratory", lang), _t("result", lang), _t("at", lang)], [2, 3, 1.4],
+               [[str(x.get("laboratory") or ""),
+                 " — ".join(str(v) for v in (x.get("result"), x.get("notes")) if v), _day(x.get("sent"))]
+                for x in samples])
+
+    _heading(pdf, _t("devices", lang))
+    devices = data.get("devices") or []
+    if not devices:
+        _empty(pdf, lang)
+    if devices:
+        _table(pdf, [_t("device", lang), _t("readings", lang), _t("at", lang)], [3, 1, 1.4],
+               [[str(x.get("name") or ""), str(x.get("readings") or 0), _day(x.get("added"))] for x in devices])
 
     _heading(pdf, _t("sprays", lang))
     sprays = data.get("sprays") or []

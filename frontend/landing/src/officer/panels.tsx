@@ -587,6 +587,7 @@ const REASON_LABEL: Record<string, string> = {
   LAB_CLASS_BELOW_GATE: 'Lab-trained class, below its higher bar',
   NOT_PHOTO_DIAGNOSABLE: 'Not something a photo can settle',
   FOLLOWUP_WORSE: 'The farmer said it got worse',
+  LAB_NO_RESULT: 'No laboratory result came',
   LIVE_FEW_VIEWS: 'Live call: too few clear views',
   NOT_A_CROP_PHOTO: 'Not a photo of a crop',
   LAB_CLASS_CONFIRM: 'Lab-trained class, asked to confirm',

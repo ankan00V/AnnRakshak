@@ -73,6 +73,13 @@ describe('a sample referred to a plant clinic', () => {
     expect(screen.queryByText('Cut 4 to 5 affected leaves.')).not.toBeInTheDocument()
   })
 
+  it('stops asking for a sample that was withdrawn', async () => {
+    show(referred({ status: 'cancelled' }))
+    expect(await screen.findByRole('heading', { name: 'Rice blast' })).toBeInTheDocument()
+    expect(screen.queryByText('Krishi Vigyan Kendra, Sakoli')).not.toBeInTheDocument()
+    expect(screen.queryByText('Cut 4 to 5 affected leaves.')).not.toBeInTheDocument()
+  })
+
   it('falls back to the university office when the centre publishes no number', async () => {
     show(referred({
       lab: {

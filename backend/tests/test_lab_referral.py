@@ -6,7 +6,7 @@ extension workers and labs" — and which used to be a single tick box that
 closed the case and showed the farmer the word "laboratory".
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,7 +17,9 @@ from app.db import Base, SessionLocal, engine
 from app.engine.weather import Day, Window
 from app.kb import get_kb
 from app.main import app
-from app.models import Case, Confirmation, Farm, LabelPrior, LabReferral, OfficerAction
+from app.models import (
+    Alert, Case, Confirmation, Farm, FarmDevice, FollowUp, LabelPrior, LabReferral, OfficerAction,
+)
 
 from tests.test_api import _leaf_jpeg, _officers, diagnose
 
@@ -187,16 +189,8 @@ def test_the_office_records_who_referred_and_who_recorded_the_result(client):
 def test_a_problem_waiting_on_a_laboratory_does_not_open_a_second_case(client):
     case_id = _case(client)
     _refer(client, case_id)
-    # The follow-up comes due and the farmer says it got worse. That used to
-    # open a fresh case beside the one holding the referral.
-    with SessionLocal() as db:
-        from app.models import FollowUp
-        fu = db.scalar(select(FollowUp).where(FollowUp.problem_id == 1))
-        fu.due_on = date.today()
-        db.commit()
-        fu_id = fu.id
-    client.post(f"/api/followups/{fu_id}/respond", data={"response": "got_worse", "lang": "en"},
-                files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")})
+    # That used to open a fresh case beside the one holding the referral.
+    _worse(client)
     with SessionLocal() as db:
         assert db.scalar(select(Case).where(Case.problem_id == 1, Case.id != case_id)) is None
 
@@ -232,3 +226,168 @@ def test_a_case_with_a_sample_out_cannot_be_given_a_second_verdict(client):
     assert "laboratory" in again.json()["detail"]
     # Nor can it be snoozed: it is not in anybody's queue to set aside.
     assert client.post(f"/api/cases/{case_id}/snooze", json={"hours": 24}).status_code == 409
+
+
+def _worse(c):
+    """The follow-up falls due and the farmer says it got worse."""
+    with SessionLocal() as db:
+        fu = db.scalar(select(FollowUp).where(FollowUp.problem_id == 1, FollowUp.response.is_(None)))
+        fu.due_on = date.today()
+        db.commit()
+        fu_id = fu.id
+    r = c.post(f"/api/followups/{fu_id}", data={"response": "got_worse", "lang": "en"},
+               files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")})
+    assert r.status_code == 200, r.text
+
+
+def _neighbour():
+    with SessionLocal() as db:
+        db.add(Farm(farmer_name="Ramesh", crop="rice", sowing_date=date.today() - timedelta(days=60),
+                    district="Bhandara", lat=21.18, lon=79.66, area_acres=1))
+        db.commit()
+
+
+def _spread_targets():
+    with SessionLocal() as db:
+        return sorted(db.scalars(select(Alert.target).where(Alert.trigger == "spread")).all())
+
+
+def test_a_crop_that_gets_worse_while_the_sample_is_away_comes_back_to_the_desk(client):
+    """Waiting on a laboratory took the case out of every queue. A farmer who
+    then said it was worse was told an expert would look, and nobody could."""
+    case_id = _case(client)
+    _refer(client, case_id)
+    _worse(client)
+
+    row = next(c for c in client.get("/api/cases?status=open").json() if c["id"] == case_id)
+    assert row["reason"] == "FOLLOWUP_WORSE" and row["severity"] == "high"
+    with SessionLocal() as db:
+        assert db.scalar(select(LabReferral)).status == "pending"       # the sample is still out
+        assert db.get(Case, case_id).response_due_at > datetime.now()   # and the clock starts again
+
+
+def test_a_second_verdict_while_the_sample_is_away_amends_the_first(client):
+    case_id = _case(client)
+    _refer(client, case_id, label="rice_brown_spot")
+    _worse(client)
+    # Only one sample can be out: a second referral would orphan the first.
+    assert client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "corrected", "final_label": "rice_blast", "expert_name": "Dr. Kale",
+        "referred_to_lab": True}).status_code == 422
+    r = client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "corrected", "final_label": "rice_blast", "expert_name": "Dr. Kale"})
+    assert r.status_code == 200, r.text
+
+    with SessionLocal() as db:
+        assert [c.final_label for c in db.scalars(select(Confirmation)).all()] == ["rice_blast"]
+        assert db.get(LabelPrior, ("Bhandara", "rice", "rice_brown_spot")).confirmed == 0
+        assert db.get(LabelPrior, ("Bhandara", "rice", "rice_blast")).confirmed == 1
+        assert db.get(Case, case_id).status == "pending_lab"            # it goes on waiting
+    out = client.post(f"/api/cases/{case_id}/referral/result", json={"result_label": "rice_blast"})
+    assert out.status_code == 200 and out.json()["label_changed"] is False
+
+
+def test_a_sample_nobody_will_answer_can_be_withdrawn_and_the_case_answered(client):
+    case_id = _case(client)
+    _refer(client, case_id)
+    r = client.post(f"/api/cases/{case_id}/referral/withdraw", json={"note": "The sample rotted on the bus."})
+    assert r.status_code == 200 and r.json()["status"] == "open"
+    # The farmer is not still being told to carry a leaf somewhere.
+    assert client.get("/api/problems/1?lang=en").json()["lab_referral"]["status"] == "cancelled"
+    assert client.post(f"/api/cases/{case_id}/referral/withdraw", json={}).status_code == 404
+    done = client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "Dr. Kale"})
+    assert done.status_code == 200
+    with SessionLocal() as db:
+        assert db.get(Case, case_id).status == "resolved"
+        assert len(db.scalars(select(Confirmation)).all()) == 1
+
+
+def test_a_corrected_label_takes_back_the_warnings_the_wrong_one_sent(client):
+    """The neighbours were told to look for a disease that was not there."""
+    case_id = _case(client)
+    _neighbour()
+    _refer(client, case_id, label="rice_brown_spot")
+    assert _spread_targets() == ["rice_brown_spot"]
+    client.post(f"/api/cases/{case_id}/referral/result", json={"result_label": "rice_blast"})
+    assert _spread_targets() == ["rice_blast"]
+
+
+def test_a_warning_a_neighbour_has_already_answered_is_their_record_and_stays(client):
+    case_id = _case(client)
+    _neighbour()
+    _refer(client, case_id, label="rice_brown_spot")
+    with SessionLocal() as db:
+        db.scalar(select(Alert).where(Alert.trigger == "spread")).outcome = "nothing_found"
+        db.commit()
+    client.post(f"/api/cases/{case_id}/referral/result", json={"result_label": "rice_blast"})
+    assert _spread_targets() == ["rice_blast", "rice_brown_spot"]
+
+
+def test_a_laboratory_that_finds_nothing_takes_the_treatment_down(client):
+    case_id = _case(client)
+    _refer(client, case_id, label="rice_brown_spot")
+    assert client.get("/api/problems/1?lang=en").json()["advisory"]
+    client.post(f"/api/cases/{case_id}/referral/result", json={"result_label": "healthy"})
+    problem = client.get("/api/problems/1?lang=en").json()
+    assert problem["advisory"] is None and problem["followup"] is None
+    assert problem["status"] == "resolved"
+
+
+def test_a_result_that_agrees_still_reaches_the_farmer_by_sms(client, monkeypatch):
+    """Sent under the verdict's own once-only key, the agreeing result was the
+    one text the farmer never got, while the officer read that they had."""
+    from app import config, sms
+    sent = []
+    monkeypatch.setattr(config, "SMS_BACKEND", "outbox")
+    monkeypatch.setattr(sms, "_outbox", lambda to, text, kind, variables: (sent.append(text), ("outbox", None))[1])
+    with SessionLocal() as db:
+        farm = db.get(Farm, 1)
+        farm.phone, farm.sms_pref, farm.lang = "+919876500001", "warnings", "en"
+        db.commit()
+    case_id = _case(client)
+    _refer(client, case_id, label="rice_brown_spot")
+    client.post(f"/api/cases/{case_id}/referral/result", json={"result_label": "rice_brown_spot"})
+    assert len(sent) == 2
+    assert "laboratory" in sent[1].lower()
+
+
+def test_a_field_with_a_sample_out_and_a_trap_in_it_can_still_be_deleted(client):
+    case_id = _case(client)
+    _refer(client, case_id)
+    assert client.post("/api/farms/1/devices", json={"label": "Trap", "kind": "trap"}).status_code == 201
+    assert client.delete("/api/farms/1").status_code == 204
+    with SessionLocal() as db:
+        assert db.scalar(select(LabReferral)) is None and db.scalar(select(FarmDevice)) is None
+
+
+def test_closing_the_season_stops_asking_the_farmer_to_carry_a_sample(client):
+    _refer(client, _case(client))
+    with SessionLocal() as db:
+        services.close_season(db, db.get(Farm, 1))
+        db.commit()
+        assert db.scalar(select(LabReferral)).status == "cancelled"
+
+
+def test_the_wait_for_a_laboratory_is_not_counted_against_the_officer(client):
+    from app import office
+    case_id = _case(client)
+    _refer(client, case_id)
+    client.post(f"/api/cases/{case_id}/referral/result", json={"result_label": "rice_brown_spot"})
+    with SessionLocal() as db:
+        case = db.get(Case, case_id)
+        case.resolved_at = case.created_at + timedelta(days=14)
+        db.commit()
+        row = next(r for r in office.performance(db, demo=False) if r["user_id"] == case.assigned_to)
+        assert row["resolved"] == 1 and row["median_hours"] < 1
+
+
+def test_krishi_says_the_answer_is_still_with_the_laboratory(client):
+    """"Confirmed by Dr. Kale" and nothing else, to a farmer who was asked to
+    carry a sample to Sakoli, sounds like the matter is closed."""
+    from app import krishi
+    _refer(client, _case(client))
+    with SessionLocal() as db:
+        out = krishi._cases(db, get_kb(), db.get(Farm, 1), "mr")
+    assert "निकाल अजून आलेला नाही" in out["steps"][0]
+    assert "कृषी विज्ञान केंद्र" in out["steps"][0]

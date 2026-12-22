@@ -31,6 +31,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import services
 from app.config import UPLOAD_DIR
 from app.models import (
     Advisory,
@@ -42,6 +43,7 @@ from app.models import (
     FarmDevice,
     FarmerProfile,
     FollowUp,
+    LabReferral,
     LiveScan,
     Notice,
     Observation,
@@ -99,6 +101,16 @@ def export_account(db: Session, user: User) -> dict:
                                   if problem_ids else [])],
         "alerts": [{"target": a.target, "level": a.level, "issued_on": a.issued_on.isoformat(),
                     "what_you_found": a.outcome} for a in rows(Alert, Alert.farm_id.in_(farm_ids))],
+        "laboratory_samples": [{"problem_id": r.problem_id, "laboratory": r.lab_id, "status": r.status,
+                                "result": r.result_label, "notes": r.result_notes,
+                                "sent": r.referred_at.isoformat() if r.referred_at else None}
+                               for r in (db.scalars(select(LabReferral)
+                                                    .where(LabReferral.problem_id.in_(problem_ids))).all()
+                                         if problem_ids else [])],
+        # Not the key, which is not kept: what is posting to the field, and since when.
+        "devices": [{"name": d.label, "sends": d.kind, "readings": d.readings, "stopped": d.revoked_at is not None,
+                     "added": d.created_at.isoformat() if d.created_at else None}
+                    for d in rows(FarmDevice, FarmDevice.farm_id.in_(farm_ids))],
         "sprays": [{"product": s.product, "at": s.sprayed_at.isoformat() if s.sprayed_at else None}
                    for s in rows(SprayLog, SprayLog.farm_id.in_(farm_ids))],
         "emails_we_sent": [{"kind": e.kind, "subject": e.subject,
@@ -174,6 +186,14 @@ def erase_account(db: Session, user: User) -> dict:
                                                   Case.status.in_(("open", "pending_lab")))).all():
             case.status = "resolved"
             case.resolved_at = datetime.now()
+        # Nor is there anybody left to carry a sample. What came back from one
+        # stays, like the verdict it checked: it is the district's record.
+        services.withdraw_referrals(db, problem_ids)
+
+    # An officer may have made the keys for traps on other people's fields. The
+    # traps go on counting; only the name of who set them up goes.
+    for device in db.scalars(select(FarmDevice).where(FarmDevice.created_by == user.id)).all():
+        device.created_by = None
 
     profile = db.get(FarmerProfile, user.id)
     if profile is not None:

@@ -15,7 +15,7 @@ import pytest
 
 from app import erasure, report
 from app.db import Base, SessionLocal, engine
-from app.models import Alert, Diagnosis, Farm, FarmerProfile, Problem, User
+from app.models import Alert, Case, Diagnosis, Farm, FarmDevice, FarmerProfile, LabReferral, Problem, User
 
 
 @pytest.fixture()
@@ -40,6 +40,12 @@ def farmer():
         db.add(Diagnosis(problem_id=problem.id, image_path="x.jpg", topk=[],
                          gate_outcome="advise", gate_reason="ABOVE_GATE", confidence=0.9,
                          model_version="test-1", is_stub=False))
+        case = Case(problem_id=problem.id, reason="FARMER_REQUEST", status="pending_lab")
+        db.add(case)
+        db.flush()
+        db.add(LabReferral(case_id=case.id, problem_id=problem.id, lab_id="kvk_sakoli", referred_by="Dr. Kale"))
+        db.add(FarmDevice(farm_id=farm.id, label="North corner trap", kind="trap", token_hash="0" * 64,
+                          token_prefix="ark_xxxxxxxx"))
         for i in range(120):   # a farmer who has been with the app a while
             db.add(Alert(farm_id=farm.id, target="rice_brown_spot", trigger="weather",
                          level="high", reason={"en": "x"}, tasks={"en": ["look"]},
@@ -79,12 +85,12 @@ def test_every_section_of_the_export_reaches_the_document(farmer):
     """
     data = _export(farmer)
     headed = {"account", "profile", "farms", "problems", "photographs", "alerts",
-              "sprays", "emails_we_sent", "sms"}
+              "laboratory_samples", "devices", "sprays", "emails_we_sent", "sms"}
     sections = {k for k, v in data.items() if k != "exported_at"}
     assert sections <= headed, f"the export grew a section the report does not print: {sections - headed}"
 
     full = len(report.render(data, "en"))
-    for key in ("farms", "problems", "photographs", "alerts"):
+    for key in ("farms", "problems", "photographs", "alerts", "laboratory_samples", "devices"):
         assert data.get(key), f"fixture should populate {key}"
         shorter = len(report.render({**data, key: []}, "en"))
         assert shorter < full, f"emptying {key} changed nothing — is it being rendered at all?"

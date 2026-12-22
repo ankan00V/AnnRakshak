@@ -246,17 +246,50 @@ def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: st
     name = tr(kb.targets[target]["names"], lang) if target and target in kb.targets else ""
     body = (tr(VERDICT_TEXT["found"], lang).replace("{name}", name) if name
             else tr(VERDICT_TEXT["none"], lang))
-    title, url = tr(VERDICT_TEXT["title"], lang), f"/app/history/{problem_id}"
+    # The SMS key carries the label, so a corrected verdict is news and the same
+    # one sent twice is not.
+    return _tell_verdict(db, farm, problem_id, tr(VERDICT_TEXT["title"], lang), body,
+                         f"verdict:{problem_id}:{target or 'none'}")
+
+
+def _tell_verdict(db: Session, farm: Farm, problem_id: int, title: str, body: str, ref: str) -> dict:
+    """An answer about one problem, on every channel this farmer has."""
+    url = f"/app/history/{problem_id}"
     broker.publish(farm.id, {"type": "verdict", "id": problem_id, "severity": "info",
                              "title": title, "body": body, "url": url})
     out = push(db, farm.id, _payload(title, body, url, f"verdict-{problem_id}", "info"))
     # And by SMS, for the farmer who sent a photo from a borrowed smartphone or
-    # whose own has no data left: push reaches neither. The key carries the
-    # label, so a corrected verdict is news and the same one sent twice is not.
-    out["sms"] = text_farm(db, farm, kind="verdict", ref=f"verdict:{problem_id}:{target or 'none'}",
+    # whose own has no data left: push reaches neither.
+    out["sms"] = text_farm(db, farm, kind="verdict", ref=ref,
                            text=f"AnnRakshak: {title}. {body}", link=app_url(url), now=datetime.now())
     db.commit()  # the verdict itself is already committed; this keeps the push and SMS records
     return out
+
+
+LAB_TEXT = {
+    "title": {"en": "The laboratory has answered", "hi": "प्रयोगशाला का जवाब आ गया है",
+              "mr": "प्रयोगशाळेचे उत्तर आले आहे"},
+    "other": {"en": "It is something else. Open it to read what they found.",
+              "hi": "यह कुछ और है। उन्हें क्या मिला, देखिए।",
+              "mr": "हे काहीतरी वेगळे आहे. त्यांना काय आढळले ते पाहा."},
+}
+"""The other languages come from the translation memory (tr), like the rest of
+the app's text."""
+
+
+def lab_result_reached(db: Session, kb: KB, farm: Farm, problem_id: int, result_label: str) -> dict:
+    """Tell the farmer what the laboratory found — also when it agrees.
+
+    Its own message, with its own once-only key. Sent through verdict_reached,
+    a result that agreed with the officer carried the key of the text the
+    farmer already had, so no SMS went, and what did arrive said "an expert has
+    answered" to somebody waiting on a laboratory."""
+    lang = farm.lang or "en"
+    if result_label in kb.targets:
+        body = tr(VERDICT_TEXT["found"], lang).replace("{name}", tr(kb.targets[result_label]["names"], lang))
+    else:
+        body = tr(LAB_TEXT["other"] if result_label == "other" else VERDICT_TEXT["none"], lang)
+    return _tell_verdict(db, farm, problem_id, tr(LAB_TEXT["title"], lang), body, f"lab:{problem_id}:{result_label}")
 
 
 FOLLOWUP_TEXT = {

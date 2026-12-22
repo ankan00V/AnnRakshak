@@ -18,6 +18,7 @@ const REASON_LABEL: Record<string, string> = {
   NO_KB_ENTRY: 'No verified advice',
   FARMER_REQUEST: 'Farmer asked',
   FOLLOWUP_WORSE: 'Got worse after treatment',
+  LAB_NO_RESULT: 'No laboratory result came',
   INSPECTION_FOUND: 'Found during alert check',
   LIVE_FEW_VIEWS: 'Live call: too few clear views',
   FEW_VIEWS: 'Live call: too few clear views',
@@ -311,7 +312,11 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
   const open = b.case.status === 'open'
   // Not open and not finished: the sample is out with a plant clinic and this
   // desk is the one that writes down what comes back.
-  const waitingOnLab = b.case.status === 'pending_lab' && b.lab_referral?.status === 'pending'
+  // The case can also be back in the queue while the sample is still away,
+  // because the farmer said it got worse: then the desk owes a verdict now and
+  // a result later, and both forms are here.
+  const sampleOut = b.lab_referral?.status === 'pending'
+  const waitingOnLab = b.case.status === 'pending_lab' && sampleOut
   const top = b.model.hypotheses[0]
 
   const pctOf = (c: number | null | undefined) => Math.round((c ?? 0) * 100)
@@ -512,14 +517,15 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
       {b.satellite && <SatelliteEvidence s={b.satellite} />}
 
       {open ? <Decision b={b} top={top?.id} elapsed={timer.s} onResolved={onResolved} />
-        : waitingOnLab ? <LabResult b={b} onRecorded={onResolved} /> : (
+        : waitingOnLab ? null : (
           <Card className="flex items-center gap-2 bg-[#eef6ea] p-5 text-[15px] font-semibold text-[#2f6a39]">
             <CheckCircle2 className="h-5 w-5" /> Resolved
           </Card>
         )}
       {/* What was sent where, kept visible after the result is in: the case
           record has to say which clinic answered, not only what they said. */}
-      {b.lab_referral && !waitingOnLab && <ReferralCard r={b.lab_referral} />}
+      {sampleOut ? <LabResult b={b} onRecorded={onResolved} />
+        : b.lab_referral && <ReferralCard r={b.lab_referral} />}
 
       {b.icar_referral?.length > 0 && <IcarReferral b={b} />}
     </div>
@@ -546,6 +552,7 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
   // default is the centre they can actually reach.
   const [labId, setLabId] = useState(b.labs[0]?.id ?? '')
   const chosen = b.labs.find((l) => l.id === labId)
+  const sampleOut = b.lab_referral?.status === 'pending'
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ verdict: string; spread: number; secs: number; label: string; lab: LabReferral | null } | null>(null)
   const [error, setError] = useState<Error | null>(null)
@@ -650,7 +657,13 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
           note and the referral. It is logged as a gap for the team.
         </p>
       )}
-      <div className="rounded-2xl bg-[#f8f6f0] p-1">
+      {/* One sample at a time: a second referral would orphan the first. */}
+      {sampleOut ? (
+        <p className="rounded-2xl bg-[#e8f1fa] px-3.5 py-3 text-[14px] text-[#1d5a8a]">
+          A sample is already with {b.lab_referral?.lab?.name ?? 'a laboratory'}. This verdict tells the farmer what
+          to do now; the case goes on waiting for the result.
+        </p>
+      ) : <div className="rounded-2xl bg-[#f8f6f0] p-1">
         <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 px-2.5 text-[14px]">
           <input type="checkbox" checked={lab} onChange={(e) => setLab(e.target.checked)} className="h-4 w-4 accent-[#2f6a39]" />
           <FlaskRound className="w-4 h-4 text-soil-dark/70" /> Refer sample to a plant clinic / KVK
@@ -674,7 +687,7 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
             </p>
           </div>
         )}
-      </div>
+      </div>}
       {error && <ErrorBox error={error} />}
       <button onClick={submit} disabled={busy || !label || !name.trim() || (label === 'other' && !notes.trim())}
         className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
@@ -720,6 +733,11 @@ function ReferralCard({ r }: { r: LabReferral }) {
         Referred by {r.referred_by}{r.referred_at ? ` on ${new Date(r.referred_at + 'Z').toLocaleDateString()}` : ''}.
       </p>
       {r.lab && <div className="mt-3"><ClinicLines c={r.lab} /></div>}
+      {r.status === 'cancelled' && (
+        <p className="mt-3 rounded-2xl bg-[#f8f6f0] p-4 text-[14px] text-soil-dark/80">
+          No result came{r.result_notes ? `: ${r.result_notes}` : '.'}
+        </p>
+      )}
       {r.status === 'result_recorded' && (
         <div className="mt-3 rounded-2xl bg-[#eef6ea] p-4 text-[14px]">
           <p className="font-semibold text-[#2f6a39]">Result: {r.result_name ?? r.result_label}</p>
@@ -748,6 +766,21 @@ function LabResult({ b, onRecorded }: { b: CaseBundle; onRecorded: () => void })
     const insp = b.candidate_labels.filter((c) => c.tier !== 'diagnosable')
     return [['Photo-diagnosable', photo], ['Needs inspection', insp]] as const
   }, [b.candidate_labels])
+
+  /** The way out when no answer is coming, so a lost sample cannot hold a
+   *  farmer's case open for ever. What is typed in the notes says why. */
+  const withdraw = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.withdrawReferral(b.case.id, notes.trim() || null)
+      onRecorded()
+    } catch (e) {
+      setError(e as Error)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const submit = async () => {
     if (!label) return
@@ -819,6 +852,10 @@ function LabResult({ b, onRecorded }: { b: CaseBundle; onRecorded: () => void })
         className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
         Record the result and tell the farmer
+      </button>
+      <button onClick={withdraw} disabled={busy}
+        className="min-h-[44px] w-full rounded-full text-[14px] font-medium text-soil-dark/75 hover:bg-soil-dark/5 disabled:opacity-50">
+        No result is coming — put the case back in the queue
       </button>
     </Card>
   )

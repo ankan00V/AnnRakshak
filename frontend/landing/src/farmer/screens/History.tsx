@@ -153,7 +153,8 @@ export function ProblemDetail() {
               )}
             </section>
           )}
-          {d.lab_referral && <LabCard r={d.lab_referral} />}
+          {/* A withdrawn sample leaves nothing to carry and nothing to wait for. */}
+          {d.lab_referral && d.lab_referral.status !== 'cancelled' && <LabCard r={d.lab_referral} />}
           {d.case && d.case.status === 'open' && (
             <section className={`${PANEL} p-5`}>
               <PanelHead icon={Clock} title={t('awaitingExpert')} sub={t('caseWaitSub')} />
