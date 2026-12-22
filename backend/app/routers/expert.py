@@ -6,15 +6,15 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import auth, office, services
 from app.db import get_db
 from app.kb import KB, get_kb
-from app.models import Case, Farm, Problem
+from app.models import Case, Confirmation, Farm, Problem
 
 router = APIRouter(prefix="/api/cases", tags=["expert"],
                    dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified)])
@@ -27,6 +27,7 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
                severity: str | None = None, overdue: bool = False, snoozed: bool = False,
                q_text: str | None = None,
                sort: Literal["oldest", "newest", "waiting"] = "oldest",
+               limit: int = Query(300, ge=1, le=1000),
                lang: str = "en",
                request: Request = None, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """What this officer has to answer, narrowed the way they narrow it: one
@@ -46,7 +47,17 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
         q = q.where(Farm.is_demo.is_(me.is_demo))
     if status != "all":
         q = q.where(Case.status == status)
-    if not boss and me is not None:
+    if status == "resolved" and me is not None and (not boss or scope == "mine"):
+        # "Resolved" on an officer's own desk means the verdicts they gave.
+        # Cases answered before resolved_by was kept are found the two ways
+        # the record allows: routed to them, or signed with their name.
+        q = q.where(or_(
+            Case.resolved_by == me.id,
+            and_(Case.resolved_by.is_(None), or_(
+                Case.assigned_to == me.id,
+                Case.id.in_(select(Confirmation.case_id).where(Confirmation.expert_name == me.name[:80])))),
+        ))
+    elif not boss and me is not None:
         # Unplaced cases are included: nobody covers that district yet, so they
         # belong to whoever can take them rather than to nobody.
         q = q.where(or_(Case.assigned_to == me.id, Case.assigned_to.is_(None)))
@@ -70,8 +81,12 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
     if q_text:
         like = f"%{q_text.strip()}%"
         q = q.where(or_(Farm.farmer_name.ilike(like), Farm.village.ilike(like), Farm.district.ilike(like)))
-    q = q.order_by(Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
-    cases = db.scalars(q).all()
+    if status == "resolved":
+        # A record of answers reads newest first, by when they were given.
+        q = q.order_by(Case.resolved_at.desc().nulls_last(), Case.id.desc())
+    else:
+        q = q.order_by(Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
+    cases = db.scalars(q.limit(limit)).all()
     # One trip for the briefs, one for the problems and their farms and photos:
     # the queue is read over a remote database, so per-case queries show.
     briefs = services.case_briefs(db, cases)
@@ -82,6 +97,13 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
             .options(joinedload(Problem.farm), selectinload(Problem.diagnoses))
         ).unique().all()
     } if cases else {}
+    # What each answered case was answered with: the last verdict on it.
+    done = [c.id for c in cases if c.status == "resolved"]
+    verdicts: dict[int, Confirmation] = {}
+    if done:
+        for conf in db.scalars(select(Confirmation).where(Confirmation.case_id.in_(done))
+                               .order_by(Confirmation.id)).all():
+            verdicts[conf.case_id] = conf
     out = []
     for c in cases:
         problem = problems.get(c.problem_id)
@@ -98,8 +120,26 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
             "model_top": services._pred_view(kb, services.gate.Prediction(top["target"], top["confidence"]), lang)
             if top else None,
             "is_stub": last.is_stub if last else None,
+            "resolved_at": c.resolved_at.isoformat() if c.resolved_at else None,
+            "verdict": _verdict_view(kb, verdicts.get(c.id), lang),
         })
     return out
+
+
+def _verdict_view(kb: KB, conf: Confirmation | None, lang: str) -> dict | None:
+    """What a resolved case was answered with, for its row in the list."""
+    if conf is None:
+        return None
+    label = conf.final_label
+    name = services.verdict_name(label, lang) or (
+        services._pred_view(kb, services.gate.Prediction(label, 1.0), lang)["name"] if label else None)
+    # "Something else" says nothing on its own; the note that verdict requires
+    # names what it was.
+    note = (conf.notes or "").strip().splitlines()[0] if (conf.notes or "").strip() else ""
+    if label == services.OTHER_VERDICT and note:
+        name = f"{name}: {note[:60]}{'…' if len(note) > 60 else ''}"
+    return {"verdict": conf.verdict, "final_label": label, "name": name, "by": conf.expert_name,
+            "referred_to_lab": conf.referred_to_lab}
 
 
 def _case_for(request: Request, db: Session, case_id: int) -> Case:
@@ -241,6 +281,6 @@ def resolve(case_id: int, body: ResolveIn, request: Request, db: Session = Depen
     if expert is not None:  # signed in: the verdict carries who gave it, not a typed name
         verdict["expert_name"] = expert.name[:80]
     try:
-        return services.resolve_case(db, kb, case, **verdict)
+        return services.resolve_case(db, kb, case, **verdict, resolver_id=expert.id if expert else None)
     except ValueError as exc:
         raise HTTPException(409 if "already" in str(exc) else 422, str(exc)) from exc

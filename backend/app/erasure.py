@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import UPLOAD_DIR
@@ -190,7 +190,8 @@ def erase_officer(db: Session, user: User) -> dict:
     kept = {
         "office_actions": len(db.scalars(select(OfficerAction.id).where(OfficerAction.actor_id == user.id)).all()),
         "advisories_issued": len(db.scalars(select(OfficerAdvisory.id).where(OfficerAdvisory.issued_by == user.id)).all()),
-        "cases_answered": len(db.scalars(select(Case.id).where(Case.assigned_to == user.id)).all()),
+        "cases_answered": len(db.scalars(select(Case.id).where(
+            or_(Case.resolved_by == user.id, Case.assigned_to == user.id), Case.status == "resolved")).all()),
     }
     user.name = ERASED_OFFICER
     user.email = user.phone = user.pending_email = None

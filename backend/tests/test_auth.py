@@ -1774,3 +1774,38 @@ def test_an_officer_may_cover_a_whole_large_state(client, mail):
     up = [d["name"] for d in geo.places()["Uttar Pradesh"]["districts"]]
     assert len(up) > 40
     assert expert_signup(client, mail, state="Uttar Pradesh", districts=up).status_code == 201
+
+
+def test_an_officer_can_look_back_at_the_cases_they_answered(client, mail):
+    """Resolved, on an officer's own desk, means the verdicts they gave: newest
+    first, each with what it was answered with. One they took from the
+    unassigned pile counts; a colleague's verdict does not."""
+    from app.models import Case, Confirmation
+
+    me = _expert(client, mail, verified=True, supervisor=False)
+    other = _colleague()
+    first, second, still_open = _case_on(None), _case_on(me), _case_on(me)
+    for cid in (first, second):
+        r = client.post(f"/api/cases/{cid}/resolve", json={
+            "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "x"})
+        assert r.status_code == 200, r.text
+    # A colleague's verdict on a case of theirs, and one from before
+    # resolved_by was kept, routed to me.
+    theirs, legacy = _case_on(other), _case_on(me)
+    with SessionLocal() as db:
+        for cid, who in ((theirs, "Colleague"), (legacy, "whoever")):
+            c = db.get(Case, cid)
+            c.status, c.resolved_at = "resolved", datetime.now()
+            db.add(Confirmation(case_id=cid, problem_id=c.problem_id, verdict="confirmed",
+                                final_label="rice_brown_spot", expert_name=who))
+        db.get(Case, theirs).resolved_by = other
+        db.commit()
+
+    rows = client.get("/api/cases?status=resolved").json()
+    ids = [c["id"] for c in rows]
+    assert set(ids) == {first, second, legacy} and still_open not in ids and theirs not in ids
+    assert ids.index(second) < ids.index(first)          # newest answer first
+    v = next(c for c in rows if c["id"] == first)["verdict"]
+    assert v["verdict"] == "confirmed" and v["final_label"] == "rice_brown_spot" and v["name"]
+    # The one taken from the unassigned pile stays theirs to open.
+    assert client.get(f"/api/cases/{first}").status_code == 200

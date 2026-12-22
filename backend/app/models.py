@@ -444,6 +444,10 @@ class Case(Base):
     reason: Mapped[str] = mapped_column(String(REASON_LEN))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    resolved_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"), index=True)
+    """The officer who gave the verdict. Not always the one it was routed to: an
+    unassigned case is answered by whoever takes it. Null on cases resolved
+    before this was kept (see expert.list_cases for how those are found)."""
     assigned_to: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"), index=True)
     """The officer this case was routed to (app.engine.assign). None when the
     district has no verified officer yet: the case stays in everyone's queue

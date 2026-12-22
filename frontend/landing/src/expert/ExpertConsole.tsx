@@ -507,14 +507,42 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
 
       {b.satellite && <SatelliteEvidence s={b.satellite} />}
 
-      {open ? <Decision b={b} top={top?.id} elapsed={timer.s} onResolved={onResolved} /> : (
-        <Card className="flex items-center gap-2 bg-[#eef6ea] p-5 text-[15px] font-semibold text-[#2f6a39]">
-          <CheckCircle2 className="h-5 w-5" /> Resolved
-        </Card>
-      )}
+      {open ? <Decision b={b} top={top?.id} elapsed={timer.s} onResolved={onResolved} /> : <Answer b={b} />}
 
       {b.icar_referral?.length > 0 && <IcarReferral b={b} />}
     </div>
+  )
+}
+
+/** What a resolved case was answered with, by whom and when: what an officer
+ *  opening it again from "Resolved by me" came to read. */
+function Answer({ b }: { b: CaseBundle }) {
+  const a = b.answer
+  if (!a) {
+    return (
+      <Card className="flex items-center gap-2 bg-[#eef6ea] p-5 text-[15px] font-semibold text-[#2f6a39]">
+        <CheckCircle2 className="h-5 w-5" /> Resolved
+      </Card>
+    )
+  }
+  const corrected = a.verdict === 'corrected'
+  const modelName = a.model_label ? b.model.hypotheses.find((h) => h.id === a.model_label)?.name ?? a.model_label.replace(/_/g, ' ') : null
+  const when = a.at ? new Date(a.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null
+  return (
+    <Card className="space-y-3 bg-[#eef6ea] p-5">
+      <p className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wide text-[#2f6a39]">
+        <CheckCircle2 className="h-4 w-4" aria-hidden /> The answer given
+      </p>
+      <p className="text-[22px] font-semibold leading-tight text-[#1d3a24]">{a.name}</p>
+      <p className="text-[14px] text-soil-dark/80">
+        {corrected
+          ? <>Corrected the model{modelName ? <>, which said <span className="font-medium">{modelName}</span></> : null}.</>
+          : 'Confirmed what the model said.'}
+        {a.referred_to_lab && ' Sent to a lab.'}
+      </p>
+      {a.notes && <p className="rounded-xl bg-white/70 p-3 text-[14px] leading-relaxed text-soil-dark/85 whitespace-pre-line">{a.notes}</p>}
+      <p className="text-[13px] text-soil-dark/65">{[a.by, when].filter(Boolean).join(' · ')}</p>
+    </Card>
   )
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle, ArrowRight, ArrowUpDown, Bell, BookmarkPlus, CheckSquare, Clock, Filter, Keyboard, Loader2, Search, Square, Timer, Users, X,
+  AlertTriangle, ArrowRight, ArrowUpDown, Bell, BookmarkPlus, CheckCircle2, CheckSquare, Clock, Filter, FlaskConical, Inbox, Keyboard, Loader2, PenLine, Search, Square, Timer, Users, X,
 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
@@ -64,6 +64,9 @@ export default function Queue() {
     sort: (params.get('sort') as CaseQuery['sort']) ?? 'oldest',
   }), [params])
 
+  // Two lists on one page: what is waiting for an answer, and the answers this
+  // officer has given. "All" (either status) is kept for an old saved view.
+  const answered = query.status === 'resolved'
   const key = JSON.stringify(query)
   const list = useAsync(() => api.cases(query), [key])
   // Only a supervisor may place a case by name, so only a supervisor asks
@@ -157,9 +160,23 @@ export default function Queue() {
 
   const activeFilters = ['district', 'crop', 'target', 'overdue', 'snoozed', 'q'].filter((k) => params.get(k))
 
+  /** Switch between the two lists. The filters that only mean something for
+   *  open cases (overdue, set aside, sort) do not follow into the answers. */
+  const showList = (which: 'open' | 'resolved') => {
+    const next = new URLSearchParams(params)
+    for (const k of ['status', 'scope', 'overdue', 'snoozed', 'sort']) next.delete(k)
+    if (which === 'resolved') { next.set('status', 'resolved'); next.set('scope', 'mine') }
+    setParams(next, { replace: true })
+    setPicked(new Set())
+    setSelected(null)
+  }
+  // At a glance: how many answers, and how often the model had it right.
+  const confirmed = rows.filter((c) => c.verdict?.verdict === 'confirmed').length
+  const corrected = rows.filter((c) => c.verdict?.verdict === 'corrected').length
+
   // A queue that never changes while you watch it looks broken. Ask quietly,
   // only while the tab is in front of somebody.
-  const newest = rows[rows.length - 1]?.id ?? 0
+  const newest = answered ? 0 : rows[rows.length - 1]?.id ?? 0
   useEffect(() => {
     if (!newest) return
     const tick = async () => {
@@ -192,13 +209,14 @@ export default function Queue() {
       else if (e.key === 'k') { e.preventDefault(); go(selected == null ? 0 : at - 1) }
       else if (e.key === '?') { e.preventDefault(); setShowKeys((v) => !v) }
       else if (e.key === 'Escape') setSelected(null)
+      else if (answered) { /* an answered case is not taken, set aside or moved */ }
       else if (selected != null && e.key === 'a') { e.preventDefault(); void takeIt(selected) }
       else if (selected != null && e.key === 's') { e.preventDefault(); void snooze(selected) }
       else if (selected != null && e.key === 'x') { e.preventDefault(); toggle(selected) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [rows, selected, takeIt, snooze])
+  }, [rows, selected, takeIt, snooze, answered])
 
   const saveView = () => {
     const name = window.prompt('Name this view', params.toString() ? 'My district, overdue' : 'Everything')
@@ -230,6 +248,36 @@ export default function Queue() {
           long case does not leave an empty column beside it. */}
       <div className={`min-w-0 space-y-4 ${split ? 'no-scrollbar lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pb-4' : ''}`}>
         <Card className="space-y-3 p-4 lg:p-5">
+          {/* The two lists, first thing on the page: the cases waiting for an
+              answer, and the ones this officer has answered. */}
+          <div role="tablist" aria-label="Which cases" className="grid grid-cols-2 gap-2">
+            {([['open', 'To answer', Inbox], ['resolved', 'Resolved by me', CheckCircle2]] as const).map(([k, label, Icon]) => {
+              const on = k === 'resolved' ? answered : !answered
+              return (
+                <button key={k} role="tab" aria-selected={on} onClick={() => { if (!on) showList(k) }}
+                  className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl text-[15px] font-semibold ring-1 transition-colors ${
+                    on ? 'bg-[#1d4a2c] text-white ring-[#1d4a2c]' : 'bg-white text-soil-dark/75 ring-soil-dark/10 hover:bg-[#f8f6f0]'}`}>
+                  <Icon className="h-4 w-4" aria-hidden />{label}
+                  {on && list.data && <span className="rounded-full bg-white/15 px-2 text-[12px]">{rows.length}</span>}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* A supervisor may read the whole office's answers too. */}
+          {answered && mayMoveOthers && (
+            <div className="grid grid-cols-2 gap-1 rounded-full bg-[#f1ede2] p-1">
+              {([['mine', 'Mine'], ['all', 'Whole office']] as const).map(([k, label]) => (
+                <button key={k} onClick={() => set('scope', k)}
+                  className={`min-h-[40px] rounded-full text-[14px] font-semibold transition-colors ${
+                    query.scope === k ? 'bg-white text-soil-dark shadow-sm' : 'text-soil-dark/70 hover:text-soil-dark'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!answered && (
           <div className="grid grid-cols-3 gap-1 rounded-full bg-[#f1ede2] p-1">
             {([['all', 'All'], ['mine', 'My desk'], ['unassigned', 'Unassigned']] as const).map(([k, label]) => (
               <button key={k} onClick={() => set('scope', k)}
@@ -239,6 +287,7 @@ export default function Queue() {
               </button>
             ))}
           </div>
+          )}
 
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-soil-dark/70" aria-hidden />
@@ -247,7 +296,7 @@ export default function Queue() {
               className={`${field} pl-10`} />
           </div>
 
-          <div className={`grid gap-2 ${split ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-[1fr_1fr_auto_auto_auto]'}`}>
+          <div className={`grid gap-2 ${split || answered ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-[1fr_1fr_auto_auto]'}`}>
             <select value={params.get('district') ?? ''} onChange={(e) => set('district', e.target.value)} aria-label="District" className={field}>
               <option value="">Every district</option>
               {districts.map((d) => <option key={d} value={d}>{d}</option>)}
@@ -256,17 +305,16 @@ export default function Queue() {
               <option value="">Every crop</option>
               {CROPS.map((c) => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}
             </select>
-            <button onClick={() => set('overdue', query.overdue ? null : '1')} className={chip(!!query.overdue, 'ember')}>
-              <Timer className="h-4 w-4" aria-hidden /> Past {SLA_HOURS} h
-            </button>
-            <button onClick={() => set('sort', query.sort === 'newest' ? null : 'newest')} className={chip(query.sort === 'newest')}>
-              <ArrowUpDown className="h-4 w-4" aria-hidden /> {query.sort === 'newest' ? 'Newest' : 'Oldest'}
-            </button>
-            <select value={params.get('status') ?? 'open'} onChange={(e) => set('status', e.target.value)} aria-label="Status" className={field}>
-              <option value="open">Open</option>
-              <option value="resolved">Resolved</option>
-              <option value="all">All</option>
-            </select>
+            {!answered && (
+              <>
+                <button onClick={() => set('overdue', query.overdue ? null : '1')} className={chip(!!query.overdue, 'ember')}>
+                  <Timer className="h-4 w-4" aria-hidden /> Past {SLA_HOURS} h
+                </button>
+                <button onClick={() => set('sort', query.sort === 'newest' ? null : 'newest')} className={chip(query.sort === 'newest')}>
+                  <ArrowUpDown className="h-4 w-4" aria-hidden /> {query.sort === 'newest' ? 'Newest' : 'Oldest'}
+                </button>
+              </>
+            )}
           </div>
 
           {(activeFilters.length > 0 || views.length > 0) && (
@@ -298,7 +346,7 @@ export default function Queue() {
           </button>
         )}
 
-        {picked.size > 0 && (
+        {!answered && picked.size > 0 && (
           <Card className="bg-[#eef6ea] p-4">
             <p className="flex items-center gap-1.5 text-[14px] font-semibold">
               <Users className="h-4 w-4" /> {picked.size} selected
@@ -338,9 +386,11 @@ export default function Queue() {
           <div className="flex items-center justify-between px-2 pb-2 pt-1">
             <span className="flex items-center gap-1.5 text-[14px] font-medium text-soil-dark/80">
               <Filter className="h-4 w-4" aria-hidden />
-              {list.data ? many(rows.length, 'case') : 'Loading…'}
+              {!list.data ? 'Loading…' : answered
+                ? `${many(rows.length, 'answer')} · ${confirmed} confirmed the model · ${corrected} corrected it`
+                : many(rows.length, 'case')}
             </span>
-            <span className="flex items-center gap-3">
+            {!answered && <span className="flex items-center gap-3">
               <button onClick={() => set('snoozed', params.get('snoozed') ? null : '1')}
                 className={`flex items-center gap-1 text-[13px] ${params.get('snoozed') ? 'font-semibold text-[#9a6210]' : 'text-soil-dark/70 hover:text-soil-dark'}`}>
                 <Clock className="h-4 w-4" /> Set aside
@@ -352,22 +402,26 @@ export default function Queue() {
                   Select all
                 </button>
               )}
-            </span>
+            </span>}
           </div>
 
           {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
           {list.loading && !list.data && <QueueSkeleton />}
           {list.data && rows.length === 0 && (
             <p className="m-2 rounded-2xl bg-[#f8f6f0] p-6 text-center text-[14px] text-soil-dark/75">
-              Nothing matches. {activeFilters.length > 0 ? 'Try clearing a filter.' : 'The queue is clear.'}
+              {answered
+                ? (activeFilters.length > 0 ? 'No answers match. Try clearing a filter.' : 'Cases you resolve will be listed here, newest first.')
+                : <>Nothing matches. {activeFilters.length > 0 ? 'Try clearing a filter.' : 'The queue is clear.'}</>}
             </p>
           )}
 
           <ul className="divide-y divide-soil-dark/[0.06]">
             {rows.map((c) => (
               <li key={c.id}>
-                <QueueRow c={c} compact={split} active={selected === c.id} picked={picked.has(c.id)}
-                  onPick={() => toggle(c.id)} onOpen={() => setSelected(c.id)} />
+                {answered
+                  ? <AnsweredRow c={c} compact={split} active={selected === c.id} onOpen={() => setSelected(c.id)} />
+                  : <QueueRow c={c} compact={split} active={selected === c.id} picked={picked.has(c.id)}
+                      onPick={() => toggle(c.id)} onOpen={() => setSelected(c.id)} />}
               </li>
             ))}
           </ul>
@@ -448,5 +502,53 @@ function QueueRow({ c, compact, active, picked, onPick, onOpen }: {
         </>
       )}
     </div>
+  )
+}
+
+/** One answered case: the photo, who and where, what it was answered with,
+ *  and when. The verdict is what the officer will be looking for. */
+function AnsweredRow({ c, compact, active, onOpen }: {
+  c: CaseListItem; compact: boolean; active: boolean; onOpen: () => void
+}) {
+  const v = c.verdict
+  const corrected = v?.verdict === 'corrected'
+  return (
+    <button onClick={onOpen}
+      className={`flex w-full items-center gap-3 rounded-2xl px-2 py-2.5 text-left transition-colors ${active ? 'bg-[#e3efd9]' : 'hover:bg-[#f8f6f0]'}`}>
+      <span className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#eef3e6]">
+        {c.photo && <img src={c.photo} alt="" loading="lazy" className="h-full w-full object-cover" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-semibold">#{c.id} · {c.farmer_name}</span>
+        <span className="block truncate text-[13px] text-soil-dark/70">
+          <span className="capitalize">{c.crop}</span> · {c.district}
+          {compact && c.resolved_at ? ` · ${ago(c.resolved_at)}` : ''}
+        </span>
+        <span className="mt-1 flex flex-wrap gap-1.5">
+          {v && (
+            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
+              corrected ? 'bg-[#fdf5e6] text-[#9a6210]' : 'bg-[#eef6ea] text-[#2f6a39]'}`}>
+              {corrected ? <PenLine className="h-3.5 w-3.5" aria-hidden /> : <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />}
+              {corrected ? 'Corrected' : 'Confirmed'} · {v.name ?? v.final_label}
+            </span>
+          )}
+          {v?.referred_to_lab && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-[12px] font-medium text-sky-800">
+              <FlaskConical className="h-3.5 w-3.5" aria-hidden /> Sent to lab
+            </span>
+          )}
+        </span>
+      </span>
+      {!compact && (
+        <>
+          <span className="hidden w-40 shrink-0 whitespace-nowrap text-right text-[13px] tabular-nums text-soil-dark/70 md:block">
+            {c.resolved_at ? `Answered ${ago(c.resolved_at)}` : 'Answered'}
+          </span>
+          <span className="hidden min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-semibold text-leaf-deep ring-1 ring-soil-dark/15 sm:flex">
+            View <ArrowRight className="h-4 w-4" aria-hidden />
+          </span>
+        </>
+      )}
+    </button>
   )
 }

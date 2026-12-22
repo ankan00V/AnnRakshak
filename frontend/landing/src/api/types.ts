@@ -578,10 +578,18 @@ export interface CaseListItem extends CaseBrief {
   photo: string | null
   model_top: TargetView | null
   is_stub: boolean | null
+  /** When it was answered, and with what. Set only on resolved cases. */
+  resolved_at?: string | null
+  verdict?: { verdict: 'confirmed' | 'corrected'; final_label: string; name: string | null; by: string; referred_to_lab: boolean } | null
 }
 
 export interface CaseBundle {
   case: CaseBrief & { created_at: string | null }
+  /** What a resolved case was answered with; null while it is open. */
+  answer?: {
+    verdict: 'confirmed' | 'corrected'; final_label: string; name: string; model_label: string | null
+    notes: string | null; by: string; referred_to_lab: boolean; at: string | null
+  } | null
   farm: Farm
   problem: { id: number; severity: string; status: string }
   photos: string[]

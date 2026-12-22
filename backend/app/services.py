@@ -749,8 +749,9 @@ def case_is_visible_to(db: Session, case: Case, user: User | None) -> bool:
     if is_supervisor(db, user):
         return True
     # Unassigned means no officer covers that district yet: it belongs to
-    # whoever can take it rather than to nobody.
-    return case.assigned_to in (None, user.id)
+    # whoever can take it rather than to nobody. A verdict an officer gave
+    # stays theirs to read, wherever the case was routed.
+    return case.assigned_to in (None, user.id) or case.resolved_by == user.id
 
 
 def is_supervisor(db: Session, user: User | None) -> bool:
@@ -1249,8 +1250,19 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
         select(Confirmation).join(Problem, Confirmation.problem_id == Problem.id)
         .where(Problem.farm_id == farm.id, Problem.season_no == farm.season_no, Problem.id != problem.id)
     ).all()
+    # The answer this case was given, for an officer reading it back later.
+    answer = db.scalar(select(Confirmation).where(Confirmation.case_id == case.id)
+                       .order_by(Confirmation.id.desc()).limit(1)) if case.status != "open" else None
     return {
         "case": case_brief(db, case) | {"created_at": case.created_at.isoformat() if case.created_at else None},
+        "answer": {
+            "verdict": answer.verdict, "final_label": answer.final_label,
+            "name": verdict_name(answer.final_label, lang) or (
+                _pred_view(kb, gate.Prediction(answer.final_label, 1.0), lang)["name"]),
+            "model_label": answer.model_label, "notes": answer.notes, "by": answer.expert_name,
+            "referred_to_lab": answer.referred_to_lab,
+            "at": (case.resolved_at or answer.created_at).isoformat() if (case.resolved_at or answer.created_at) else None,
+        } if answer else None,
         "farm": farm_view(kb, farm, lang),
         "problem": {"id": problem.id, "severity": problem.severity, "status": problem.status},
         "photos": [_image_url(d.image_path) for d in diags if d.image_path],
@@ -1375,7 +1387,7 @@ def verdict_name(final_label: str | None, lang: str) -> str | None:
 
 def resolve_case(
     db: Session, kb: KB, case: Case, *, verdict: str, final_label: str, expert_name: str,
-    notes: str | None, referred_to_lab: bool, today: date | None = None,
+    notes: str | None, referred_to_lab: bool, today: date | None = None, resolver_id: int | None = None,
 ) -> dict:
     if case.status != "open":
         raise ValueError("case already resolved")
@@ -1397,6 +1409,7 @@ def resolve_case(
     )
     db.add(conf)
     case.status, case.resolved_at = "resolved", datetime.now(UTC)
+    case.resolved_by = resolver_id
 
     # Learning from field confirmations: counts only.
     def bump(target: str, field: str):
