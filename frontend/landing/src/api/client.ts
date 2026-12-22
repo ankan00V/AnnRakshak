@@ -17,6 +17,7 @@ import type {
   DiagnoseResult,
   EmailPref,
   Farm,
+  FarmDevice,
   FarmDossier,
   GapRow,
   Home,
@@ -275,6 +276,12 @@ export const api = {
   },
   bulkAssign: (caseIds: number[], toUserId: number | null) =>
     req<{ moved: number; skipped: number }>('/api/cases/bulk/assign', json({ case_ids: caseIds, to_user_id: toUserId })),
+  devices: (farmId: number) => req<FarmDevice[]>(`/api/farms/${farmId}/devices`),
+  /** The answer carries the token once; it is never served again. */
+  addDevice: (farmId: number, label: string, kind: FarmDevice['kind']) =>
+    req<FarmDevice>(`/api/farms/${farmId}/devices`, json({ label, kind })),
+  revokeDevice: (farmId: number, deviceId: number) =>
+    req<FarmDevice>(`/api/farms/${farmId}/devices/${deviceId}/revoke`, { method: 'POST' }),
   farmDossier: (id: number) => req<FarmDossier>(`/api/officials/farms/${id}`),
   caseBundle: (id: number) => req<CaseBundle>(`/api/cases/${id}`),
   officers: (district?: string) =>

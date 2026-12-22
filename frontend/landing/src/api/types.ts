@@ -500,6 +500,21 @@ export interface RainContext {
   text?: string
 }
 
+export interface FarmDevice {
+  id: number
+  farm_id: number
+  label: string
+  /** What this credential may write — a permission, not a description. */
+  kind: 'trap' | 'sensor' | 'both'
+  token_prefix: string
+  created_at: string | null
+  last_seen_at: string | null
+  readings: number
+  revoked: boolean
+  /** Present exactly once: in the answer to the request that made the device. */
+  token?: string
+}
+
 export interface PlantClinic {
   id: string
   kind: 'kvk' | 'sau' | 'icar'
