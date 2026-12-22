@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ArrowLeft, MapPin, Phone, Sprout } from 'lucide-react'
+import { ArrowLeft, MapPin, Phone, Radio, Sprout } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
+import type { FarmDevice } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
 import { Card, ErrorBox, Pill } from '../../ui/kit'
@@ -144,6 +145,97 @@ export default function FarmPage() {
           )}
         </Card>
       </div>
+
+      <Devices farmId={farm.id} />
     </>
+  )
+}
+
+/** The traps and probes posting to this field, for the desk that usually hangs
+ *  them. An officer installs the pheromone trap and flashes the counter; asking
+ *  the farmer to read a key back over the telephone is how keys end up in a
+ *  WhatsApp group. The key is shown once, here, and never served again. */
+function Devices({ farmId }: { farmId: number }) {
+  const d = useAsync(() => api.devices(farmId), [farmId])
+  const [label, setLabel] = useState('')
+  const [kind, setKind] = useState<FarmDevice['kind']>('sensor')
+  const [busy, setBusy] = useState(false)
+  const [fresh, setFresh] = useState<FarmDevice | null>(null)
+  const [error, setError] = useState<Error | null>(null)
+
+  const add = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      setFresh(await api.addDevice(farmId, label.trim(), kind))
+      setLabel('')
+      d.reload()
+    } catch (e) {
+      setError(e as Error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const rows = d.data ?? []
+  return (
+    <Card className="p-4">
+      <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-soil-dark/70">
+        <Radio className="h-3.5 w-3.5" aria-hidden /> Traps and sensors posting to this field
+      </h2>
+      {rows.length === 0 ? (
+        <p className="mt-3 text-sm text-soil-dark/70">No device posts to this field yet.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-soil-dark/10">
+          {rows.map((x) => (
+            <li key={x.id} className="flex items-center justify-between gap-3 py-2.5">
+              <span className="min-w-0">
+                <span className={`block truncate text-sm font-medium ${x.revoked ? 'text-soil-dark/50 line-through' : ''}`}>{x.label}</span>
+                <span className="block text-[12px] text-soil-dark/70">
+                  {x.kind} · {x.token_prefix}… · {x.readings} readings
+                  {x.last_seen_at ? ` · last ${new Date(x.last_seen_at + 'Z').toLocaleDateString()}` : ' · nothing yet'}
+                </span>
+              </span>
+              {x.revoked ? <Pill tone="neutral">revoked</Pill> : (
+                <button onClick={async () => { await api.revokeDevice(farmId, x.id); d.reload() }}
+                  className="shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium text-ember hover:bg-ember/10">
+                  Revoke
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {fresh?.token && (
+        <div className="mt-3 rounded-xl bg-[#fdf5e6] p-3">
+          <p className="text-[13px] font-medium text-[#7a4f12]">
+            Flash this key into the device now — it is shown once and cannot be read back.
+          </p>
+          <code className="mt-1.5 block break-all font-mono text-[12px]">{fresh.token}</code>
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-soil-dark/10 pt-3">
+        <label className="min-w-[180px] flex-1 text-[12px] font-semibold text-soil-dark/70">
+          What and where
+          <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60}
+            placeholder="Pheromone trap, north corner"
+            className="mt-1 w-full min-h-[40px] rounded-xl bg-[#f8f6f0] px-3 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]" />
+        </label>
+        <label className="text-[12px] font-semibold text-soil-dark/70">
+          Sends
+          <select value={kind} onChange={(e) => setKind(e.target.value as FarmDevice['kind'])}
+            className="mt-1 min-h-[40px] rounded-xl bg-[#f8f6f0] px-3 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]">
+            <option value="sensor">Sensor readings</option>
+            <option value="trap">Trap counts</option>
+            <option value="both">Both</option>
+          </select>
+        </label>
+        <button onClick={add} disabled={busy || label.trim() === ''}
+          className="min-h-[40px] rounded-full bg-[#1d4a2c] px-4 text-[14px] font-semibold text-white hover:bg-[#245a35] disabled:opacity-50">
+          Add a device
+        </button>
+      </div>
+      {error && <div className="mt-2"><ErrorBox error={error} /></div>}
+    </Card>
   )
 }

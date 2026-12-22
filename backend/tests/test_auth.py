@@ -1454,3 +1454,24 @@ def test_a_device_token_cannot_be_used_to_read_the_farm_it_belongs_to(client, ma
     assert client.get(f"/api/farms/{farm_id}", headers=head).status_code == 401
     assert client.get("/api/farms", headers=head).status_code == 401
     assert client.get(f"/api/farms/{farm_id}/devices", headers=head).status_code == 401
+
+
+def test_erasing_an_account_takes_its_device_keys_with_it(client, mail):
+    """A device key outlives a session on purpose. So erasure has to take it:
+    a probe left holding a live token would go on writing readings into the
+    record of a person who asked to be forgotten."""
+    from app.db import SessionLocal
+    from app.models import FarmDevice
+
+    farm_id = farmer_signup(client, mail).json()["farm_ids"][0]
+    token = client.post(f"/api/farms/{farm_id}/devices",
+                        json={"label": "probe", "kind": "sensor"}).json()["token"]
+    assert client.post("/api/device/sensor", json={"readings": [{"on": SOWN, "rh_max": 90}]},
+                       headers={"Authorization": f"Bearer {token}"}).status_code == 201
+
+    assert client.post("/api/auth/me/erase", json={"confirm": "DELETE"}).status_code == 200
+
+    assert client.post("/api/device/sensor", json={"readings": [{"on": SOWN, "rh_max": 91}]},
+                       headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    with SessionLocal() as db:
+        assert db.scalar(select(FarmDevice)) is None
