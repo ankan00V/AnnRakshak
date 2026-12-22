@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 // The last answer per request, so going back to a screen or a language shows
 // at once while it refreshes. Cleared on sign-in and sign-out.
@@ -268,4 +268,47 @@ export function useCarryable(): boolean {
     return () => m.removeEventListener('change', on)
   }, [])
   return coarse && typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
+}
+
+/** One ticking clock per interval, shared by everything reading it. */
+type Clock = { now: number; subs: Set<() => void>; id: number | null }
+const CLOCKS = new Map<number, Clock>()
+
+function clock(everyMs: number): Clock {
+  let c = CLOCKS.get(everyMs)
+  if (!c) {
+    c = { now: Date.now(), subs: new Set(), id: null }
+    CLOCKS.set(everyMs, c)
+  }
+  return c
+}
+
+/** The time now, as of the last tick of an `everyMs` clock.
+ *
+ *  For anything drawn from how long ago something was, or how long is left —
+ *  a case's "waiting 26 h", "late", "12 min left". Reading Date.now() while
+ *  drawing gave a number that was right once and then froze until something
+ *  else happened to redraw the row: an officer looking at a quiet queue saw a
+ *  case that had gone past its time still marked as on time. This redraws the
+ *  readers on every tick, and all of them read the same instant, so two rows
+ *  never disagree about what time it is. */
+export function useNow(everyMs = 60_000): number {
+  const subscribe = useCallback((changed: () => void) => {
+    const c = clock(everyMs)
+    c.subs.add(changed)
+    if (c.id == null) {
+      c.id = window.setInterval(() => {
+        c.now = Date.now()
+        c.subs.forEach((f) => f())
+      }, everyMs)
+    }
+    return () => {
+      c.subs.delete(changed)
+      if (!c.subs.size && c.id != null) {
+        window.clearInterval(c.id)
+        CLOCKS.delete(everyMs)
+      }
+    }
+  }, [everyMs])
+  return useSyncExternalStore(subscribe, () => clock(everyMs).now)
 }

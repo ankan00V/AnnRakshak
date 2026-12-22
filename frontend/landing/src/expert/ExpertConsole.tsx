@@ -3,7 +3,7 @@ import { Bell, BrainCircuit, Bug, CheckCircle2, FlaskRound, HelpCircle, History,
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { CaseBundle, CaseListItem, CaseSatellite, CaseBrief } from '../api/types'
-import { useAsync } from '../lib/hooks'
+import { useAsync, useNow } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
 import { Bone, BoneLines, Card, ErrorBox, GradCamOverlay, Loading, Pill } from '../ui/kit'
 
@@ -184,8 +184,9 @@ function HandOff({ b, onHandedOff }: { b: CaseBundle; onHandedOff: (to: CaseBrie
 /** How long this farmer has been waiting. Past a day it is the first thing an
  *  officer should see about a case. */
 function Waiting({ c, active }: { c: CaseListItem; active: boolean }) {
+  const now = useNow()
   if (!c.created_at || c.status !== 'open') return null
-  const hours = (Date.now() - new Date(c.created_at).getTime()) / 3.6e6
+  const hours = (now - new Date(c.created_at).getTime()) / 3.6e6
   if (hours < 6) return null
   const label = hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} days`
   return <Pill tone={active ? 'dark' : hours > 24 ? 'ember' : 'neutral'}>waiting {label}</Pill>
@@ -195,8 +196,10 @@ function Waiting({ c, active }: { c: CaseListItem; active: boolean }) {
  *  runs out, so the officer holding it should be able to see it rather than
  *  find out by losing the case. */
 export function RespondBy({ c, active }: { c: CaseBrief; active?: boolean }) {
+  // A minute's tick: the last hour counts down in minutes.
+  const now = useNow()
   if (c.status !== 'open' || !c.respond_by) return null
-  const left = (new Date(c.respond_by).getTime() - Date.now()) / 3.6e6
+  const left = (new Date(c.respond_by).getTime() - now) / 3.6e6
   if (left > 4) return null          // plenty of time: not worth the ink
   const late = left <= 0
   return (
@@ -242,7 +245,7 @@ function useElapsed() {
     return () => clearInterval(id)
   }, [])
   const s = Math.floor((now - start) / 1000)
-  return { s, label: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+  return { s, now, label: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 }
 
 export function CaseView({ id, onBack, onResolved, onHandedOff }: {
@@ -349,7 +352,7 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
             </span>
             {b.case.respond_by && (
               <span className="text-[13px] text-soil-dark/75">
-                {new Date(b.case.respond_by).getTime() > Date.now()
+                {new Date(b.case.respond_by).getTime() > timer.now
                   ? `Answer by ${new Date(b.case.respond_by).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                   : 'Past its time — moving to another desk'}
                 {b.case.handovers > 0 && ` · ${b.case.handovers} desk${b.case.handovers === 1 ? '' : 's'} before you`}

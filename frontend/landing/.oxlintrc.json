@@ -1,8 +1,37 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
+  "plugins": [
+    "react",
+    "typescript",
+    "oxc"
+  ],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true,
+        "allowExportNames": [
+          "hideBroken",
+          "labelName",
+          "many",
+          "pct",
+          "problemStatus",
+          "reasonText",
+          "shortDate",
+          "targetName",
+          "useAuth",
+          "useDraft",
+          "useFarmer",
+          "useProfileSave",
+          "useProgress",
+          "usePublishDraft",
+          "usePublishProgress",
+          "useReadOnlyFarm",
+          "useToast",
+          "useTour"
+        ]
+      }
+    ]
   }
 }

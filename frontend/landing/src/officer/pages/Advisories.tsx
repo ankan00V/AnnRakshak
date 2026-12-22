@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { CheckCircle2, FileText, History, Loader2, Megaphone, Plus, Search, Send } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
@@ -35,9 +35,12 @@ export default function Advisories() {
   const [note, setNote] = useState('')
   const [audience, setAudience] = useState<'all' | 'alerted' | 'nearby' | 'stage'>('alerted')
   const [lang, setLang] = useState('mr')
-  const [preview, setPreview] = useState<AdvisoryPreview | null>(null)
+  // Each answer is kept with the draft it was for, and shown only while the
+  // form still says that: a preview of last draft's farm count, under a
+  // changed one, would have the officer confirm a send nobody previewed.
+  const [previewOf, setPreviewOf] = useState<{ draft: string; preview: AdvisoryPreview } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sent, setSent] = useState<{ sent: number; skipped: number } | null>(null)
+  const [sentOf, setSentOf] = useState<{ draft: string; sent: number; skipped: number } | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const formRef = useRef<HTMLDivElement>(null)
   const [allSent, setAllSent] = useState(false)
@@ -69,17 +72,17 @@ export default function Advisories() {
   const building = targets.filter((t) => t.alerted > 0)
   const quiet = targets.filter((t) => t.alerted === 0)
 
-  useEffect(() => {
-    setPreview(null)
-    setSent(null)
-  }, [target, crop, districts, kind, note, audience])
+  const draftKey = JSON.stringify([target, crop, districts, kind, note, audience])
+  const preview = previewOf?.draft === draftKey ? previewOf.preview : null
+  const sent = sentOf?.draft === draftKey ? sentOf : null
 
   const look = async () => {
     if (!target) return
     setBusy(true)
     setError(null)
+    const forDraft = draftKey
     try {
-      setPreview(await api.advisoryPreview(draft))
+      setPreviewOf({ draft: forDraft, preview: await api.advisoryPreview(draft) })
     } catch (e) {
       setError(e as Error)
     } finally {
@@ -91,9 +94,10 @@ export default function Advisories() {
     setBusy(true)
     setError(null)
     try {
+      const forDraft = draftKey
       const r = await api.issueAdvisory(draft)
-      setSent({ sent: r.sent, skipped: r.skipped })
-      setPreview(null)
+      setSentOf({ draft: forDraft, sent: r.sent, skipped: r.skipped })
+      setPreviewOf(null)
       history.reload()
     } catch (e) {
       setError(e as Error)

@@ -101,23 +101,28 @@ function route<T extends ComponentType<object>>(load: () => Promise<{ default: T
 
   function Retrying(props: object) {
     const [, arrived] = useState(0)
-    const [busy, setBusy] = useState(false)
-    const retry = useCallback(() => {
-      if (real) return
-      setBusy(true)
+    // Not straight after the failure that put this here: that was two tries
+    // already. Coming back to the screen later is the farmer asking again —
+    // and the button shows it is busy from the first frame, not one later.
+    const [askOnShow] = useState(() => !real && Date.now() - failedAt > 3000)
+    const [busy, setBusy] = useState(askOnShow)
+    const load = useCallback(() => {
       fetchScreen()
         .then(() => arrived((n) => n + 1))
         .catch(() => { failedAt = Date.now() })
         .finally(() => setBusy(false))
     }, [])
+    const retry = useCallback(() => {
+      if (real) return
+      setBusy(true)
+      load()
+    }, [load])
     useEffect(() => {
       if (real) return
-      // Not straight after the failure that put this here: that was two tries
-      // already. Coming back to the screen later is the farmer asking again.
-      if (Date.now() - failedAt > 3000) retry()
+      if (askOnShow) load()
       window.addEventListener('online', retry)
       return () => window.removeEventListener('online', retry)
-    }, [retry])
+    }, [askOnShow, load, retry])
     const Screen = real as ComponentType<object> | null
     return Screen ? <Screen {...props} /> : <NeedsSignal onRetry={retry} busy={busy} />
   }

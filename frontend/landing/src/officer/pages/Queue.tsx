@@ -5,7 +5,7 @@ import {
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { CaseBrief, CaseListItem, CaseQuery } from '../../api/types'
-import { useAsync } from '../../lib/hooks'
+import { useAsync, useNow } from '../../lib/hooks'
 import { Card, ErrorBox } from '../../ui/kit'
 import { useToast } from '../../ui/Toast'
 import { many, PageHead } from '../panels'
@@ -392,9 +392,9 @@ const RISK = {
 } as const
 
 /** "54 min ago", "3 h ago", "2 days ago". */
-function ago(iso: string | null) {
+function ago(iso: string | null, now: number) {
   if (!iso) return ''
-  const m = (Date.now() - new Date(iso).getTime()) / 6e4
+  const m = (now - new Date(iso).getTime()) / 6e4
   if (m < 60) return `${Math.max(1, Math.round(m))} min ago`
   if (m < 48 * 60) return `${Math.round(m / 60)} h ago`
   return `${Math.round(m / 1440)} days ago`
@@ -406,7 +406,9 @@ function QueueRow({ c, compact, active, picked, onPick, onOpen }: {
   c: CaseListItem; compact: boolean; active: boolean; picked: boolean; onPick: () => void; onOpen: () => void
 }) {
   const risk = RISK[(c.severity as keyof typeof RISK)] ?? RISK.medium
-  const hours = c.created_at ? (Date.now() - new Date(c.created_at).getTime()) / 3.6e6 : 0
+  // Ticks, so a quiet queue still turns a case "late" when its time passes.
+  const now = useNow()
+  const hours = c.created_at ? (now - new Date(c.created_at).getTime()) / 3.6e6 : 0
   const late = c.status === 'open' && hours > SLA_HOURS
   return (
     <div className={`flex items-center gap-3 rounded-2xl px-2 py-2.5 transition-colors ${active ? 'bg-[#e3efd9]' : 'hover:bg-[#f8f6f0]'}`}>
@@ -436,7 +438,7 @@ function QueueRow({ c, compact, active, picked, onPick, onOpen }: {
       {!compact && (
         <>
           <span className={`hidden w-24 shrink-0 text-right text-[13px] tabular-nums md:block ${late ? 'font-semibold text-[#b5381c]' : 'text-soil-dark/70'}`}>
-            {ago(c.created_at)}
+            {ago(c.created_at, now)}
           </span>
           <span className={`hidden shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[13px] font-semibold sm:inline-flex ${risk.cls}`}>
             {c.severity === 'high' && <AlertTriangle className="h-3.5 w-3.5" aria-hidden />}{risk.label}
