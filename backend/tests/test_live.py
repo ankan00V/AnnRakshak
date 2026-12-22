@@ -1194,3 +1194,84 @@ def test_a_transplanted_rice_farm_has_one_age_on_the_whole_screen(client, state)
         assert not any("60 days old" in r["reason"] for r in ctx["risks"])
         if state is None:  # 81 days: inside the stem borer's window, so the sentence is on screen
             assert by_stage
+
+
+# --- binary frames and a GPS fix that comes later -------------------------------
+
+def binary_frame(seq: int, jpeg_bytes: bytes, at: float | None = None) -> bytes:
+    """A frame the way the phone now sends it: the JPEG behind a small header."""
+    import struct
+
+    from app.routers.live import FRAME_TAG
+    return struct.pack(">BId", FRAME_TAG, seq, float("nan") if at is None else at) + jpeg_bytes
+
+
+def test_a_frame_sent_as_bytes_is_read_like_one_sent_as_base64(client):
+    """The phone sends the JPEG itself now, a third smaller than base64 in
+    JSON and with no encoding on its main thread. The walk must not be able
+    to tell the difference."""
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr"})
+        ws.receive_json()
+        ws.send_bytes(binary_frame(1, jpeg(leaf(700))))
+        as_bytes = ws.receive_json()
+        ws.send_json({"type": "frame", "seq": 2, "data": base64.b64encode(jpeg(leaf(701))).decode()})
+        as_text = ws.receive_json()
+    assert as_bytes["type"] == as_text["type"] == "frame"
+    assert as_bytes["seq"] == 1 and as_text["seq"] == 2
+    assert as_bytes["quality"]["ok"] and as_bytes["guide"]["got"] == 1 and as_text["guide"]["got"] == 2
+
+
+def test_a_binary_frame_keeps_where_in_the_video_it_came_from(client):
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr", "mode": "video"})
+        ws.receive_json()
+        for i, seed in enumerate(range(800, 808)):
+            ws.send_bytes(binary_frame(i, jpeg(leaf(seed)), at=i * 2.0))
+            assert ws.receive_json()["type"] == "frame"
+        ws.send_json({"type": "end_of_video"})
+        assert ws.receive_json()["type"] == "steps_done"
+        ws.send_json({"type": "finish"})
+        s = summary_of(ws)
+    assert s["reading"]["mode"] == "video" and s["reading"]["kept"] == 8
+    assert s["seen"][0]["moments"][:3] == [0.0, 2.0, 4.0]
+
+
+def test_bytes_that_are_not_a_frame_are_refused_without_ending_the_call(client):
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr"})
+        ws.receive_json()
+        ws.send_bytes(b"\x07" + b"\x00" * 20)              # another tag
+        assert ws.receive_json()["code"] == "BAD_MESSAGE"
+        ws.send_bytes(binary_frame(3, b""))                # a header and no photo
+        assert ws.receive_json()["code"] == "BAD_MESSAGE"
+        ws.send_bytes(binary_frame(4, b"\x00" * (400_001)))
+        assert ws.receive_json()["code"] == "FRAME_SIZE"
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json()["type"] == "pong"
+
+
+def test_the_gps_fix_can_arrive_after_the_call_has_started(client):
+    """The call no longer waits up to six seconds for a high-accuracy fix
+    before it dials. It starts on the field's own position, and the fix,
+    when it comes, moves the walk's context to where the phone is."""
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr"})
+        assert ws.receive_json()["context"]["location"]["source"] == "farm"
+        ws.send_json({"type": "where", "lat": 21.171, "lon": 79.651, "accuracy": 12})
+        m = ws.receive_json()
+        assert m["type"] == "context"
+        assert m["context"]["location"]["source"] == "gps" and m["context"]["location"]["accuracy_m"] == 12
+        # Taken once: a second fix does not move it again.
+        ws.send_json({"type": "where", "lat": 22.0, "lon": 80.0})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json()["type"] == "pong"
+
+
+def test_a_video_read_at_a_desk_takes_no_gps_fix(client):
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr", "mode": "video"})
+        ws.receive_json()
+        ws.send_json({"type": "where", "lat": 12.97, "lon": 77.59})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json()["type"] == "pong"

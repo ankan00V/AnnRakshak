@@ -17,6 +17,7 @@ import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import { PANEL, PRIMARY, RISK, SECONDARY } from '../tokens'
 import { PanelHead, PhotoCurve, hideBroken } from '../ui'
 import { lockScroll, onEscape } from '../../lib/sheet'
+import { CONNECT_TIMEOUT_MS, encodeFrame, packFrame } from '../../lib/frameEncoder'
 
 type Phase = 'intro' | 'starting' | 'live' | 'finishing' | 'summary' | 'error'
 type Ask = { cue_id: string; question: string; candidates: TargetView[] }
@@ -108,7 +109,10 @@ function spoken(s: LiveSummary, t: (k: string) => string): string {
   return why && WHY_VIDEO[why] && !s.reading.other_crop ? `${s.speech} ${t(WHY_VIDEO[why])}` : s.speech
 }
 
-function position(timeoutMs = 6000): Promise<GeolocationPosition | null> {
+/** Where the phone is, for the walk's context. Asked for at the start and sent
+ *  when it comes ("where"): the call no longer waits on it, so it can be given
+ *  longer than the six seconds the call used to sit, camera up, waiting. */
+function position(timeoutMs = 15000): Promise<GeolocationPosition | null> {
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null)
     const t = setTimeout(() => resolve(null), timeoutMs)
@@ -172,7 +176,8 @@ export default function Live() {
   const stepSince = useRef(0)
   const fresh = () => ({ seq: 0, inflight: false, sentAt: 0, capturing: false, photoModel: true,
                          finishing: false, done: false, stepsDone: false, source: 'camera' as Source,
-                         rtt: 0, slow: false, toExpert: false, saves: 0 })
+                         rtt: 0, slow: false, toExpert: false, saves: 0, encoding: false,
+                         ready: false, where: null as GeolocationPosition | null, whereSent: false })
   const st = useRef(fresh())
   const finishTimer = useRef<number | null>(null)
 
@@ -281,15 +286,31 @@ export default function Live() {
       s.slow = true
       setSlow(true)
     }
-    const scale = Math.min(1, (s.slow ? SLOW_FRAME_MAX_SIDE : FRAME_MAX_SIDE) / Math.max(v.videoWidth, v.videoHeight))
-    c.width = Math.round(v.videoWidth * scale)
-    c.height = Math.round(v.videoHeight * scale)
-    c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height)
-    const data = c.toDataURL('image/jpeg', s.slow ? 0.6 : 0.72).split(',')[1]
-    s.seq += 1
-    s.inflight = true
-    s.sentAt = now
-    ws.send(JSON.stringify({ type: 'frame', seq: s.seq, data }))
+    // One frame being encoded at a time. The encoding is off this thread
+    // (frameEncoder), so the preview keeps drawing while it happens; the frame
+    // goes as its own bytes, a third smaller than the base64 it used to be.
+    if (s.encoding) return
+    s.encoding = true
+    void encodeFrame(v, s.slow ? SLOW_FRAME_MAX_SIDE : FRAME_MAX_SIDE, s.slow ? 0.6 : 0.72, c).then((jpeg) => {
+      s.encoding = false
+      // The line, or the call, may have gone while it was being encoded.
+      if (!jpeg || st.current !== s || !s.capturing || wsRef.current !== ws || ws.readyState !== WebSocket.OPEN) return
+      s.seq += 1
+      s.inflight = true
+      s.sentAt = Date.now()
+      ws.send(packFrame(s.seq, null, jpeg))
+    }, () => { s.encoding = false })
+  }, [])
+
+  /** The phone's GPS fix, once the call is up and the fix has come — whichever
+   *  is later. Sent once: the server redoes the context around it. */
+  const sendWhere = useCallback(() => {
+    const s = st.current
+    const ws = wsRef.current
+    if (!s.where || s.whereSent || !s.ready || s.source !== 'camera' || !ws || ws.readyState !== WebSocket.OPEN) return
+    s.whereSent = true
+    const c = s.where.coords
+    ws.send(JSON.stringify({ type: 'where', lat: c.latitude, lon: c.longitude, accuracy: c.accuracy }))
   }, [])
 
   /** The file is read to the end. The server settles what the readings are
@@ -343,7 +364,7 @@ export default function Live() {
       s.sentAt = Date.now()
       // Where in the file this frame is from: it is how the result can say
       // "seen at 0:12" and the farmer can go back and look.
-      ws.send(JSON.stringify({ type: 'frame', seq: s.seq, data, at: Math.round(at * 10) / 10 }))
+      ws.send(packFrame(s.seq, Math.round(at * 10) / 10, data))
       return
     }
   }, [endVideo])
@@ -358,6 +379,10 @@ export default function Live() {
       resumeRef.current = m.resume ?? null
       redial.current.tries = 0
       setRedialling(false)
+      st.current.ready = true
+      // A walk picked back up after a drop may already have its fix.
+      if (m.context?.location?.source === 'gps') st.current.whereSent = true
+      sendWhere()
       setStuck(false)
       stepSince.current = Date.now()
       // The line dropped while the answer was on its way back. The walk was
@@ -454,6 +479,10 @@ export default function Live() {
       setStuck(false)
       setQuality(null)
       if (m.guide.text) void sp?.prompt(m.guide.text)
+    } else if (m.type === 'context') {
+      // The GPS fix arrived after the call began: weather and distance from
+      // the field are now from where the phone is.
+      setCtx(m.context)
     } else if (m.type === 'lang') {
       // Language switched mid-call: the server re-sent the context and the current step.
       setCtx(m.context)
@@ -490,7 +519,7 @@ export default function Live() {
         setPhase('error')
       } else if (st.current.source === 'video') void pumpVideo()  // skip the bad frame, keep going
     }
-  }, [askForSummary, finish, lost, pumpVideo, stopSource, t])
+  }, [askForSummary, finish, lost, pumpVideo, sendWhere, stopSource, t])
   useEffect(() => { messageRef.current = onMessage }, [onMessage])
 
   // A language change takes effect at once: mid-call the server switches the
@@ -517,9 +546,24 @@ export default function Live() {
     // next and set that one redialling, or end it. And the handler is read at
     // the moment of each message, not captured when the socket opened, so a
     // language switch mid-call is heard in the words of the summary too.
-    ws.onopen = () => { if (wsRef.current === ws) open(ws) }
+    // A line that never opens is a dropped line, and is given up on as one
+    // well before the browser would: its own handlers are taken off first, so
+    // the close the browser reports later does not count it a second time.
+    const giveUp = window.setTimeout(() => {
+      if (ws.readyState !== WebSocket.CONNECTING) return
+      ws.onopen = ws.onmessage = ws.onclose = null
+      ws.close()
+      if (wsRef.current === ws) closedRef.current()
+    }, CONNECT_TIMEOUT_MS)
+    ws.onopen = () => {
+      window.clearTimeout(giveUp)
+      if (wsRef.current === ws) open(ws)
+    }
     ws.onmessage = (e) => { if (wsRef.current === ws) messageRef.current(e) }
-    ws.onclose = () => { if (wsRef.current === ws) closedRef.current() }   // also fires after onerror
+    ws.onclose = () => {   // also fires after onerror
+      window.clearTimeout(giveUp)
+      if (wsRef.current === ws) closedRef.current()
+    }
     return ws
   }, [farmId])
 
@@ -556,6 +600,7 @@ export default function Live() {
     }
     s.capturing = false
     s.inflight = false
+    s.ready = false
     pumpGen.current += 1
     // While the line is being got back, the wait for the result is paused:
     // the redials are bounded on their own, and a result held on the server
@@ -667,11 +712,8 @@ export default function Live() {
 
   /** Open the call. The server is told where the field is and which language to
    *  speak; what is feeding the frames is ours to know. */
-  const connect = (pos: GeolocationPosition | null, from: Source) => {
-    socket((ws) => ws.send(JSON.stringify({
-      type: 'start', lang, mode: from === 'video' ? 'video' : 'walk',
-      lat: pos?.coords.latitude ?? null, lon: pos?.coords.longitude ?? null, accuracy: pos?.coords.accuracy ?? null,
-    })))
+  const connect = (from: Source) => {
+    socket((ws) => ws.send(JSON.stringify({ type: 'start', lang, mode: from === 'video' ? 'video' : 'walk' })))
   }
 
   const start = async () => {
@@ -682,7 +724,13 @@ export default function Live() {
     // then dialled for a screen that was no longer there.
     const run = st.current
     const gone = () => run.done || st.current !== run
-    const where = position()
+    // Asked for now and not waited for: the call is dialled the moment the
+    // camera is up, on the field's own position, and the fix follows.
+    void position().then((pos) => {
+      if (!pos || gone()) return
+      run.where = pos
+      sendWhere()
+    })
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -728,9 +776,8 @@ export default function Live() {
     v.srcObject = streamRef.current
     await v.play().catch(() => undefined)
     void keepAwake()
-    const pos = await where
     if (gone()) return
-    connect(pos, 'camera')
+    connect('camera')
     loopRef.current = window.setInterval(sendFrame, 150)
   }
 
@@ -756,7 +803,7 @@ export default function Live() {
     }
     // No location is asked for: where this computer sits says nothing about
     // a field that was filmed earlier. The field's own position is used.
-    connect(null, 'video')
+    connect('video')
   }
 
   /** Leave before there is anything to finish: the camera would not open, the
@@ -766,11 +813,13 @@ export default function Live() {
     st.current.done = true
     stopSource()
     const ws = wsRef.current
+    wsRef.current = null
     if (ws) {
       ws.onclose = null
       ws.close()
     }
     speakerRef.current?.stop()
+    setRedialling(false)
     setPhase('intro')
   }
 
@@ -1024,6 +1073,12 @@ export default function Live() {
             <Loader2 className="w-8 h-8 animate-spin text-ochre" />
             <p className="text-sm">{t('liveRedial')}</p>
             {source === 'camera' && <p className="text-[13px] text-white/75">{t('liveRedialStay')}</p>}
+            {/* This covers the End button below. Without its own, a farmer on
+                a line that will not come back had no way out but to wait for
+                every redial to fail. */}
+            <button onClick={hangUp} className="mt-2 min-h-[48px] px-6 rounded-full bg-ember text-white font-medium flex items-center gap-2">
+              <X className="w-4 h-4" /> {t('liveEnd')}
+            </button>
           </div>
         )}
         {(phase === 'starting' || phase === 'finishing') && (
