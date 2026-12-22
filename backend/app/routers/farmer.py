@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app import auth, cache, config, devices, geo, llm, services, voice
 from app.db import get_db
 from app.limits import limit
-from app.engine import labelcheck, vision
+from app.engine import agroweather, labelcheck, vision
 from app.kb import KB, get_kb, tr
 from app.models import Alert, Farm, FarmDevice, FollowUp, Problem, TrapReading
 
@@ -608,12 +608,13 @@ def add_trap(farm_id: int, body: TrapIn, request: Request,
     farm = _writable_farm(db, farm_id, request)
     if body.target not in kb.targets or kb.targets[body.target]["crop"] != farm.crop:
         raise HTTPException(422, f"{body.target} is not a {farm.crop} pest")
-    if body.recorded_on and body.recorded_on > date.today():
+    today = agroweather.today_ist()
+    if body.recorded_on and body.recorded_on > today:
         raise HTTPException(422, "a trap cannot be read in the future")
     db.add(TrapReading(farm_id=farm.id, **body.model_dump(exclude={"recorded_on"}),
-                       recorded_on=body.recorded_on or date.today()))
+                       recorded_on=body.recorded_on or today))
     db.commit()
-    return services.run_risk(db, kb, farm)
+    return services.run_risk(db, kb, farm, today)
 
 
 @router.get("/farms/{farm_id}/traps")

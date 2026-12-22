@@ -203,10 +203,8 @@ GO = {
 
 
 def _today_ist() -> date:
-    """India's date, as every other screen uses (agroweather.now_ist). The
-    server's own clock may run on UTC, which is still "yesterday" for the first
-    five and a half hours of an Indian morning."""
-    return agroweather.now_ist().date()
+    """India's date, as every other screen uses."""
+    return agroweather.today_ist()
 
 
 def _t(key: str, lang: str, **kw) -> str:

@@ -394,6 +394,29 @@ def test_trap_rule_needs_consecutive_nights_over_etl():
     assert not risk.score_traps("cotton_pink_bollworm", rule, gap, d).fired
 
 
+def _trap_nights(count, *, traps=1, device=None, d=date(2026, 9, 14)):
+    return {"recorded_on": d, "count": count, "traps": traps, "nights": 3, "device_id": device}
+
+
+@pytest.mark.parametrize("devices", [(1, 2), (None, None), (1, None)])
+def test_several_traps_on_one_night_are_all_their_moths_over_all_their_trap_nights(devices):
+    """Whichever was read last used to speak for the whole field."""
+    rule, d = kb.rules["cotton_pink_bollworm"], date(2026, 9, 14)
+    full, empty = _trap_nights(60, device=devices[0]), _trap_nights(0, device=devices[1])
+    for order in ([full, empty], [empty, full]):
+        s = risk.score_traps("cotton_pink_bollworm", rule, order, d)
+        assert s.fired and s.detail["rate"] == 10
+    # Weighted by traps, not an average of two averages: 60 moths, 12 trap-nights.
+    assert not risk.score_traps("cotton_pink_bollworm", rule,
+                                [full, _trap_nights(0, traps=3, device=devices[1])], d).fired
+
+
+def test_a_trap_that_sends_a_night_again_corrects_itself():
+    rule, d = kb.rules["cotton_pink_bollworm"], date(2026, 9, 14)
+    s = risk.score_traps("cotton_pink_bollworm", rule, [_trap_nights(0, device=1), _trap_nights(30, device=1)], d)
+    assert s.fired and s.detail["rate"] == 10
+
+
 # --- routing a case to an officer -------------------------------------------
 
 def _cand(uid, load, last=None):

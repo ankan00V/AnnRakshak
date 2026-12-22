@@ -89,7 +89,9 @@ Content-Type: application/json
   wipe that day's weather with nulls.
 - A day in the future is refused, and the whole post with it: a sensor day
   replaces the forecast, so a probe with a wrong clock would overwrite next
-  week's weather.
+  week's weather. "Today" is India's date (`agroweather.today_ist`), whatever
+  zone the server runs in: at three in the morning in Maharashtra a UTC server
+  is still on yesterday, and would refuse a device whose clock is right.
 - Up to 31 days in one request (`MAX_SENSOR_DAYS_PER_POST`), so a device that
   lost signal for a month catches up in one post. The whole batch is written
   with one SELECT.
@@ -104,9 +106,12 @@ POST /api/device/traps
 
 The answer says what the count *did* — `fired` and `alerts_issued` — because a
 device with an LED is worth telling, and because whoever is testing one needs
-to see it. `target` must be a pest of that field's crop. A reading dated in the
-future is refused. The same count sent again, because the first answer was lost
-on the way back, is kept once and answers `stored: 0`.
+to see it. On a field with no crop standing the count is kept, nothing is
+scored, and `why` says so; otherwise `why` is null. `target` must be a pest of
+that field's crop. A reading dated in the future is refused. The same count
+sent again by the same device, because the first answer was lost on the way
+back, is kept once and answers `stored: 0`. Two traps with the same catch are
+two readings.
 
 ### Limits
 
@@ -126,7 +131,10 @@ locking out the next farmer's.
   engine (`engine/weather.merge_sensor`): the canopy is what the fungus feels,
   not the district.
 - Trap counts are scored against the ICAR action level for the pest
-  (`engine/risk.score_traps`).
+  (`engine/risk.score_traps`). That level is moths per trap per night, so
+  several traps in one field are added up: all their moths over all their
+  trap-nights. A device that sends a different count for a night it already sent
+  is correcting itself, and the later one stands.
 - **Leaf wetness** is the one measurement no forecast carries. Where a rule
   names a sourced infection period (`leaf_wetness_min_h` in
   `kb/risk_rules.json`, with `leaf_wetness_source` saying where the number came

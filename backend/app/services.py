@@ -34,7 +34,7 @@ from app.config import (
 )
 from app.distance import haversine_km
 from app.engine import advisory as advisory_engine
-from app.engine import assign, doubt, gate, prior, risk, vision
+from app.engine import agroweather, assign, doubt, gate, prior, risk, vision
 from app.engine import phenology
 from app.engine.weather import WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor
 from app.kb import KB, tr, trl
@@ -499,8 +499,8 @@ def delete_farm(db: Session, farm: Farm) -> None:
         db.execute(sql_delete(Case).where(Case.problem_id.in_(pids)))
     db.execute(sql_delete(Problem).where(Problem.farm_id == farm.id))
     # The device keys too: a probe must not be left holding a live key to a
-    # field that is gone.
-    for model in (Season, FarmDevice, TrapReading, SensorReading, LiveScan, Notice,
+    # field that is gone. After the counts, which say which trap sent them.
+    for model in (Season, TrapReading, FarmDevice, SensorReading, LiveScan, Notice,
                   PushSubscription, SprayLog, EmailLog):
         db.execute(sql_delete(model).where(model.farm_id == farm.id))
     db.delete(farm)
@@ -1733,7 +1733,7 @@ def store_sensor_readings(db: Session, farm: Farm, readings: list[dict]) -> int:
     if not readings:
         return 0
     days = [r["on"] for r in readings]
-    if max(days) > date.today():
+    if max(days) > agroweather.today_ist():
         raise ValueError("a reading cannot be dated in the future — check the device's clock")
     have = {row.on: row for row in db.scalars(
         select(SensorReading).where(SensorReading.farm_id == farm.id, SensorReading.on.in_(days))).all()}
@@ -1817,9 +1817,10 @@ def risk_scores(db: Session, kb: KB, farm: Farm, today: date, window,
             readings = db.scalars(select(TrapReading).where(
                 TrapReading.farm_id == farm.id, TrapReading.target == target,
                 TrapReading.recorded_on >= today - timedelta(days=14),
-            )).all()
+            ).order_by(TrapReading.id)).all()
             ts = risk.score_traps(target, rule, [
-                {"recorded_on": r.recorded_on, "count": r.count, "traps": r.traps, "nights": r.nights}
+                {"recorded_on": r.recorded_on, "count": r.count, "traps": r.traps, "nights": r.nights,
+                 "device_id": r.device_id, "trap_type": r.trap_type}
                 for r in readings
             ], today)
             if ts.fired:
@@ -1839,7 +1840,10 @@ def run_risk(db: Session, kb: KB, farm: Farm, today: date | None = None, window=
     settle_season(db, kb, farm, today)
     if farm.status != "growing":
         why = "field is fallow" if farm.status == "fallow" else "season is over"
-        return {"issued": [], "spread_alerts": 0, "scores": [], "why": why}
+        # The same keys as a scored field: a trap posts for as long as it has a
+        # battery, and its answer reads `fired` whether or not a crop stands.
+        return {"farm_id": farm.id, "issued": [], "evaluated": 0, "fired": [],
+                "weather_source": "unavailable", "satellite_bump": False, "why": why}
     if window is ...:
         window = weather_for(db, farm)
         # The one place already allowed to go to the network for this field, so
@@ -1885,6 +1889,7 @@ def run_risk(db: Session, kb: KB, farm: Farm, today: date | None = None, window=
         "fired": [{"target": s.target, "level": s.level, "trigger": s.trigger, "detail": s.detail} for s in scores],
         "weather_source": window.source if window else "unavailable",
         "satellite_bump": bool(satellite),
+        "why": None,
     }
 
 

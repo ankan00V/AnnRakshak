@@ -310,16 +310,27 @@ def score_traps(target: str, rule: dict, readings: list[dict], today: date | Non
     """readings: [{recorded_on, count, traps, nights}] for this farm+target.
 
     Each reading covers `nights` nights ending on recorded_on. The rule fires
-    when the most recent `rule.trap.nights` nights all met the ETL."""
+    when the most recent `rule.trap.nights` nights all met the ETL.
+
+    The action level is moths per trap per night, so several traps in one field
+    are added up: all their moths over all their trap-nights. Keeping one rate
+    per night let whichever trap posted last speak for the field, and an empty
+    trap in one corner cancelled the warning a full one had raised. A device
+    (`device_id`) that sends a night again is correcting itself, so its later
+    reading, in the order given, replaces its earlier one."""
     trap = rule.get("trap")
     if not trap or not readings:
         return Score(target, False, "low", "trap")
     today = today or date.today()
-    nightly: dict[date, float] = {}
-    for r in readings:
-        rate = r["count"] / (r["traps"] * r["nights"])
+    caught: dict[date, dict[tuple, tuple[float, int]]] = {}  # night -> {who counted: (moths, traps)}
+    for n, r in enumerate(readings):
+        device = r.get("device_id")
+        # Counts typed in by hand name no trap, so each stands for its own.
+        who = ("hand", n) if device is None else (device, r.get("trap_type"))
         for i in range(r["nights"]):
-            nightly[r["recorded_on"] - timedelta(days=i)] = rate
+            caught.setdefault(r["recorded_on"] - timedelta(days=i), {})[who] = (r["count"] / r["nights"], r["traps"])
+    nightly = {night: sum(moths for moths, _ in by.values()) / sum(traps for _, traps in by.values())
+               for night, by in caught.items()}
     need, etl = trap["nights"], trap["etl_per_trap_night"]
     latest = max(nightly)
     if (today - latest).days > 3:

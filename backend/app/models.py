@@ -493,6 +493,11 @@ class Confirmation(Base):
     """What the model predicted, frozen at confirm time. A correction overwrites
     Problem.target, so the model's guess is unrecoverable afterwards."""
     final_label: Mapped[str] = mapped_column(String(60))
+    officer_label: Mapped[str | None] = mapped_column(String(60))
+    """What the officer had said, kept when a laboratory result changed
+    final_label. While it is set, the label is the laboratory's: expert_name and
+    notes belong to the verdict that was overruled, and must not be shown as if
+    the officer had found, or advised on, what the laboratory did."""
     expert_name: Mapped[str] = mapped_column(String(80))
     notes: Mapped[str | None] = mapped_column(Text)
     referred_to_lab: Mapped[bool] = mapped_column(default=False)
@@ -599,6 +604,10 @@ class TrapReading(Base):
     traps: Mapped[int] = mapped_column(Integer, default=1)
     nights: Mapped[int] = mapped_column(Integer, default=1)
     recorded_on: Mapped[date] = mapped_column(Date)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("farm_device.id"))
+    """Which device counted it; null for one typed in by hand. A field may hold
+    several traps, and two of them reporting the same number for the same night
+    are two readings, not one sent twice."""
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     __table_args__ = (

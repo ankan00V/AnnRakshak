@@ -8,7 +8,7 @@ morning. These pin down the credential, what it may write, and the limits that
 keep a stuck firmware loop from filling a district's database.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from app import cache, config, geo, services
 from app.db import Base, SessionLocal, engine
+from app.engine import agroweather
 from app.engine.weather import Day, Window
 from app.main import app
 from app.models import Farm, FarmDevice, SensorReading, TrapReading
@@ -286,7 +287,7 @@ def test_a_probe_with_a_wrong_clock_cannot_overwrite_the_forecast(client):
     """A sensor day replaces the regional weather, so a day that has not
     happened yet would put last week's reading over next week's forecast."""
     d = _device(client, kind="sensor")
-    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    tomorrow = (agroweather.today_ist() + timedelta(days=1)).isoformat()
     r = client.post("/api/device/sensor", json={"readings": [_reading(), _reading(on=tomorrow)]},
                     headers=_auth(d["token"]))
     assert r.status_code == 422 and "future" in r.json()["detail"]
@@ -332,3 +333,127 @@ def test_erasing_the_officer_who_hung_a_trap_leaves_the_trap_counting(client):
         erasure.erase_account(db, officer)
         assert db.get(FarmDevice, d["id"]).created_by is None
     assert client.get("/api/device/hello", headers=_auth(d["token"])).status_code == 200
+
+
+def _moths(count, nights=1, **over):
+    return {"target": "cotton_pink_bollworm", "count": count, "nights": nights,
+            "recorded_on": agroweather.today_ist().isoformat(), **over}
+
+
+@pytest.mark.parametrize("status", ["fallow", "dormant"])
+def test_a_trap_left_out_after_the_crop_is_off_is_still_answered(client, status):
+    """The count was saved and then the answer fell over, so the device took it
+    for a failure and sent the same night again, for ever."""
+    d = _device(client, farm_id=2, kind="trap")
+    with SessionLocal() as db:
+        db.get(Farm, 2).status = status
+        db.commit()
+    r = client.post("/api/device/traps", json=_moths(60, 3), headers=_auth(d["token"]))
+    assert r.status_code == 201, r.text
+    assert r.json()["stored"] == 1 and r.json()["fired"] == [] and r.json()["alerts_issued"] == 0
+    assert r.json()["why"]
+    with SessionLocal() as db:
+        assert db.scalar(select(TrapReading)).count == 60
+
+
+def test_a_scored_field_gives_the_device_no_excuse(client):
+    d = _device(client, farm_id=2, kind="trap")
+    assert client.post("/api/device/traps", json=_moths(60, 3), headers=_auth(d["token"])).json()["why"] is None
+
+
+@pytest.fixture()
+def three_in_the_morning(monkeypatch):
+    """03:00 in India, on a server whose own clock (UTC, 21:30) says yesterday.
+    Returns India's date: the one on the device's clock."""
+    india = date.today() + timedelta(days=1)
+    monkeypatch.setattr(agroweather, "now_ist", lambda: datetime.combine(india, time(3, 0)))
+    return india
+
+
+def test_a_device_posting_at_three_in_the_morning_is_not_told_its_clock_is_wrong(client, three_in_the_morning):
+    today = three_in_the_morning.isoformat()
+    d = _device(client)
+    r = client.post("/api/device/sensor", json={"readings": [_reading(on=today)]}, headers=_auth(d["token"]))
+    assert r.status_code == 201, r.text
+    body = {"target": "rice_yellow_stem_borer", "count": 5}
+    assert client.post("/api/device/traps", json=body | {"recorded_on": today},
+                       headers=_auth(d["token"])).status_code == 201
+    assert client.post("/api/farms/1/traps", json=body | {"recorded_on": today}).status_code == 201
+    assert client.post("/api/farms/1/sensor", json=[_reading(on=today)]).status_code == 201
+    # Tomorrow is still tomorrow.
+    ahead = (three_in_the_morning + timedelta(days=1)).isoformat()
+    assert client.post("/api/device/sensor", json={"readings": [_reading(on=ahead)]},
+                       headers=_auth(d["token"])).status_code == 422
+    assert client.post("/api/device/traps", json=body | {"recorded_on": ahead},
+                       headers=_auth(d["token"])).status_code == 422
+    assert client.post("/api/farms/1/traps", json=body | {"recorded_on": ahead}).status_code == 422
+
+
+def test_an_undated_count_at_three_in_the_morning_is_todays_not_yesterdays(client, three_in_the_morning):
+    d = _device(client, kind="trap")
+    body = {"target": "rice_yellow_stem_borer", "count": 5}
+    client.post("/api/device/traps", json=body, headers=_auth(d["token"]))
+    client.post("/api/farms/1/traps", json=body)
+    with SessionLocal() as db:
+        assert [r.recorded_on for r in db.scalars(select(TrapReading)).all()] == [three_in_the_morning] * 2
+
+
+def test_an_empty_trap_does_not_cancel_the_warning_a_full_one_raised(client):
+    a = _device(client, farm_id=2, kind="trap", label="North trap")
+    b = _device(client, farm_id=2, kind="trap", label="South trap")
+
+    def fired(r):
+        return [f for f in r.json()["fired"] if f["trigger"] == "trap"]
+
+    assert fired(client.post("/api/device/traps", json=_moths(60, 3), headers=_auth(a["token"])))
+    both = fired(client.post("/api/device/traps", json=_moths(0, 3), headers=_auth(b["token"])))
+    # 60 moths over six trap-nights: 10 a trap a night, and the action level is 8.
+    assert both and both[0]["detail"]["rate"] == 10
+
+
+def test_two_traps_with_the_same_catch_are_two_readings(client):
+    a = _device(client, farm_id=2, kind="trap", label="North trap")
+    b = _device(client, farm_id=2, kind="trap", label="South trap")
+    stored = [client.post("/api/device/traps", json=_moths(9), headers=_auth(x["token"])).json()["stored"]
+              for x in (a, b, b)]
+    assert stored == [1, 1, 0]          # the third is b's own, sent twice
+    with SessionLocal() as db:
+        assert {r.device_id for r in db.scalars(select(TrapReading)).all()} == {a["id"], b["id"]}
+
+
+def test_a_field_whose_trap_has_counted_can_be_deleted_and_its_owner_erased(client):
+    """A count names the trap that sent it, so it has to go before the trap."""
+    from app import erasure
+    from app.models import User
+    d = _device(client, farm_id=2, kind="trap")
+    client.post("/api/device/traps", json=_moths(9), headers=_auth(d["token"]))
+    assert client.delete("/api/farms/2").status_code == 204
+    d = _device(client, kind="trap")
+    client.post("/api/device/traps", json={"target": "rice_yellow_stem_borer", "count": 5}, headers=_auth(d["token"]))
+    with SessionLocal() as db:
+        owner = User(role="farmer", name="Sunita", email="sunita@example.com", lang="mr")
+        db.add(owner)
+        db.flush()
+        db.get(Farm, 1).user_id = owner.id
+        db.commit()
+        erasure.erase_account(db, owner)
+        assert db.scalar(select(TrapReading)) is None and db.scalar(select(FarmDevice)) is None
+
+
+def test_a_database_from_before_devices_gains_the_new_columns():
+    from sqlalchemy import create_engine, inspect, text
+    from sqlalchemy.pool import StaticPool
+
+    from app.db import init_db
+    old = create_engine("sqlite://", poolclass=StaticPool)
+    init_db(old)
+    with old.begin() as conn:
+        conn.execute(text("DROP TABLE trap_reading"))
+        conn.execute(text("CREATE TABLE trap_reading (id INTEGER PRIMARY KEY, farm_id INTEGER, target VARCHAR(60))"))
+        conn.execute(text("INSERT INTO trap_reading (farm_id, target) VALUES (1, 'cotton_pink_bollworm')"))
+        conn.execute(text("ALTER TABLE confirmation DROP COLUMN officer_label"))
+    init_db(old)
+    assert "device_id" in {c["name"] for c in inspect(old).get_columns("trap_reading")}
+    assert "officer_label" in {c["name"] for c in inspect(old).get_columns("confirmation")}
+    with old.connect() as conn:
+        assert conn.scalar(text("SELECT device_id FROM trap_reading")) is None

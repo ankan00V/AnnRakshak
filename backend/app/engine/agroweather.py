@@ -73,6 +73,14 @@ def now_ist() -> datetime:
     return datetime.now(IST).replace(tzinfo=None, second=0, microsecond=0)
 
 
+def today_ist() -> date:
+    """India's date, which is the date on the farmer's phone and the trap's
+    clock. The server may run on UTC, where it is still "yesterday" for the
+    first five and a half hours of an Indian morning, so date.today() there
+    calls a count read at three in the morning a reading from the future."""
+    return now_ist().date()
+
+
 def _key(lat: float, lon: float) -> tuple[float, float]:
     return round(lat, 2), round(lon, 2)
 

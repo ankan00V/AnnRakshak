@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app import config, devices, services
 from app.db import get_db
+from app.engine import agroweather
 from app.kb import KB, get_kb
 from app.limits import limit
 from app.models import Farm, FarmDevice, SensorReading, TrapReading
@@ -102,27 +103,32 @@ def post_trap(body: DeviceTrapIn, both: tuple[FarmDevice, Farm] = Depends(caller
 
     The answer carries what the count did — whether it crossed the action level
     and raised an alert — because a device with a screen or an LED is worth
-    telling, and because the person testing one needs to see it."""
+    telling, and because the person testing one needs to see it. A field with
+    no crop standing keeps the count and scores nothing, and `why` says so."""
     device, farm = both
     if not devices.may_write(device, "trap"):
         raise HTTPException(403, "this device is not registered for trap counts")
     if body.target not in kb.targets or kb.targets[body.target]["crop"] != farm.crop:
         raise HTTPException(422, f"{body.target} is not a {farm.crop} pest")
-    on = body.recorded_on or date.today()
-    if on > date.today():
+    today = agroweather.today_ist()
+    on = body.recorded_on or today
+    if on > today:
         raise HTTPException(422, "a trap cannot be read in the future")
     reading = body.model_dump(exclude={"recorded_on"}) | {"recorded_on": on}
     # A device that lost the answer sends the same count again. The score would
     # not change, but the officer's list of catches would show the night twice.
+    # The same device, that is: two traps with the same catch are two readings.
     resent = db.scalar(select(TrapReading.id).where(
         TrapReading.farm_id == farm.id, TrapReading.season_no == farm.season_no,
+        TrapReading.device_id == device.id,
         *(getattr(TrapReading, k) == v for k, v in reading.items())).limit(1)) is not None
     if not resent:
-        db.add(TrapReading(farm_id=farm.id, season_no=farm.season_no, **reading))
+        db.add(TrapReading(farm_id=farm.id, season_no=farm.season_no, device_id=device.id, **reading))
     devices.note_post(db, device, 0 if resent else 1)
     db.commit()
-    risk = services.run_risk(db, kb, farm)
-    return {"stored": 0 if resent else 1, "fired": risk["fired"], "alerts_issued": len(risk["issued"])}
+    risk = services.run_risk(db, kb, farm, today)
+    return {"stored": 0 if resent else 1, "fired": risk["fired"], "alerts_issued": len(risk["issued"]),
+            "why": risk["why"]}
 
 
 class DeviceSensorIn(BaseModel):

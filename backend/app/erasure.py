@@ -153,12 +153,13 @@ def erase_account(db: Session, user: User) -> dict:
         # The texts we sent and the farmer's own replies to them.
         (SmsLog, SmsLog.farm_id.in_(farm_ids) if farm_ids else None),
         (SprayLog, SprayLog.farm_id.in_(farm_ids) if farm_ids else None),
+        # Before the devices: a count says which trap sent it.
+        (TrapReading, TrapReading.farm_id.in_(farm_ids) if farm_ids else None),
         # A device key outlives a session by design, so erasure has to take it:
         # a probe left holding a live token would go on writing readings into
         # the record of a person who asked to be forgotten.
         (FarmDevice, FarmDevice.farm_id.in_(farm_ids) if farm_ids else None),
         (SensorReading, SensorReading.farm_id.in_(farm_ids) if farm_ids else None),
-        (TrapReading, TrapReading.farm_id.in_(farm_ids) if farm_ids else None),
         (FollowUp, FollowUp.problem_id.in_(problem_ids) if problem_ids else None),
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
