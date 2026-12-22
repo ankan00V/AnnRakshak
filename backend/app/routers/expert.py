@@ -154,7 +154,8 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
     come back on its own rather than be forgotten at the bottom of a list."""
     case = _case_for(request, db, case_id)
     if case.status != "open":
-        raise HTTPException(409, "case is already resolved")
+        raise HTTPException(409, "this case is with a laboratory" if case.status == "pending_lab"
+                            else "case is already resolved")
     case.snoozed_until = datetime.now() + timedelta(hours=body.hours)
     office.record(db, actor=auth.current_user(request, db), action="snooze", subject="case",
                   subject_id=case.id, detail={"hours": body.hours, "note": body.note})

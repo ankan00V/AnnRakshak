@@ -12,7 +12,9 @@ What it does, through the public API only:
   4. resolves escalated cases with the ICAR ground-truth label, under a
      reviewer name that says exactly that — except a few left open for the
      expert console;
-  5. signs in as the demo officer and writes down what came back from the
+  5. sends a sample or two to a plant clinic — one answered, one still out —
+     so the waiting state and the result loop are both on the screens;
+  6. signs in as the demo officer and writes down what came back from the
      alerts that were actually walked.
 
 So the officials' dashboard shows the model's real behaviour on unseen photos:
@@ -42,6 +44,7 @@ ROOT = HERE.parent
 REVIEWER = "Demo reviewer (ICAR ground-truth label)"
 PHOTOS_PER_FARM = 2
 LEAVE_OPEN = 3  # escalated cases left unresolved, so the expert console has a queue
+REFER_TO_LAB = 2  # samples sent to a plant clinic: one gets its result back, one is still out
 
 # A high alert gets somebody out to look far more often than a low one does,
 # and what they find follows the same slope. Without this the follow-up column
@@ -106,13 +109,30 @@ def main() -> None:
                 if case_id and truth in kb.targets and stats["left_open"] < LEAVE_OPEN and rng.random() < 0.35:
                     stats["left_open"] += 1  # keep a live queue for the expert console
                 elif case_id and truth in kb.targets:
+                    # A couple of cases go to a plant clinic instead of closing,
+                    # so the queue, the farmer's screen and the district's
+                    # arithmetic all show the waiting state a referral really
+                    # has. One of them gets its result back, which is the half
+                    # of the loop a judge asks about.
+                    refer = stats["referred_to_lab"] < REFER_TO_LAB
                     res = c.post(f"/api/cases/{case_id}/resolve", json={
                         "verdict": "confirmed" if truth == top else "corrected",
                         "final_label": truth, "expert_name": REVIEWER,
                         "notes": "Resolved with the ICAR dataset's label for this held-out photo.",
+                        "referred_to_lab": refer,
                     }).json()
                     stats[f"expert_{res['verdict']}"] += 1
                     stats["spread_alerts"] += res["spread_alerts"]
+                    if refer:
+                        stats["referred_to_lab"] += 1
+                        lab = (res.get("lab_referral") or {}).get("lab") or {}
+                        print(f"    sample referred to {lab.get('name', '?')}")
+                        if stats["referred_to_lab"] == 1:   # the first one answers; the rest wait
+                            got = c.post(f"/api/cases/{case_id}/referral/result", json={
+                                "result_label": truth,
+                                "notes": "Laboratory confirmed the field verdict on culture.",
+                            })
+                            stats["lab_results"] += 1 if got.status_code == 200 else 0
                 elif outcome == "advise" and truth in kb.targets:
                     stats["advised_correct" if top == truth else "advised_wrong"] += 1
                 print(f"  {farm['farmer_name']:22s} {farm['crop']:6s} truth={truth:32s} "

@@ -1424,6 +1424,10 @@ def resolve_case(
     db: Session, kb: KB, case: Case, *, verdict: str, final_label: str, expert_name: str,
     notes: str | None, referred_to_lab: bool, lab_id: str | None = None, today: date | None = None,
 ) -> dict:
+    if case.status == "pending_lab":
+        # Not "already resolved": it is answered and waiting, and what the
+        # officer in front of it needs is the result form, not a second verdict.
+        raise ValueError("this case is already with a laboratory — record the result instead")
     if case.status != "open":
         raise ValueError("case already resolved")
     problem = db.get(Problem, case.problem_id)

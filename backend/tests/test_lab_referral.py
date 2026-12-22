@@ -219,3 +219,16 @@ def test_a_referral_is_only_ever_made_on_purpose(client):
     with SessionLocal() as db:
         assert db.scalar(select(LabReferral)) is None
         assert db.get(Case, case_id).status == "resolved"
+
+
+def test_a_case_with_a_sample_out_cannot_be_given_a_second_verdict(client):
+    """The officer in front of it needs the result form, not another verdict —
+    and the message says so rather than "already resolved", which it is not."""
+    case_id = _case(client)
+    _refer(client, case_id)
+    again = client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_blast", "expert_name": "Dr. Kale"})
+    assert again.status_code == 409
+    assert "laboratory" in again.json()["detail"]
+    # Nor can it be snoozed: it is not in anybody's queue to set aside.
+    assert client.post(f"/api/cases/{case_id}/snooze", json={"hours": 24}).status_code == 409
