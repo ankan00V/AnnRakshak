@@ -549,7 +549,11 @@ export function Kpis({ s }: { s: Summary }) {
     // Experts only see what the gate sent them — the hard cases — so this is
     // agreement on escalations, not overall accuracy. Low here = gate did its job.
     { icon: ShieldCheck, label: 'Expert agreed with AI', value: pct(t.field_accuracy), sub: `${t.confirmed} confirmed · ${t.corrected} corrected, on cases AI flagged unsure`, to: '/officer/model' },
-    { icon: Activity, label: 'Cases closed', value: t.resolved_cases, sub: `${t.referred_to_lab} referred to a lab`, to: '/officer/queue' },
+    { icon: Activity, label: 'Cases closed', value: t.resolved_cases,
+      // The referral count on its own read as finished work. What a desk
+      // needs to see is how many are still waiting on a clinic.
+      sub: `${t.awaiting_lab} waiting on a laboratory, ${t.referred_to_lab} referred in all`,
+      to: '/officer/queue?status=pending_lab' },
     { icon: TriangleAlert, label: 'Risk alerts issued', value: t.alerts_issued, sub: `${t.alerts_answered} inspected · ${pct(foundRate)} found something`, to: '/officer/advisories' },
   ]
   return (

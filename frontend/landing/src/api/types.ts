@@ -363,7 +363,7 @@ export interface OfficeAction {
 }
 
 export interface CaseQuery {
-  status?: 'open' | 'resolved' | 'all'
+  status?: 'open' | 'pending_lab' | 'resolved' | 'all'
   scope?: 'mine' | 'all' | 'unassigned'
   district?: string
   crop?: string
