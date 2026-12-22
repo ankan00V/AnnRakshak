@@ -36,15 +36,26 @@ WINDOW_S = 600
 _LONG_NUMBER = re.compile(r"\d[\d\s-]{4,}\d")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _QUERY = re.compile(r"(https?://[^\s?#]+)[?#]\S*")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# Everything that is not printable text: the C0 and C1 controls (a terminal's
+# escapes among them), DEL, and every character a log reader takes as the end
+# of a line — \n, \r, \v, \f, NEL, and the Unicode line and paragraph
+# separators. The endpoint is open to anyone, and a route of
+# "/app\n2026-12-22 ERROR ..." used to write a forged line into the log.
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+# The same, but keeping \n: a stack is read frame by frame, and it is logged
+# with %r, so its line breaks reach the log as the two characters "\n".
+_CONTROL_BUT_NEWLINE = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 _ID_SEGMENT = re.compile(r"/(\d+|[0-9a-f]{8}-[0-9a-f-]{27,})(?=/|$)", re.I)
 
 
-def scrub(text: str | None, cap: int) -> str:
-    """Untrusted text, made safe to log and free of anything personal."""
+def scrub(text: str | None, cap: int, lines: bool = False) -> str:
+    """Untrusted text, made safe to log and free of anything personal.
+
+    One line, always, unless `lines` — only for a field that is logged with %r,
+    which writes a line break as an escape and never as a new log line."""
     if not text:
         return ""
-    text = _CONTROL.sub(" ", text)
+    text = (_CONTROL_BUT_NEWLINE if lines else _CONTROL).sub(" ", text)
     text = _QUERY.sub(r"\1?…", text)
     text = _EMAIL.sub("[email]", text)
     text = _LONG_NUMBER.sub("[number]", text)
@@ -72,6 +83,7 @@ def client_error(report: CrashReport, request: Request) -> Response:
     log.warning(
         "client crash route=%s build=%s lang=%s message=%r stack=%r components=%r",
         route_shape(report.route), scrub(report.build, 64), scrub(report.lang, 8),
-        scrub(report.message, 500), scrub(report.stack, 2000), scrub(report.component_stack, 2000),
+        scrub(report.message, 500, lines=True), scrub(report.stack, 2000, lines=True),
+        scrub(report.component_stack, 2000, lines=True),
     )
     return Response(status_code=204)
