@@ -1445,17 +1445,80 @@ def test_an_officer_is_told_when_their_account_opens_on_a_new_browser(client, ma
         assert len(rows) == 2 and all(r.device_hash not in (DEVICE_A, DEVICE_B) for r in rows)  # hashed, never raw
 
 
-def test_a_farmers_browser_is_never_recorded(client, mail):
+def farmer_login_on(c: TestClient, mail, device: str | None, identifier="ramesh@example.com"):
+    r = c.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": identifier,
+                                      "device": device})
+    assert r.status_code == 200, r.text
+    return c.post("/api/auth/login", json={"challenge_id": r.json()["challenge_id"], "code": code_of(mail),
+                                           "role": "farmer", "device": device})
+
+
+def test_a_farmers_browser_is_recorded_only_when_they_trust_it(client, mail):
+    """A farmer's code sign-in records nothing and emails nothing, whatever
+    the screen sends. Ticking "Trust this device" is the one thing that keeps
+    this browser, and then only that one."""
     from app.models import KnownDevice
 
     assert farmer_signup(client, mail).status_code == 201
-    r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": "ramesh@example.com",
-                                           "device": DEVICE_A})
-    client.post("/api/auth/login", json={"challenge_id": r.json()["challenge_id"], "code": code_of(mail),
-                                         "role": "farmer", "device": DEVICE_A})
-    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert farmer_login_on(client, mail, DEVICE_B).status_code == 200
     with SessionLocal() as db:
         assert db.query(KnownDevice).count() == 0
+    assert not [m for m in mail if "New sign-in" in m["subject"]]
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_B}).status_code == 200
+    with SessionLocal() as db:
+        assert db.query(KnownDevice).count() == 1
+
+
+def test_a_trusted_phone_signs_a_farmer_in_with_one_tap(client, mail):
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    r = client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    assert r.status_code == 200 and r.json()["days"] == 30
+    _session_only(client)
+    chk = client.post("/api/auth/device/check", json={"device": DEVICE_A, "role": "farmer"}).json()
+    assert chk["available"] is True and chk["who"] == "+91 ••••••3210"  # a number, masked: most have no email
+    r = client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "farmer"})
+    assert r.status_code == 200 and r.json()["role"] == "farmer"
+    # and it lasts only as long as an officer's: signing out forgets it
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/device/check", json={"device": DEVICE_A, "role": "farmer"}).json() \
+        == {"available": False}
+
+
+def test_each_tab_offers_only_its_own_role(client, mail):
+    """A browser a farmer trusted is not offered on the officer tab, and
+    cannot be used from it: the role travels with every one-tap request."""
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    _session_only(client)
+    assert client.post("/api/auth/device/check", json={"device": DEVICE_A, "role": "expert"}).json() \
+        == {"available": False}
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "expert"}).status_code == 401
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "farmer"}).status_code == 200
+
+
+def test_a_farmer_sees_and_stops_their_trusted_phone(client, mail):
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    r = client.post("/api/auth/devices", json={"device": DEVICE_A}).json()
+    assert r["devices"] == [] and r["can_trust"] is True
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    r = client.post("/api/auth/devices", json={"device": DEVICE_A}).json()
+    assert len(r["devices"]) == 1 and r["devices"][0]["this"] and r["devices"][0]["trusted_until"]
+    assert client.post(f"/api/auth/devices/{r['devices'][0]['id']}/untrust").status_code == 200
+    _session_only(client)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "farmer"}).status_code == 401
+
+
+def test_a_farmers_one_tap_session_cannot_trust_again(client, mail):
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    _session_only(client)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "farmer"}).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
 
 
 def test_a_trusted_browser_signs_an_officer_in_with_one_tap(client, mail):

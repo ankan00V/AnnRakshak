@@ -722,28 +722,39 @@ def _tell_new_device(user: User, user_agent: str | None) -> None:
 
 class DeviceIn(BaseModel):
     device: str | None = Field(default=None, max_length=64)
+    role: Role | None = None
     lang: str = "en"
+
+
+def _who(user: User) -> str | None:
+    """Whose account a trusted browser opens, masked: a farmer's number (most
+    have no email), an officer's work email."""
+    if user.role == "farmer" and user.phone:
+        return auth.mask("sms", user.phone)
+    return devices.masked(user.email)
 
 
 @router.post("/device/check")
 def device_check(body: DeviceIn, request: Request, db: Session = Depends(get_db)):
-    """Whether this browser may sign an officer in with one tap, and whose
-    account it is (masked), so the login screen can offer it."""
+    """Whether this browser may sign in with one tap, and whose account it is
+    (masked), so the login screen can offer it. The screen sends the tab it is
+    on, so the farmer tab offers only a farmer's account."""
     limit(f"device:check:ip:{client_ip(request)}", 30, 900)
-    hit = devices.trusted(db, request.cookies.get(devices.TRUST_COOKIE), body.device)
+    hit = devices.trusted(db, request.cookies.get(devices.TRUST_COOKIE), body.device, body.role)
     if hit is None:
         return {"available": False}
     user, _ = hit
-    return {"available": True, "name": user.name.split()[0] if user.name else None, "email": devices.masked(user.email)}
+    return {"available": True, "name": user.name.split()[0] if user.name else None,
+            "email": devices.masked(user.email), "who": _who(user)}
 
 
 @router.post("/device/login")
 def device_login(body: DeviceIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    """An officer's one-tap sign-in on a browser they trusted after a code.
-    Refused unless the cookie's secret and this browser's fingerprint both
-    match; the one-time code is always there instead."""
+    """One-tap sign-in on a browser trusted after a code, for a farmer or an
+    officer. Refused unless the cookie's secret and this browser's fingerprint
+    both match; the one-time code is always there instead."""
     limit(f"device:login:ip:{client_ip(request)}", 10, 900)
-    hit = devices.trusted(db, request.cookies.get(devices.TRUST_COOKIE), body.device)
+    hit = devices.trusted(db, request.cookies.get(devices.TRUST_COOKIE), body.device, body.role)
     if hit is None:
         raise HTTPException(401, _say("device_unknown", body.lang))
     user, row = hit
@@ -758,12 +769,11 @@ def device_login(body: DeviceIn, request: Request, response: Response, db: Sessi
 @router.post("/device/trust")
 def device_trust(body: DeviceIn, request: Request, response: Response, db: Session = Depends(get_db)):
     """After signing in with a code: let this browser sign in with one tap
-    for the next 30 days. Officers only; farmers' sign-in stays as it is."""
+    for the next 30 days. Either role, and only when asked: nothing is
+    trusted, or recorded for a farmer, without the tick."""
     me = auth.signed_in(request, db)
     if me is None:
         raise HTTPException(401, "sign in first")
-    if me.role != "expert":
-        raise HTTPException(403, "only an officer account can trust a device")
     # Trust is granted by a code, never by trust. Only a session that began
     # with a one-time code may grant it — not one tap (a stolen cookie must not
     # renew itself), not a demo, and not a session with no record of how it
@@ -779,14 +789,14 @@ def device_trust(body: DeviceIn, request: Request, response: Response, db: Sessi
 
 @router.post("/devices")
 def my_devices(body: DeviceIn, request: Request, db: Session = Depends(get_db)):
-    """An officer's browsers, for their record page: which one they are on,
+    """The account's browsers, for the profile page: which one they are on,
     which may sign them in with one tap and until when, and whether this
-    session may trust this browser (only one begun with a code may)."""
+    session may trust this browser (only one begun with a code may). An
+    officer's lists every browser they signed in from; a farmer's, only the
+    ones they chose to trust."""
     me = auth.signed_in(request, db)
     if me is None:
         raise HTTPException(401, "sign in first")
-    if me.role != "expert":
-        raise HTTPException(403, "officers only")
     here = devices.device_hash(body.device)
     rows = db.scalars(select(KnownDevice).where(KnownDevice.user_id == me.id)
                       .order_by(KnownDevice.last_seen_at.desc())).all()
@@ -805,7 +815,7 @@ def my_devices(body: DeviceIn, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/devices/{device_id}/untrust")
 def untrust_device(device_id: int, request: Request, response: Response, db: Session = Depends(get_db)):
-    """Stop one browser signing this officer in with one tap. Their own rows
+    """Stop one browser signing this account in with one tap. Their own rows
     only; anyone else's id is the same 404 as one that does not exist."""
     me = auth.signed_in(request, db)
     if me is None:

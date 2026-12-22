@@ -1,4 +1,4 @@
-"""Recognising the browser an officer signs in from.
+"""Recognising the browser someone signs in from.
 
 An officer's account can open farmers' cases across a district, so a sign-in
 from a browser the account has never used is worth telling them about. The
@@ -11,7 +11,10 @@ The open-source library recognises a returning browser well but not
 perfectly: a browser update or a private window can give a new id. So it is a
 warning and a brake, never a lock — a new id sends the officer an email and
 counts against per-device limits, and sign-in itself never depends on it.
-Farmers are not fingerprinted: their sign-in has no extra steps.
+
+Farmers can have one-tap sign-in too, on a phone they choose to trust after a
+code, and that is the only time a farmer's browser is recorded: a farmer's
+ordinary code sign-in records nothing and sends no new-device email.
 """
 
 from __future__ import annotations
@@ -87,12 +90,12 @@ def describe(user_agent: str | None) -> str:
 
 
 # --------------------------------------------------------------------------
-# "Trust this device": an officer's second way in, besides a one-time code
+# "Trust this device": a second way in, besides a one-time code
 # --------------------------------------------------------------------------
 
 TRUST_COOKIE = "ar_dev"
 TRUST_DAYS = 30
-"""How long one-tap sign-in lasts before the officer must use a code again."""
+"""How long one-tap sign-in lasts before a code is needed again."""
 
 
 def _token_hash(token: str) -> str:
@@ -100,7 +103,7 @@ def _token_hash(token: str) -> str:
 
 
 def trust(db: Session, user: User, visitor_id: str | None, user_agent: str | None, response) -> bool:
-    """Let this browser sign this officer in with one tap for TRUST_DAYS.
+    """Let this browser sign this account in with one tap for TRUST_DAYS.
 
     The fingerprint alone is not a key: it is built from things any page can
     read, so it is not secret, and two identical laptops can share one. The
@@ -112,7 +115,7 @@ def trust(db: Session, user: User, visitor_id: str | None, user_agent: str | Non
     from app.auth import now as _now  # noqa: PLC0415
 
     h = device_hash(visitor_id)
-    if h is None or user.role != "expert":
+    if h is None or user.role not in ("farmer", "expert"):
         return False
     remember(db, user, visitor_id, user_agent)
     db.flush()
@@ -125,9 +128,12 @@ def trust(db: Session, user: User, visitor_id: str | None, user_agent: str | Non
     return True
 
 
-def trusted(db: Session, token: str | None, visitor_id: str | None) -> tuple[User, KnownDevice] | None:
-    """The officer this browser may sign in as, or None. Both halves must
-    match: the cookie's token and this browser's fingerprint."""
+def trusted(db: Session, token: str | None, visitor_id: str | None,
+            role: str | None = None) -> tuple[User, KnownDevice] | None:
+    """The account this browser may sign in as, or None. Both halves must
+    match: the cookie's token and this browser's fingerprint. With a role,
+    only an account of that role: the farmer tab never offers an officer's
+    account, nor the officer tab a farmer's."""
     from app.auth import now as _now  # noqa: PLC0415
 
     h = device_hash(visitor_id)
@@ -139,7 +145,7 @@ def trusted(db: Session, token: str | None, visitor_id: str | None) -> tuple[Use
     if not hmac.compare_digest(row.device_hash, h):
         return None
     user = db.get(User, row.user_id)
-    if user is None or user.role != "expert":
+    if user is None or user.role not in ("farmer", "expert") or (role and user.role != role):
         return None
     return user, row
 
@@ -177,7 +183,7 @@ def rotate(row: KnownDevice, response) -> None:
 
 
 def revoke_all(db: Session, user_id: int) -> int:
-    """No browser signs this officer in with one tap any more. For when the
+    """No browser signs this account in with one tap any more. For when the
     account changes hands in a way that matters: a new email address, or the
     district office withdrawing their verification."""
     rows = db.scalars(select(KnownDevice).where(KnownDevice.user_id == user_id,
