@@ -529,6 +529,10 @@ class Alert(Base):
     outcome: Mapped[str | None] = mapped_column(String(20))
     outcome_at: Mapped[datetime | None] = mapped_column(DateTime)
     source_case_id: Mapped[int | None] = mapped_column(ForeignKey("case.id"))
+    problem_id: Mapped[int | None] = mapped_column(ForeignKey("problem.id"))
+    """The problem a "found it" opened, when it opened one. Asked again — a
+    double tap, a retry on a slow line — the answer is read back from here
+    instead of opening a second problem and a second case for one finding."""
     advisory_id: Mapped[int | None] = mapped_column(ForeignKey("officer_advisory.id"), index=True)
     """The officer advisory that raised this alert, when one did. Outcomes are
     read back through this: matching on (target, trigger, day) looked right and

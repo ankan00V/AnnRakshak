@@ -6,14 +6,14 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import config, services
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
 from app.main import app
 from tests.test_api import _leaf_jpeg  # the same 1x1 leaf
-from app.models import (Case, Confirmation, Diagnosis, ExpertProfile, Farm, FarmerProfile, OtpChallenge,
+from app.models import (Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, FarmerProfile, OtpChallenge,
                         Problem, PushSubscription, User, UserSession)
 from app.routers import auth as auth_router
 
@@ -1413,3 +1413,23 @@ def test_only_the_device_that_asked_is_handed_the_code_again(client, mail, monke
     with TestClient(app, cookies={"ar_otp_hold": "guess"}) as forger:
         assert forger.post("/api/auth/otp", json=ask).status_code == 429
     assert client.post("/api/auth/otp", json=ask).json()["challenge_id"] == first.json()["challenge_id"]
+
+
+def test_a_farmer_cannot_answer_another_farmers_field_check(client, mail):
+    """"I found it" opens a case on somebody's field, so it is theirs to say."""
+    owner = farmer_signup(client, mail).json()
+    theirs = owner["farm_ids"][0]
+    with SessionLocal() as db:
+        a = Alert(farm_id=theirs, target="rice_brown_planthopper", trigger="weather", level="high",
+                  reason={"en": "humid week"}, tasks={"en": ["Walk the field"]}, issued_on=date.today())
+        db.add(a)
+        db.commit()
+        aid = a.id
+    client.post("/api/auth/logout")
+    farmer_signup(client, mail, phone="9876500000", email="someone.else@example.com")
+
+    r = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "found"})
+    assert r.status_code in (403, 404), r.text
+    with SessionLocal() as db:
+        assert db.get(Alert, aid).outcome is None
+        assert db.scalar(select(func.count()).select_from(Problem).where(Problem.farm_id == theirs)) == 0

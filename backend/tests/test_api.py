@@ -959,6 +959,60 @@ def _alert(farm_id, target, level, days_ago, trigger="weather"):
                  issued_on=date.today() - timedelta(days=days_ago))
 
 
+def _alert_on(farm_id: int, target: str) -> int:
+    with SessionLocal() as db:
+        a = _alert(farm_id, target, "high", 0)
+        db.add(a)
+        db.commit()
+        return a.id
+
+
+def _open_cases(farm_id: int) -> tuple[int, int]:
+    with SessionLocal() as db:
+        problems = db.scalar(select(func.count()).select_from(Problem).where(Problem.farm_id == farm_id))
+        cases = db.scalar(select(func.count()).select_from(Case).join(Problem, Case.problem_id == Problem.id)
+                          .where(Problem.farm_id == farm_id))
+    return problems, cases
+
+
+def test_i_found_it_on_an_inspection_pest_opens_one_case_however_often_it_is_tapped(client):
+    """The probe: two taps of "I found it" on pink bollworm opened two problems
+    and two expert cases. The first answer stands; a repeat gets its result."""
+    aid = _alert_on(4, "cotton_pink_bollworm")
+    first = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "found", "note": "rosette flowers"})
+    assert first.status_code == 200, first.text
+    assert first.json()["case"]["id"] and first.json()["problem_id"]
+    assert _open_cases(4) == (1, 1)
+
+    for again in ("found", "nothing_found", "snoozed"):
+        r = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": again})
+        assert r.status_code == 200, r.text
+        assert r.json()["outcome"] == "found", f"{again} changed what was found"
+        assert r.json()["case"]["id"] == first.json()["case"]["id"]
+        assert r.json()["problem_id"] == first.json()["problem_id"]
+    assert _open_cases(4) == (1, 1), "a repeat tap opened another case"
+
+
+def test_i_found_it_on_a_photo_diagnosable_problem_opens_nothing_and_stays_found(client):
+    """A diagnosable pest goes to the camera instead; the answer is recorded
+    once and no case is opened behind the farmer's back."""
+    aid = _alert_on(1, "rice_blast")
+    for _ in range(2):
+        r = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "found"})
+        assert r.status_code == 200 and r.json() == {"alert_id": aid, "outcome": "found"}
+    assert _open_cases(1) == (0, 0)
+
+
+def test_remind_me_later_is_the_one_answer_that_can_change(client):
+    aid = _alert_on(4, "cotton_whitefly")
+    assert client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "snoozed"}).json()["outcome"] == "snoozed"
+    r = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "nothing_found"})
+    assert r.json()["outcome"] == "nothing_found"
+    assert client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "found"}).json()["outcome"] == "nothing_found"
+    assert _open_cases(4) == (0, 0)
+    assert client.post("/api/alerts/99999/outcome", data={"outcome": "found"}).status_code == 404
+
+
 def test_the_picker_says_which_field_is_in_trouble(client):
     """A farmer with several fields should not have to open each one to find
     the one the app is worried about."""

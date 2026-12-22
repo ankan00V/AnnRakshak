@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 
 from PIL import Image
-from sqlalchemy import delete as sql_delete, func, or_, select
+from sqlalchemy import delete as sql_delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.i18n import month_name as i18n_month
@@ -1777,20 +1777,56 @@ def attach_report(db: Session, problem: Problem, *, image_bytes: bytes | None,
 FARMER_REPORT_Q = "What the farmer reported"
 
 
+FINAL_ALERT_OUTCOMES = ("found", "nothing_found")
+"""What the farmer found when they walked the field is a fact, said once.
+"Remind me later" is the only answer that can be changed afterwards."""
+
+
 def record_alert_outcome(db: Session, kb: KB, alert: Alert, outcome: str, lang: str,
                          *, image_bytes: bytes | None = None, note: str | None = None) -> dict:
-    alert.outcome, alert.outcome_at = outcome, datetime.now(UTC)
-    out: dict = {"alert_id": alert.id, "outcome": outcome}
+    """Record the farmer's answer to a field check.
+
+    Once. A double tap or a retry on a slow line used to open a new problem
+    and a new expert case per tap for an inspection-tier pest, which filled an
+    officer's queue with copies of one finding and counted it as several. The
+    first final answer is kept, and asking again returns what it produced.
+    The update is conditional, so two taps racing each other cannot both get
+    past the check."""
+    now = datetime.now(UTC)
+    if outcome == "snoozed":
+        taken = db.execute(update(Alert).where(Alert.id == alert.id, Alert.outcome.is_(None))
+                           .values(outcome=outcome, outcome_at=now)).rowcount
+    else:
+        taken = db.execute(update(Alert).where(
+            Alert.id == alert.id, or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"),
+        ).values(outcome=outcome, outcome_at=now)).rowcount
+    if not taken:
+        db.rollback()
+        db.refresh(alert)
+        return _alert_outcome_view(db, alert, lang)
+    db.refresh(alert)
     t = kb.targets[alert.target]
     if outcome == "found" and not (t["tier"] == "diagnosable" and kb.crops[t["crop"]]["photo_diagnosis"]):
         # Inspection-tier finding: a human confirms it; no photo gate to pass.
         problem = Problem(farm_id=alert.farm_id, target=None, severity="medium")
         db.add(problem)
         db.flush()
+        alert.problem_id = problem.id
         db.add(Observation(problem_id=problem.id, kind="field_note", cue_id=None,
                            question=f"Alert {alert.target}: inspection tasks", answer="yes"))
         attach_report(db, problem, image_bytes=image_bytes, note=note, reason="INSPECTION_FOUND")
-        case = escalate(db, problem, "INSPECTION_FOUND")
-        out |= {"case": case_brief(db, case), "problem_id": problem.id, "message": msg("INSPECTION_FOUND", lang)}
+        escalate(db, problem, "INSPECTION_FOUND")
     db.commit()
+    return _alert_outcome_view(db, alert, lang)
+
+
+def _alert_outcome_view(db: Session, alert: Alert, lang: str) -> dict:
+    """The answer as it stands, with the case a "found it" opened, if any."""
+    out: dict = {"alert_id": alert.id, "outcome": alert.outcome}
+    if alert.problem_id is not None:
+        case = db.scalars(select(Case).where(Case.problem_id == alert.problem_id).order_by(Case.id.desc())).first()
+        out["problem_id"] = alert.problem_id
+        out["message"] = msg("INSPECTION_FOUND", lang)
+        if case is not None:
+            out["case"] = case_brief(db, case)
     return out
