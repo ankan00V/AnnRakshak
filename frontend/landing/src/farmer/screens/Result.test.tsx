@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { ApiError, api } from '../../api/client'
 import type { DiagnoseResult, GateOutcome } from '../../api/types'
 import { FarmerProvider, useFarmer } from '../FarmerContext'
 import Result from './Result'
@@ -65,5 +66,24 @@ describe('what the confidence gate is allowed to show', () => {
   it('marks a stub model, so a demo never reads as a diagnosis', async () => {
     show(result('advise', { is_stub: true, image_url: '/media/x.jpg' }))
     expect(await screen.findByText(/demo|stub/i)).toBeInTheDocument()
+  })
+})
+
+describe('a question answered already', () => {
+  it('shows the result as it stands when the server says the question is settled', async () => {
+    // Answered on another phone, or sent to an expert since: the server will
+    // not take a second answer (409), and the farmer is shown what it decided
+    // rather than an error under a question that no longer stands.
+    const clarify = vi.spyOn(api, 'clarify').mockRejectedValue(new ApiError(409, 'this question has been answered already'))
+    const fresh = vi.spyOn(api, 'problemResult').mockResolvedValue(result('advise', { clarify: undefined }))
+    show(result('clarify', {
+      clarify: { cue_id: 'c1', question: 'Are the spots spindle-shaped?', candidates: [] },
+    }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes' }))
+    expect(await screen.findByText(/spindle lesions/i)).toBeInTheDocument()
+    expect(fresh).toHaveBeenCalledWith(1, 'en')
+    expect(screen.queryByText(/answered already/i)).not.toBeInTheDocument()
+    clarify.mockRestore()
+    fresh.mockRestore()
   })
 })

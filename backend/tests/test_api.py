@@ -15,7 +15,7 @@ from app.db import Base, SessionLocal, engine
 from app.engine import phenology
 from app.engine.weather import Day, Window
 from app.main import app
-from app.models import Alert, Case, Farm, OfficerAction, Problem, Season, User
+from app.models import Advisory, Alert, Case, Farm, OfficerAction, Problem, Season, User
 
 
 def _leaf_jpeg() -> bytes:
@@ -515,6 +515,47 @@ def test_clarify_yes_resolves_to_advice(client):
                       json={"cue_id": r["clarify"]["cue_id"], "answer": "yes"}).json()
     assert out["outcome"] == "advise" and out["advisory"]["ladder"][-1]["tier"] == "chemical"
     assert out["followup"]["id"]
+
+
+def test_a_doubt_doctor_answer_is_to_the_question_asked_and_only_once(client):
+    """The probe that found it: on a rice problem, the maize cue
+    turcicum_vs_maydis_length moved the diagnosis to a maize disease with
+    maize spray advice, and a second answer stacked a second advisory. The
+    answer must be to the question this photo asked, once."""
+    r = diagnose(client, 1, "torn")
+    pid, asked = r["problem_id"], r["clarify"]["cue_id"]
+    url = f"/api/problems/{pid}/clarify"
+
+    wrong = client.post(url, json={"cue_id": "turcicum_vs_maydis_length", "answer": "yes"})
+    assert wrong.status_code == 409, wrong.text
+    assert client.post(url, json={"cue_id": "no_such_cue", "answer": "yes"}).status_code == 422
+
+    first = client.post(url, json={"cue_id": asked, "answer": "yes"})
+    assert first.status_code == 200 and first.json()["resolved_target"].startswith("rice_")
+    again = client.post(url, json={"cue_id": asked, "answer": "no"})
+    assert again.status_code == 409, "a second answer re-decided the problem"
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Advisory).where(Advisory.problem_id == pid)) == 1
+        assert db.get(Problem, pid).target == first.json()["resolved_target"]
+
+    # A photo that asked nothing takes no answer at all.
+    clear = diagnose(client, 1, "clear")
+    assert client.post(f"/api/problems/{clear['problem_id']}/clarify",
+                       json={"cue_id": asked, "answer": "yes"}).status_code == 409
+
+
+def test_a_doubt_doctor_answer_never_moves_a_field_to_another_crop(client, monkeypatch):
+    """Belt and braces for a cue that pairs across crops: the field's crop
+    wins, and an expert looks instead of another crop's spray being shown."""
+    r = diagnose(client, 1, "torn")
+    kb = kb_for_tests()
+    cue = next(c for c in kb.cues if c["id"] == r["clarify"]["cue_id"])
+    monkeypatch.setattr(services.doubt, "resolve", lambda c, a: "maize_turcicum_leaf_blight")
+    out = client.post(f"/api/problems/{r['problem_id']}/clarify", json={"cue_id": cue["id"], "answer": "yes"})
+    assert out.status_code == 200 and out.json()["outcome"] == "escalate"
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Advisory)
+                         .where(Advisory.problem_id == r["problem_id"])) == 0
 
 
 def test_expert_confirmation_spreads_only_within_radius(client):

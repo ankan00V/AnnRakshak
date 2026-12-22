@@ -408,6 +408,8 @@ def clarify(problem_id: int, body: ClarifyIn, request: Request, db: Session = De
     _may_write(db, problem.farm, request)
     try:
         return services.answer_clarify(db, kb, problem, body.cue_id, body.answer, body.lang)
+    except services.AnswerRefused as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

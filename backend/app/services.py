@@ -1081,22 +1081,62 @@ def result_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     return out
 
 
-def answer_clarify(db: Session, kb: KB, problem: Problem, cue_id: str, answer: str, lang: str) -> dict:
-    cue = next((c for c in kb.cues if c["id"] == cue_id), None)
+class AnswerRefused(Exception):
+    """A Doubt Doctor answer this photo check cannot take: it asked no
+    question, it asked another one, or it has had its answer already. The
+    router says 409, because the request is well-formed and the state is not."""
+
+
+def _question_asked(db: Session, kb: KB, problem: Problem) -> dict:
+    """The one cue this photo check put to the farmer, worked out again from
+    what was stored — the same rule result_view uses to show it.
+
+    The cue id in a request is only the phone's word for which question it
+    showed. Taken on trust, a stale screen or a hand-made call could answer a
+    maize question on a rice field and move the diagnosis to a maize disease,
+    with maize spray advice to follow; and a second answer stacked a second
+    advisory on the first. So the answer must be to this question, once."""
+    diag = db.scalars(select(Diagnosis).where(Diagnosis.problem_id == problem.id).order_by(Diagnosis.id)).first()
+    if diag is None or diag.gate_outcome != "clarify" or len(diag.topk) < 2:
+        raise AnswerRefused("this photo check asked no question")
+    if problem.status != "open":
+        raise AnswerRefused("this problem is closed")
+    answered = db.scalar(select(Observation.id).where(
+        Observation.problem_id == problem.id, Observation.kind == "doubt_doctor").limit(1))
+    if answered is not None:
+        raise AnswerRefused("this question has been answered already")
+    if db.scalar(select(Case.id).where(Case.problem_id == problem.id).limit(1)) is not None:
+        raise AnswerRefused("this photo is with an expert already")
+    top1, top2 = diag.topk[0]["target"], diag.topk[1]["target"]
+    cue = gate.clarify_cue(diag.gate_reason, top1, top2, kb.cue_for)
     if cue is None:
+        raise AnswerRefused("this photo check asked no question")
+    return cue
+
+
+def answer_clarify(db: Session, kb: KB, problem: Problem, cue_id: str, answer: str, lang: str) -> dict:
+    if not any(c["id"] == cue_id for c in kb.cues):
         raise ValueError(f"unknown cue {cue_id}")
+    cue = _question_asked(db, kb, problem)
+    if cue["id"] != cue_id:
+        raise AnswerRefused("that is not the question this photo check asked")
     db.add(Observation(
         problem_id=problem.id, kind="doubt_doctor", cue_id=cue_id,
         question=tr(cue["question"], "en"), answer=answer,
     ))
     resolved = doubt.resolve(cue, answer)
     farm = problem.farm
-    if resolved is None:
-        case = escalate(db, problem, "ANSWER_DID_NOT_DISCRIMINATE")
+    # A question authored for one crop's pair can only settle on that crop.
+    # Should a cue ever pair across crops, the field's own crop wins and an
+    # expert looks, rather than another crop's spray reaching this field.
+    reason = ("ANSWER_DID_NOT_DISCRIMINATE" if resolved is None
+              else "CROP_MISMATCH" if gate.crop_of(resolved) != farm.crop else None)
+    if reason is not None:
+        case = escalate(db, problem, reason)
         db.commit()
         return {
             "problem_id": problem.id, "outcome": "escalate",
-            "message": msg("ANSWER_DID_NOT_DISCRIMINATE", lang), "case": case_brief(db, case),
+            "message": msg(reason, lang), "case": case_brief(db, case),
         }
     out = _advise(db, kb, problem, resolved, "doubt_doctor", lang, farm)
     db.commit()
