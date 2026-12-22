@@ -42,6 +42,10 @@ class Day:
     t_max: float | None
     rain_mm: float | None
     from_sensor: bool = False
+    leaf_wetness_h: float | None = None
+    """Hours the leaves were wet, from a sensor in this field. No forecast
+    carries it — it is the one thing only a device in the canopy can say — so
+    it is last, and None everywhere a regional window is all there is."""
 
     @property
     def t_mean(self) -> float | None:
@@ -225,11 +229,13 @@ def merge_sensor(window: Window, readings: list[dict]) -> Window:
                     s.get("t_max") if s.get("t_max") is not None else d.t_max,
                     s.get("rain_mm") if s.get("rain_mm") is not None else d.rain_mm,
                     from_sensor=True,
+                    leaf_wetness_h=s.get("leaf_wetness_h"),
                 )
             )
         else:
             days.append(d)
     for on, s in sorted(by_day.items()):
-        days.append(Day(on, s.get("rh_max"), s.get("t_min"), s.get("t_max"), s.get("rain_mm"), True))
+        days.append(Day(on, s.get("rh_max"), s.get("t_min"), s.get("t_max"), s.get("rain_mm"), True,
+                        leaf_wetness_h=s.get("leaf_wetness_h")))
     days.sort(key=lambda d: d.on)
     return Window(days, window.source, window.fetched_at)

@@ -29,7 +29,7 @@ from app.kb import get_kb
 from app import voice
 from app import cache, mosdac, notify, runtime, watch
 from app import krishi as krishi_kb
-from app.routers import auth, darpan, expert, farmer, geo, krishi, live, officials, weather
+from app.routers import auth, darpan, device, expert, farmer, geo, krishi, live, officials, weather
 from app.routers import sms as sms_replies
 
 
@@ -213,6 +213,7 @@ app.include_router(krishi.router)
 app.include_router(darpan.router)
 app.include_router(geo.router)
 app.include_router(farmer.router)
+app.include_router(device.router)
 app.include_router(expert.router)
 app.include_router(officials.router)
 app.include_router(live.router)

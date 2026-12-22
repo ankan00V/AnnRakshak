@@ -63,6 +63,11 @@ REASONS = {
         "hi": " (आपके खेत के सेंसर की रीडिंग सहित)",
         "mr": " (तुमच्या शेतातील सेन्सरच्या नोंदींसह)",
     },
+    "wetness": {
+        "en": " Your field's sensor measured {hours} hours of leaf wetness — above the {need} hours this disease needs to infect.",
+        "hi": " आपके खेत के सेंसर ने {hours} घंटे तक पत्तियाँ गीली मापीं — इस रोग के संक्रमण के लिए आवश्यक {need} घंटे से ज़्यादा।",
+        "mr": " तुमच्या शेतातील सेन्सरने {hours} तास पाने ओली असल्याचे मोजले — या रोगाच्या संसर्गासाठी लागणाऱ्या {need} तासांपेक्षा जास्त.",
+    },
 }
 
 
@@ -109,6 +114,20 @@ def run_rain_mm(days: list[Day], first: Day | None, last: Day | None) -> float:
     if first is None or last is None:
         return 0.0
     return sum(d.rain_mm or 0.0 for d in days if first.on <= d.on <= last.on)
+
+
+def wetness_hours(days: list[Day], first: Day | None, last: Day | None) -> float | None:
+    """The longest leaf-wetness reading inside the favourable run, or None when
+    no device in this field reported one.
+
+    The longest single night rather than the total: infection is a thing that
+    happens in one unbroken wet period, so four nights of six hours is not the
+    same as one night of twelve, and adding them up would say it was."""
+    if first is None or last is None:
+        return None
+    hours = [d.leaf_wetness_h for d in days
+             if first.on <= d.on <= last.on and d.leaf_wetness_h is not None]
+    return max(hours) if hours else None
 
 
 def favourable(day: Day, w: dict) -> bool:
@@ -252,6 +271,20 @@ def score_rule(
             parts.append({"key": "forecast"})
         if used_sensor:
             parts.append({"key": "sensor"})
+        # Leaf wetness only ever raises a warning that has already fired, never
+        # cancels one. A probe in the canopy measures the thing the fungus
+        # actually waits for, so when it says the leaves were wet for longer
+        # than the rule's sourced infection period, that is stronger evidence
+        # than humidity and the level goes up. The other direction is not
+        # allowed: a sensor sited in the wind, or reading low, would otherwise
+        # silence a warning the regional weather earned — which is the one
+        # thing this app must never do.
+        wet = wetness_hours(window.days, first, last)
+        need = w.get("leaf_wetness_min_h")
+        if need is not None and wet is not None and wet >= need:
+            level = _bump(level)
+            parts.append({"key": "wetness", "args": {"hours": round(wet), "need": need}})
+            detail["leaf_wetness_h"] = wet
         detail |= {"first": first.on.isoformat(), "last": last.on.isoformat(),
                    "includes_forecast": includes_forecast, "used_sensor": used_sensor}
         trigger = "weather+phenology" if ph else "weather"

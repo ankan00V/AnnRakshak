@@ -1100,3 +1100,50 @@ def test_reference_photos_come_only_from_sets_whose_licence_allows_showing_them(
         assert p["licence"] in allowed and p["url"].startswith("https://"), (tid, p)
         assert not p["path"].startswith(("paddy_640", "hf_640", "local_640", "confirmed")), (tid, p)
         assert ".." not in p["path"], (tid, p)
+
+
+# --- leaf wetness ----------------------------------------------------------
+#
+# The one measurement no forecast carries and only a device in the canopy can
+# make. It is allowed to raise a warning that the weather already earned, and
+# never to cancel one: a probe sited in the wind, or reading low, must not be
+# able to silence an alert the regional weather stands behind.
+
+def _wet_window(hours, days=5, rh=94, start=date(2026, 9, 1)):
+    """A favourable maize window whose days carry a leaf-wetness reading."""
+    return Window([Day(start + timedelta(i), rh, 23, 28, 0.0, True, leaf_wetness_h=hours)
+                   for i in range(days)], "test", None)
+
+
+def test_leaf_wetness_past_the_sourced_infection_period_raises_the_level():
+    dry = _score("maize_gray_leaf_spot", _window(5, 94, 23, 28), "whorl", 40)
+    wet = _score("maize_gray_leaf_spot", _wet_window(13), "whorl", 40)
+    assert dry.fired and wet.fired
+    assert risk.LEVELS.index(wet.level) == risk.LEVELS.index(dry.level) + 1
+    assert "13 hours of leaf wetness" in wet.reason["en"]
+    assert wet.detail["leaf_wetness_h"] == 13
+
+
+def test_leaf_wetness_below_the_infection_period_changes_nothing():
+    """Short of the threshold the alert stands exactly as the weather left it —
+    the sensor neither raises it nor takes it away."""
+    dry = _score("maize_gray_leaf_spot", _window(5, 94, 23, 28), "whorl", 40)
+    damp = _score("maize_gray_leaf_spot", _wet_window(6), "whorl", 40)
+    assert damp.fired and damp.level == dry.level
+    assert "leaf wetness" not in damp.reason["en"]
+
+
+def test_the_longest_wet_night_counts_not_the_sum_of_several():
+    """Infection happens in one unbroken wet period: four nights of six hours
+    is not one night of twelve, and adding them up would say it was."""
+    w = _window(5, 94, 23, 28)
+    w.days = [Day(d.on, d.rh_max, d.t_min, d.t_max, d.rain_mm, True, leaf_wetness_h=6) for d in w.days]
+    assert "leaf wetness" not in _score("maize_gray_leaf_spot", w, "whorl", 40).reason["en"]
+
+
+def test_a_leaf_wetness_threshold_has_to_name_its_source():
+    """The number raises a farmer's warning a level, so it is held to the same
+    rule as every other number in the knowledge base."""
+    for tid, rule in kb.rules.items():
+        if (rule.get("weather") or {}).get("leaf_wetness_min_h") is not None:
+            assert rule.get("leaf_wetness_source"), tid

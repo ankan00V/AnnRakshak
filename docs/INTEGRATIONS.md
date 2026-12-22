@@ -1,0 +1,227 @@
+# Field integrations
+
+Two things in this app come from outside a browser: a plant clinic that reads a
+sample, and a device in a field that counts moths or measures the canopy. This
+is the contract for both.
+
+Everything here is live code. Where a thing is not built, this file says so
+rather than describing it in the present tense.
+
+---
+
+## 1. Devices: traps and sensors that post by themselves
+
+`POST /api/device/*` (`backend/app/routers/device.py`)
+
+### Why a device does not sign in
+
+The rest of the app is a browser holding a session cookie. A probe on a solar
+panel in a soybean field is not a browser: there is no one-time code for it to
+read off a phone, a session lasts 24 hours, and one account holds one live
+session — so a device that signed in as the farmer each morning would log the
+farmer's own phone out each morning.
+
+So a device gets its own credential. It belongs to one field, not to a person.
+It does not expire on a clock. It can write readings and nothing else: with a
+device token you cannot read the farmer's name, their photographs or their
+cases, and you cannot write to any field but the one the token was made for —
+there is no farm id in any request body, because the credential *is* the field.
+
+### Making one
+
+Signed in as the farmer who owns the field, or as a verified officer who may
+open it (the officer is often the one who hangs the trap):
+
+```http
+POST /api/farms/{farm_id}/devices
+{"label": "Pheromone trap, north corner", "kind": "both"}
+```
+
+`kind` is `trap`, `sensor` or `both`, and it is a permission, not a label: a
+trap counter cannot write weather and a probe cannot write moth counts.
+
+The answer carries the token **once**:
+
+```json
+{"id": 3, "label": "Pheromone trap, north corner", "kind": "both",
+ "token": "ark_8Kd...", "token_prefix": "ark_8Kd0Qa", "readings": 0,
+ "last_seen_at": null, "revoked": false}
+```
+
+Only `sha256(token)` is stored, as for a sign-in session. The token cannot be
+recovered — a lost one is revoked and replaced, which is also what you want
+when a trap counter is carried off out of a field.
+
+| | |
+|---|---|
+| `GET /api/farms/{id}/devices` | what is posting to this field, and what has gone quiet (`last_seen_at`) |
+| `POST /api/farms/{id}/devices/{device_id}/revoke` | stop it. Readings it already wrote stay: they are the field's record, not the device's |
+
+The shared demo fields take no devices: they belong to nobody and change for
+nobody.
+
+### Posting
+
+Authenticate with a bearer header. Never a query string — a token there is
+written into every access log and proxy cache between the field and here.
+
+```http
+GET /api/device/hello
+Authorization: Bearer ark_...
+```
+→ which field this is, which crop, and what this credential may write. The
+first call to make after flashing a token, and the way to check a token is
+still live without writing anything.
+
+```http
+POST /api/device/sensor
+Authorization: Bearer ark_...
+Content-Type: application/json
+
+{"readings": [
+  {"on": "2026-07-14", "rh_max": 96, "t_min": 23.4, "t_max": 29.1,
+   "rain_mm": 11.5, "leaf_wetness_h": 13, "soil_moisture_pct": 34}
+]}
+```
+
+- One row per day per field; a day sent again updates it. Only the fields a
+  reading carries are written, so a probe that reports soil pH alone does not
+  wipe that day's weather with nulls.
+- Up to 31 days in one request (`MAX_SENSOR_DAYS_PER_POST`), so a device that
+  lost signal for a month catches up in one post. The whole batch is written
+  with one SELECT.
+- `GET /api/device/readings` returns the last fortnight the server already
+  holds, so a device can send only what is missing after an outage.
+
+```http
+POST /api/device/traps
+{"target": "cotton_pink_bollworm", "count": 48, "traps": 2, "nights": 3,
+ "trap_type": "pheromone", "recorded_on": "2026-07-14"}
+```
+
+The answer says what the count *did* — `fired` and `alerts_issued` — because a
+device with an LED is worth telling, and because whoever is testing one needs
+to see it. `target` must be a pest of that field's crop. A reading dated in the
+future is refused.
+
+### Limits
+
+| Limit | Value | Why |
+|---|---|---|
+| Live devices per farm | 8 (`MAX_DEVICES_PER_FARM`) | a field has a handful of traps and one station |
+| Posts per device per hour | 120 (`MAX_DEVICE_POSTS_PER_HOUR`) | ten times what a hourly probe needs; stops a stuck firmware loop |
+| Readings per request | 31 (`MAX_SENSOR_DAYS_PER_POST`) | a month of catch-up, not a million rows |
+
+The rate limit is counted **per device, not per IP**: a village shares one
+mobile tower, and a per-IP bucket there would have one farmer's trap counter
+locking out the next farmer's.
+
+### What the readings do
+
+- Sensor days replace the regional forecast for that farm and day in the risk
+  engine (`engine/weather.merge_sensor`): the canopy is what the fungus feels,
+  not the district.
+- Trap counts are scored against the ICAR action level for the pest
+  (`engine/risk.score_traps`).
+- **Leaf wetness** is the one measurement no forecast carries. Where a rule
+  names a sourced infection period (`leaf_wetness_min_h` in
+  `kb/risk_rules.json`, with `leaf_wetness_source` saying where the number came
+  from), a device measuring at least that many hours in one night inside the
+  favourable run raises the alert's level by one. It never lowers or cancels an
+  alert: a sensor sited in the wind, or reading low, must not be able to
+  silence a warning the regional weather stands behind. Today one rule carries
+  a threshold — maize gray leaf spot, 11 hours (Ohio State University Extension
+  PLPATH-CER-05). Others will be added as each number is read off a source.
+
+### A device for the demo
+
+`scripts/simulate_device.py` is a device, in a script: it holds a token and
+posts over HTTP exactly as firmware would. Nothing on the server is
+special-cased for it — revoke its token and it stops, like any other device.
+
+```bash
+python3 scripts/simulate_device.py --token ark_... --days 7 --wet
+python3 scripts/simulate_device.py --token ark_... --trap cotton_pink_bollworm --count 48
+python3 scripts/simulate_device.py --token ark_... --every 60
+```
+
+`--wet` sends the humid, long-leaf-wetness spell that fires the disease rules;
+`--dry` the opposite. Both are plainly synthetic, which is why it lives in
+`scripts/` and not in the app.
+
+### Not built
+
+- No MQTT, no LoRaWAN gateway, no vendor webhook. HTTP with a bearer token is
+  the whole contract; a gateway that speaks it can bridge anything else.
+- No firmware in this repository. The simulator is the reference client.
+
+---
+
+## 2. Lab referral: sending a sample to a plant clinic
+
+`backend/kb/plant_clinics.json`, `app/services.refer_to_lab`,
+`POST /api/cases/{id}/referral/result`
+
+### The directory
+
+35 entries: the Krishi Vigyan Kendra networks of the three state agricultural
+universities whose jurisdictions cover Maharashtra's cropped districts, the
+three universities themselves, and ICAR-CICR Nagpur for cotton. Every entry was
+copied from the institution's own page on 22 December 2026 and carries that
+page in its `source`.
+
+Rules this file keeps, enforced at load (`kb.validate_clinics`):
+
+- **Nothing is invented.** Several KVKs publish no telephone number of their
+  own; those are stored with `phone: null` and the referral shows the
+  university behind them instead. A guessed number is worse than none.
+- **Institutional lines only.** Some sites list officers' personal mobile
+  numbers. Those are left out.
+- **Every lab must be reachable** — its own number, its email, or its
+  university's — and must name its source.
+
+Known gap: no lab is listed for the seven Konkan districts. Dr. Balasaheb
+Sawant Konkan Krishi Vidyapeeth's site did not serve a readable contact page,
+and its numbers were only available third-hand. A farmer there is offered the
+nearest listed lab, and the officer can pick any other from the full list.
+
+### Picking the nearest
+
+`kb.labs_for(district, crop)` orders: the farmer's own district → the rest of
+the jurisdiction of the university covering that district → a national
+institute holding the mandate for that crop → everybody else; within a tier, a
+centre that publishes its own telephone first.
+
+"Nearest" is administrative, not kilometres, on purpose: the extension service
+is organised by district, a farmer carrying a sample in a cloth bag travels by
+bus to their own district town, and this directory holds no coordinates that
+could be sourced. Coordinates will not be added until they can be.
+
+### The loop
+
+1. The officer ticks **Refer sample to a plant clinic / KVK** on the decision
+   and picks a clinic (the district's own is the default).
+2. A `LabReferral` row is written and the case goes to **`pending_lab`** — out
+   of the queue, because there is nothing to do but wait, and not counted as
+   answered, because the answer is a fortnight away in a jiffy bag. The farmer
+   still gets the officer's provisional verdict and advice in the meantime.
+3. The farmer's screen shows the clinic's name, address, a telephone button and
+   the sampling steps — what to cut, how to pack it, what to write on the slip
+   — in their own language. Insects get two extra steps, because a caterpillar
+   posted in a polythene bag arrives as a smear. The steps follow university
+   plant-clinic submission guidance (Mississippi State M1562; University of
+   Illinois Plant Clinic); no Indian lab publishes a submission form to point at.
+4. `POST /api/cases/{id}/referral/result` records what came back. If the clinic
+   disagrees, the Confirmation is **amended**, the district's label prior is
+   corrected rather than left holding both answers, the advice is rebuilt for
+   the label that is actually there, and the neighbours are warned about it.
+   The farmer is told either way — "the laboratory agrees" is also news when you
+   have waited a fortnight — and the case closes.
+
+### Not built
+
+- No electronic submission to any lab: the sample travels by hand, and this
+  records where it went and what came back. No Indian plant clinic publishes an
+  API to submit to.
+- No fees, no appointment booking, no sample tracking number — none of the
+  listed clinics publishes any of them.

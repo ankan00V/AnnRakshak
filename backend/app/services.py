@@ -1633,6 +1633,37 @@ def propagate(db: Session, kb: KB, origin: Farm, target: str, case_id: int, toda
 REISSUE_AFTER_DAYS = {"weather": 3, "weather+phenology": 3, "phenology": 7, "trap": 1}
 
 
+def store_sensor_readings(db: Session, farm: Farm, readings: list[dict]) -> int:
+    """Write daily sensor summaries for one field, newest value winning.
+
+    One SELECT for the whole batch rather than one per day: a device catching
+    up after a week without signal posts seven days at once, and the database
+    is a network hop away. Only the fields a reading actually carried are
+    written, so a probe that reports soil pH alone does not wipe the day's
+    weather with nulls.
+
+    The season number is taken from the field. Without it every reading landed
+    in season 1 by default, which meant that on a field sown a second time the
+    risk engine — which reads this season's readings — silently ignored the
+    sensor in the ground.
+    """
+    if not readings:
+        return 0
+    days = [r["on"] for r in readings]
+    have = {row.on: row for row in db.scalars(
+        select(SensorReading).where(SensorReading.farm_id == farm.id, SensorReading.on.in_(days))).all()}
+    for r in readings:
+        row = have.get(r["on"])
+        if row is None:
+            row = SensorReading(farm_id=farm.id, on=r["on"], season_no=farm.season_no)
+            db.add(row)
+            have[r["on"]] = row
+        for key, value in r.items():
+            if key != "on":
+                setattr(row, key, value)
+    return len(readings)
+
+
 def weather_for(db: Session, farm: Farm):
     try:
         window = fetch_window(farm.lat, farm.lon)
@@ -1651,7 +1682,8 @@ def weather_for(db: Session, farm: Farm):
     ).all()
     if readings:
         window = merge_sensor(window, [
-            {"on": r.on, "rh_max": r.rh_max, "t_min": r.t_min, "t_max": r.t_max, "rain_mm": r.rain_mm}
+            {"on": r.on, "rh_max": r.rh_max, "t_min": r.t_min, "t_max": r.t_max, "rain_mm": r.rain_mm,
+             "leaf_wetness_h": r.leaf_wetness_h}
             for r in readings
         ])
     return window

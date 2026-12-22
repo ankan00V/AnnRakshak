@@ -606,6 +606,47 @@ class TrapReading(Base):
     )
 
 
+class FarmDevice(Base):
+    """A trap counter or sensor that posts to this farm by itself.
+
+    The PS asks for pest-trap and sensor integration, and until this existed
+    the only way in was the farmer's browser session: a probe in a field would
+    have had to hold a cookie that lasts a day, re-enter a one-time code every
+    morning, and — because one account has one live session — log the farmer's
+    own phone out each time it did. So a device gets its own credential, tied
+    to one farm, doing nothing but writing readings.
+
+    Only the hash of the token is kept, as for a sign-in session: a database
+    that leaks must not hand anybody the keys to a district's traps. The token
+    is shown once, when it is made, and never again.
+    """
+
+    __tablename__ = "farm_device"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    label: Mapped[str] = mapped_column(String(60))
+    """What it is, in the owner's words: "pheromone trap, north corner"."""
+    kind: Mapped[str] = mapped_column(String(10))
+    """trap | sensor | both — what this credential is allowed to write."""
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    token_prefix: Mapped[str] = mapped_column(String(12))
+    """The first characters of the token, so the owner can tell two devices
+    apart in a list without the token itself being stored anywhere."""
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When it last posted. A field device that has gone quiet is the thing its
+    owner most needs to see, and nothing else would show it."""
+    readings: Mapped[int] = mapped_column(Integer, default=0)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """Revoked, not deleted: the readings it wrote are still the field's record."""
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('trap', 'sensor', 'both')", name="ck_farm_device_kind"),
+    )
+
+
 class SensorReading(Base):
     """A daily summary from an in-field sensor. When present it overrides the
     regional forecast for that farm and day — the canopy is what the fungus

@@ -1413,3 +1413,44 @@ def test_only_the_device_that_asked_is_handed_the_code_again(client, mail, monke
     with TestClient(app, cookies={"ar_otp_hold": "guess"}) as forger:
         assert forger.post("/api/auth/otp", json=ask).status_code == 429
     assert client.post("/api/auth/otp", json=ask).json()["challenge_id"] == first.json()["challenge_id"]
+
+
+# --- field devices ---------------------------------------------------------
+
+def test_a_farmer_mints_a_device_token_for_their_own_field_only(client, mail):
+    """A device token writes readings into a field's record, so who may make one
+    is the same question as who may work the field."""
+    mine = farmer_signup(client, mail).json()["farm_ids"][0]
+    r = client.post(f"/api/farms/{mine}/devices", json={"label": "Canopy probe", "kind": "sensor"})
+    assert r.status_code == 201, r.text
+    token = r.json()["token"]
+
+    # A second farmer, signed in on the same client, is refused the first
+    # one's field — the router's own ownership guard, the same one that stands
+    # in front of every other /farms/{id} write.
+    client.post("/api/auth/logout")
+    other = farmer_signup(client, mail, phone="9876500000", email="other@example.com").json()["farm_ids"][0]
+    assert client.post(f"/api/farms/{mine}/devices", json={"label": "theirs", "kind": "sensor"}).status_code == 403
+    assert client.get(f"/api/farms/{mine}/devices").status_code == 403
+    assert other != mine
+
+    # The token the first farmer made still posts to the first farmer's field,
+    # with nobody signed in as them: that is the whole point of a device.
+    client.post("/api/auth/logout")
+    posted = client.post("/api/device/sensor", json={"readings": [{"on": SOWN, "rh_max": 90}]},
+                         headers={"Authorization": f"Bearer {token}"})
+    assert posted.status_code == 201 and posted.json()["farm_id"] == mine
+
+
+def test_a_device_token_cannot_be_used_to_read_the_farm_it_belongs_to(client, mail):
+    """It is a write credential for readings, not a way into a farmer's record:
+    their name, village, photographs and case history are on the other side of
+    the session cookie and stay there."""
+    farm_id = farmer_signup(client, mail).json()["farm_ids"][0]
+    token = client.post(f"/api/farms/{farm_id}/devices",
+                        json={"label": "probe", "kind": "sensor"}).json()["token"]
+    client.post("/api/auth/logout")
+    head = {"Authorization": f"Bearer {token}"}
+    assert client.get(f"/api/farms/{farm_id}", headers=head).status_code == 401
+    assert client.get("/api/farms", headers=head).status_code == 401
+    assert client.get(f"/api/farms/{farm_id}/devices", headers=head).status_code == 401

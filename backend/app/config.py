@@ -478,6 +478,25 @@ assert CASE_RESPONSE_HOURS * MAX_CASE_HANDOVERS <= 24, \
 
 
 # --------------------------------------------------------------------------
+# Field devices (traps and sensors that post by themselves)
+# --------------------------------------------------------------------------
+
+MAX_DEVICES_PER_FARM = int(os.environ.get("ANNRAKSHAK_MAX_DEVICES_PER_FARM") or 8)
+"""Live credentials one field may hold. A field has a handful of traps and one
+weather station; a hundred tokens on one farm is a mistake or an attack."""
+
+MAX_DEVICE_POSTS_PER_HOUR = int(os.environ.get("ANNRAKSHAK_DEVICE_POSTS_PER_HOUR") or 120)
+"""Per device. A trap is read once a night and a probe hourly, so this is
+generous by a factor of ten and still stops a stuck firmware loop from filling
+the district's database overnight."""
+
+MAX_SENSOR_DAYS_PER_POST = int(os.environ.get("ANNRAKSHAK_SENSOR_DAYS_PER_POST") or 31)
+"""Daily summaries one request may carry. A device that lost signal for a month
+catches up in one post; an unbounded list was one request that could hold a
+million rows, each of them a separate SELECT."""
+
+
+# --------------------------------------------------------------------------
 # What production must not start without
 # --------------------------------------------------------------------------
 

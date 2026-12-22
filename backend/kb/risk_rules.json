@@ -1,5 +1,5 @@
 {
- "_note": "Starting favourability rules from the plant-pathology literature, to be calibrated against confirmed field cases and Kisan Call Centre query peaks. A weather rule fires when the daily window has `days` consecutive favourable days: RH max >= rh_min, rh_max_cap not exceeded (if set), daily mean temperature inside [t_min, t_max], rain >= rain_min (if set) and rain <= rain_max (if set). Phenology rules read days after sowing. If both are present both must hold. Trap rules compare moths per trap per night against the economic threshold level (ETL) for `nights` consecutive nights. Every rule carries at least two inspection tasks — an alert without a task is noise.",
+ "_note": "Starting favourability rules from the plant-pathology literature, to be calibrated against confirmed field cases and Kisan Call Centre query peaks. A weather rule fires when the daily window has `days` consecutive favourable days: RH max >= rh_min, rh_max_cap not exceeded (if set), daily mean temperature inside [t_min, t_max], rain >= rain_min (if set) and rain <= rain_max (if set). Phenology rules read days after sowing. If both are present both must hold. Trap rules compare moths per trap per night against the economic threshold level (ETL) for `nights` consecutive nights. `leaf_wetness_min_h` is the hours of leaf wetness a sourced infection period needs: a device in that field measuring at least that many hours in one night inside the favourable run raises the alert's level by one, and never lowers or cancels it (`leaf_wetness_source` says where the number comes from). Every rule carries at least two inspection tasks — an alert without a task is noise.",
  "rules": {
   "rice_blast": {
    "stages": [
@@ -999,7 +999,8 @@
     "rh_min": 92,
     "t_min": 22,
     "t_max": 30,
-    "days": 4
+    "days": 4,
+    "leaf_wetness_min_h": 11
    },
    "source": "Gray leaf spot needs long leaf wetness and high humidity at 22–30 °C (CIMMYT; ICAR-IIMR).",
    "tasks": {
@@ -1015,7 +1016,8 @@
      "10 झाडांच्या सर्वात खालच्या 4 पानांवर अरुंद राखाडी आयताकृती ठिपके पाहा.",
      "ठिपके कणसाखालच्या पानापर्यंत पोहोचले का ते नोंदवा."
     ]
-   }
+   },
+   "leaf_wetness_source": "Infection requires 11 to 13 hours of dew or foggy conditions with canopy humidity at or above 90% (Salgado, Schoenhals & Paul, 'Gray Leaf Spot of Corn', Ohio State University Extension PLPATH-CER-05; the same 11-13 h range is given by the University of Kentucky IPM programme). The lower bound is used, and only to raise a warning the weather rule has already fired."
   },
   "maize_ear_rot": {
    "stages": [

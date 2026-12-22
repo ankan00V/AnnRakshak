@@ -44,6 +44,10 @@ backend/reviews/
 *.md
 !README.md
 !data/DATASETS.md
+# And docs/INTEGRATIONS.md, for the same reason: it is the contract somebody
+# else's trap counter or weather station is written against, and a published
+# API whose description stays on one laptop is not published.
+!docs/INTEGRATIONS.md
 
 # Raw per-image scores behind a gate decision (ml/tune_gate.py): a derived
 # measurement, regenerated from the model and the split whenever it is needed.

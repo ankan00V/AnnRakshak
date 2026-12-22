@@ -437,6 +437,15 @@ def validate(kb: KB) -> list[str]:
                 errors.append(f"rule {tid}: {lang} tasks do not match en")
         if not (rule.get("weather") or rule.get("phenology") or rule.get("trap")):
             errors.append(f"rule {tid}: no trigger (weather, phenology or trap)")
+        # A leaf-wetness threshold is a number that raises a farmer's warning a
+        # level, so it does not get to be a plausible-looking guess: it has to
+        # name the publication it was read from, like every other number here.
+        wet = (rule.get("weather") or {}).get("leaf_wetness_min_h")
+        if wet is not None:
+            if not isinstance(wet, int | float) or not 1 <= wet <= 24:
+                errors.append(f"rule {tid}: leaf_wetness_min_h {wet} is not an hour count")
+            if not rule.get("leaf_wetness_source"):
+                errors.append(f"rule {tid}: leaf_wetness_min_h with no leaf_wetness_source")
 
     for inst_id, inst in kb.institutes.items():
         if not inst.get("name") or not (inst.get("phone") or inst.get("email")):
