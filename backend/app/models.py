@@ -19,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -342,6 +343,14 @@ class Problem(Base):
     for lack of signal and sent later (src/lib/outbox.ts). A send that reached
     us but whose answer was lost on the way back is sent again with the same
     name, and gets this problem back instead of a second one."""
+
+    __table_args__ = (
+        # One photo, one problem. The look-up before an insert is not enough on
+        # its own: two sends of the same photo in flight together both find
+        # nothing and both insert. NULLs never collide, so photos taken with
+        # signal (no reference) are unaffected.
+        Index("uq_problem_farm_client_ref", "farm_id", "client_ref", unique=True),
+    )
 
     farm: Mapped[Farm] = relationship(back_populates="problems")
     diagnoses: Mapped[list[Diagnosis]] = relationship(order_by="Diagnosis.id")

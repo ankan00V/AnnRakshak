@@ -165,7 +165,7 @@ def mark_read(farm_id: int, body: ReadIn, db: Session = Depends(get_db)):
 
 @router.get("/farms/{farm_id}/events")
 async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
-    _farm(db, farm_id)
+    await run_in_threadpool(_farm, db, farm_id)  # a database read: off the event loop, as every async route
     db.close()  # the stream can stay open for hours; don't hold a connection
 
     async def stream():

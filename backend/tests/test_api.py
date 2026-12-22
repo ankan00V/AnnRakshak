@@ -15,7 +15,7 @@ from app.db import Base, SessionLocal, engine
 from app.engine import phenology
 from app.engine.weather import Day, Window
 from app.main import app
-from app.models import Advisory, Alert, Case, Farm, OfficerAction, Problem, Season, User
+from app.models import Advisory, Alert, Case, Diagnosis, Farm, OfficerAction, Problem, Season, User
 
 
 def _leaf_jpeg() -> bytes:
@@ -1454,6 +1454,85 @@ def test_a_photo_sent_twice_from_the_outbox_is_diagnosed_once(client):
     bad = client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
                       data={"lang": "en", "client_ref": "../../etc"})
     assert bad.status_code == 422
+
+
+def test_two_sends_of_one_photo_in_flight_together_open_one_problem(client, monkeypatch):
+    """The race the look-up alone could not stop: two sends of the same photo
+    both find nothing and both insert. The database refuses the second, and
+    the second send is answered with the first one's result."""
+    from app.routers import farmer as farmer_router
+
+    ref = "race-0000-1111-2222"
+    first = client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
+                        data={"demo_scenario": "clear", "client_ref": ref}).json()
+    real = farmer_router._photo_seen
+    calls = []
+
+    def blind_once(*a, **k):  # the second send looks before the first has committed
+        calls.append(1)
+        return None if len(calls) == 1 else real(*a, **k)
+
+    monkeypatch.setattr(farmer_router, "_photo_seen", blind_once)
+    with SessionLocal() as db:
+        before = db.scalar(select(func.count()).select_from(Problem))
+    again = client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
+                        data={"demo_scenario": "clear", "client_ref": ref})
+    assert again.status_code == 200, again.text
+    assert again.json()["problem_id"] == first["problem_id"]
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Problem)) == before, "the race opened a second problem"
+        assert db.scalar(select(func.count()).select_from(Diagnosis)
+                         .where(Diagnosis.problem_id == first["problem_id"])) == 1
+
+
+def test_an_older_database_gets_one_problem_per_photo_reference(client):
+    """The migration: duplicates the old race left behind keep their rows, the
+    earliest keeps the phone's name, and the database refuses the next one."""
+    from sqlalchemy import inspect as sa_inspect, text
+    from sqlalchemy.exc import IntegrityError
+
+    from app.db import init_db
+
+    with engine.begin() as conn:
+        conn.execute(text("DROP INDEX uq_problem_farm_client_ref"))
+        for _ in range(3):
+            conn.execute(text("INSERT INTO problem (farm_id, season_no, status, severity, client_ref) "
+                              "VALUES (1, 1, 'open', 'medium', 'dup-ref-00000')"))
+    init_db()
+    assert any(ix["name"] == "uq_problem_farm_client_ref" and ix["unique"]
+               for ix in sa_inspect(engine).get_indexes("problem"))
+    with SessionLocal() as db:
+        rows = db.scalars(select(Problem).where(Problem.farm_id == 1).order_by(Problem.id)).all()
+        refs = [p.client_ref for p in rows]
+        assert refs.count("dup-ref-00000") == 1 and len(rows) == 3
+        assert rows[0].client_ref == "dup-ref-00000"
+        db.add(Problem(farm_id=1, client_ref="dup-ref-00000"))
+        with pytest.raises(IntegrityError):
+            db.flush()
+    init_db()  # a second boot changes nothing
+
+
+def test_a_photo_is_diagnosed_off_the_event_loop(client, monkeypatch):
+    """The model, the re-encode and the database writes ran on the event loop,
+    so one photo stalled every other request on the server. They must run in
+    a worker thread, where there is no running loop."""
+    import asyncio
+
+    real = services.diagnose
+    seen = {}
+
+    def spy(*a, **k):
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+        return real(*a, **k)
+
+    monkeypatch.setattr(services, "diagnose", spy)
+    r = client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
+                    data={"demo_scenario": "clear"})
+    assert r.status_code == 200 and seen == {"on_loop": False}
 
 
 def test_the_pesticide_baseline_runs_to_the_latest_dppqs_year(client):

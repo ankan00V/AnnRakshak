@@ -949,10 +949,19 @@ def diagnose(
     db: Session, kb: KB, farm: Farm, image_bytes: bytes, lang: str, scenario: str | None = None,
     client_ref: str | None = None,
 ) -> dict:
-    image_path = save_upload(image_bytes)
-    problem = Problem(farm_id=farm.id, client_ref=client_ref)
-    db.add(problem)
+    # One photo, one problem: (farm, client_ref) is unique, so a second send of
+    # the same photo racing this one stops here, before the model runs or the
+    # photo is written, and the router answers it with this one's result. A
+    # problem that holds the name but was never photographed is this photo's.
+    problem = None
+    if client_ref:
+        problem = db.scalar(select(Problem).where(Problem.farm_id == farm.id, Problem.client_ref == client_ref,
+                                                  ~Problem.diagnoses.any()))
+    if problem is None:
+        problem = Problem(farm_id=farm.id, client_ref=client_ref)
+        db.add(problem)
     db.flush()
+    image_path = save_upload(image_bytes)
 
     base = {"problem_id": problem.id, "image_url": _image_url(image_path)}
 

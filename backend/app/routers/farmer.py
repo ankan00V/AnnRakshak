@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import auth, cache, config, geo, llm, services, voice
@@ -370,29 +371,62 @@ async def diagnose(
     db: Session = Depends(get_db),
     kb: KB = Depends(get_kb),
 ):
-    farm = _writable_farm(db, farm_id, request)
     if client_ref is not None and not _CLIENT_REF.match(client_ref):
         raise HTTPException(422, "client_ref: 8–64 letters, digits or dashes")
-    # A photo kept on the phone for lack of signal carries its own name. If the
-    # first send arrived and only the answer was lost, the phone sends it again:
-    # that is the same photo, and it gets the same answer — not a second
-    # problem, a second diagnosis, and a second case on an officer's desk.
-    if client_ref:
-        seen = db.scalars(select(Problem).where(Problem.farm_id == farm.id, Problem.client_ref == client_ref)
-                          .order_by(Problem.id).limit(1)).first()
-        if seen is not None:
-            try:
-                return services.result_view(db, kb, seen, lang)
-            except ValueError:
-                pass  # opened but never photographed: diagnose this one properly
-    limit(f"diagnose:{farm_id}", 30, 60)
+
+    def before_upload() -> tuple[Farm, dict | None]:
+        farm = _writable_farm(db, farm_id, request)
+        if client_ref:
+            seen = _photo_seen(db, kb, farm, client_ref, lang)
+            if seen is not None:
+                return farm, seen
+        limit(f"diagnose:{farm_id}", 30, 60)
+        return farm, None
+
+    # Everything but reading the upload runs off the event loop: the model,
+    # the re-encode and the database writes take from a tenth of a second to
+    # two, and while they ran here every other request on the server waited —
+    # the live walk's heartbeats and the officers' screens included.
+    farm, seen = await run_in_threadpool(before_upload)
+    if seen is not None:
+        return seen
     data = await _read_capped(image)
     if not data:
         raise HTTPException(422, "empty image")
+
+    def run() -> dict:
+        try:
+            return services.diagnose(db, kb, farm, data, lang, demo_scenario, client_ref=client_ref)
+        except vision.UnreadableImage as exc:
+            raise HTTPException(422, "could not read the image — try another photo") from exc
+        except IntegrityError:
+            # Two sends of one photo in flight together: both passed the look-up
+            # above and the database let only one of them in. This is the other.
+            db.rollback()
+            again = _photo_seen(db, kb, farm, client_ref, lang) if client_ref else None
+            if again is None:
+                raise
+            return again
+
+    return await run_in_threadpool(run)
+
+
+def _photo_seen(db: Session, kb: KB, farm: Farm, client_ref: str, lang: str) -> dict | None:
+    """The answer already given for this photo, if the phone sent it before.
+
+    A photo kept on the phone for lack of signal, or one whose upload timed out
+    on a slow link, carries its own name from the first try on. If that send
+    arrived and only the answer was lost, the phone sends it again: that is the
+    same photo, and it gets the same answer — not a second problem, a second
+    diagnosis, and a second case on an officer's desk."""
+    seen = db.scalars(select(Problem).where(Problem.farm_id == farm.id, Problem.client_ref == client_ref)
+                      .order_by(Problem.id).limit(1)).first()
+    if seen is None:
+        return None
     try:
-        return services.diagnose(db, kb, farm, data, lang, demo_scenario, client_ref=client_ref)
-    except vision.UnreadableImage as exc:
-        raise HTTPException(422, "could not read the image — try another photo") from exc
+        return services.result_view(db, kb, seen, lang)
+    except ValueError:
+        return None  # opened but never photographed: diagnose this one properly
 
 
 class ClarifyIn(BaseModel):

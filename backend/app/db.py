@@ -157,6 +157,31 @@ def _add_indexes(eng, insp) -> None:
             conn.execute(text(f'CREATE INDEX IF NOT EXISTS {name} ON "{table}" ({col})'))
 
 
+def _unique_photo_refs(eng, insp) -> None:
+    """Make (farm, client_ref) unique on a database made before it was.
+
+    The phone names a photo before its first send, and a send that timed out
+    after the server had it is sent again under that name. The look-up that
+    answers the repeat could be raced by two sends in flight, so the database
+    now refuses the second insert (models.Problem.__table_args__). An older
+    database may hold the duplicates that race produced; the earliest problem
+    keeps the name and the later copies give it up — the rows stay, only the
+    phone's label goes. Safe to repeat: once the index exists this does
+    nothing."""
+    from sqlalchemy import text  # noqa: PLC0415
+
+    name = "uq_problem_farm_client_ref"
+    if "problem" not in insp.get_table_names() or any(ix["name"] == name for ix in insp.get_indexes("problem")):
+        return
+    with eng.begin() as conn:
+        conn.execute(text(
+            "UPDATE problem SET client_ref = NULL WHERE client_ref IS NOT NULL AND id NOT IN ("
+            "  SELECT MIN(id) FROM problem WHERE client_ref IS NOT NULL GROUP BY farm_id, client_ref"
+            ")"
+        ))
+        conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON problem (farm_id, client_ref)"))
+
+
 def init_db(bind=None) -> None:
     from sqlalchemy import inspect, text  # noqa: PLC0415
 
@@ -176,6 +201,7 @@ def init_db(bind=None) -> None:
                     conn.execute(text(f"ALTER TABLE \"{table}\" ADD COLUMN {col} {typ}"))
     _widen_columns(eng, insp)
     _add_indexes(eng, insp)
+    _unique_photo_refs(eng, insp)
     _backfill_expert_ranks(eng)
     _dedupe_open_followups(eng)
 
