@@ -75,6 +75,23 @@ describe('the devices posting to a field', () => {
     expect(await screen.findByText(/nothing yet/i)).toBeInTheDocument()
   })
 
+  it('says in words that a device which used to send has stopped', async () => {
+    deviceRows = [device({ last_seen_at: '2026-07-14T06:00:00', readings: 12, quiet: true })]
+    screenUnderTest()
+    expect(await screen.findByText(/no longer sending\. check the battery/i)).toBeInTheDocument()
+    expect(screen.getByText(/12 readings/i)).toBeInTheDocument()
+  })
+
+  it('says nothing about batteries for a device that is sending, or was stopped on purpose', async () => {
+    deviceRows = [
+      device({ last_seen_at: '2026-07-14T06:00:00', readings: 12, quiet: false }),
+      device({ id: 2, label: 'Old trap', last_seen_at: '2026-06-01T06:00:00', readings: 3, quiet: true, revoked: true }),
+    ]
+    screenUnderTest()
+    await screen.findByText('Old trap')
+    expect(screen.queryByText(/check the battery/i)).not.toBeInTheDocument()
+  })
+
   it('offers no way to stop a device that is already stopped', async () => {
     deviceRows = [device({ revoked: true })]
     screenUnderTest()

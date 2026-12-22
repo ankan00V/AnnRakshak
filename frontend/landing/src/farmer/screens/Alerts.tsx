@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Copy, Cpu, Loader2, Plus, Radio, ShieldCheck } from 'lucide-react'
+import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Copy, Cpu, Loader2, Plus, Radio, ShieldCheck, TriangleAlert } from 'lucide-react'
 import type { FarmDevice, TargetView } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
@@ -156,6 +156,13 @@ function DevicePanel() {
               <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${d.revoked ? 'bg-soil-dark/25' : d.quiet ? 'bg-ochre' : 'bg-[#4b8b3b]'}`} aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-[15px] font-semibold ${d.revoked ? 'text-soil-dark/50 line-through' : ''}`}>{d.label}</span>
+                {/* In words: a dot that turned from green to amber is not seen in
+                    sunlight, and a flat battery looks like a night with no moths. */}
+                {!d.revoked && d.quiet && d.last_seen_at && (
+                  <span className="flex items-start gap-1.5 text-[15px] font-semibold text-[#9a6210]">
+                    <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {t('deviceStopped')}
+                  </span>
+                )}
                 <span className="block text-[13px] text-soil-dark/70">
                   {d.revoked ? t('deviceRevoked')
                     : d.last_seen_at

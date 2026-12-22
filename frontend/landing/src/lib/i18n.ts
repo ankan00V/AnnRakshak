@@ -638,6 +638,7 @@ const en = {
   deviceRevoke: "Stop this device",
   deviceRevoked: "Stopped",
   deviceQuiet: "Nothing yet",
+  deviceStopped: "No longer sending. Check the battery.",
   deviceLastSeen: "Last sent {when}",
   deviceReadings: "{n} readings",
   deviceNone: "No device yet. You can also type readings in below.",

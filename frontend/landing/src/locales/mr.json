@@ -711,6 +711,7 @@
  "deviceRevoke": "हे उपकरण बंद करा",
  "deviceRevoked": "बंद",
  "deviceQuiet": "अजून काही आले नाही",
+ "deviceStopped": "नोंदी येणे थांबले आहे. बॅटरी तपासा.",
  "deviceLastSeen": "शेवटचे {when}",
  "deviceReadings": "{n} नोंदी",
  "deviceNone": "अजून एकही उपकरण नाही. तुम्ही खाली नोंदी स्वतःही लिहू शकता.",
