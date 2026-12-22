@@ -220,19 +220,46 @@ function outboxReq(req) {
   })
 }
 
+/* One connection for the worker, as src/lib/outbox.ts keeps one for the page.
+ * A connection per read and write (several per photo) piled up until the
+ * worker was stopped, and an open one blocks a later version of this database
+ * from upgrading; so it steps aside on versionchange and is opened afresh on
+ * the next use. A failed open is not kept. */
+let outboxConnection = null
+
 function outboxOpen() {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open(OUTBOX_DB, 1)
-    r.onupgradeneeded = () => {
-      if (!r.result.objectStoreNames.contains(OUTBOX_STORE)) r.result.createObjectStore(OUTBOX_STORE, { keyPath: 'id' })
-    }
-    r.onsuccess = () => resolve(r.result)
-    r.onerror = () => reject(r.error)
-  })
+  if (!outboxConnection) {
+    const mine = new Promise((resolve, reject) => {
+      const r = indexedDB.open(OUTBOX_DB, 1)
+      r.onupgradeneeded = () => {
+        if (!r.result.objectStoreNames.contains(OUTBOX_STORE)) r.result.createObjectStore(OUTBOX_STORE, { keyPath: 'id' })
+      }
+      r.onsuccess = () => {
+        const db = r.result
+        const forget = () => { if (outboxConnection === mine) outboxConnection = null }
+        db.onversionchange = () => { db.close(); forget() }
+        db.onclose = forget
+        resolve(db)
+      }
+      r.onerror = () => reject(r.error)
+      r.onblocked = () => reject(new Error('outbox database blocked'))
+    })
+    outboxConnection = mine
+    mine.catch(() => { if (outboxConnection === mine) outboxConnection = null })
+  }
+  return outboxConnection
 }
 
 async function outboxStore(mode) {
-  return (await outboxOpen()).transaction(OUTBOX_STORE, mode).objectStore(OUTBOX_STORE)
+  const used = outboxOpen()
+  const db = await used
+  try {
+    return db.transaction(OUTBOX_STORE, mode).objectStore(OUTBOX_STORE)
+  } catch {
+    // Closed under us since it was opened: open again, once.
+    if (outboxConnection === used) outboxConnection = null
+    return (await outboxOpen()).transaction(OUTBOX_STORE, mode).objectStore(OUTBOX_STORE)
+  }
 }
 
 /* Read and write in one transaction, so this worker and an open app cannot

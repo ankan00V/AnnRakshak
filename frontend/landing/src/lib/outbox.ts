@@ -73,19 +73,61 @@ function idb<T>(req: IDBRequest<T>): Promise<T> {
   })
 }
 
+let connection: Promise<IDBDatabase> | null = null
+
+/** One connection for the page, opened on first use and kept.
+ *
+ *  Opening one per read and write, with the 60-second poll on top, left a
+ *  pile of open connections for the garbage collector on a phone with little
+ *  memory — and an open connection is what blocks a later version of this
+ *  database from upgrading. So the one connection steps aside the moment
+ *  another tab or a new service worker asks to upgrade (versionchange), and
+ *  the next use opens a fresh one. A failed open is not kept either. */
 function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB_NAME, 1)
-    r.onupgradeneeded = () => {
-      if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE, { keyPath: 'id' })
-    }
-    r.onsuccess = () => resolve(r.result)
-    r.onerror = () => reject(r.error)
-  })
+  if (!connection) {
+    connection = new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open(DB_NAME, 1)
+      r.onupgradeneeded = () => {
+        if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE, { keyPath: 'id' })
+      }
+      r.onsuccess = () => {
+        const db = r.result
+        const forget = () => { if (connection === mine) connection = null }
+        db.onversionchange = () => {
+          db.close()
+          forget()
+        }
+        db.onclose = forget   // closed by the browser (storage cleared, disk trouble)
+        resolve(db)
+      }
+      r.onerror = () => reject(r.error)
+      r.onblocked = () => reject(new Error('outbox database blocked'))
+    })
+    const mine = connection
+    mine.catch(() => { if (connection === mine) connection = null })
+  }
+  return connection
+}
+
+/** Close the page's connection, for a test or a sign-out. */
+export async function closeOutboxDb(): Promise<void> {
+  const c = connection
+  connection = null
+  if (c) (await c.catch(() => null))?.close()
 }
 
 function indexedStore(): Store {
-  const tx = async (mode: IDBTransactionMode) => (await open()).transaction(STORE, mode).objectStore(STORE)
+  const tx = async (mode: IDBTransactionMode) => {
+    const used = open()
+    const db = await used
+    try {
+      return db.transaction(STORE, mode).objectStore(STORE)
+    } catch {
+      // Closed under us between the open and this transaction: open again once.
+      if (connection === used) connection = null
+      return (await open()).transaction(STORE, mode).objectStore(STORE)
+    }
+  }
   return {
     all: async () => ((await idb((await tx('readonly')).getAll())) as Queued[]).sort((a, b) => a.at - b.at),
     put: async (q) => { await idb((await tx('readwrite')).put(q)) },
