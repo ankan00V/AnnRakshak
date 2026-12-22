@@ -159,6 +159,42 @@ describe('the live call on a phone', () => {
     expect(second.frames()).toBeGreaterThan(0)
   })
 
+  it('sends the phone\'s position again when the line dropped before the server took it', async () => {
+    // The fix was written to the line, which then dropped. The walk came back
+    // on the field's position, and the fix was never sent again: the walk was
+    // saved without GPS and without the far-from-field warning.
+    stub(navigator, 'geolocation', { value: {
+      getCurrentPosition: (ok: PositionCallback) => ok({ coords: { latitude: 21.2, longitude: 79.7, accuracy: 12 } } as GeolocationPosition),
+    } })
+    const ws = await startCall()
+    ws.receive(ready('t1'))
+    await waitFor(() => expect(ws.sent.some((m) => m.type === 'where')).toBe(true))
+    ws.drop()                                  // before the server answered with its context
+
+    await waitFor(() => expect(FakeSocket.all.length).toBe(2), { timeout: 2000 })
+    const back = FakeSocket.all[1]
+    back.open()
+    back.receive(ready('t2', true))            // still on the field's position
+    expect(back.sent.filter((m) => m.type === 'where')).toEqual([{ type: 'where', lat: 21.2, lon: 79.7, accuracy: 12 }])
+  })
+
+  it('does not send the position again when the walk came back with it', async () => {
+    stub(navigator, 'geolocation', { value: {
+      getCurrentPosition: (ok: PositionCallback) => ok({ coords: { latitude: 21.2, longitude: 79.7, accuracy: 12 } } as GeolocationPosition),
+    } })
+    const ws = await startCall()
+    ws.receive(ready('t1'))
+    await waitFor(() => expect(ws.sent.some((m) => m.type === 'where')).toBe(true))
+    ws.drop()
+
+    await waitFor(() => expect(FakeSocket.all.length).toBe(2), { timeout: 2000 })
+    const back = FakeSocket.all[1]
+    back.open()
+    const gps = { ...CONTEXT, location: { ...CONTEXT.location, lat: 21.2, lon: 79.7, source: 'gps', accuracy_m: 12 } }
+    back.receive({ ...ready('t2', true), context: gps })
+    expect(back.sent.some((m) => m.type === 'where')).toBe(false)
+  })
+
   it('keeps the question on screen when the line drops while it is being read', async () => {
     // Every view is in, and the look-alike question is up. The line drops and
     // comes back. Sending frames again made the server announce the walk done

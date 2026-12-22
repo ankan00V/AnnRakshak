@@ -381,8 +381,11 @@ export default function Live() {
       redial.current.tries = 0
       setRedialling(false)
       st.current.ready = true
-      // A walk picked back up after a drop may already have its fix.
-      if (m.context?.location?.source === 'gps') st.current.whereSent = true
+      // The fix counts as sent once the server's context is built on it, not
+      // when it was written to the line: one written just before a drop may
+      // never have arrived, and the walk picked back up would then be saved
+      // on the field's position, without GPS or the far-from-field warning.
+      st.current.whereSent = m.context?.location?.source === 'gps'
       sendWhere()
       setStuck(false)
       stepSince.current = Date.now()
