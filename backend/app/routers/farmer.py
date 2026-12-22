@@ -8,10 +8,11 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi.concurrency import run_in_threadpool
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import auth, bodylimit, cache, config, geo, llm, services, voice
@@ -336,22 +337,19 @@ class FarmIn(BaseModel):
 
 
 @router.get("/farms")
-def list_farms(request: Request, lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+def list_farms(request: Request, lang: Lang = "en", limit: int = Query(200, ge=1, le=500),
+               offset: int = Query(0, ge=0), db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """The farms the caller may open: a farmer's own (a demo farmer: the demo
-    farms too), an officer's the ones auth.can_open_farm lets them open."""
+    farms too), an officer's the ones auth.can_open_farm lets them open.
+
+    In pages, oldest first. A farmer's own list is a handful of fields and
+    fits in the first; an officer's can be every field in their district and
+    must not be built, settled and serialised in one response."""
     ids = auth.farm_ids_for(db, auth.signed_in(request, db))
-    q = select(Farm).order_by(Farm.id)
+    q = select(Farm).order_by(Farm.id).limit(limit).offset(offset)
     if ids is not None:
         q = q.where(Farm.id.in_(ids))
-    farms = list(db.scalars(q).all())
-    # Any field that has run past its crop's season goes quiet here, on the
-    # way out. It is the farmer's own list, so this is the read that is
-    # guaranteed to happen, and it means the settling needs no scheduler.
-    services.settle_seasons(db, kb, farms)
-    # What is standing against each field, so the picker can answer its own
-    # question rather than listing names. One query for the whole list.
-    flags = services.farm_flags(db, kb, [f.id for f in farms], lang)
-    return [services.farm_view(kb, f, lang) | {"alert": flags.get(f.id)} for f in farms]
+    return services.farm_list_views(db, kb, list(db.scalars(q).all()), lang)
 
 
 REFUSALS = {
@@ -534,32 +532,65 @@ async def diagnose(
     db: Session = Depends(get_db),
     kb: KB = Depends(get_kb),
 ):
-    farm = _writable_farm(db, farm_id, request)
     if client_ref is not None and not _CLIENT_REF.match(client_ref):
         raise HTTPException(422, "client_ref: 8–64 letters, digits or dashes")
-    # A photo kept on the phone for lack of signal carries its own name. If the
-    # first send arrived and only the answer was lost, the phone sends it again:
-    # that is the same photo, and it gets the same answer — not a second
-    # problem, a second diagnosis, and a second case on an officer's desk.
-    if client_ref:
-        seen = db.scalars(select(Problem).where(Problem.farm_id == farm.id, Problem.client_ref == client_ref)
-                          .order_by(Problem.id).limit(1)).first()
-        if seen is not None:
-            try:
-                return services.result_view(db, kb, seen, lang)
-            except ValueError:
-                pass  # opened but never photographed: diagnose this one properly
-    limit(f"diagnose:{farm_id}", 30, 60)
+
+    def before_upload() -> tuple[Farm, dict | None]:
+        farm = _writable_farm(db, farm_id, request)
+        if client_ref:
+            seen = _photo_seen(db, kb, farm, client_ref, lang)
+            if seen is not None:
+                return farm, seen
+        limit(f"diagnose:{farm_id}", 30, 60)
+        return farm, None
+
+    # Everything but reading the upload runs off the event loop: the model,
+    # the re-encode and the database writes take from a tenth of a second to
+    # two, and while they ran here every other request on the server waited —
+    # the live walk's heartbeats and the officers' screens included.
+    farm, seen = await run_in_threadpool(before_upload)
+    if seen is not None:
+        return seen
     data = await _read_capped(image)
     if not data:
         raise HTTPException(422, {"code": "image_empty", "message": "empty image"})
+
+    def run() -> dict:
+        try:
+            return services.diagnose(db, kb, farm, data, lang, demo_scenario, client_ref=client_ref)
+        except vision.UnreadableImage as exc:
+            # A code as well as the sentence: the farmer reads it in their own
+            # language (the app maps the code), an officer or a script reads this.
+            raise HTTPException(422, {"code": "image_unreadable",
+                                      "message": "could not read the image — try another photo"}) from exc
+        except IntegrityError:
+            # Two sends of one photo in flight together: both passed the look-up
+            # above and the database let only one of them in. This is the other.
+            db.rollback()
+            again = _photo_seen(db, kb, farm, client_ref, lang) if client_ref else None
+            if again is None:
+                raise
+            return again
+
+    return await run_in_threadpool(run)
+
+
+def _photo_seen(db: Session, kb: KB, farm: Farm, client_ref: str, lang: str) -> dict | None:
+    """The answer already given for this photo, if the phone sent it before.
+
+    A photo kept on the phone for lack of signal, or one whose upload timed out
+    on a slow link, carries its own name from the first try on. If that send
+    arrived and only the answer was lost, the phone sends it again: that is the
+    same photo, and it gets the same answer — not a second problem, a second
+    diagnosis, and a second case on an officer's desk."""
+    seen = db.scalars(select(Problem).where(Problem.farm_id == farm.id, Problem.client_ref == client_ref)
+                      .order_by(Problem.id).limit(1)).first()
+    if seen is None:
+        return None
     try:
-        return services.diagnose(db, kb, farm, data, lang, demo_scenario, client_ref=client_ref)
-    except vision.UnreadableImage as exc:
-        # A code as well as the sentence: the farmer reads it in their own
-        # language (the app maps the code), an officer or a script reads this.
-        raise HTTPException(422, {"code": "image_unreadable",
-                                  "message": "could not read the image — try another photo"}) from exc
+        return services.result_view(db, kb, seen, lang)
+    except ValueError:
+        return None  # opened but never photographed: diagnose this one properly
 
 
 class ClarifyIn(BaseModel):
@@ -575,6 +606,8 @@ def clarify(problem_id: int, body: ClarifyIn, request: Request, db: Session = De
     _may_write(db, problem.farm, request)
     try:
         return services.answer_clarify(db, kb, problem, body.cue_id, body.answer, body.lang)
+    except services.AnswerRefused as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -795,6 +828,8 @@ def add_trap(farm_id: int, body: TrapIn, request: Request,
     farm = _writable_farm(db, farm_id, request)
     if body.target not in kb.targets or kb.targets[body.target]["crop"] != farm.crop:
         raise HTTPException(422, f"{body.target} is not a {farm.crop} pest")
+    if body.recorded_on and body.recorded_on > clock.today():
+        raise HTTPException(422, "a trap count cannot be from the future")
     db.add(TrapReading(farm_id=farm.id, **body.model_dump(exclude={"recorded_on"}),
                        recorded_on=body.recorded_on or clock.today()))
     db.commit()

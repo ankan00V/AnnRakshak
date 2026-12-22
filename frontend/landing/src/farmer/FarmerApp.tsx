@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Bell, Camera, CloudSun, FlaskConical, Headphones, Home as HomeIcon, LandPlot, Search, X } from 'lucide-react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import ErrorBoundary from '../ui/ErrorBoundary'
 import { api, ApiError } from '../api/client'
 import type { Farm, Lang, LiveEvent } from '../api/types'
-import { useWide } from '../lib/hooks'
+import { markStale, useWide } from '../lib/hooks'
 import { registerWorker } from '../lib/push'
 import { streamTeller } from '../lib/streaming'
 import { EVENT as OUTBOX_EVENT, startOutbox, type OutboxChange } from '../lib/outbox'
@@ -143,7 +144,7 @@ function Shell() {
   // the farmer is told when the answer is back, wherever they are in the app.
   const tRef = useRef(t)
   useEffect(() => { tRef.current = t }, [t])
-  useEffect(() => startOutbox((q) => api.diagnose(q.farmId, q.blob, q.lang, undefined, q.id)), [])
+  useEffect(() => startOutbox((q) => api.diagnose(q.farmId, q.blob, q.lang, undefined, q.id, { patient: true })), [])
   useEffect(() => {
     const changed = (e: Event) => {
       const sent = (e as CustomEvent<OutboxChange>).detail?.sent
@@ -176,6 +177,7 @@ function Shell() {
     const on = (ev: MessageEvent) => {
       try {
         const e = JSON.parse(ev.data) as LiveEvent
+        markStale()   // the server's side changed: the next screen opened asks again
         setToast(e)
         if (e.type === 'notice' && (e.farm ?? farmId) === farmId) setUnread((n) => n + 1)
         if (e.farm != null) worker.heard(e.farm)
@@ -368,7 +370,11 @@ function Shell() {
           )}
           {/* Picking a field comes before the screens about a field — but not
               before your own details, which belong to you and not to a plot. */}
-          {farmId == null && pathname !== '/app/profile' ? <Onboard /> : <Outlet />}
+          {/* Its own boundary per screen: a crash in one leaves the menu and
+              every other tab working, and moving to another tab starts over. */}
+          <ErrorBoundary inline home="/app" resetKey={pathname}>
+            {farmId == null && pathname !== '/app/profile' ? <Onboard /> : <Outlet />}
+          </ErrorBoundary>
         </div>
       </main>
 

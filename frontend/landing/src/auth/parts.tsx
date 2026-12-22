@@ -306,7 +306,8 @@ export function CodePanel({ sendLabel, request, verify, submitLabel, blocked, no
           <span className="inline-flex min-h-[44px] items-center text-soil-dark/70">{t('authResendIn').replace('{s}', String(wait))}</span>
         ) : (
           // A full thumb's height: a code that never came is the moment this is needed.
-          <button type="button" onClick={send} className="inline-flex min-h-[44px] items-center px-2 text-[14px] text-leaf-deep font-medium underline underline-offset-2">
+          <button type="button" onClick={send} disabled={blocked || busy}
+            className="inline-flex min-h-[44px] items-center px-2 text-[14px] text-leaf-deep font-medium underline underline-offset-2 disabled:opacity-50">
             {t('authResend')}
           </button>
         )}

@@ -305,7 +305,8 @@ def expected_harvest(kb: KB, farm: Farm, today: date | None = None,
     return phenology.predict(kb, farm, today=today, allow_fetch=allow_fetch)
 
 
-def season_end_on(kb: KB, farm: Farm, today: date | None = None) -> date:
+def season_end_on(kb: KB, farm: Farm, today: date | None = None,
+                  harvest: phenology.Harvest | None = None) -> date:
     """The day this field is taken to have gone quiet.
 
     The predicted harvest plus a grace, so a wet week or a late contractor does
@@ -315,8 +316,13 @@ def season_end_on(kb: KB, farm: Farm, today: date | None = None) -> date:
     What this replaced read the last stage's upper das bound, which is an open
     sentinel of 400 days: a field was flagged only after more than a year, and
     counted upward the whole time.
+
+    `harvest` is the prediction when the caller has made it already: each one
+    reads the field's weather series off disk, and a list of fields asked for
+    it three times a field.
     """
-    end = expected_harvest(kb, farm, today).on + timedelta(days=phenology.HARVEST_GRACE_DAYS)
+    harvest = harvest or expected_harvest(kb, farm, today)
+    end = harvest.on + timedelta(days=phenology.HARVEST_GRACE_DAYS)
     if farm.season_check_on:
         return max(end, farm.season_check_on + timedelta(days=STILL_STANDING_DAYS))
     return end
@@ -352,7 +358,8 @@ def note_canopy_collapse(db: Session, kb: KB, farm: Farm) -> date | None:
     return None
 
 
-def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) -> bool:
+def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None,
+                  harvest: phenology.Harvest | None = None) -> bool:
     """Let a field that is past its season go quiet, without anyone asking.
 
     This is the half a button could never fix. The ordinary case is a farmer
@@ -367,7 +374,7 @@ def settle_season(db: Session, kb: KB, farm: Farm, today: date | None = None) ->
     field moves to 'dormant' and asks. Idempotent, and cheap enough to run on
     every read of a farmer's own list.
     """
-    if farm.status != "growing" or (today or clock.today()) <= season_end_on(kb, farm, today):
+    if farm.status != "growing" or (today or clock.today()) <= season_end_on(kb, farm, today, harvest):
         return False
     farm.status = "dormant"
     return True
@@ -385,9 +392,11 @@ def crop_standing(db: Session, kb: KB, farm: Farm, today: date | None = None) ->
     return farm.status == "growing"
 
 
-def settle_seasons(db: Session, kb: KB, farms: list[Farm], today: date | None = None) -> int:
+def settle_seasons(db: Session, kb: KB, farms: list[Farm], today: date | None = None,
+                   harvests: dict[int, phenology.Harvest] | None = None) -> int:
     """settle_season over a list, committing once if anything moved."""
-    moved = sum(settle_season(db, kb, f, today) for f in farms)
+    harvests = harvests or {}
+    moved = sum(settle_season(db, kb, f, today, harvests.get(f.id)) for f in farms)
     if moved:
         db.commit()
     return moved
@@ -407,19 +416,25 @@ def still_standing(db: Session, kb: KB, farm: Farm, on: date | None = None) -> d
     return {"status": farm.status, "season_check_on": farm.season_check_on.isoformat()}
 
 
-def farm_view(kb: KB, farm: Farm, lang: str, today: date | None = None) -> dict:
+def farm_view(kb: KB, farm: Farm, lang: str, today: date | None = None, *,
+              harvest: phenology.Harvest | None = None, seasons: int | None = None) -> dict:
+    """One field as every screen shows it.
+
+    `harvest` and `seasons` are for a caller showing many fields at once
+    (farm_list_views), which works both out for the whole list in one go
+    rather than once per field."""
     # The clock stops at whichever end this field has reached, and neither
     # needs anyone's permission: a harvested field stops at its harvest, a
     # dormant one at its season end. Without that, a rice plot sown in June
     # gains a day every morning for ever, and by spring the app calls it 260
     # days old and reads a maturing stage off bare ground.
-    end = season_end_on(kb, farm, today)
+    harvest = harvest or expected_harvest(kb, farm, today)
+    end = season_end_on(kb, farm, today, harvest)
     # Derived, not just read off the row. settle_season persists this the next
     # time a write-capable path runs, but a field is past its season the day it
     # is past its season — not the day something happens to notice. Reading it
     # only from the stored status is how a single farm's own screen went on
     # saying 380 days while the list said 160.
-    harvest = expected_harvest(kb, farm, today)
     over = farm.status == "dormant" or (
         farm.status == "growing" and (today or clock.today()) > end)
     status = "dormant" if over else farm.status
@@ -467,7 +482,7 @@ def farm_view(kb: KB, farm: Farm, lang: str, today: date | None = None) -> dict:
         # from the crop's typical duration where there is not.
         "expected_harvest": harvest.to_json(),
         "season_check_on": farm.season_check_on.isoformat() if farm.season_check_on else None,
-        "seasons": db_seasons_count(farm),
+        "seasons": db_seasons_count(farm) if seasons is None else seasons,
     }
 
 
@@ -489,6 +504,28 @@ def name_of(kb: KB, target: str, lang: str) -> str:
     return _pred_view(kb, gate.Prediction(target, 1.0), lang)["name"]
 
 
+def farm_list_views(db: Session, kb: KB, farms: list[Farm], lang: str) -> list[dict]:
+    """A farmer's whole list of fields, settled and shown.
+
+    Each field's harvest is predicted once — it reads that field's weather
+    series off disk — and shared by the settling and the view, where it used
+    to be worked out three times. The finished-season counts come from one
+    GROUP BY instead of loading every field's history to count it."""
+    harvests = {f.id: expected_harvest(kb, f) for f in farms}
+    # Any field that has run past its crop's season goes quiet here, on the
+    # way out. It is the farmer's own list, so this is the read that is
+    # guaranteed to happen, and it means the settling needs no scheduler.
+    settle_seasons(db, kb, farms, harvests=harvests)
+    ids = [f.id for f in farms]
+    counts = dict(db.execute(select(Season.farm_id, func.count(Season.id))
+                             .where(Season.farm_id.in_(ids)).group_by(Season.farm_id)).all()) if ids else {}
+    # What is standing against each field, so the picker can answer its own
+    # question rather than listing names. One query for the whole list.
+    flags = farm_flags(db, kb, ids, lang)
+    return [farm_view(kb, f, lang, harvest=harvests[f.id], seasons=counts.get(f.id, 0)) | {"alert": flags.get(f.id)}
+            for f in farms]
+
+
 def db_seasons_count(farm: Farm) -> int:
     """How many seasons this field has finished. Lazily loaded, so a view that
     does not ask pays nothing."""
@@ -500,8 +537,21 @@ def close_season(db: Session, farm: Farm, *, on: date | None = None, note: str |
 
     Nothing is deleted and nothing is cloned: the same row goes quiet until the
     farmer sows again, and the risk engine leaves a fallow field alone rather
-    than warning about a crop that is not there."""
+    than warning about a crop that is not there.
+
+    Once. A second "harvested" tap — a double tap, a retry on a slow line —
+    added a season that never grew and moved the season count on again, so
+    the field's history showed a crop that was never sown. The flip to fallow
+    is a conditional update, so two taps racing each other cannot both pass."""
     on = on or clock.today()
+    taken = db.execute(sql_update(Farm).where(Farm.id == farm.id, Farm.status != "fallow")
+                       .values(status="fallow")).rowcount
+    if not taken:
+        db.rollback()
+        db.refresh(farm)
+        return {"status": farm.status, "harvested_on": farm.harvested_on.isoformat() if farm.harvested_on else None,
+                "season_no": farm.season_no}
+    db.refresh(farm)
     ending = farm.season_no
     db.add(Season(farm_id=farm.id, season_no=ending, crop=farm.crop, variety=farm.variety,
                   sowing_date=farm.sowing_date, date_basis=farm.date_basis, harvested_on=on,
@@ -1379,10 +1429,19 @@ def diagnose(
     db: Session, kb: KB, farm: Farm, image_bytes: bytes, lang: str, scenario: str | None = None,
     client_ref: str | None = None,
 ) -> dict:
-    image_path = save_upload(image_bytes)
-    problem = Problem(farm_id=farm.id, client_ref=client_ref)
-    db.add(problem)
+    # One photo, one problem: (farm, client_ref) is unique, so a second send of
+    # the same photo racing this one stops here, before the model runs or the
+    # photo is written, and the router answers it with this one's result. A
+    # problem that holds the name but was never photographed is this photo's.
+    problem = None
+    if client_ref:
+        problem = db.scalar(select(Problem).where(Problem.farm_id == farm.id, Problem.client_ref == client_ref,
+                                                  ~Problem.diagnoses.any()))
+    if problem is None:
+        problem = Problem(farm_id=farm.id, client_ref=client_ref)
+        db.add(problem)
     db.flush()
+    image_path = save_upload(image_bytes)
 
     base = {"problem_id": problem.id, "image_url": _image_url(image_path)}
 
@@ -1565,22 +1624,62 @@ def result_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     return out
 
 
-def answer_clarify(db: Session, kb: KB, problem: Problem, cue_id: str, answer: str, lang: str) -> dict:
-    cue = next((c for c in kb.cues if c["id"] == cue_id), None)
+class AnswerRefused(Exception):
+    """A Doubt Doctor answer this photo check cannot take: it asked no
+    question, it asked another one, or it has had its answer already. The
+    router says 409, because the request is well-formed and the state is not."""
+
+
+def _question_asked(db: Session, kb: KB, problem: Problem) -> dict:
+    """The one cue this photo check put to the farmer, worked out again from
+    what was stored — the same rule result_view uses to show it.
+
+    The cue id in a request is only the phone's word for which question it
+    showed. Taken on trust, a stale screen or a hand-made call could answer a
+    maize question on a rice field and move the diagnosis to a maize disease,
+    with maize spray advice to follow; and a second answer stacked a second
+    advisory on the first. So the answer must be to this question, once."""
+    diag = db.scalars(select(Diagnosis).where(Diagnosis.problem_id == problem.id).order_by(Diagnosis.id)).first()
+    if diag is None or diag.gate_outcome != "clarify" or len(diag.topk) < 2:
+        raise AnswerRefused("this photo check asked no question")
+    if problem.status != "open":
+        raise AnswerRefused("this problem is closed")
+    answered = db.scalar(select(Observation.id).where(
+        Observation.problem_id == problem.id, Observation.kind == "doubt_doctor").limit(1))
+    if answered is not None:
+        raise AnswerRefused("this question has been answered already")
+    if db.scalar(select(Case.id).where(Case.problem_id == problem.id).limit(1)) is not None:
+        raise AnswerRefused("this photo is with an expert already")
+    top1, top2 = diag.topk[0]["target"], diag.topk[1]["target"]
+    cue = gate.clarify_cue(diag.gate_reason, top1, top2, kb.cue_for)
     if cue is None:
+        raise AnswerRefused("this photo check asked no question")
+    return cue
+
+
+def answer_clarify(db: Session, kb: KB, problem: Problem, cue_id: str, answer: str, lang: str) -> dict:
+    if not any(c["id"] == cue_id for c in kb.cues):
         raise ValueError(f"unknown cue {cue_id}")
+    cue = _question_asked(db, kb, problem)
+    if cue["id"] != cue_id:
+        raise AnswerRefused("that is not the question this photo check asked")
     db.add(Observation(
         problem_id=problem.id, kind="doubt_doctor", cue_id=cue_id,
         question=tr(cue["question"], "en"), answer=answer,
     ))
     resolved = doubt.resolve(cue, answer)
     farm = problem.farm
-    if resolved is None:
-        case = escalate(db, problem, "ANSWER_DID_NOT_DISCRIMINATE")
+    # A question authored for one crop's pair can only settle on that crop.
+    # Should a cue ever pair across crops, the field's own crop wins and an
+    # expert looks, rather than another crop's spray reaching this field.
+    reason = ("ANSWER_DID_NOT_DISCRIMINATE" if resolved is None
+              else "CROP_MISMATCH" if gate.crop_of(resolved) != farm.crop else None)
+    if reason is not None:
+        case = escalate(db, problem, reason)
         db.commit()
         return {
             "problem_id": problem.id, "outcome": "escalate",
-            "message": msg("ANSWER_DID_NOT_DISCRIMINATE", lang), "case": case_brief(db, case),
+            "message": msg(reason, lang), "case": case_brief(db, case),
         }
     out = _advise(db, kb, problem, resolved, "doubt_doctor", lang, farm)
     # The farmer's answer settled it, but no person has looked: the same
@@ -2428,12 +2527,17 @@ def risk_scores(db: Session, kb: KB, farm: Farm, today: date, window,
         if s.fired:
             scores.append(s)
         if rule.get("trap"):
+            # This season's catches only: last season's moths are not this
+            # crop's, however recent the date.
             readings = db.scalars(select(TrapReading).where(
                 TrapReading.farm_id == farm.id, TrapReading.target == target,
+                TrapReading.season_no == farm.season_no,
                 TrapReading.recorded_on >= today - timedelta(days=14),
+                TrapReading.recorded_on <= today,
             )).all()
             ts = risk.score_traps(target, rule, [
-                {"recorded_on": r.recorded_on, "count": r.count, "traps": r.traps, "nights": r.nights}
+                {"recorded_on": r.recorded_on, "count": r.count, "traps": r.traps, "nights": r.nights,
+                 "trap_type": r.trap_type}
                 for r in readings
             ], today, target_name=kb.targets[target]["names"])
             if ts.fired:
@@ -2619,20 +2723,56 @@ def attach_report(db: Session, problem: Problem, *, image_bytes: bytes | None,
 FARMER_REPORT_Q = "What the farmer reported"
 
 
+FINAL_ALERT_OUTCOMES = ("found", "nothing_found")
+"""What the farmer found when they walked the field is a fact, said once.
+"Remind me later" is the only answer that can be changed afterwards."""
+
+
 def record_alert_outcome(db: Session, kb: KB, alert: Alert, outcome: str, lang: str,
                          *, image_bytes: bytes | None = None, note: str | None = None) -> dict:
-    alert.outcome, alert.outcome_at = outcome, clock.now()
-    out: dict = {"alert_id": alert.id, "outcome": outcome}
+    """Record the farmer's answer to a field check.
+
+    Once. A double tap or a retry on a slow line used to open a new problem
+    and a new expert case per tap for an inspection-tier pest, which filled an
+    officer's queue with copies of one finding and counted it as several. The
+    first final answer is kept, and asking again returns what it produced.
+    The update is conditional, so two taps racing each other cannot both get
+    past the check."""
+    now = clock.now()
+    if outcome == "snoozed":
+        taken = db.execute(sql_update(Alert).where(Alert.id == alert.id, Alert.outcome.is_(None))
+                           .values(outcome=outcome, outcome_at=now)).rowcount
+    else:
+        taken = db.execute(sql_update(Alert).where(
+            Alert.id == alert.id, or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"),
+        ).values(outcome=outcome, outcome_at=now)).rowcount
+    if not taken:
+        db.rollback()
+        db.refresh(alert)
+        return _alert_outcome_view(db, alert, lang)
+    db.refresh(alert)
     t = kb.targets[alert.target]
     if outcome == "found" and not (t["tier"] == "diagnosable" and kb.crops[t["crop"]]["photo_diagnosis"]):
         # Inspection-tier finding: a human confirms it; no photo gate to pass.
         problem = Problem(farm_id=alert.farm_id, target=None, severity="medium")
         db.add(problem)
         db.flush()
+        alert.problem_id = problem.id
         db.add(Observation(problem_id=problem.id, kind="field_note", cue_id=None,
                            question=f"Alert {alert.target}: inspection tasks", answer="yes"))
         attach_report(db, problem, image_bytes=image_bytes, note=note, reason="INSPECTION_FOUND")
-        case = escalate(db, problem, "INSPECTION_FOUND")
-        out |= {"case": case_brief(db, case), "problem_id": problem.id, "message": msg("INSPECTION_FOUND", lang)}
+        escalate(db, problem, "INSPECTION_FOUND")
     db.commit()
+    return _alert_outcome_view(db, alert, lang)
+
+
+def _alert_outcome_view(db: Session, alert: Alert, lang: str) -> dict:
+    """The answer as it stands, with the case a "found it" opened, if any."""
+    out: dict = {"alert_id": alert.id, "outcome": alert.outcome}
+    if alert.problem_id is not None:
+        case = db.scalars(select(Case).where(Case.problem_id == alert.problem_id).order_by(Case.id.desc())).first()
+        out["problem_id"] = alert.problem_id
+        out["message"] = msg("INSPECTION_FOUND", lang)
+        if case is not None:
+            out["case"] = case_brief(db, case)
     return out

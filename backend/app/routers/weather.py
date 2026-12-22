@@ -219,8 +219,12 @@ async def events(farm_id: int, request: Request, db: Session = Depends(get_db)):
 
     The stream opens by naming the fields it covers, so the app can tell its
     service worker at once which phone notifications are already toasts."""
-    farm = _farm(db, farm_id)
-    farms = streamed_fields(db, farm, auth.current_user(request, db) if config.AUTH_ENFORCE else None)
+
+    def covered() -> list[int]:
+        farm = _farm(db, farm_id)
+        return streamed_fields(db, farm, auth.current_user(request, db) if config.AUTH_ENFORCE else None)
+
+    farms = await run_in_threadpool(covered)  # database reads: off the event loop, as every async route
     try:
         after = int(request.headers.get("last-event-id") or 0)
     except ValueError:

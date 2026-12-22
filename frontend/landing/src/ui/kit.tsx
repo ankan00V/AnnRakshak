@@ -134,11 +134,37 @@ export function ListenButton({ text, lang, label, stopLabel, src, compact = fals
   const [state, setState] = useState<'idle' | 'loading' | 'playing' | 'error'>('idle')
   const audio = useRef<HTMLAudioElement | null>(null)
   const url = useRef<string | null>(null)
+  // Whether this button is still on screen. A reading requested here can come
+  // back after the farmer has moved on; played then, it is a voice speaking on
+  // another screen with no button to stop it.
+  const alive = useRef(true)
+  const tts = useRef<AbortController | null>(null)
 
-  useEffect(() => () => {
-    audio.current?.pause()
-    if (url.current) URL.revokeObjectURL(url.current)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      tts.current?.abort()
+      audio.current?.pause()
+      audio.current = null
+      if (url.current) URL.revokeObjectURL(url.current)
+      url.current = null
+    }
   }, [])
+
+  /** Play `a` here, unless this button has gone in the meantime. */
+  const play = async (a: HTMLAudioElement) => {
+    if (!alive.current) return false
+    audio.current = a
+    a.onended = () => setState('idle')
+    await a.play()
+    if (!alive.current) {
+      a.pause()
+      return false
+    }
+    setState('playing')
+    return true
+  }
 
   const toggle = async () => {
     if (state === 'playing') {
@@ -150,25 +176,24 @@ export function ListenButton({ text, lang, label, stopLabel, src, compact = fals
     try {
       if (src) {
         try {
-          audio.current = new Audio(src)
-          audio.current.onended = () => setState('idle')
-          await audio.current.play()
-          setState('playing')
+          await play(new Audio(src))
           return
         } catch {
           // no clip for this language yet, or it will not decode: read it live
         }
       }
-      const blob = await api.tts(text, lang)
+      tts.current?.abort()
+      const asked = new AbortController()
+      tts.current = asked
+      const blob = await api.tts(text, lang, asked.signal)
+      if (!alive.current) return
       if (url.current) URL.revokeObjectURL(url.current)
       url.current = URL.createObjectURL(blob)
-      audio.current = new Audio(url.current)
-      audio.current.onended = () => setState('idle')
-      await audio.current.play()
-      setState('playing')
+      await play(new Audio(url.current))
     } catch {
+      if (!alive.current) return
       setState('error')
-      setTimeout(() => setState('idle'), 4000)
+      setTimeout(() => alive.current && setState('idle'), 4000)
     }
   }
 
@@ -205,32 +230,60 @@ export function VoiceButton({ lang, onText, label, recordingLabel, compact = fal
 }) {
   const [state, setState] = useState<'idle' | 'recording' | 'busy' | 'error'>('idle')
   const rec = useRef<MediaRecorder | null>(null)
+  // Leaving the screen mid-recording used to leave the microphone on until the
+  // 15-second timer, then upload the clip and hand its words to a screen that
+  // was gone. Now leaving stops the microphone and throws the clip away.
+  const alive = useRef(true)
+  const stream = useRef<MediaStream | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      window.clearTimeout(timer.current)
+      if (rec.current?.state === 'recording') rec.current.stop()   // onstop sees alive=false: no upload
+      stream.current?.getTracks().forEach((t) => t.stop())
+      stream.current = null
+    }
+  }, [])
 
   const start = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (!alive.current) {          // left while the permission prompt was up
+        mic.getTracks().forEach((t) => t.stop())
+        return
+      }
+      stream.current = mic
       const chunks: Blob[] = []
-      const r = new MediaRecorder(stream)
+      const r = new MediaRecorder(mic)
       r.ondataavailable = (e) => chunks.push(e.data)
       r.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop())
+        window.clearTimeout(timer.current)
+        mic.getTracks().forEach((t) => t.stop())
+        stream.current = null
+        if (!alive.current) return
         setState('busy')
         try {
           const { transcript } = await api.stt(new Blob(chunks, { type: r.mimeType }), lang)
+          if (!alive.current) return
           onText(transcript.trim())
           setState('idle')
         } catch {
+          if (!alive.current) return
           setState('error')
-          setTimeout(() => setState('idle'), 4000)
+          setTimeout(() => alive.current && setState('idle'), 4000)
         }
       }
       rec.current = r
       r.start()
       setState('recording')
-      setTimeout(() => r.state === 'recording' && r.stop(), 15000)
+      timer.current = window.setTimeout(() => r.state === 'recording' && r.stop(), 15000)
     } catch {
+      if (!alive.current) return
       setState('error')
-      setTimeout(() => setState('idle'), 4000)
+      setTimeout(() => alive.current && setState('idle'), 4000)
     }
   }
   const failed = HEARD_NOTHING[lang] ?? HEARD_NOTHING.en

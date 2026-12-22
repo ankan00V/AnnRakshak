@@ -310,3 +310,22 @@ describe('a pesticide line no native speaker has checked', () => {
     expect(screen.queryByText(/in English until someone who speaks your language/i)).not.toBeInTheDocument()
   })
 })
+
+describe('a question answered already', () => {
+  beforeEach(() => { clarify.mockReset() })
+
+  it('shows the result as it stands when the server says the question is settled', async () => {
+    // Answered on another phone, or sent to an expert since: the server will
+    // not take a second answer (409), and the farmer is shown what it decided
+    // rather than an error under a question that no longer stands.
+    clarify.mockRejectedValue(new ApiError(409, 'this question has been answered already'))
+    problemResult.mockResolvedValue(result('advise', { clarify: undefined }))
+    show(result('clarify', {
+      clarify: { cue_id: 'c1', question: 'Are the spots spindle-shaped?', candidates: [] },
+    }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes' }))
+    expect(await screen.findByText(/spindle lesions/i)).toBeInTheDocument()
+    expect(problemResult).toHaveBeenCalledWith(1, 'en')
+    expect(screen.queryByText(/answered already/i)).not.toBeInTheDocument()
+  })
+})

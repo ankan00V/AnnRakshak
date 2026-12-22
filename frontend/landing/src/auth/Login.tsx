@@ -8,7 +8,7 @@ import { useAsync } from '../lib/hooks'
 import { useAuth } from './AuthContext'
 import { emailOk, phoneOk, smsCodes } from './helpers'
 import { CodePanel, Field, FormCard, Input, Primary } from './parts'
-import Turnstile from './Turnstile'
+import { useHumanCheck } from './humanCheck'
 
 export function RoleSwitch({ role, onChange }: { role: Role; onChange: (r: Role) => void }) {
   const { t } = useFarmer()
@@ -36,7 +36,8 @@ export default function Login() {
   const role: Role = params.get('role') === 'expert' ? 'expert' : 'farmer'
   const [identifier, setIdentifier] = useState('')
   const [ready, setReady] = useState(false)
-  const [human, setHuman] = useState<string | null>(null)
+  // One token per code asked for: "Resend" with the first one spent was refused.
+  const human = useHumanCheck(lang)
   const [demoBusy, setDemoBusy] = useState<Role | null>(null)
   const [demoError, setDemoError] = useState<Error | null>(null)
   const options = useAsync(() => api.authOptions(lang), [lang])
@@ -88,11 +89,12 @@ export default function Login() {
               {/* A thumb-sized target: a mistyped number is fixed here. */}
               <button type="button" className="inline-flex min-h-[44px] shrink-0 items-center px-3 text-leaf-deep font-medium" onClick={() => setReady(false)}>{t('authChange')}</button>
             </div>
-            <Turnstile lang={lang} onToken={setHuman} />
+            {human.box}
             <CodePanel
               sendLabel={t('authSendCode')}
               request={() => api.requestOtp({ role, purpose: 'login', identifier: identifier.trim(), lang,
-                                              turnstile_token: human })}
+                                              turnstile_token: human.spend() })}
+              blocked={human.waiting}
               verify={async (id, code) => signIn(await api.login(id, code, role, lang))}
               submitLabel={t('authVerify')}
               note={note}

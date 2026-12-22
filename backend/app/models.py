@@ -383,6 +383,14 @@ class Problem(Base):
     us but whose answer was lost on the way back is sent again with the same
     name, and gets this problem back instead of a second one."""
 
+    __table_args__ = (
+        # One photo, one problem. The look-up before an insert is not enough on
+        # its own: two sends of the same photo in flight together both find
+        # nothing and both insert. NULLs never collide, so photos taken with
+        # signal (no reference) are unaffected.
+        Index("uq_problem_farm_client_ref", "farm_id", "client_ref", unique=True),
+    )
+
     farm: Mapped[Farm] = relationship(back_populates="problems")
     diagnoses: Mapped[list[Diagnosis]] = relationship(order_by="Diagnosis.id")
     observations: Mapped[list[Observation]] = relationship(order_by="Observation.id")
@@ -597,6 +605,10 @@ class Alert(Base):
     outcome: Mapped[str | None] = mapped_column(String(20))
     outcome_at: Mapped[datetime | None] = mapped_column(DateTime)
     source_case_id: Mapped[int | None] = mapped_column(ForeignKey("case.id"))
+    problem_id: Mapped[int | None] = mapped_column(ForeignKey("problem.id"))
+    """The problem a "found it" opened, when it opened one. Asked again — a
+    double tap, a retry on a slow line — the answer is read back from here
+    instead of opening a second problem and a second case for one finding."""
     advisory_id: Mapped[int | None] = mapped_column(ForeignKey("officer_advisory.id"), index=True)
     """The officer advisory that raised this alert, when one did. Outcomes are
     read back through this: matching on (target, trigger, day) looked right and

@@ -7,8 +7,9 @@ import { api, ApiError } from '../../api/client'
 import type { ProblemView, SamplePhoto } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { shrink } from '../../lib/image'
-import { EVENT, pendingPhotos, queuePhoto, type OutboxChange } from '../../lib/outbox'
+import { EVENT, newId, pendingPhotos, queuePhoto, type OutboxChange } from '../../lib/outbox'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import ProblemRow from '../components/ProblemRow'
 import { FarmerError, hideBroken, PanelHead } from '../ui'
@@ -40,6 +41,11 @@ export default function Scan() {
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
   const [blob, setBlob] = useState<Blob | null>(null)
+  // This photo's own name, from its first send on. An upload that times out
+  // on a slow link may still have reached the server; the retry — a second
+  // tap, or the outbox later — carries the same name and gets that answer
+  // back, instead of the one leaf becoming two problems and two cases.
+  const [ref, setRef] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // The sample photo being checked on a shared demo field, while it is.
@@ -48,7 +54,7 @@ export default function Scan() {
   const [saved, setSaved] = useState(false)
   const [waiting, setWaiting] = useState(0)
   const [scenario, setScenario] = useState('')
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const farm = home.data?.farm
   const reloadHome = useRef(home.reload)
   useEffect(() => { reloadHome.current = home.reload })
@@ -104,6 +110,7 @@ export default function Scan() {
     setSaved(false)
     const small = await shrink(f)
     setBlob(small)
+    setRef(newId())
     setPreview(URL.createObjectURL(small))
   }
   const clear = () => {
@@ -116,7 +123,7 @@ export default function Scan() {
     setBusy(true)
     setError(null)
     try {
-      const r = await api.diagnose(farmId!, blob, lang, isStub ? scenario || undefined : undefined)
+      const r = await api.diagnose(farmId!, blob, lang, isStub ? scenario || undefined : undefined, ref)
       setResult(r)
       navigate(`/app/result/${r.problem_id}`)
     } catch (e) {
@@ -124,7 +131,7 @@ export default function Scan() {
       // send it when there is, rather than losing what they walked out to take.
       if (e instanceof ApiError && e.status === 0 && !isStub) {
         try {
-          await queuePhoto(farmId!, blob, lang)
+          await queuePhoto(farmId!, blob, lang, ref)
           clear()
           setSaved(true)
           setBusy(false)
@@ -326,7 +333,12 @@ export default function Scan() {
             <p id="scan-demo-model" className="text-[13px] text-[#8a5a17]">{t('demoModel')}</p>
             <div role="group" aria-labelledby="scan-demo-model" className="mt-2 flex flex-wrap gap-1.5">
               {SCENARIOS.map((s) => (
-                <button key={s.id} type="button" onClick={() => setScenario(s.id)} aria-pressed={scenario === s.id}
+                <button key={s.id} type="button" onClick={() => {
+                  // Another forced outcome is another check of the photo, not
+                  // a resend of the last one: it needs a name of its own.
+                  setScenario(s.id)
+                  setRef(newId())
+                }} aria-pressed={scenario === s.id}
                   className={`min-h-[44px] rounded-full px-4 text-[13px] font-medium ${scenario === s.id ? 'bg-ochre text-soil-dark' : 'bg-white ring-1 ring-soil-dark/15'}`}>
                   {s.label[lang]}
                 </button>

@@ -143,13 +143,16 @@ export default function Krishi({ aboveNav = false, anchor = 'float' }:
   }, [])
   useEffect(() => {
     if (!shown) return
+    // Where focus goes back to, as it was when the sheet opened.
+    const opener = openerRef.current
+    const button = buttonRef.current
     const unEsc = onEscape(() => setOpen(false))
     ;(touch() ? listRef.current : inputRef.current)?.focus()
     const release = phone ? lockScroll() : () => undefined
     return () => {
       unEsc()
       release()
-      const back = openerRef.current?.isConnected ? openerRef.current : buttonRef.current
+      const back = opener?.isConnected ? opener : button
       openerRef.current = null
       back?.focus()
     }

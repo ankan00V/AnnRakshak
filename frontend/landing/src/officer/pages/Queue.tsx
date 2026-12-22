@@ -5,7 +5,7 @@ import {
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { CaseBrief, CaseListItem, CaseQuery } from '../../api/types'
-import { useAsync } from '../../lib/hooks'
+import { useAsync, useNow } from '../../lib/hooks'
 import { Card, ErrorBox } from '../../ui/kit'
 import { useToast } from '../../ui/Toast'
 import { PageHead } from '../panels'
@@ -416,9 +416,9 @@ const RISK = {
 } as const
 
 /** "54 min ago", "3 h ago", "2 days ago". */
-function ago(iso: string | null, t: OT) {
+function ago(iso: string | null, now: number, t: OT) {
   if (!iso) return ''
-  const m = (Date.now() - new Date(iso).getTime()) / 6e4
+  const m = (now - new Date(iso).getTime()) / 6e4
   if (m < 60) return t('offMinAgo', { n: Math.max(1, Math.round(m)) })
   if (m < 48 * 60) return t('offHoursAgo', { n: Math.round(m / 60) })
   return t('offDaysAgo', { n: Math.round(m / 1440) })
@@ -431,7 +431,9 @@ function QueueRow({ c, t, slaHours, compact, active, picked, onPick, onOpen }: {
   onPick: () => void; onOpen: () => void
 }) {
   const risk = RISK[(c.severity as keyof typeof RISK)] ?? RISK.medium
-  const hours = c.created_at ? (Date.now() - new Date(c.created_at).getTime()) / 3.6e6 : 0
+  // Ticks, so a quiet queue still turns a case "late" when its time passes.
+  const now = useNow()
+  const hours = c.created_at ? (now - new Date(c.created_at).getTime()) / 3.6e6 : 0
   const audit = c.reason === 'AI_AUDIT'
   // An audit of the model's advice is not a farmer waiting: never "late".
   const late = c.status === 'open' && hours > slaHours && !audit
@@ -463,7 +465,7 @@ function QueueRow({ c, t, slaHours, compact, active, picked, onPick, onOpen }: {
       {!compact && (
         <>
           <span className={`hidden w-24 shrink-0 text-right text-[13px] tabular-nums md:block ${late ? 'font-semibold text-[#b5381c]' : 'text-soil-dark/70'}`}>
-            {ago(c.created_at, t)}
+            {ago(c.created_at, now, t)}
           </span>
           <span className={`hidden shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[13px] font-semibold sm:inline-flex ${risk.cls}`}>
             {c.severity === 'high' && <AlertTriangle className="h-3.5 w-3.5" aria-hidden />}{t(risk.label)}

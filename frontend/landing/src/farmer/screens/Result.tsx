@@ -3,7 +3,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowRightLeft, Camera, CheckCircle2, Clock, Eye, FlaskConical, HelpCircle, Images, Loader2, PhoneCall, Plus, RefreshCw, ShieldQuestion, UserRound,
 } from 'lucide-react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { api } from '../../api/client'
+import { ApiError, api } from '../../api/client'
 import type { CaseBrief, ClarifyResult, DiagnoseResult, DoubtAnswer, Farm, Lang, TargetView } from '../../api/types'
 import { Chips } from '../../auth/parts'
 import { useAsync } from '../../lib/hooks'
@@ -305,6 +305,16 @@ function DoubtDoctor({ r }: { r: DiagnoseResult }) {
         : await api.clarify(r.problem_id, c.cue_id, a, lang)
       setResult(afterAnswer(r, out, { cue_id: c.cue_id, question: c.question, answer: a }))
     } catch (e) {
+      // 409: this question was settled already — answered on another screen,
+      // or sent to an expert since. Show the result as it stands rather than
+      // an error beside a question the server will not take again.
+      if (e instanceof ApiError && e.status === 409 && !r.example && r.problem_id != null) {
+        const fresh = await api.problemResult(r.problem_id, lang).catch(() => null)
+        if (fresh) {
+          setResult({ ...r, ...fresh, clarify: fresh.clarify })
+          return
+        }
+      }
       // The farmer looked at their crop and answered. Losing that without a
       // word leaves the question on screen as though they never did.
       setFailed(e as Error)

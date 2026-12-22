@@ -11,7 +11,7 @@ import { useAuth } from './AuthContext'
 import { emailOk, phoneOk, showPhone, smsCodes } from './helpers'
 import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, Steps } from './parts'
 import { usePublishDraft } from './progress'
-import Turnstile from './Turnstile'
+import { useHumanCheck } from './humanCheck'
 import WherePicker, { type Where } from './WherePicker'
 import { isoDay } from '../lib/dates'
 
@@ -115,7 +115,7 @@ export default function SignupFarmer() {
                                               lat: null, lon: null, fromGps: false })
   const [more, setMore] = useState(false)
   const [touched, setTouched] = useState(false)
-  const [human, setHuman] = useState<string | null>(null)
+  const human = useHumanCheck(lang)   // one token per code asked for, Resend included
   const form = useRef<HTMLDivElement>(null)
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }))
 
@@ -338,12 +338,13 @@ export default function SignupFarmer() {
           </label>
           {f.consent && (
             <>
-              <Turnstile lang={lang} onToken={setHuman} />
+              {human.box}
               <CodePanel
                 sendLabel={t('authSendCodeTo').replace('{to}', smsOn ? showPhone(f.phone) : f.email.trim())}
                 note={smsOn ? t('authSmsNote') : undefined}
                 request={() => api.requestOtp({ role: 'farmer', purpose: 'signup', email: f.email.trim() || undefined,
-                                                phone: f.phone, lang, turnstile_token: human })}
+                                                phone: f.phone, lang, turnstile_token: human.spend() })}
+                blocked={human.waiting}
                 verify={async (challenge_id, code) => signIn(await api.signupFarmer({ ...payload(), challenge_id, code }))}
                 submitLabel={t('authCreate')}
               />

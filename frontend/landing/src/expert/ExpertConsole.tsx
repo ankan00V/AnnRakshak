@@ -6,7 +6,7 @@ import {
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { CaseBundle, CaseSatellite, CaseBrief, CaseVerdict, Lang, LiveReading, TargetView } from '../api/types'
-import { useAsync } from '../lib/hooks'
+import { useAsync, useNow } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
 import { Bone, BoneLines, Card, GradCamOverlay, Loading, Pill } from '../ui/kit'
 import { useToast } from '../ui/Toast'
@@ -168,8 +168,10 @@ function HandOff({ b, onHandedOff }: { b: CaseBundle; onHandedOff: (to: CaseBrie
  *  runs out, so the officer holding it should be able to see it rather than
  *  find out by losing the case. */
 export function RespondBy({ c, t, active }: { c: CaseBrief; t: OT; active?: boolean }) {
+  // A minute's tick: the last hour counts down in minutes.
+  const now = useNow()
   if (c.status !== 'open' || !c.respond_by) return null
-  const left = (new Date(c.respond_by).getTime() - Date.now()) / 3.6e6
+  const left = (new Date(c.respond_by).getTime() - now) / 3.6e6
   if (left > 4) return null          // plenty of time: not worth the ink
   const late = left <= 0
   return (
@@ -189,7 +191,7 @@ function useElapsed() {
     return () => clearInterval(id)
   }, [])
   const s = Math.floor((now - start) / 1000)
-  return { s, label: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+  return { s, now, label: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 }
 
 export function CaseView({ id, onBack, onResolved, onHandedOff, onTake, onSetAside }: {
@@ -353,7 +355,7 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
             </span>
             {b.case.respond_by && (
               <span className="text-[13px] text-soil-dark/75">
-                {new Date(b.case.respond_by).getTime() > Date.now()
+                {new Date(b.case.respond_by).getTime() > timer.now
                   ? t('offAnswerBy', { time: new Date(b.case.respond_by).toLocaleTimeString(`${lang}-IN`, { hour: '2-digit', minute: '2-digit' }) })
                   : t('offPastItsTime')}
                 {b.case.handovers > 0 && tn('offDesksBefore', b.case.handovers)}

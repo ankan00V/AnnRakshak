@@ -67,7 +67,8 @@ ADDED_COLUMNS = {
              "season_check_on": "DATE", "harvest_seen_on": "DATE",
              "season_no": "INTEGER DEFAULT 1", "sms_pref": "VARCHAR(10)"},
     "alert": {"season_no": "INTEGER DEFAULT 1", "notified_at": "DATETIME", "emailed_at": "DATETIME",
-              "advisory_id": "INTEGER REFERENCES officer_advisory(id)"},
+              "advisory_id": "INTEGER REFERENCES officer_advisory(id)",
+              "problem_id": "INTEGER REFERENCES problem(id)"},
     "case": {"assigned_to": "INTEGER REFERENCES app_user(id)", "assigned_at": "DATETIME",
              "snoozed_until": "DATETIME", "response_due_at": "DATETIME",
              "handovers": "INTEGER DEFAULT 0", "passed_over": "JSON",
@@ -272,6 +273,34 @@ def _add_unique_indexes(bind) -> None:
             conn.execute(text(f'CREATE UNIQUE INDEX IF NOT EXISTS {name} ON "{table}" ({col})'))
 
 
+def _unique_photo_refs(bind) -> None:
+    """Make (farm, client_ref) unique on a database made before it was.
+
+    The phone names a photo before its first send, and a send that timed out
+    after the server had it is sent again under that name. The look-up that
+    answers the repeat could be raced by two sends in flight, so the database
+    now refuses the second insert (models.Problem.__table_args__). An older
+    database may hold the duplicates that race produced; the earliest problem
+    keeps the name and the later copies give it up — the rows stay, only the
+    phone's label goes. Unlike UNIQUE_INDEXES nothing here needs a person to
+    settle: a label is not a verdict. Runs before _add_indexes, which would
+    otherwise try the index first and fail the boot on those duplicates.
+    Safe to repeat: once the index exists this does nothing."""
+    from sqlalchemy import inspect, text  # noqa: PLC0415
+
+    name = "uq_problem_farm_client_ref"
+    with _transaction(bind) as conn:
+        insp = inspect(conn)
+        if "problem" not in insp.get_table_names() or any(ix["name"] == name for ix in insp.get_indexes("problem")):
+            return
+        conn.execute(text(
+            "UPDATE problem SET client_ref = NULL WHERE client_ref IS NOT NULL AND id NOT IN ("
+            "  SELECT MIN(id) FROM problem WHERE client_ref IS NOT NULL GROUP BY farm_id, client_ref"
+            ")"
+        ))
+        conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON problem (farm_id, client_ref)"))
+
+
 def init_db(bind=None) -> None:
     """Bring the database up to the models, in one transaction under one lock.
 
@@ -303,6 +332,7 @@ def _migrate(conn: Connection) -> None:
                 # `case` is a reserved SQL keyword; quote the table name.
                 conn.execute(text(f"ALTER TABLE \"{table}\" ADD COLUMN {col} {typ}"))
     _widen_columns(conn, insp)
+    _unique_photo_refs(conn)
     _add_indexes(conn)
     _add_unique_indexes(conn)
     _backfill_expert_ranks(conn)

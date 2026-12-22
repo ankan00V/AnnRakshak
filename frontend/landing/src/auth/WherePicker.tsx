@@ -44,8 +44,12 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
   const [locating, setLocating] = useState(false)
   const [locError, setLocError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<PlaceHit[] | null>(null)
-  const [searching, setSearching] = useState(false)
+  // The last answer, with the words it answered. What is shown is worked out
+  // from it and from what is typed now, rather than reset from an effect.
+  const [found, setFound] = useState<{ q: string; hits: PlaceHit[] } | null>(null)
+  const typed = query.trim()
+  const hits = typed.length < 3 ? null : found?.hits ?? null
+  const searching = typed.length >= 3 && found?.q !== typed
   const [freeDistrict, setFreeDistrict] = useState(false)
   const [namedBy, setNamedBy] = useState<PlaceAt['source']>(null)
 
@@ -82,29 +86,29 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
 
   // Village search, a moment after the farmer stops typing.
   useEffect(() => {
-    const q = query.trim()
-    if (q.length < 3) {
-      setHits(null)
-      return
-    }
-    setSearching(true)
+    if (typed.length < 3) return
+    // An answer for words since typed over is not shown under the new ones.
+    let current = true
     const id = window.setTimeout(async () => {
+      let results: PlaceHit[] = []
       try {
-        setHits((await api.findPlace(q)).results)
+        results = (await api.findPlace(typed)).results
       } catch {
-        setHits([])
-      } finally {
-        setSearching(false)
+        /* no signal or no service: the same "nothing found" as an empty answer */
       }
+      if (current) setFound({ q: typed, hits: results })
     }, 450)
-    return () => window.clearTimeout(id)
-  }, [query])
+    return () => {
+      current = false
+      window.clearTimeout(id)
+    }
+  }, [typed])
 
   const pick = (h: PlaceHit) => {
     set({ state: h.state ?? value.state, district: h.district ?? value.district, village: h.name,
           taluka: h.taluka ?? '', lat: h.lat, lon: h.lon, fromGps: false })
     setQuery('')
-    setHits(null)
+    setFound(null)
   }
 
   return (

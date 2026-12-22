@@ -60,6 +60,7 @@ import type {
   Workload,
 } from './types'
 import { coarse, type FoundPlace } from '../lib/geocode'
+import { markStale } from '../lib/hooks'
 
 /** Fired when a signed-in call comes back 401 (session expired or revoked). */
 export const UNAUTHORIZED = 'ar:unauthorized'
@@ -94,11 +95,16 @@ export class ApiError extends Error {
  *  considerably longer than a read before it is given up on. */
 const READ_TIMEOUT_MS = 15000
 const UPLOAD_TIMEOUT_MS = 60000
+/** For a send that is safe to wait on: an outbox photo carries its own
+ *  reference, so a slow upload that does arrive is answered once, and giving
+ *  up on it early only means uploading the whole photo again. Shorter than
+ *  the outbox lease (lib/outbox.ts LEASE_MS). */
+export const PATIENT_UPLOAD_TIMEOUT_MS = 180000
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+async function req<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
   let res: Response
   // Honour a caller's own signal as well as the timeout, where one is given.
-  const timeout = init?.body instanceof FormData ? UPLOAD_TIMEOUT_MS : READ_TIMEOUT_MS
+  const timeout = timeoutMs ?? (init?.body instanceof FormData ? UPLOAD_TIMEOUT_MS : READ_TIMEOUT_MS)
   const clock = new AbortController()
   const bell = setTimeout(() => clock.abort(), timeout)
   const theirs = init?.signal
@@ -141,6 +147,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     if (res.status === 401 && !path.startsWith('/api/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED))
     throw new ApiError(res.status, detail, field, code, info)
   }
+  // A write went through: whatever a screen is holding may no longer be what
+  // the server would say, so no freshness window covers it any more.
+  if ((init?.method ?? 'GET').toUpperCase() !== 'GET') markStale()
   // 204 has no body to parse; a delete answers with one.
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
@@ -241,19 +250,24 @@ export const api = {
     req<Farm>(`/api/farms/${farmId}`, { ...json({ lang }), method: 'PATCH' }),
   setFarmLocation: (farmId: number, lat: number, lon: number, confirmFar = false) =>
     req<Farm>(`/api/farms/${farmId}`, { ...json({ lat, lon, confirm_far: confirmFar }), method: 'PATCH' }),
-  home: (farmId: number, lang: Lang) => req<Home>(`/api/farms/${farmId}/home?lang=${lang}`),
+  home: (farmId: number, lang: Lang, signal?: AbortSignal) =>
+    req<Home>(`/api/farms/${farmId}/home?lang=${lang}`, signal ? { signal } : undefined),
 
   // `clientRef` names this one photograph. A photo sent from the offline queue
   // may reach the server and lose its answer on the way back; sent again with
   // the same reference, the server hands back that answer instead of opening a
   // second case for the same plant.
-  diagnose: (farmId: number, image: Blob, lang: Lang, scenario?: string, clientRef?: string) => {
+  // `patient`: the outbox, with nobody watching a spinner, waits longer for a
+  // slow upload instead of starting it again from the first byte.
+  diagnose: (farmId: number, image: Blob, lang: Lang, scenario?: string, clientRef?: string,
+             opts: { patient?: boolean } = {}) => {
     const fd = new FormData()
     fd.append('image', image, 'photo.jpg')
     fd.append('lang', lang)
     if (scenario) fd.append('demo_scenario', scenario)
     if (clientRef) fd.append('client_ref', clientRef)
-    return req<DiagnoseResult>(`/api/farms/${farmId}/diagnose`, { method: 'POST', body: fd })
+    return req<DiagnoseResult>(`/api/farms/${farmId}/diagnose`, { method: 'POST', body: fd },
+      opts.patient && clientRef ? PATIENT_UPLOAD_TIMEOUT_MS : undefined)
   },
   clarify: (problemId: number, cueId: string, answer: 'yes' | 'no' | 'unknown', lang: Lang) =>
     req<ClarifyResult>(`/api/problems/${problemId}/clarify`, json({ cue_id: cueId, answer, lang })),
@@ -409,8 +423,8 @@ export const api = {
   emailTest: (farmId: number) => req<{ status: string }>(`/api/farms/${farmId}/email/test`, { method: 'POST' }),
   emailSummary: (farmId: number) => req<{ status: string }>(`/api/farms/${farmId}/email/summary`, { method: 'POST' }),
 
-  tts: async (text: string, lang: Lang): Promise<Blob> => {
-    const res = await fetch('/api/voice/tts', json({ text, lang }))
+  tts: async (text: string, lang: Lang, signal?: AbortSignal): Promise<Blob> => {
+    const res = await fetch('/api/voice/tts', { ...json({ text, lang }), signal })
     if (!res.ok) throw new ApiError(res.status, 'tts failed')
     return res.blob()
   },

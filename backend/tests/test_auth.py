@@ -6,14 +6,14 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import config, services
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
 from app.main import app
 from tests.test_api import _leaf_jpeg  # the same textured leaf
-from app.models import (Case, Confirmation, Diagnosis, ExpertProfile, Farm, FarmerProfile, OtpChallenge,
+from app.models import (Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, FarmerProfile, OtpChallenge,
                         Problem, PushSubscription, User, UserSession)
 from app.routers import auth as auth_router
 
@@ -1644,3 +1644,23 @@ def test_an_officer_is_told_who_closes_their_account_rather_than_a_server_error(
     r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
     assert r.status_code == 409 and "district office" in r.json()["detail"]["message"]
     assert client.get("/api/auth/me").status_code == 200   # nothing was half-erased
+
+
+def test_a_farmer_cannot_answer_another_farmers_field_check(client, mail):
+    """"I found it" opens a case on somebody's field, so it is theirs to say."""
+    owner = farmer_signup(client, mail).json()
+    theirs = owner["farm_ids"][0]
+    with SessionLocal() as db:
+        a = Alert(farm_id=theirs, target="rice_brown_planthopper", trigger="weather", level="high",
+                  reason={"en": "humid week"}, tasks={"en": ["Walk the field"]}, issued_on=date.today())
+        db.add(a)
+        db.commit()
+        aid = a.id
+    client.post("/api/auth/logout")
+    farmer_signup(client, mail, phone="9876500000", email="someone.else@example.com")
+
+    r = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "found"})
+    assert r.status_code in (403, 404), r.text
+    with SessionLocal() as db:
+        assert db.get(Alert, aid).outcome is None
+        assert db.scalar(select(func.count()).select_from(Problem).where(Problem.farm_id == theirs)) == 0

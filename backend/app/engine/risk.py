@@ -385,18 +385,35 @@ advice tells farmers to set could never fire before."""
 
 def score_traps(target: str, rule: dict, readings: list[dict], today: date | None = None,
                 target_name: dict | None = None) -> Score:
-    """readings: [{recorded_on, count, traps, nights}] for this farm+target.
+    """readings: [{recorded_on, count, traps, nights, trap_type?}] for this
+    farm+target, this season.
 
-    Each reading covers `nights` nights ending on recorded_on."""
+    Each reading covers `nights` nights ending on recorded_on.
+
+    Only the trap the threshold was set for counts: an ETL per pheromone trap
+    says nothing about a light trap, which catches far more of everything. Two
+    readings covering the same night are pooled — their catches and their
+    traps added — rather than the later one silently replacing the earlier,
+    which could hide a night over the threshold or invent one. A reading dated
+    after today is not a night that has happened."""
     trap = rule.get("trap")
     if not trap or not readings:
         return Score(target, False, "low", "trap")
     today = today or clock.today()
-    nightly: dict[date, float] = {}
+    kind = trap.get("trap_type")
+    readings = [r for r in readings if not kind or r.get("trap_type", kind) == kind]
+    caught: dict[date, float] = {}
+    traps: dict[date, int] = {}
     for r in readings:
-        rate = r["count"] / (r["traps"] * r["nights"])
         for i in range(r["nights"]):
-            nightly[r["recorded_on"] - timedelta(days=i)] = rate
+            night = r["recorded_on"] - timedelta(days=i)
+            if night > today:
+                continue
+            caught[night] = caught.get(night, 0.0) + r["count"] / r["nights"]
+            traps[night] = traps.get(night, 0) + r["traps"]
+    nightly = {night: caught[night] / traps[night] for night in caught}
+    if not nightly:
+        return Score(target, False, "low", "trap")
     latest = max(nightly)
     if (today - latest).days > 3:
         return Score(target, False, "low", "trap", detail={"why": "no recent readings"})

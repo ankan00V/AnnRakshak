@@ -5,6 +5,12 @@ Protocol (JSON messages):
   server -> {"type": "ready", "context": {...}, "guide": {...}, "photo_model": true}
   client -> {"type": "frame", "seq": 7, "data": "<base64 JPEG, <=400 KB>", "at": 12.0}
              ("at": seconds into the file, video only — where a finding was seen)
+  client -> the same frame as one binary message: FRAME_TAG, seq (uint32), at
+             (float64, NaN for none), all big-endian, then the JPEG itself —
+             a third smaller than base64 in JSON, and no encoding on the phone
+  client -> {"type": "where", "lat": ..., "lon": ..., "accuracy": ...}
+             (walk only, once: the GPS fix, which the call no longer waits for)
+  server -> {"type": "context", "context": {...}}                     (the reply to it)
   server -> {"type": "frame", "seq": 7, "quality": {...}, "counted": bool, "advanced": bool,
              "live": {"top": [...]} | null, "guide": {...}}
   server -> {"type": "ask", "cue_id", "question", "candidates"}      (at most once)
@@ -38,6 +44,7 @@ import logging
 import math
 import re
 import secrets
+import struct
 import time
 from dataclasses import dataclass
 
@@ -104,16 +111,43 @@ def _number(v: object, lo: float, hi: float) -> float | None:
     return f if math.isfinite(f) and lo <= f <= hi else None
 
 
+FRAME_TAG = 0x01
+"""The first byte of a binary frame message, so another kind of binary message
+can be added later without being mistaken for a photograph."""
+FRAME_HEADER = struct.Struct(">BId")
+
+
+def binary_frame(data: bytes) -> dict | None:
+    """A frame sent as bytes, as the same message a JSON frame is, or None.
+
+    The phone used to encode each frame on its main thread, base64 it into JSON
+    and send it a third bigger than it is; on a cheap Android that was the
+    preview stuttering every 650 ms, and on the uplink a third more data. Now
+    the frame arrives as the JPEG itself behind a 13-byte header."""
+    if len(data) <= FRAME_HEADER.size:
+        return None
+    tag, seq, at = FRAME_HEADER.unpack_from(data)
+    if tag != FRAME_TAG:
+        return None
+    return {"type": "frame", "seq": seq, "jpeg": data[FRAME_HEADER.size:],
+            "at": None if math.isnan(at) else at}
+
+
 async def _receive(ws: WebSocket, seconds: float) -> dict | None:
     """The next message, or None for something that was not one.
 
-    receive_json raises on text that is not JSON and on a binary frame, and a
-    list or a bare string parses perfectly well and then has no .get. Any of
-    them used to end the call with an unhandled error — and, because the error
-    skipped the parking below, took the farmer's walk with it."""
+    Text must be a JSON object; bytes must be a frame (binary_frame). Text that
+    is not JSON, a list or a bare string, or bytes of some other shape used to
+    end the call with an unhandled error — and, because the error skipped the
+    parking below, took the farmer's walk with it."""
+    message = await asyncio.wait_for(ws.receive(), seconds)
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(message.get("code", 1000), message.get("reason"))
+    if message.get("bytes") is not None:
+        return binary_frame(message["bytes"])
     try:
-        msg = await asyncio.wait_for(ws.receive_json(), seconds)
-    except (ValueError, KeyError):
+        msg = json.loads(message.get("text") or "")
+    except ValueError:
         return None
     return msg if isinstance(msg, dict) else None
 
@@ -1031,11 +1065,13 @@ async def live_ws(ws: WebSocket, farm_id: int):
                     if sess.frames >= MAX_FRAMES or time.monotonic() - began > MAX_SECONDS:
                         await ws.send_json({"type": "error", "code": "SESSION_LIMIT"})
                         continue
-                    try:
-                        jpeg = base64.b64decode(msg.get("data") or "", validate=True)
-                    except (binascii.Error, ValueError):
-                        await ws.send_json({"type": "error", "code": "BAD_FRAME", "seq": msg.get("seq")})
-                        continue
+                    jpeg = msg.get("jpeg")      # a binary frame: the bytes themselves
+                    if jpeg is None:
+                        try:
+                            jpeg = base64.b64decode(msg.get("data") or "", validate=True)
+                        except (binascii.Error, ValueError):
+                            await ws.send_json({"type": "error", "code": "BAD_FRAME", "seq": msg.get("seq")})
+                            continue
                     if not jpeg or len(jpeg) > MAX_FRAME_BYTES:
                         await ws.send_json({"type": "error", "code": "FRAME_SIZE", "seq": msg.get("seq")})
                         continue
@@ -1117,6 +1153,22 @@ async def live_ws(ws: WebSocket, farm_id: int):
                     live.relang(kb, sess, lang)
                     ctx = live.localize_context(kb, ctx, lang)
                     await ws.send_json({"type": "lang", "lang": lang, "context": ctx, "guide": sess.guide()})
+                elif kind == "where" and sess.mode == "walk" and ctx.get("location", {}).get("source") != "gps":
+                    # The phone's GPS fix, sent when it came rather than waited
+                    # for: the call used to sit up to six seconds on a
+                    # high-accuracy fix before it dialled, camera up and nobody
+                    # telling the farmer what to point it at. Taken once; the
+                    # context (weather here, distance from the field) is redone
+                    # around it and is what the walk is saved with.
+                    lat, lon = _number(msg.get("lat"), -90, 90), _number(msg.get("lon"), -180, 180)
+                    if lat is not None and lon is not None:
+                        accuracy = _number(msg.get("accuracy"), 0, 1_000_000)
+
+                        def relocate(db: Session, lat=lat, lon=lon, accuracy=accuracy):
+                            return live.context(db, kb, db.get(Farm, farm_id), lat, lon, accuracy, lang)
+
+                        ctx = await _in_db(relocate)
+                        await ws.send_json({"type": "context", "context": ctx})
                 elif kind == "ping":
                     await ws.send_json({"type": "pong"})
         except WebSocketDisconnect:

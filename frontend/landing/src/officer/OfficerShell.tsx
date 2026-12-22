@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrainCircuit, ClipboardList, Loader2, Map as MapIcon, Megaphone, Package, RefreshCw, Sunrise, Users, X } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import ErrorBoundary from '../ui/ErrorBoundary'
 import { api } from '../api/client'
 import type { SweepJob } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
@@ -85,7 +86,7 @@ function useSweep(onFinished: () => void) {
 function Desk() {
   const { me } = useAuth()
   const { t, lang } = useOT()
-  const { key } = useLocation()
+  const { key, pathname } = useLocation()
   // Cached under a name the screens share, so the rail costs nothing on top
   // of the page you opened. The queue badge counts the officer's own queue,
   // as the queue does — it counted every open case in the state.
@@ -210,7 +211,9 @@ function Desk() {
               </div>
             )}
             <div key={key} className="animate-fadein space-y-6">
-              <Outlet />
+              <ErrorBoundary inline home="/officer" resetKey={pathname}>
+                <Outlet />
+              </ErrorBoundary>
             </div>
           </div>
         </div>

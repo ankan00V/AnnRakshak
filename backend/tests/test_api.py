@@ -15,7 +15,7 @@ from app.db import Base, SessionLocal, engine
 from app.engine import phenology
 from app.engine.weather import Day, Window
 from app.main import app
-from app.models import Alert, Case, Diagnosis, Farm, OfficerAction, Problem, Season, User
+from app.models import Advisory, Alert, Case, Diagnosis, Farm, OfficerAction, Problem, Season, User
 from tests.photos import leaf_jpeg
 
 
@@ -586,6 +586,47 @@ def test_clarify_yes_resolves_to_advice(client):
                       json={"cue_id": r["clarify"]["cue_id"], "answer": "yes"}).json()
     assert out["outcome"] == "advise" and out["advisory"]["ladder"][-1]["tier"] == "chemical"
     assert out["followup"]["id"]
+
+
+def test_a_doubt_doctor_answer_is_to_the_question_asked_and_only_once(client):
+    """The probe that found it: on a rice problem, the maize cue
+    turcicum_vs_maydis_length moved the diagnosis to a maize disease with
+    maize spray advice, and a second answer stacked a second advisory. The
+    answer must be to the question this photo asked, once."""
+    r = diagnose(client, 1, "torn")
+    pid, asked = r["problem_id"], r["clarify"]["cue_id"]
+    url = f"/api/problems/{pid}/clarify"
+
+    wrong = client.post(url, json={"cue_id": "turcicum_vs_maydis_length", "answer": "yes"})
+    assert wrong.status_code == 409, wrong.text
+    assert client.post(url, json={"cue_id": "no_such_cue", "answer": "yes"}).status_code == 422
+
+    first = client.post(url, json={"cue_id": asked, "answer": "yes"})
+    assert first.status_code == 200 and first.json()["resolved_target"].startswith("rice_")
+    again = client.post(url, json={"cue_id": asked, "answer": "no"})
+    assert again.status_code == 409, "a second answer re-decided the problem"
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Advisory).where(Advisory.problem_id == pid)) == 1
+        assert db.get(Problem, pid).target == first.json()["resolved_target"]
+
+    # A photo that asked nothing takes no answer at all.
+    clear = diagnose(client, 1, "clear")
+    assert client.post(f"/api/problems/{clear['problem_id']}/clarify",
+                       json={"cue_id": asked, "answer": "yes"}).status_code == 409
+
+
+def test_a_doubt_doctor_answer_never_moves_a_field_to_another_crop(client, monkeypatch):
+    """Belt and braces for a cue that pairs across crops: the field's crop
+    wins, and an expert looks instead of another crop's spray being shown."""
+    r = diagnose(client, 1, "torn")
+    kb = kb_for_tests()
+    cue = next(c for c in kb.cues if c["id"] == r["clarify"]["cue_id"])
+    monkeypatch.setattr(services.doubt, "resolve", lambda c, a: "maize_turcicum_leaf_blight")
+    out = client.post(f"/api/problems/{r['problem_id']}/clarify", json={"cue_id": cue["id"], "answer": "yes"})
+    assert out.status_code == 200 and out.json()["outcome"] == "escalate"
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Advisory)
+                         .where(Advisory.problem_id == r["problem_id"])) == 0
 
 
 def test_expert_confirmation_spreads_only_within_radius(client):
@@ -1185,6 +1226,60 @@ def _alert(farm_id, target, level, days_ago, trigger="weather"):
                  issued_on=date.today() - timedelta(days=days_ago))
 
 
+def _alert_on(farm_id: int, target: str) -> int:
+    with SessionLocal() as db:
+        a = _alert(farm_id, target, "high", 0)
+        db.add(a)
+        db.commit()
+        return a.id
+
+
+def _open_cases(farm_id: int) -> tuple[int, int]:
+    with SessionLocal() as db:
+        problems = db.scalar(select(func.count()).select_from(Problem).where(Problem.farm_id == farm_id))
+        cases = db.scalar(select(func.count()).select_from(Case).join(Problem, Case.problem_id == Problem.id)
+                          .where(Problem.farm_id == farm_id))
+    return problems, cases
+
+
+def test_i_found_it_on_an_inspection_pest_opens_one_case_however_often_it_is_tapped(client):
+    """The probe: two taps of "I found it" on pink bollworm opened two problems
+    and two expert cases. The first answer stands; a repeat gets its result."""
+    aid = _alert_on(4, "cotton_pink_bollworm")
+    first = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "found", "note": "rosette flowers"})
+    assert first.status_code == 200, first.text
+    assert first.json()["case"]["id"] and first.json()["problem_id"]
+    assert _open_cases(4) == (1, 1)
+
+    for again in ("found", "nothing_found", "snoozed"):
+        r = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": again})
+        assert r.status_code == 200, r.text
+        assert r.json()["outcome"] == "found", f"{again} changed what was found"
+        assert r.json()["case"]["id"] == first.json()["case"]["id"]
+        assert r.json()["problem_id"] == first.json()["problem_id"]
+    assert _open_cases(4) == (1, 1), "a repeat tap opened another case"
+
+
+def test_i_found_it_on_a_photo_diagnosable_problem_opens_nothing_and_stays_found(client):
+    """A diagnosable pest goes to the camera instead; the answer is recorded
+    once and no case is opened behind the farmer's back."""
+    aid = _alert_on(1, "rice_blast")
+    for _ in range(2):
+        r = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "found"})
+        assert r.status_code == 200 and r.json() == {"alert_id": aid, "outcome": "found"}
+    assert _open_cases(1) == (0, 0)
+
+
+def test_remind_me_later_is_the_one_answer_that_can_change(client):
+    aid = _alert_on(4, "cotton_whitefly")
+    assert client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "snoozed"}).json()["outcome"] == "snoozed"
+    r = client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "nothing_found"})
+    assert r.json()["outcome"] == "nothing_found"
+    assert client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "found"}).json()["outcome"] == "nothing_found"
+    assert _open_cases(4) == (0, 0)
+    assert client.post("/api/alerts/99999/outcome", data={"outcome": "found"}).status_code == 404
+
+
 def test_the_picker_says_which_field_is_in_trouble(client):
     """A farmer with several fields should not have to open each one to find
     the one the app is worried about."""
@@ -1225,6 +1320,42 @@ def test_the_picker_reads_the_alerts_once_however_many_fields(client):
     finally:
         event.remove(eng, "before_cursor_execute", count)
     assert len(reads) == 1, f"one read for the whole list, got {len(reads)}"
+
+
+def test_the_farm_list_predicts_each_harvest_once_and_counts_seasons_in_one_read(client, monkeypatch):
+    """Each harvest prediction reads the field's weather series off disk, and
+    the list asked for it three times a field; the season counts loaded every
+    field's history one field at a time."""
+    from sqlalchemy import event
+
+    from app.db import engine as eng
+
+    with SessionLocal() as db:
+        for fid in (1, 2, 3):
+            db.add(Season(farm_id=fid, season_no=1, crop="rice", sowing_date=date.today() - timedelta(days=200),
+                          harvested_on=date.today() - timedelta(days=80)))
+        db.commit()
+    predicted = []
+    real = phenology.predict
+    monkeypatch.setattr(phenology, "predict", lambda kb, farm, **k: predicted.append(farm.id) or real(kb, farm, **k))
+    reads = []
+
+    def count(conn, cursor, statement, *a):
+        if "FROM season" in statement:
+            reads.append(statement)
+
+    event.listen(eng, "before_cursor_execute", count)
+    try:
+        farms = client.get("/api/farms").json()
+    finally:
+        event.remove(eng, "before_cursor_execute", count)
+    assert sorted(predicted) == [f["id"] for f in farms], f"one prediction per field, got {predicted}"
+    assert len(reads) == 1, f"one read of the seasons for the whole list, got {len(reads)}"
+    assert [f["seasons"] for f in farms] == [1, 1, 1, 0]
+
+    # In pages, so an expert's "every field" is not one response.
+    page = client.get("/api/farms?limit=2&offset=1").json()
+    assert [f["id"] for f in page] == [farms[1]["id"], farms[2]["id"]]
 
 
 def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
@@ -1304,6 +1435,44 @@ def test_a_field_outlives_its_crop(client):
     assert len(client.get("/api/farms").json()) == before, "the field was not cloned"
     with SessionLocal() as db:
         assert len(db.get(Farm, 1).seasons) == 1, "the finished season is kept as history"
+
+
+def test_a_second_harvested_tap_adds_no_season(client):
+    """The probe: two "harvested" taps made seasons [(1, cotton), (2, cotton)]
+    and moved season_no to 3 — a season that never grew. The second tap
+    changes nothing and answers with the field as it stands."""
+    first = client.post("/api/farms/4/harvest", json={"harvested_on": date.today().isoformat()})
+    again = client.post("/api/farms/4/harvest", json={})
+    assert first.status_code == again.status_code == 200
+    assert again.json()["status"] == "fallow"
+    assert again.json()["harvested_on"] == first.json()["harvested_on"]
+    with SessionLocal() as db:
+        farm = db.get(Farm, 4)
+        assert [(s.season_no, s.crop) for s in farm.seasons] == [(1, "cotton")]
+        assert farm.season_no == 2
+
+
+def test_trap_counts_are_this_seasons_and_never_from_the_future(client):
+    """Last season's moths are not this crop's, however recent the date, and
+    a count dated tomorrow is refused rather than scored."""
+    ahead = client.post("/api/farms/4/traps", json={"target": "cotton_pink_bollworm", "count": 40,
+                                                    "recorded_on": (date.today() + timedelta(days=1)).isoformat()})
+    assert ahead.status_code == 422
+    for i in range(3):
+        on = (date.today() - timedelta(days=i)).isoformat()
+        r = client.post("/api/farms/4/traps", json={"target": "cotton_pink_bollworm", "count": 40, "recorded_on": on})
+        assert r.status_code == 201
+    with SessionLocal() as db:
+        out = services.run_risk(db, kb_for_tests(), db.get(Farm, 4))
+    assert any(f["trigger"] == "trap" for f in out["fired"]), out
+
+    client.post("/api/farms/4/harvest", json={})
+    client.post("/api/farms/4/sow", json={"crop": "cotton", "sowing_date": date.today().isoformat()})
+    with SessionLocal() as db:
+        farm = db.get(Farm, 4)
+        kb = kb_for_tests()
+        scores = services.risk_scores(db, kb, farm, date.today(), services.fetch_window(0, 0))
+    assert not any(s.trigger == "trap" for s in scores), "last season's trap counts warned the new crop"
 
 
 def test_a_fallow_field_is_not_warned_about(client, monkeypatch):
@@ -1717,6 +1886,85 @@ def test_a_photo_sent_twice_from_the_outbox_is_diagnosed_once(client):
     bad = client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
                       data={"lang": "en", "client_ref": "../../etc"})
     assert bad.status_code == 422
+
+
+def test_two_sends_of_one_photo_in_flight_together_open_one_problem(client, monkeypatch):
+    """The race the look-up alone could not stop: two sends of the same photo
+    both find nothing and both insert. The database refuses the second, and
+    the second send is answered with the first one's result."""
+    from app.routers import farmer as farmer_router
+
+    ref = "race-0000-1111-2222"
+    first = client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
+                        data={"demo_scenario": "clear", "client_ref": ref}).json()
+    real = farmer_router._photo_seen
+    calls = []
+
+    def blind_once(*a, **k):  # the second send looks before the first has committed
+        calls.append(1)
+        return None if len(calls) == 1 else real(*a, **k)
+
+    monkeypatch.setattr(farmer_router, "_photo_seen", blind_once)
+    with SessionLocal() as db:
+        before = db.scalar(select(func.count()).select_from(Problem))
+    again = client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
+                        data={"demo_scenario": "clear", "client_ref": ref})
+    assert again.status_code == 200, again.text
+    assert again.json()["problem_id"] == first["problem_id"]
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Problem)) == before, "the race opened a second problem"
+        assert db.scalar(select(func.count()).select_from(Diagnosis)
+                         .where(Diagnosis.problem_id == first["problem_id"])) == 1
+
+
+def test_an_older_database_gets_one_problem_per_photo_reference(client):
+    """The migration: duplicates the old race left behind keep their rows, the
+    earliest keeps the phone's name, and the database refuses the next one."""
+    from sqlalchemy import inspect as sa_inspect, text
+    from sqlalchemy.exc import IntegrityError
+
+    from app.db import init_db
+
+    with engine.begin() as conn:
+        conn.execute(text("DROP INDEX uq_problem_farm_client_ref"))
+        for _ in range(3):
+            conn.execute(text("INSERT INTO problem (farm_id, season_no, status, severity, client_ref, opened_at) "
+                              "VALUES (1, 1, 'open', 'medium', 'dup-ref-00000', CURRENT_TIMESTAMP)"))
+    init_db()
+    assert any(ix["name"] == "uq_problem_farm_client_ref" and ix["unique"]
+               for ix in sa_inspect(engine).get_indexes("problem"))
+    with SessionLocal() as db:
+        rows = db.scalars(select(Problem).where(Problem.farm_id == 1).order_by(Problem.id)).all()
+        refs = [p.client_ref for p in rows]
+        assert refs.count("dup-ref-00000") == 1 and len(rows) == 3
+        assert rows[0].client_ref == "dup-ref-00000"
+        db.add(Problem(farm_id=1, client_ref="dup-ref-00000"))
+        with pytest.raises(IntegrityError):
+            db.flush()
+    init_db()  # a second boot changes nothing
+
+
+def test_a_photo_is_diagnosed_off_the_event_loop(client, monkeypatch):
+    """The model, the re-encode and the database writes ran on the event loop,
+    so one photo stalled every other request on the server. They must run in
+    a worker thread, where there is no running loop."""
+    import asyncio
+
+    real = services.diagnose
+    seen = {}
+
+    def spy(*a, **k):
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+        return real(*a, **k)
+
+    monkeypatch.setattr(services, "diagnose", spy)
+    r = client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
+                    data={"demo_scenario": "clear"})
+    assert r.status_code == 200 and seen == {"on_loop": False}
 
 
 def test_the_pesticide_baseline_runs_to_the_latest_dppqs_year(client):

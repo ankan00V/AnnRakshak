@@ -11,7 +11,7 @@ import { useAuth } from './AuthContext'
 import { emailOk, phoneOk } from './helpers'
 import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, Select, Steps } from './parts'
 import { usePublishDraft } from './progress'
-import Turnstile from './Turnstile'
+import { useHumanCheck } from './humanCheck'
 import { isoDay } from '../lib/dates'
 
 /** What an expert is asked, and why: it decides which cases reach them and
@@ -39,7 +39,7 @@ export default function SignupExpert() {
   /** An identifier the server says is already on an account. Held per field so
    *  the complaint can sit under the box it belongs to. */
   const [taken, setTaken] = useState<{ field: string; message: string } | null>(null)
-  const [human, setHuman] = useState<string | null>(null)
+  const human = useHumanCheck(lang)   // one token per code asked for, Resend included
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
     // Editing the field that was rejected clears the rejection; leaving it
     // there under a number the person has just corrected reads as a dead form.
@@ -117,7 +117,7 @@ export default function SignupExpert() {
   const sendCode = async () => {
     try {
       return await api.requestOtp({ role: 'expert', purpose: 'signup', email: f.email.trim(), phone: f.phone,
-                                    lang, turnstile_token: human })
+                                    lang, turnstile_token: human.spend() })
     } catch (e) {
       const err = e as ApiError
       if (err.status === 409 && (err.field === 'email' || err.field === 'phone')) {
@@ -383,9 +383,9 @@ export default function SignupExpert() {
               <p className="mt-1.5 text-[12px] text-ember">{t('authPickOne')}</p>
             )}
           </Card>
-          <Turnstile lang={lang} onToken={setHuman} />
+          {human.box}
           <CodePanel
-            blocked={!f.declaration}
+            blocked={!f.declaration || human.waiting}
             sendLabel={t('authSendCodeTo').replace('{to}', f.email.trim())}
             request={() => sendCode()}
             verify={async (challenge_id, code) => signIn(await api.signupExpert({
