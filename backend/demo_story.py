@@ -44,6 +44,10 @@ ROOT = HERE.parent
 REVIEWER = "Demo reviewer (ICAR ground-truth label)"
 PHOTOS_PER_FARM = 2
 LEAVE_OPEN = 3  # escalated cases left unresolved, so the expert console has a queue
+LAB_NOTE = ("Demonstration result: the ICAR dataset's label for this held-out photo. "
+            "No sample was sent to this centre.")
+"""The centre is a real one from the directory, so the story must not say it
+examined anything: what stands in for its answer is the dataset's label."""
 REFER_TO_LAB = 2  # samples sent to a plant clinic: one gets its result back, one is still out
 
 # A high alert gets somebody out to look far more often than a low one does,
@@ -130,7 +134,7 @@ def main() -> None:
                         if stats["referred_to_lab"] == 1:   # the first one answers; the rest wait
                             got = c.post(f"/api/cases/{case_id}/referral/result", json={
                                 "result_label": truth,
-                                "notes": "Laboratory confirmed the field verdict on culture.",
+                                "notes": LAB_NOTE,
                             })
                             stats["lab_results"] += 1 if got.status_code == 200 else 0
                 elif outcome == "advise" and truth in kb.targets:
