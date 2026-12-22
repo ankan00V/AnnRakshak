@@ -54,7 +54,7 @@ when a trap counter is carried off out of a field.
 
 | | |
 |---|---|
-| `GET /api/farms/{id}/devices` | what is posting to this field, and what has gone quiet (`last_seen_at`) |
+| `GET /api/farms/{id}/devices` | what is posting to this field, and what has gone quiet (`quiet`: nothing for 48 hours, `DEVICE_QUIET_HOURS`) |
 | `POST /api/farms/{id}/devices/{device_id}/revoke` | stop it. Readings it already wrote stay: they are the field's record, not the device's |
 
 The shared demo fields take no devices: they belong to nobody and change for
@@ -87,6 +87,9 @@ Content-Type: application/json
 - One row per day per field; a day sent again updates it. Only the fields a
   reading carries are written, so a probe that reports soil pH alone does not
   wipe that day's weather with nulls.
+- A day in the future is refused, and the whole post with it: a sensor day
+  replaces the forecast, so a probe with a wrong clock would overwrite next
+  week's weather.
 - Up to 31 days in one request (`MAX_SENSOR_DAYS_PER_POST`), so a device that
   lost signal for a month catches up in one post. The whole batch is written
   with one SELECT.
@@ -102,14 +105,15 @@ POST /api/device/traps
 The answer says what the count *did* — `fired` and `alerts_issued` — because a
 device with an LED is worth telling, and because whoever is testing one needs
 to see it. `target` must be a pest of that field's crop. A reading dated in the
-future is refused.
+future is refused. The same count sent again, because the first answer was lost
+on the way back, is kept once and answers `stored: 0`.
 
 ### Limits
 
 | Limit | Value | Why |
 |---|---|---|
 | Live devices per farm | 8 (`MAX_DEVICES_PER_FARM`) | a field has a handful of traps and one station |
-| Posts per device per hour | 120 (`MAX_DEVICE_POSTS_PER_HOUR`) | ten times what a hourly probe needs; stops a stuck firmware loop |
+| Posts per device per hour | 120 (`MAX_DEVICE_POSTS_PER_HOUR`) | ten times what an hourly probe needs; stops a stuck firmware loop |
 | Readings per request | 31 (`MAX_SENSOR_DAYS_PER_POST`) | a month of catch-up, not a million rows |
 
 The rate limit is counted **per device, not per IP**: a village shares one
@@ -187,15 +191,21 @@ nearest listed lab, and the officer can pick any other from the full list.
 
 ### Picking the nearest
 
-`kb.labs_for(district, crop)` orders: the farmer's own district → the rest of
-the jurisdiction of the university covering that district → a national
-institute holding the mandate for that crop → everybody else; within a tier, a
-centre that publishes its own telephone first.
+`kb.labs_for(district, crop, at)` orders: the farmer's own district → the rest
+of the jurisdiction of the university covering that district → everybody else.
+Inside the last two the order is by distance between district towns, because a
+farmer carrying a sample travels by bus from one to the other. At the same
+distance, a centre that publishes its own telephone comes first.
 
-"Nearest" is administrative, not kilometres, on purpose: the extension service
-is organised by district, a farmer carrying a sample in a cloth bag travels by
-bus to their own district town, and this directory holds no coordinates that
-could be sourced. Coordinates will not be added until they can be.
+An institute that lists the crops it works on (ICAR-CICR, cotton) goes last for
+any other crop, even in its own district.
+
+The towns are in `district_towns`: the coordinates of each district's
+headquarters from Wikidata (CC0), read on 23 December 2026, with the item id
+beside each. The towns and not the district items, whose own points were wrong
+by up to 200 km for Solapur, Dharashiv and Jalgaon. The distances are straight
+lines between towns, good for ordering and nothing finer. A field in a district
+with no town listed is placed by its own position.
 
 ### The loop
 
@@ -216,7 +226,17 @@ could be sourced. Coordinates will not be added until they can be.
    corrected rather than left holding both answers, the advice is rebuilt for
    the label that is actually there, and the neighbours are warned about it.
    The farmer is told either way — "the laboratory agrees" is also news when you
-   have waited a fortnight — and the case closes.
+   have waited a fortnight — and the case closes. Warnings the wrong label sent
+   to the neighbours are taken back, except where somebody already answered one.
+5. If the farmer reports that the crop **got worse** while the sample is away,
+   the case returns to the officer's queue at once with the sample still out. A
+   new verdict then amends the first, and the case goes on waiting.
+6. `POST /api/cases/{id}/referral/withdraw` is the way out when no result is
+   coming: the case goes back in the queue to be answered from what is known.
+   Ending the season or erasing the account withdraws a waiting sample too.
+
+The officer's turnaround is measured to the verdict, not to the case closing:
+the laboratory's fortnight is not theirs.
 
 ### Not built
 

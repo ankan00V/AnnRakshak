@@ -608,6 +608,8 @@ def add_trap(farm_id: int, body: TrapIn, request: Request,
     farm = _writable_farm(db, farm_id, request)
     if body.target not in kb.targets or kb.targets[body.target]["crop"] != farm.crop:
         raise HTTPException(422, f"{body.target} is not a {farm.crop} pest")
+    if body.recorded_on and body.recorded_on > date.today():
+        raise HTTPException(422, "a trap cannot be read in the future")
     db.add(TrapReading(farm_id=farm.id, **body.model_dump(exclude={"recorded_on"}),
                        recorded_on=body.recorded_on or date.today()))
     db.commit()
@@ -647,7 +649,10 @@ def add_sensor(farm_id: int, readings: list[SensorIn] = Body(max_length=config.M
     different sets of numbers. The list is capped and written in one query:
     unbounded, it was one request per million rows, a SELECT each."""
     farm = _writable_farm(db, farm_id, request)
-    stored = services.store_sensor_readings(db, farm, [r.model_dump(exclude_unset=True) for r in readings])
+    try:
+        stored = services.store_sensor_readings(db, farm, [r.model_dump(exclude_unset=True) for r in readings])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     db.commit()
     return {"stored": stored}
 

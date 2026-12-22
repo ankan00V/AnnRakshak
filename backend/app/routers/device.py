@@ -111,12 +111,18 @@ def post_trap(body: DeviceTrapIn, both: tuple[FarmDevice, Farm] = Depends(caller
     on = body.recorded_on or date.today()
     if on > date.today():
         raise HTTPException(422, "a trap cannot be read in the future")
-    db.add(TrapReading(farm_id=farm.id, season_no=farm.season_no,
-                       **body.model_dump(exclude={"recorded_on"}), recorded_on=on))
-    devices.note_post(db, device, 1)
+    reading = body.model_dump(exclude={"recorded_on"}) | {"recorded_on": on}
+    # A device that lost the answer sends the same count again. The score would
+    # not change, but the officer's list of catches would show the night twice.
+    resent = db.scalar(select(TrapReading.id).where(
+        TrapReading.farm_id == farm.id, TrapReading.season_no == farm.season_no,
+        *(getattr(TrapReading, k) == v for k, v in reading.items())).limit(1)) is not None
+    if not resent:
+        db.add(TrapReading(farm_id=farm.id, season_no=farm.season_no, **reading))
+    devices.note_post(db, device, 0 if resent else 1)
     db.commit()
     risk = services.run_risk(db, kb, farm)
-    return {"stored": 1, "fired": risk["fired"], "alerts_issued": len(risk["issued"])}
+    return {"stored": 0 if resent else 1, "fired": risk["fired"], "alerts_issued": len(risk["issued"])}
 
 
 class DeviceSensorIn(BaseModel):
@@ -143,7 +149,10 @@ def post_sensor(body: DeviceSensorBatch, both: tuple[FarmDevice, Farm] = Depends
     device, farm = both
     if not devices.may_write(device, "sensor"):
         raise HTTPException(403, "this device is not registered for sensor readings")
-    stored = services.store_sensor_readings(db, farm, [r.model_dump(exclude_unset=True) for r in body.readings])
+    try:
+        stored = services.store_sensor_readings(db, farm, [r.model_dump(exclude_unset=True) for r in body.readings])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     devices.note_post(db, device, stored)
     db.commit()
     return {"stored": stored, "farm_id": farm.id}

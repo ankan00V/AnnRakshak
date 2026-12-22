@@ -280,3 +280,55 @@ def test_the_demo_simulator_stops_when_its_token_is_revoked(client):
     day = sim.a_day(date.today(), wet=True, rng=random.Random(1))
     assert client.post("/api/device/sensor", json={"readings": [day]},
                        headers=_auth(d["token"])).status_code == 401
+
+
+def test_a_probe_with_a_wrong_clock_cannot_overwrite_the_forecast(client):
+    """A sensor day replaces the regional weather, so a day that has not
+    happened yet would put last week's reading over next week's forecast."""
+    d = _device(client, kind="sensor")
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    r = client.post("/api/device/sensor", json={"readings": [_reading(), _reading(on=tomorrow)]},
+                    headers=_auth(d["token"]))
+    assert r.status_code == 422 and "future" in r.json()["detail"]
+    assert client.post("/api/farms/1/sensor", json=[_reading(on=tomorrow)]).status_code == 422
+    assert client.post("/api/farms/1/traps", json={"target": "rice_yellow_stem_borer", "count": 5,
+                                                   "recorded_on": tomorrow}).status_code == 422
+    with SessionLocal() as db:
+        assert db.scalar(select(SensorReading)) is None     # refused whole, not half written
+
+
+def test_a_count_sent_twice_because_the_answer_was_lost_is_kept_once(client):
+    d = _device(client, kind="trap")
+    body = {"target": "rice_yellow_stem_borer", "count": 5, "recorded_on": date.today().isoformat()}
+    first = client.post("/api/device/traps", json=body, headers=_auth(d["token"]))
+    again = client.post("/api/device/traps", json=body, headers=_auth(d["token"]))
+    assert (first.json()["stored"], again.json()["stored"]) == (1, 0)
+    assert client.post("/api/device/traps", json=body | {"count": 6}, headers=_auth(d["token"])).json()["stored"] == 1
+    with SessionLocal() as db:
+        assert len(db.scalars(select(TrapReading)).all()) == 2
+
+
+def test_a_device_that_stopped_speaking_is_shown_as_quiet(client):
+    d = _device(client)
+    assert client.get("/api/farms/1/devices").json()[0]["quiet"] is True     # never spoke
+    client.post("/api/device/sensor", json={"readings": [_reading()]}, headers=_auth(d["token"]))
+    assert client.get("/api/farms/1/devices").json()[0]["quiet"] is False
+    with SessionLocal() as db:
+        db.get(FarmDevice, d["id"]).last_seen_at -= timedelta(hours=config.DEVICE_QUIET_HOURS + 1)
+        db.commit()
+    assert client.get("/api/farms/1/devices").json()[0]["quiet"] is True
+
+
+def test_erasing_the_officer_who_hung_a_trap_leaves_the_trap_counting(client):
+    from app import erasure
+    from app.models import User
+    d = _device(client, kind="trap")
+    with SessionLocal() as db:
+        officer = User(role="expert", name="Dr. Kale", email="kale@example.com", lang="en")
+        db.add(officer)
+        db.flush()
+        db.get(FarmDevice, d["id"]).created_by = officer.id
+        db.commit()
+        erasure.erase_account(db, officer)
+        assert db.get(FarmDevice, d["id"]).created_by is None
+    assert client.get("/api/device/hello", headers=_auth(d["token"])).status_code == 200

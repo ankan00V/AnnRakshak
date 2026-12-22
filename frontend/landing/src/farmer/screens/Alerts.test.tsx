@@ -45,7 +45,7 @@ function screenUnderTest() {
 
 const device = (over: Partial<FarmDevice> = {}): FarmDevice => ({
   id: 1, farm_id: 7, label: 'Canopy probe', kind: 'sensor', token_prefix: 'ark_abc1234',
-  created_at: null, last_seen_at: null, readings: 0, revoked: false, ...over,
+  created_at: null, last_seen_at: null, quiet: true, readings: 0, revoked: false, ...over,
 })
 
 beforeEach(() => {
@@ -88,5 +88,26 @@ describe('the devices posting to a field', () => {
     screenUnderTest()
     await userEvent.click(await screen.findByRole('button', { name: /stop this device/i }))
     expect(revokeDevice).toHaveBeenCalledWith(7, 1)
+  })
+
+  it('says so when a device could not be stopped', async () => {
+    deviceRows = [device({ last_seen_at: '2026-07-14T06:00:00', readings: 12, quiet: false })]
+    revokeDevice.mockRejectedValue(new Error('offline'))
+    screenUnderTest()
+    await userEvent.click(await screen.findByRole('button', { name: /stop this device/i }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+  })
+
+  it('does not claim the key was copied when the phone refused to copy it', async () => {
+    addDevice.mockResolvedValue(device({ token: 'ark_secret-key-value' }))
+    const user = userEvent.setup()
+    screenUnderTest()
+    await user.click(await screen.findByRole('button', { name: /add a device/i }))
+    await user.type(screen.getByPlaceholderText(/pheromone trap, north corner/i), 'Probe')
+    await user.click(screen.getByRole('button', { name: /add a device/i }))
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    await user.click(await screen.findByRole('button', { name: /copy the key/i }))
+    expect(write).toHaveBeenCalled()
+    expect(screen.queryByText(/^copied$/i)).not.toBeInTheDocument()
   })
 })

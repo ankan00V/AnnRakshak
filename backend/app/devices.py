@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -91,6 +91,15 @@ def note_post(db: Session, device: FarmDevice, readings: int) -> None:
     device.readings = (device.readings or 0) + readings
 
 
+def is_quiet(device: FarmDevice, now: datetime | None = None) -> bool:
+    """Has it stopped speaking? A flat battery looks exactly like a night with
+    no moths unless somebody says so."""
+    if device.last_seen_at is None:
+        return True
+    now = now or datetime.now(UTC).replace(tzinfo=None)
+    return now - device.last_seen_at.replace(tzinfo=None) > timedelta(hours=config.DEVICE_QUIET_HOURS)
+
+
 def device_view(device: FarmDevice, *, token: str | None = None) -> dict:
     """One device as its owner sees it. `token` is passed exactly once, in the
     answer to the request that made it."""
@@ -102,6 +111,7 @@ def device_view(device: FarmDevice, *, token: str | None = None) -> dict:
         "token_prefix": device.token_prefix,
         "created_at": device.created_at.isoformat() if device.created_at else None,
         "last_seen_at": device.last_seen_at.isoformat() if device.last_seen_at else None,
+        "quiet": is_quiet(device),
         "readings": device.readings or 0,
         "revoked": device.revoked_at is not None,
         **({"token": token} if token else {}),

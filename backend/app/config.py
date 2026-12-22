@@ -485,6 +485,10 @@ MAX_DEVICES_PER_FARM = int(os.environ.get("ANNRAKSHAK_MAX_DEVICES_PER_FARM") or 
 """Live credentials one field may hold. A field has a handful of traps and one
 weather station; a hundred tokens on one farm is a mistake or an attack."""
 
+DEVICE_QUIET_HOURS = int(os.environ.get("ANNRAKSHAK_DEVICE_QUIET_HOURS") or 48)
+"""After this long without a post a device is shown as gone quiet. Two days,
+because a trap counter speaks once a night and may miss one."""
+
 MAX_DEVICE_POSTS_PER_HOUR = int(os.environ.get("ANNRAKSHAK_DEVICE_POSTS_PER_HOUR") or 120)
 """Per device. A trap is read once a night and a probe hourly, so this is
 generous by a factor of ten and still stops a stuck firmware loop from filling

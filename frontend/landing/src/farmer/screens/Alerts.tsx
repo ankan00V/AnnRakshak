@@ -3,6 +3,7 @@ import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Copy, Cpu, Loader2, Plus
 import type { FarmDevice, TargetView } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
+import { bcp47 } from '../../lib/i18n'
 import { ErrorBox } from '../../ui/kit'
 import { AlertsSkeleton } from '../components/Skeletons'
 import AlertCard from '../components/AlertCard'
@@ -92,11 +93,11 @@ export default function Alerts() {
  *  Most farmers will never open this; the officer who hangs the trap and the
  *  farmer who buys a probe both need it, and a key that posts readings into
  *  somebody's field has to be revocable by the person whose field it is. So it
- *  is one row per device — a green dot for one that is speaking, grey for one
- *  that has gone quiet — and the key itself is shown once, on the row that
+ *  is one row per device — a green dot for one that is speaking, amber
+ *  for one that has gone quiet, grey for one that was stopped — and the key itself is shown once, on the row that
  *  just made it, because that is the only time it exists. */
 function DevicePanel() {
-  const { farmId, t } = useFarmer()
+  const { farmId, lang, t } = useFarmer()
   const devices = useAsync(() => api.devices(farmId!), [farmId], ['devices', farmId!].join(':'))
   const [adding, setAdding] = useState(false)
   const [label, setLabel] = useState('')
@@ -122,9 +123,25 @@ function DevicePanel() {
   }
 
   const stop = async (id: number) => {
-    await api.revokeDevice(farmId!, id)
-    if (fresh?.id === id) setFresh(null)
-    devices.reload()
+    setFailed(false)
+    try {
+      await api.revokeDevice(farmId!, id)
+      if (fresh?.id === id) setFresh(null)
+      devices.reload()
+    } catch {
+      setFailed(true)  // a key the farmer believes is stopped must really be stopped
+    }
+  }
+
+  // "Copied" only when it was: the key is never shown again, and an old browser
+  // or a plain-http page has no clipboard to put it on.
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(fresh!.token!)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
   }
 
   const rows = devices.data ?? []
@@ -136,13 +153,13 @@ function DevicePanel() {
         <ul className="divide-y divide-soil-dark/[0.07]">
           {rows.map((d) => (
             <li key={d.id} className="flex items-center gap-3 py-3">
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${d.revoked ? 'bg-soil-dark/25' : d.last_seen_at ? 'bg-[#4b8b3b]' : 'bg-ochre'}`} aria-hidden />
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${d.revoked ? 'bg-soil-dark/25' : d.quiet ? 'bg-ochre' : 'bg-[#4b8b3b]'}`} aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-[15px] font-semibold ${d.revoked ? 'text-soil-dark/50 line-through' : ''}`}>{d.label}</span>
                 <span className="block text-[13px] text-soil-dark/70">
                   {d.revoked ? t('deviceRevoked')
                     : d.last_seen_at
-                      ? `${t('deviceReadings').replace('{n}', String(d.readings))} · ${t('deviceLastSeen').replace('{when}', new Date(d.last_seen_at + 'Z').toLocaleDateString())}`
+                      ? `${t('deviceReadings').replace('{n}', String(d.readings))} · ${t('deviceLastSeen').replace('{when}', new Date(d.last_seen_at + 'Z').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' }))}`
                       : t('deviceQuiet')}
                 </span>
               </span>
@@ -160,7 +177,7 @@ function DevicePanel() {
         <div className="rounded-[20px] bg-[#fdf5e6] p-4">
           <p className="text-[14px] font-medium text-[#7a4f12]">{t('deviceKeyOnce')}</p>
           <code className="mt-2 block break-all rounded-xl bg-white/80 p-3 font-mono text-[13px]">{fresh.token}</code>
-          <button onClick={() => { void navigator.clipboard?.writeText(fresh.token!); setCopied(true) }}
+          <button onClick={() => void copy()}
             className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#7a4f12] px-4 text-[15px] font-semibold text-white">
             <Copy className="h-4 w-4" aria-hidden /> {copied ? t('deviceCopied') : t('deviceCopy')}
           </button>

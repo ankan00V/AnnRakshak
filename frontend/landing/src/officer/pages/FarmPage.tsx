@@ -177,6 +177,17 @@ function Devices({ farmId }: { farmId: number }) {
     }
   }
 
+  const revoke = async (id: number) => {
+    setError(null)
+    try {
+      await api.revokeDevice(farmId, id)
+      if (fresh?.id === id) setFresh(null)
+      d.reload()
+    } catch (e) {
+      setError(e as Error)  // a key believed revoked must really be revoked
+    }
+  }
+
   const rows = d.data ?? []
   return (
     <Card className="p-4">
@@ -196,8 +207,9 @@ function Devices({ farmId }: { farmId: number }) {
                   {x.last_seen_at ? ` · last ${new Date(x.last_seen_at + 'Z').toLocaleDateString()}` : ' · nothing yet'}
                 </span>
               </span>
+              {!x.revoked && x.quiet && x.last_seen_at && <Pill tone="ochre">gone quiet</Pill>}
               {x.revoked ? <Pill tone="neutral">revoked</Pill> : (
-                <button onClick={async () => { await api.revokeDevice(farmId, x.id); d.reload() }}
+                <button onClick={() => void revoke(x.id)}
                   className="shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium text-ember hover:bg-ember/10">
                   Revoke
                 </button>
