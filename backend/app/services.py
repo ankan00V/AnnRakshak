@@ -1525,7 +1525,7 @@ def resolve_case(
     else:
         _count_confirmation(db, kb, farm, conf.model_label, before, sign=-1)
         if before != final_label:
-            _withdraw_spread(db, case.id, before)
+            _withdraw_spread(db, kb, case.id, before)
     conf.officer_label = None  # whatever a laboratory said before, this is the officer's answer
     conf.verdict, conf.model_label, conf.final_label = verdict, model_label, final_label
     conf.expert_name, conf.notes = expert_name, notes
@@ -1633,18 +1633,50 @@ def withdraw_referral(db: Session, referral: LabReferral, *, note: str | None = 
     return case
 
 
-def _withdraw_spread(db: Session, case_id: int, target: str) -> int:
+def _still_confirmed_near(db: Session, target: str, farm: Farm, not_case: int) -> list[tuple[int, float]]:
+    """The other cases this season with this target confirmed, close enough to
+    warn this field: (case id, distance in km), nearest first."""
+    rows = db.execute(
+        select(Case.id, Farm.lat, Farm.lon)
+        .join(Confirmation, Confirmation.case_id == Case.id)
+        .join(Problem, Problem.id == Case.problem_id)
+        .join(Farm, Farm.id == Problem.farm_id)
+        .where(Confirmation.final_label == target, Case.id != not_case, Farm.id != farm.id,
+               Farm.is_demo.is_(bool(farm.is_demo)), Problem.season_no == Farm.season_no)
+    ).all()
+    near = [(cid, haversine_km(lat, lon, farm.lat, farm.lon)) for cid, lat, lon in rows]
+    return sorted((x for x in near if x[1] <= SPREAD_RADIUS_KM), key=lambda x: x[1])
+
+
+def _withdraw_spread(db: Session, kb: KB, case_id: int, target: str) -> int:
     """Take back the warnings a corrected verdict sent to the neighbours.
 
     They were told to look for a disease the laboratory says was not there.
     Only the ones nobody has acted on: a farmer who walked the field and
-    answered has made a record of their own, and it stays."""
+    answered has made a record of their own, and it stays.
+
+    A neighbour warned once is not warned again the same day by the next case
+    (propagate), so this warning may be standing in for another field that
+    really does have it. Then it is handed to that case, with that case's
+    distance, and not taken away. Returns how many were taken back."""
     rows = db.scalars(select(Alert).where(
         Alert.source_case_id == case_id, Alert.target == target, Alert.trigger == "spread",
         or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"))).all()
+    withdrawn = 0
     for row in rows:
-        db.delete(row)
-    return len(rows)
+        farm = db.get(Farm, row.farm_id)
+        others = _still_confirmed_near(db, target, farm, case_id)
+        warned_already = others and db.scalar(select(Alert.id).where(
+            Alert.farm_id == farm.id, Alert.target == target, Alert.trigger == "spread",
+            Alert.source_case_id.in_([cid for cid, _ in others])).limit(1))
+        if not others or warned_already:
+            db.delete(row)
+            withdrawn += 1
+        else:
+            row.source_case_id, km = others[0]
+            row.reason = risk.spread_reason(kb.targets[target]["names"], kb.crops[farm.crop]["names"], km)
+    db.flush()
+    return withdrawn
 
 
 def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_label: str,
@@ -1685,7 +1717,7 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
         conf.officer_label = before
         conf.final_label = result_label
         conf.verdict = "corrected" if conf.model_label and conf.model_label != result_label else "confirmed"
-        _withdraw_spread(db, referral.case_id, before)
+        _withdraw_spread(db, kb, referral.case_id, before)
 
     referral.status = "result_recorded"
     referral.result_label = result_label

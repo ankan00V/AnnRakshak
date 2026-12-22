@@ -486,3 +486,51 @@ def test_a_result_that_agrees_leaves_the_officers_note_standing(client):
     _result(client, case_id, "rice_brown_spot")
     expert = client.get("/api/problems/1?lang=en").json()["expert"]
     assert expert["expert_name"] == "Dr. Kale" and expert["notes"] and expert["by_laboratory"] is False
+
+
+def _confirmed_nearby(lat, lon, target="rice_brown_spot"):
+    """Another field's case, confirmed today through the same path."""
+    from app.models import Problem
+    with SessionLocal() as db:
+        farm = Farm(farmer_name="Vithal", crop="rice", sowing_date=date.today() - timedelta(days=60),
+                    district="Bhandara", lat=lat, lon=lon, area_acres=1)
+        db.add(farm)
+        db.flush()
+        problem = Problem(farm_id=farm.id, season_no=farm.season_no)
+        db.add(problem)
+        db.flush()
+        case = Case(problem_id=problem.id, reason="BELOW_GATE")
+        db.add(case)
+        db.commit()
+        services.resolve_case(db, get_kb(), case, verdict="confirmed", final_label=target,
+                              expert_name="Dr. Kale", notes=None, referred_to_lab=False)
+        return case.id, farm.id
+
+
+def test_a_withdrawn_warning_is_handed_to_the_other_field_that_still_has_it(client):
+    """The second case found the neighbour already warned that day, so it sent
+    nothing. Taking the first one's warning back left the farm with none."""
+    case_id = _case(client)
+    _neighbour()                                       # farm 2, at 21.18, 79.66
+    _refer(client, case_id, label="rice_brown_spot")
+    other_case, other_farm = _confirmed_nearby(21.185, 79.665)
+    _result(client, case_id, "healthy")
+    with SessionLocal() as db:
+        alert = db.scalar(select(Alert).where(Alert.farm_id == 2, Alert.trigger == "spread"))
+        assert alert is not None and alert.source_case_id == other_case
+        assert "0.8 km" in alert.reason["en"]          # the distance to the field that has it, not to the first
+        # The field that has it was warned about the first one, which was not there.
+        assert db.scalar(select(Alert).where(Alert.farm_id == other_farm, Alert.trigger == "spread",
+                                             Alert.source_case_id == case_id)) is None
+
+
+@pytest.mark.parametrize("lat,lon,target", [(21.40, 79.90, "rice_brown_spot"), (21.185, 79.665, "rice_blast")])
+def test_a_case_too_far_off_or_of_something_else_does_not_keep_the_warning(client, lat, lon, target):
+    case_id = _case(client)
+    _neighbour()
+    _refer(client, case_id, label="rice_brown_spot")
+    _confirmed_nearby(lat, lon, target)
+    _result(client, case_id, "healthy")
+    with SessionLocal() as db:
+        assert db.scalar(select(Alert).where(Alert.farm_id == 2, Alert.trigger == "spread",
+                                             Alert.target == "rice_brown_spot")) is None
