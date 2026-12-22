@@ -49,14 +49,12 @@ def list_cases(status: Literal["open", "resolved", "all"] = "open",
         q = q.where(Case.status == status)
     if status == "resolved" and me is not None and (not boss or scope == "mine"):
         # "Resolved" on an officer's own desk means the verdicts they gave.
-        # Cases answered before resolved_by was kept are found the two ways
-        # the record allows: routed to them, or signed with their name.
-        q = q.where(or_(
-            Case.resolved_by == me.id,
-            and_(Case.resolved_by.is_(None), or_(
-                Case.assigned_to == me.id,
-                Case.id.in_(select(Confirmation.case_id).where(Confirmation.expert_name == me.name[:80])))),
-        ))
+        # Cases answered before resolved_by was kept are found by the desk they
+        # were routed to. Never by the name on the verdict: a name is a field
+        # anyone can edit on their own record, and matching on it would let an
+        # officer list a colleague's cases by taking their name.
+        q = q.where(or_(Case.resolved_by == me.id,
+                        and_(Case.resolved_by.is_(None), Case.assigned_to == me.id)))
     elif not boss and me is not None:
         # Unplaced cases are included: nobody covers that district yet, so they
         # belong to whoever can take them rather than to nobody.

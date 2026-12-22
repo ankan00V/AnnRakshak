@@ -1804,6 +1804,9 @@ def test_an_officer_can_look_back_at_the_cases_they_answered(client, mail):
     rows = client.get("/api/cases?status=resolved").json()
     ids = [c["id"] for c in rows]
     assert set(ids) == {first, second, legacy} and still_open not in ids and theirs not in ids
+    # Taking a colleague's name does not bring their answers onto your list.
+    client.patch("/api/auth/me/profile", json={"name": "Colleague"})
+    assert theirs not in [c["id"] for c in client.get("/api/cases?status=resolved").json()]
     assert ids.index(second) < ids.index(first)          # newest answer first
     v = next(c for c in rows if c["id"] == first)["verdict"]
     assert v["verdict"] == "confirmed" and v["final_label"] == "rice_brown_spot" and v["name"]
