@@ -309,7 +309,8 @@ def withdraw(case_id: int, body: WithdrawIn, request: Request, db: Session = Dep
 def record_result(case_id: int, body: LabResultIn, request: Request,
                   db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """The clinic has answered. The verdict is amended if they disagree, the
-    farmer is told, and the case finally closes."""
+    farmer is told, and a case that was waiting for this closes. One the farmer
+    has since called worse stays open for the officer's answer."""
     case = _case_for(request, db, case_id)
     row = db.scalar(select(LabReferral).where(LabReferral.case_id == case.id,
                                               LabReferral.status == "pending"))

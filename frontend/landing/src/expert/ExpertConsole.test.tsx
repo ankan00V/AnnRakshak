@@ -89,6 +89,35 @@ describe('sending a sample to a laboratory', () => {
     expect(calls.result).toHaveBeenCalledWith(5, 'rice_brown_spot', 'Bipolaris on culture')
   })
 
+  it('goes on saying what the result changed after the case has reloaded', async () => {
+    const recorded = referral({ status: 'result_recorded', result_label: 'rice_brown_spot', result_name: 'Brown spot' })
+    calls.result.mockImplementation(async () => {
+      bundle = { ...bundle, case: { ...bundle.case, status: 'resolved' }, lab_referral: recorded }
+      return { ...recorded, label_changed: true, case_open: false }
+    })
+    show('pending_lab', referral())
+    await userEvent.selectOptions(await screen.findByLabelText(/laboratory's finding/i), 'rice_brown_spot')
+    await userEvent.click(screen.getByRole('button', { name: /record the result/i }))
+    expect(await screen.findByText('Laboratory referral')).toBeInTheDocument()     // the reload has landed
+    expect(screen.getByText(/the laboratory disagreed/i)).toBeInTheDocument()
+    expect(screen.getByText(/the case is closed/i)).toBeInTheDocument()
+  })
+
+  it('does not say a result closes a case the farmer has called worse', async () => {
+    const recorded = referral({ status: 'result_recorded', result_label: 'rice_blast', result_name: 'Rice blast' })
+    calls.result.mockImplementation(async () => {
+      bundle = { ...bundle, lab_referral: recorded }
+      return { ...recorded, label_changed: false, case_open: true }
+    })
+    show('open', referral())
+    expect(await screen.findByText(/the case stays open/i)).toBeInTheDocument()
+    expect(screen.queryByText(/closes the case/i)).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText(/laboratory's finding/i), 'rice_blast')
+    await userEvent.click(screen.getByRole('button', { name: /record the result/i }))
+    expect(await screen.findByText(/the case is still open/i)).toBeInTheDocument()
+    expect(await screen.findByText('Your decision')).toBeInTheDocument()
+  })
+
   it('lets the desk stop waiting when no result is coming', async () => {
     calls.withdraw.mockResolvedValue({ id: 5, status: 'open' })
     show('pending_lab', referral())

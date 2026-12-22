@@ -317,6 +317,11 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
   // a result later, and both forms are here.
   const sampleOut = b.lab_referral?.status === 'pending'
   const waitingOnLab = b.case.status === 'pending_lab' && sampleOut
+  // Held here and not in the form: recording a result reloads the case, the
+  // referral stops being pending, and the form goes — with the only sentence
+  // that said whether the laboratory disagreed.
+  const [labOutcome, setLabOutcome] = useState<LabOutcome | null>(null)
+  const justRecorded = labOutcome !== null && labOutcome.referralId === b.lab_referral?.id
   const top = b.model.hypotheses[0]
 
   const pctOf = (c: number | null | undefined) => Math.round((c ?? 0) * 100)
@@ -524,8 +529,10 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff }: {
         )}
       {/* What was sent where, kept visible after the result is in: the case
           record has to say which clinic answered, not only what they said. */}
-      {sampleOut ? <LabResult b={b} onRecorded={onResolved} />
-        : b.lab_referral && <ReferralCard r={b.lab_referral} />}
+      {justRecorded && <LabOutcomeCard o={labOutcome!} />}
+      {sampleOut && !justRecorded ? (
+        <LabResult b={b} onWithdrawn={onResolved} onRecorded={(o) => { setLabOutcome(o); onResolved() }} />
+      ) : !sampleOut && b.lab_referral && <ReferralCard r={b.lab_referral} />}
 
       {b.icar_referral?.length > 0 && <IcarReferral b={b} />}
     </div>
@@ -751,16 +758,38 @@ function ReferralCard({ r }: { r: LabReferral }) {
   )
 }
 
+interface LabOutcome { referralId: number; changed: boolean; name: string | null; stillOpen: boolean }
+
+/** What recording a result did, for as long as the officer has the case up. */
+function LabOutcomeCard({ o }: { o: LabOutcome }) {
+  return (
+    <Card className="bg-[#eef6ea] p-5 lg:p-6">
+      <p className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]">
+        <CheckCircle2 className="h-5 w-5" /> Result recorded{o.name ? `: ${o.name}` : ''}
+      </p>
+      <ul className="mt-3 space-y-1.5 text-[14px] text-soil-dark/85">
+        {o.stillOpen
+          ? <li>• The farmer has been told. The case is still open: they said the crop got worse and are waiting for your decision.</li>
+          : <li>• The farmer has been told, and the case is closed.</li>}
+        {o.changed
+          ? <li>• The laboratory disagreed, so the verdict, the advice and the district's counts were amended.</li>
+          : <li>• The laboratory agreed with the field verdict; nothing had to change.</li>}
+      </ul>
+    </Card>
+  )
+}
+
 /** Writing down what the clinic said. This is the half of a referral that used
  *  not to exist: the result can disagree with the officer who sent the sample,
  *  and when it does it amends the verdict the farmer was given. */
-function LabResult({ b, onRecorded }: { b: CaseBundle; onRecorded: () => void }) {
+function LabResult({ b, onRecorded, onWithdrawn }: {
+  b: CaseBundle; onRecorded: (o: LabOutcome) => void; onWithdrawn: () => void
+}) {
   const r = b.lab_referral!
   const [label, setLabel] = useState('')
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error | null>(null)
-  const [done, setDone] = useState<{ changed: boolean; name: string | null } | null>(null)
   const groups = useMemo(() => {
     const photo = b.candidate_labels.filter((c) => c.tier === 'diagnosable')
     const insp = b.candidate_labels.filter((c) => c.tier !== 'diagnosable')
@@ -774,7 +803,7 @@ function LabResult({ b, onRecorded }: { b: CaseBundle; onRecorded: () => void })
     setError(null)
     try {
       await api.withdrawReferral(b.case.id, notes.trim() || null)
-      onRecorded()
+      onWithdrawn()
     } catch (e) {
       setError(e as Error)
     } finally {
@@ -788,29 +817,12 @@ function LabResult({ b, onRecorded }: { b: CaseBundle; onRecorded: () => void })
     setError(null)
     try {
       const out = await api.recordLabResult(b.case.id, label, notes || null)
-      setDone({ changed: out.label_changed, name: out.result_name })
-      onRecorded()
+      onRecorded({ referralId: r.id, changed: out.label_changed, name: out.result_name, stillOpen: out.case_open })
     } catch (e) {
       setError(e as Error)
     } finally {
       setBusy(false)
     }
-  }
-
-  if (done) {
-    return (
-      <Card className="bg-[#eef6ea] p-5 lg:p-6">
-        <p className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]">
-          <CheckCircle2 className="h-5 w-5" /> Result recorded{done.name ? `: ${done.name}` : ''}
-        </p>
-        <ul className="mt-3 space-y-1.5 text-[14px] text-soil-dark/85">
-          <li>• The farmer has been told, and the case is closed.</li>
-          {done.changed
-            ? <li>• The laboratory disagreed, so the verdict, the advice and the district's counts were amended.</li>
-            : <li>• The laboratory agreed with the field verdict; nothing had to change.</li>}
-        </ul>
-      </Card>
-    )
   }
 
   return (
@@ -820,8 +832,9 @@ function LabResult({ b, onRecorded }: { b: CaseBundle; onRecorded: () => void })
           <FlaskRound className="h-5 w-5 text-[#1d5a8a]" aria-hidden /> What did the laboratory find?
         </h2>
         <p className="mt-1 text-[14px] text-soil-dark/70">
-          Sample sent to {r.lab?.name ?? 'the laboratory'} by {r.referred_by}. Recording the result closes the
-          case and tells the farmer — even if the laboratory agrees.
+          Sample sent to {r.lab?.name ?? 'the laboratory'} by {r.referred_by}. {b.case.status === 'open'
+            ? 'Recording the result tells the farmer. The case stays open: they said the crop got worse, so your decision is still needed.'
+            : 'Recording the result closes the case and tells the farmer — even if the laboratory agrees.'}
         </p>
       </div>
       {r.lab && <ClinicLines c={r.lab} />}

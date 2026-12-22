@@ -163,6 +163,9 @@ TEXT = {
     "case_at_lab": {"en": "The sample is with {lab}; the result has not come yet.",
                     "hi": "नमूना {lab} के पास है; परिणाम अभी नहीं आया है।",
                     "mr": "नमुना {lab} येथे आहे; निकाल अजून आलेला नाही."},
+    "case_lab_found": {"en": "{name}: this is what {lab} found in the sample.",
+                       "hi": "{name}: नमूने की जाँच में यह मिला — {lab}।",
+                       "mr": "{name}: नमुन्याच्या तपासणीत हे आढळले — {lab}."},
     "case_confirmed": {"en": "{name}: confirmed by {expert}.", "hi": "{name}: {expert} ने पुष्टि की।",
                        "mr": "{name}: {expert} यांनी खात्री केली."},
     "case_corrected": {"en": "{name}: corrected by {expert}.", "hi": "{name}: {expert} ने सुधारा।",
@@ -793,7 +796,9 @@ def _cases(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
     for p in services.problem_views(db, kb, problems, lang):
         name = p["name"] or _t("case_unknown", lang)
         if p["expert"]:
-            line = _t(f"case_{p['expert']['verdict']}", lang, name=name, expert=p["expert"]["expert_name"])
+            by = p["expert"]["expert_name"]
+            line = (_t("case_lab_found", lang, name=name, lab=by) if p["expert"]["by_laboratory"]
+                    else _t(f"case_{p['expert']['verdict']}", lang, name=name, expert=by))
             if p["expert"].get("notes"):
                 line += " " + _t("case_note", lang, note=p["expert"]["notes"])
             sample = p["lab_referral"]
@@ -862,8 +867,10 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> str:
                 select(Problem).where(Problem.farm_id == f.id).order_by(Problem.id.desc())).all()[:3], "en"):
             name = p["name"] or "an unidentified problem"
             if p["expert"]:
-                out.append(f"  Field {i} problem: {name} — the expert {p['expert']['expert_name']} "
-                           f"{p['expert']['verdict']} it."
+                who = (f"found in the sample by the laboratory, {p['expert']['expert_name']}."
+                       if p["expert"]["by_laboratory"] else
+                       f"the expert {p['expert']['expert_name']} {p['expert']['verdict']} it.")
+                out.append(f"  Field {i} problem: {name} — {who}"
                            + (" A sample is with a laboratory and its result has not come yet."
                               if p["lab_referral"] and p["lab_referral"]["status"] == "pending" else ""))
             elif p["case"] and p["case"]["status"] == "open":

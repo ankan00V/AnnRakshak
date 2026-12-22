@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app import geo, services
+from app import cache, geo, services
 from app.db import Base, SessionLocal, engine
 from app.engine.weather import Day, Window
 from app.kb import get_kb
@@ -30,6 +30,7 @@ def client(monkeypatch):
     monkeypatch.setattr(services, "fetch_window", lambda lat, lon: humid)
     monkeypatch.setattr(services, "fetch_month_rain", lambda lat, lon: None)
     monkeypatch.setattr(geo, "locate", lambda state, district, village=None: {"lat": 21.168, "lon": 79.649})
+    cache._counts.clear()  # the hourly photo limit is one window for the whole process
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:
         with SessionLocal() as db:
@@ -391,3 +392,97 @@ def test_krishi_says_the_answer_is_still_with_the_laboratory(client):
         out = krishi._cases(db, get_kb(), db.get(Farm, 1), "mr")
     assert "निकाल अजून आलेला नाही" in out["steps"][0]
     assert "कृषी विज्ञान केंद्र" in out["steps"][0]
+
+
+def _result(c, case_id, label, notes=None):
+    r = c.post(f"/api/cases/{case_id}/referral/result", json={"result_label": label, "notes": notes})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.parametrize("found", ["rice_brown_spot", "rice_blast", "healthy"])
+def test_a_result_does_not_answer_a_farmer_who_said_it_got_worse(client, found):
+    """They were told an expert would look today. The laboratory's letter came
+    first, closed the case, and nobody ever did."""
+    case_id = _case(client)
+    _refer(client, case_id, label="rice_brown_spot")
+    _worse(client)
+    out = _result(client, case_id, found)
+    assert out["case_open"] is True and out["label_changed"] is (found != "rice_brown_spot")
+
+    assert case_id in [c["id"] for c in client.get("/api/cases?status=open").json()]
+    problem = client.get("/api/problems/1?lang=en").json()
+    assert problem["status"] == "open" and problem["case"]["status"] == "open"
+    assert problem["lab_referral"]["status"] == "result_recorded"    # the finding is not held back
+
+    # The officer's answer is what closes it, and schedules the next question.
+    done = client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "corrected", "final_label": "rice_blast", "expert_name": "Dr. Kale", "notes": "Drain the field."})
+    assert done.status_code == 200, done.text
+    problem = client.get("/api/problems/1?lang=en").json()
+    assert problem["case"]["status"] == "resolved" and problem["followup"]
+    assert problem["expert"]["notes"] == "Drain the field."
+
+
+def test_a_result_the_case_was_waiting_for_says_it_closed_it(client):
+    case_id = _case(client)
+    _refer(client, case_id)
+    assert _result(client, case_id, "rice_brown_spot")["case_open"] is False
+
+
+def _overruled(c):
+    """The officer said brown spot and what to spray; the laboratory found blast."""
+    case_id = _case(c)
+    r = c.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "Dr. Kale",
+        "notes": "Brown spot. Spray mancozeb this week.", "referred_to_lab": True, "lab_id": "kvk_sakoli"})
+    assert r.status_code == 200, r.text
+    _result(c, case_id, "rice_blast", "Pyricularia seen.")
+    return case_id
+
+
+def test_the_farmer_is_not_shown_the_note_of_a_verdict_the_laboratory_overruled(client):
+    _overruled(client)
+    expert = client.get("/api/problems/1?lang=en").json()["expert"]
+    assert expert["final_label"] == "rice_blast" and expert["by_laboratory"] is True
+    assert expert["notes"] is None
+    assert expert["expert_name"] == "Krishi Vigyan Kendra, Sakoli"
+    with SessionLocal() as db:   # what the officer said is kept, as what the officer said
+        conf = db.scalar(select(Confirmation))
+        assert (conf.officer_label, conf.expert_name) == ("rice_brown_spot", "Dr. Kale")
+        assert "mancozeb" in conf.notes
+
+
+def test_krishi_credits_the_laboratory_and_drops_the_overruled_note(client):
+    from app import krishi
+    _overruled(client)
+    with SessionLocal() as db:
+        step = krishi._cases(db, get_kb(), db.get(Farm, 1), "en")["steps"][0]
+        user = type("U", (), {"id": 0, "name": "Sunita", "email": None, "phone": None})()
+        facts = krishi.facts(db, get_kb(), user, [db.get(Farm, 1)], "en")
+    for said in (step, facts):
+        assert "Sakoli" in said
+        assert "Kale" not in said and "mancozeb" not in said.lower()
+
+
+def test_the_office_record_credits_the_laboratory_too(client):
+    _overruled(client)
+    row = client.get("/api/officials/farms/1").json()["confirmations"][0]
+    assert (row["final_label"], row["expert"], row["notes"]) == (
+        "rice_blast", "Krishi Vigyan Kendra, Sakoli", "Pyricularia seen.")
+
+
+def test_a_laboratorys_something_else_is_logged_in_the_laboratorys_words(client):
+    case_id = _case(client)
+    _refer(client, case_id, label="rice_brown_spot")
+    _result(client, case_id, "other", "Zinc deficiency.")
+    gap = client.get("/api/officials/gaps").json()[0]
+    assert gap["note"] == "Zinc deficiency." and gap["expert"].startswith("Krishi Vigyan Kendra")
+
+
+def test_a_result_that_agrees_leaves_the_officers_note_standing(client):
+    case_id = _case(client)
+    _refer(client, case_id, label="rice_brown_spot")
+    _result(client, case_id, "rice_brown_spot")
+    expert = client.get("/api/problems/1?lang=en").json()["expert"]
+    assert expert["expert_name"] == "Dr. Kale" and expert["notes"] and expert["by_laboratory"] is False

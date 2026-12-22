@@ -10,8 +10,11 @@ export function problemStatus(p: ProblemView, t: (k: string) => string) {
   // it is the thing the farmer is waiting on, and the thing they have to carry
   // to a bus. The verdict they already have is on the screen below.
   if (p.lab_referral?.status === 'pending') return { label: t('labWaiting'), tone: 'sky' as const, icon: FlaskConical }
-  if (p.expert) return { label: t('advisedByExpert'), tone: 'leaf' as const, icon: UserCheck }
+  // Back on the desk: the farmer said it got worse after a verdict, and was
+  // told an expert would look. "Advised by expert" would say one already had.
   if (p.case && p.case.status === 'open') return { label: t('awaitingExpert'), tone: 'sky' as const, icon: Clock }
+  if (p.expert?.by_laboratory) return { label: t('labResultTitle'), tone: 'leaf' as const, icon: FlaskConical }
+  if (p.expert) return { label: t('advisedByExpert'), tone: 'leaf' as const, icon: UserCheck }
   if (p.status === 'resolved' && p.gate_outcome !== 'retake') return { label: t('resolved'), tone: 'neutral' as const, icon: CircleCheck }
   if (p.advisory_source === 'doubt_doctor') return { label: t('advisedByDoubt'), tone: 'ochre' as const, icon: HelpCircle }
   if (p.advisory_source === 'model') return { label: t('advisedByModel'), tone: 'ochre' as const, icon: Stethoscope }

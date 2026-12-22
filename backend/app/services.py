@@ -1178,6 +1178,47 @@ def problem_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     return problem_views(db, kb, [problem], lang)[0]
 
 
+def verdict_by(kb: KB, conf: Confirmation, referral: LabReferral | None, lang: str) -> str:
+    """Who the current label belongs to: the officer, or the laboratory whose
+    result changed it."""
+    if conf.officer_label is None:
+        return conf.expert_name
+    lab = kb.lab(referral.lab_id) if referral else None
+    return kb.lab_name(lab, lang) if lab else tr(LABORATORY, lang)
+
+
+def verdict_note(conf: Confirmation, referral: LabReferral | None) -> str | None:
+    """The note that goes with the current label, for the office's own records:
+    the laboratory's when its result changed the label, else the officer's."""
+    if conf.officer_label is None:
+        return conf.notes
+    return referral.result_notes if referral else None
+
+
+def latest_referrals(db: Session, problem_ids: list[int]) -> dict[int, LabReferral]:
+    """{problem_id: its newest referral}."""
+    return _latest(db, LabReferral, problem_ids) if problem_ids else {}
+
+
+def _verdict_view(kb: KB, conf: Confirmation, referral: LabReferral | None, lang: str) -> dict:
+    """The verdict on a problem, credited to whoever gave it.
+
+    Once a laboratory has overruled the officer, the officer's note is about a
+    disease that is not there — it may say what to spray for it — so it is kept
+    on the record and off every screen that reads this."""
+    by_lab = conf.officer_label is not None
+    notes, translated = translate_note(conf.notes, lang) if conf.notes and not by_lab else (None, False)
+    return {
+        "verdict": conf.verdict, "final_label": conf.final_label,
+        "expert_name": verdict_by(kb, conf, referral, lang),
+        "by_laboratory": by_lab,
+        "final_name": (tr(kb.targets[conf.final_label]["names"], lang)
+                       if conf.final_label in kb.targets else verdict_name(conf.final_label, lang)),
+        "notes": notes, "notes_translated": translated,
+        "referred_to_lab": conf.referred_to_lab,
+    }
+
+
 def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, advisory_row, case, conf, fu,
                   referral=None) -> dict:
     target = problem.target
@@ -1206,14 +1247,7 @@ def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, a
         # there: a later "healthy" or "something else" takes the ladder down.
         if advisory_row and not (conf and conf.final_label in SPECIAL_VERDICTS) else None,
         "case": case_brief(db, case) if case else None,
-        "expert": {
-            "verdict": conf.verdict, "final_label": conf.final_label, "expert_name": conf.expert_name,
-            "final_name": (tr(kb.targets[conf.final_label]["names"], lang)
-                           if conf.final_label in kb.targets else verdict_name(conf.final_label, lang)),
-            "notes": translate_note(conf.notes, lang)[0] if conf.notes else None,
-            "notes_translated": translate_note(conf.notes, lang)[1] if conf.notes else False,
-            "referred_to_lab": conf.referred_to_lab,
-        } if conf else None,
+        "expert": _verdict_view(kb, conf, referral, lang) if conf else None,
         # Where the sample went, what to put in the bag, and what came back.
         # The pill that used to say "Sent to a laboratory" and nothing else is
         # the reason this is on the farmer's own screen rather than only the
@@ -1403,6 +1437,10 @@ VERDICT_NAMES = {
 }
 
 
+LABORATORY = {"en": "the laboratory", "hi": "प्रयोगशाला", "mr": "प्रयोगशाळा"}
+"""For a clinic that has since left the directory and has no name to give."""
+
+
 def verdict_name(final_label: str | None, lang: str) -> str | None:
     """The farmer-facing name of a verdict that is not a disease."""
     table = VERDICT_NAMES.get(final_label or "")
@@ -1488,6 +1526,7 @@ def resolve_case(
         _count_confirmation(db, kb, farm, conf.model_label, before, sign=-1)
         if before != final_label:
             _withdraw_spread(db, case.id, before)
+    conf.officer_label = None  # whatever a laboratory said before, this is the officer's answer
     conf.verdict, conf.model_label, conf.final_label = verdict, model_label, final_label
     conf.expert_name, conf.notes = expert_name, notes
     conf.referred_to_lab = bool(conf.referred_to_lab or referred_to_lab)
@@ -1619,6 +1658,11 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
     the label that is actually there, and the neighbours are warned about it.
     The farmer is told either way: "the laboratory agrees" is also news when
     you have been waiting a fortnight.
+
+    It closes a case that was waiting for it, and only that. A case back on the
+    desk because the farmer said the crop got worse is waiting for the officer:
+    a result, even one that agrees, does not say what to do about a treatment
+    that is not working, and the farmer was told an expert would look.
     """
     if referral.status != "pending":
         raise ValueError("this referral already has a result")
@@ -1638,6 +1682,7 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
         # clinic's in, so the count stays one case = one answer.
         _count_confirmation(db, kb, farm, conf.model_label, before, sign=-1)
         _count_confirmation(db, kb, farm, conf.model_label, result_label, sign=1)
+        conf.officer_label = before
         conf.final_label = result_label
         conf.verdict = "corrected" if conf.model_label and conf.model_label != result_label else "confirmed"
         _withdraw_spread(db, referral.case_id, before)
@@ -1648,14 +1693,16 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
     referral.result_by = officer_name
     referral.result_at = datetime.now(UTC)
     case = db.get(Case, referral.case_id)
-    if case is not None and case.status != "resolved":
+    still_open = case is not None and case.status == "open"
+    if case is not None and case.status == "pending_lab":
         case.status, case.resolved_at = "resolved", datetime.now(UTC)
 
     spread, advice = 0, {"followup": None}
     if special:
         problem.target = None
-        problem.status = "resolved"
-        problem.resolved_at = datetime.now(UTC)
+        if not still_open:
+            problem.status = "resolved"
+            problem.resolved_at = datetime.now(UTC)
         # Nothing is being treated any more, so there is nothing to ask after.
         db.execute(sql_delete(FollowUp).where(FollowUp.problem_id == problem.id, FollowUp.response.is_(None)))
     elif changed or problem.target != result_label:
@@ -1669,6 +1716,7 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
         log.exception("lab result notification failed for farm %s", farm.id)
     return referral_view(kb, referral, farm.lang) | {
         "label_changed": changed, "spread_alerts": spread, "followup": advice["followup"],
+        "case_open": still_open,
     }
 
 

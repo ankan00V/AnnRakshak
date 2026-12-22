@@ -142,7 +142,9 @@ export function ProblemDetail() {
               </p>
             </div>
           </section>
-          {d.expert && (
+          {/* Once a laboratory has overruled the officer, the card below is
+              the verdict; this one would credit the officer with it. */}
+          {d.expert && !d.expert.by_laboratory && (
             <section className={`${PANEL} p-5`}>
               <PanelHead icon={UserCheck} title={t('expertVerdict')} sub={d.expert.expert_name} />
               {d.expert.notes && <p className="mt-4 rounded-[20px] bg-[#f1f6ec] p-4 text-[15px] leading-relaxed">{d.expert.notes}</p>}

@@ -432,10 +432,12 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
 # What the model cannot name yet
 # --------------------------------------------------------------------------
 
-def gaps(db: Session, *, demo: bool, limit: int = 50) -> list[dict]:
+def gaps(db: Session, kb: KB, *, demo: bool, limit: int = 50) -> list[dict]:
     """Every case an officer closed as 'something else'. This is the training
     backlog, in the officers' own words: a problem seen in the field often
     enough here should become a class the model knows."""
+    from app import services  # noqa: PLC0415
+
     rows = db.execute(
         select(Confirmation, Farm.district, Farm.crop)
         .join(Problem, Problem.id == Confirmation.problem_id)
@@ -443,10 +445,12 @@ def gaps(db: Session, *, demo: bool, limit: int = 50) -> list[dict]:
         .where(Confirmation.final_label == "other", Farm.is_demo.is_(demo))
         .order_by(Confirmation.id.desc()).limit(limit)
     ).all()
+    labs = services.latest_referrals(db, [c.problem_id for c, _, _ in rows])
     return [{
         "id": c.id, "on": c.created_at.date().isoformat() if c.created_at else None,
         "district": district, "crop": crop, "model_label": c.model_label,
-        "expert": c.expert_name, "note": c.notes, "referred_to_lab": c.referred_to_lab,
+        "expert": services.verdict_by(kb, c, labs.get(c.problem_id), "en"),
+        "note": services.verdict_note(c, labs.get(c.problem_id)), "referred_to_lab": c.referred_to_lab,
     } for c, district, crop in rows]
 
 
@@ -702,6 +706,7 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
         select(Confirmation).join(Problem, Problem.id == Confirmation.problem_id)
         .where(Problem.farm_id == farm.id).order_by(Confirmation.id.desc())
     ).all()[:10]
+    labs = services.latest_referrals(db, [c.problem_id for c in confirmations])
     answered = [a for a in alerts if a.outcome in ("found", "nothing_found")]
     return {
         "farm": services.farm_view(kb, farm, lang),
@@ -721,9 +726,10 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
         "inspection_rate": round(len(answered) / len(alerts), 2) if alerts else None,
         "found_rate": round(sum(1 for a in answered if a.outcome == "found") / len(answered), 2)
         if answered else None,
-        "confirmations": [{"final_label": c.final_label, "verdict": c.verdict, "expert": c.expert_name,
+        "confirmations": [{"final_label": c.final_label, "verdict": c.verdict,
+                           "expert": services.verdict_by(kb, c, labs.get(c.problem_id), lang),
                            "on": c.created_at.date().isoformat() if c.created_at else None,
-                           "notes": c.notes} for c in confirmations],
+                           "notes": services.verdict_note(c, labs.get(c.problem_id))} for c in confirmations],
     }
 
 

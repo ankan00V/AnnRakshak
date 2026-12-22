@@ -569,7 +569,10 @@ export interface ProblemView {
   expert: {
     verdict: string
     final_label: string
+    /** Whose finding it is: the officer, or the laboratory that overruled them. */
     expert_name: string
+    /** A laboratory result changed the label; the officer's note is withheld. */
+    by_laboratory: boolean
     notes: string | null
     referred_to_lab: boolean
   } | null

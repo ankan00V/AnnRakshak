@@ -328,7 +328,9 @@ export const api = {
     req<CaseBrief>(`/api/cases/${caseId}/referral/withdraw`, json({ note })),
   /** What the plant clinic found. Amends the verdict when they disagree. */
   recordLabResult: (caseId: number, resultLabel: string, notes: string | null) =>
-    req<LabReferral & { label_changed: boolean; spread_alerts: number }>(
+    req<LabReferral & { label_changed: boolean; spread_alerts: number;
+      /** The farmer had said it got worse, so an officer's answer is still owed. */
+      case_open: boolean }>(
       `/api/cases/${caseId}/referral/result`,
       json({ result_label: resultLabel, notes }),
     ),

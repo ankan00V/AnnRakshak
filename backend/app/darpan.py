@@ -502,7 +502,7 @@ def _model(db, kb, *, demo, args, officer, text):
 
 
 def _gaps(db, kb, *, demo, args, officer, text):
-    rows = office.gaps(db, demo=demo)
+    rows = office.gaps(db, kb, demo=demo)
     if not rows:
         return {"lines": ["Nothing yet: every case so far fitted a problem the knowledge base knows."],
                 "go": [_link("Model and gaps", "/officer/model")]}

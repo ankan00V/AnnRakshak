@@ -234,11 +234,18 @@ with no town listed is placed by its own position.
    corrected rather than left holding both answers, the advice is rebuilt for
    the label that is actually there, and the neighbours are warned about it.
    The farmer is told either way — "the laboratory agrees" is also news when you
-   have waited a fortnight — and the case closes. Warnings the wrong label sent
-   to the neighbours are taken back, except where somebody already answered one.
+   have waited a fortnight — and a case that was waiting closes. Warnings the
+   wrong label sent to the neighbours are taken back, except where somebody
+   already answered one, or where another confirmed case within 5 km still
+   stands behind it: that warning is handed to the other case. The officer's
+   first verdict and note stay on the record (`Confirmation.officer_label`), but
+   the farmer, Krishi and the office's lists credit the new label to the
+   laboratory and no longer show the note.
 5. If the farmer reports that the crop **got worse** while the sample is away,
    the case returns to the officer's queue at once with the sample still out. A
-   new verdict then amends the first, and the case goes on waiting.
+   new verdict then amends the first, and the case goes on waiting. If the
+   result comes before that verdict, it is recorded and the farmer is told, but
+   the case stays open: the officer still owes an answer.
 6. `POST /api/cases/{id}/referral/withdraw` is the way out when no result is
    coming: the case goes back in the queue to be answered from what is known.
    Ending the season or erasing the account withdraws a waiting sample too.
