@@ -42,6 +42,12 @@ def test_every_lab_can_be_reached_and_says_where_it_was_read_from():
         assert view["source"], lab["id"]
 
 
+def test_every_lab_has_an_address_to_carry_a_sample_to():
+    """The farmer is told to be there within two days. Half the centres used to
+    be a name and a telephone number."""
+    assert [lab["id"] for lab in get_kb().clinics["labs"] if not (lab.get("address") or "").strip()] == []
+
+
 def test_a_lab_with_no_telephone_of_its_own_offers_its_universitys():
     """Several Krishi Vigyan Kendras publish no number. Inventing one would be
     worse than any of this, so the university behind the centre is shown."""

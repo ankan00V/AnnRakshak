@@ -714,7 +714,7 @@ function ClinicLines({ c }: { c: PlantClinic }) {
   const tel = (n: string) => `tel:${n.replace(/[^0-9+]/g, '')}`
   return (
     <div className="rounded-xl bg-white/70 p-3 text-[13px] leading-relaxed text-soil-dark/80">
-      {c.address && <p>{c.address}</p>}
+      <p>{c.address ?? `${c.district} district — no address listed, so ring before the farmer travels`}</p>
       <p>
         {c.phone ? <a className="font-semibold text-leaf-deep" href={tel(c.phone)}>{c.phone}</a>
           : c.university?.phone ? (

@@ -48,8 +48,10 @@ export default function History() {
  *  it. So the card carries the one thing they have to do — ring this number,
  *  take it to this address, packed this way — with the telephone as a button
  *  big enough for a thumb in the field, and the steps on the screen rather
- *  than behind a tap. */
-function LabCard({ r }: { r: LabReferral }) {
+ *  than behind a tap. The case number is what ties the clinic's answer to this
+ *  field, and a step below tells them to pack it, so it is as large as the
+ *  place. */
+function LabCard({ r, caseId }: { r: LabReferral; caseId: number | null }) {
   const { t } = useFarmer()
   const lab = r.lab
   const done = r.status === 'result_recorded'
@@ -68,7 +70,12 @@ function LabCard({ r }: { r: LabReferral }) {
         <>
           <div className="mt-4 rounded-[20px] bg-[#f5f7f1] p-4">
             <p className="text-[19px] font-semibold leading-tight">{lab.name}</p>
-            {lab.address && <p className="mt-1 text-[15px] leading-relaxed text-soil-dark/80">{lab.address}</p>}
+            {lab.address ? <p className="mt-1 text-[15px] leading-relaxed text-soil-dark/80">{lab.address}</p> : (
+              <>
+                <p className="mt-1 text-[15px] leading-relaxed text-soil-dark/80">{t('district')}: {lab.district}</p>
+                <p className="mt-1 text-[15px] font-medium leading-relaxed">{t('labNoAddress')}</p>
+              </>
+            )}
             {phone && (
               <a href={`tel:${phone.replace(/[^0-9+]/g, '')}`}
                 className="mt-3 flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-[#2f6a39] px-5 text-[17px] font-semibold text-white">
@@ -79,6 +86,11 @@ function LabCard({ r }: { r: LabReferral }) {
               <p className="mt-2 text-center text-[13px] text-soil-dark/70">{t('labRingUniversity')}</p>
             )}
           </div>
+          {caseId !== null && (
+            <p className="mt-3 rounded-[20px] bg-[#fdf5e6] p-4 text-center text-[22px] font-semibold tabular-nums text-[#7a4f12]">
+              {t('caseNumber').replace('{n}', String(caseId))}
+            </p>
+          )}
           {r.sampling_steps.length > 0 && (
             <>
               <h3 className="mt-5 text-[17px] font-semibold">{t('labHowTo')}</h3>
@@ -156,7 +168,7 @@ export function ProblemDetail() {
             </section>
           )}
           {/* A withdrawn sample leaves nothing to carry and nothing to wait for. */}
-          {d.lab_referral && d.lab_referral.status !== 'cancelled' && <LabCard r={d.lab_referral} />}
+          {d.lab_referral && d.lab_referral.status !== 'cancelled' && <LabCard r={d.lab_referral} caseId={d.case?.id ?? null} />}
           {d.case && d.case.status === 'open' && (
             <section className={`${PANEL} p-5`}>
               <PanelHead icon={Clock} title={t('awaitingExpert')} sub={t('caseWaitSub')} />

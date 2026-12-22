@@ -543,3 +543,10 @@ def test_a_field_whose_case_warned_a_neighbour_can_still_be_deleted(client):
     assert client.delete("/api/farms/1").status_code == 204
     with SessionLocal() as db:
         assert db.scalar(select(Alert).where(Alert.farm_id == 2)).source_case_id is None
+
+
+def test_the_demo_story_does_not_put_words_in_a_real_centres_mouth():
+    """The centre is a real one from the directory. It cultured nothing."""
+    import demo_story
+    note = demo_story.LAB_NOTE.lower()
+    assert "demonstration" in note and "no sample was sent" in note and "culture" not in note

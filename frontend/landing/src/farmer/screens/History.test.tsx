@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { ProblemView } from '../../api/types'
+import { clearCache } from '../../lib/hooks'
 import { FarmerProvider } from '../FarmerContext'
 import { ProblemDetail } from './History'
 
@@ -11,10 +12,11 @@ import { ProblemDetail } from './History'
 const referred = (over: Partial<ProblemView['lab_referral']> = {}): ProblemView => ({
   id: 1, farm_id: 1, status: 'open', severity: 'medium', opened_at: null, target: 'rice_blast',
   name: 'Rice blast', image_url: null, gate_outcome: 'escalate', gate_reason: 'BELOW_GATE',
-  confidence: 0.4, is_stub: false, advisory_source: null, advisory: null, case: null,
+  confidence: 0.4, is_stub: false, advisory_source: null, advisory: null,
+  case: { id: 4127, status: 'pending_lab', reason: 'BELOW_GATE' },
   expert: {
     verdict: 'confirmed', final_label: 'rice_blast', expert_name: 'Dr. Kale',
-    notes: null, referred_to_lab: true,
+    by_laboratory: false, notes: null, referred_to_lab: true,
   },
   lab_referral: {
     id: 1, status: 'pending',
@@ -48,6 +50,8 @@ function show(p: ProblemView) {
   )
 }
 
+beforeEach(() => clearCache())
+
 describe('a sample referred to a plant clinic', () => {
   it('names the clinic, its address and a number to ring', async () => {
     show(referred())
@@ -55,6 +59,38 @@ describe('a sample referred to a plant clinic', () => {
     expect(screen.getByText(/Agricultural Research Station, Sakoli/)).toBeInTheDocument()
     const call = screen.getByRole('link', { name: /07186-236343/ })
     expect(call).toHaveAttribute('href', 'tel:07186236343')
+  })
+
+  it('gives the district and says to ring first when the clinic lists no address', async () => {
+    const lab = { ...referred().lab_referral!.lab!, name: 'Krishi Vigyan Kendra, Pal', district: 'Jalgaon', address: null }
+    show(referred({ lab }))
+    expect(await screen.findByText('Krishi Vigyan Kendra, Pal')).toBeInTheDocument()
+    expect(screen.getByText(/District: Jalgaon/)).toBeInTheDocument()
+    expect(screen.getByText(/ring and ask the way/i)).toBeInTheDocument()
+  })
+
+  it('shows the case number the steps ask for while the sample is awaited, and not after', async () => {
+    const { unmount } = show(referred())
+    expect(await screen.findByText('Case number 4127')).toBeInTheDocument()
+    unmount()
+    clearCache()
+    show(referred({ status: 'result_recorded', result_name: 'Rice blast', result_label: 'rice_blast' }))
+    expect(await screen.findByText('Laboratory result')).toBeInTheDocument()
+    expect(screen.queryByText('Case number 4127')).not.toBeInTheDocument()
+  })
+
+  it('credits the laboratory, not the officer it overruled', async () => {
+    const p = referred({ status: 'result_recorded', result_label: 'rice_blast', result_name: 'Rice blast' })
+    show({ ...p, expert: { ...p.expert!, verdict: 'corrected', by_laboratory: true, expert_name: 'Krishi Vigyan Kendra, Sakoli' } })
+    expect((await screen.findAllByText('Laboratory result')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Expert verdict')).not.toBeInTheDocument()
+    expect(screen.queryByText('Advised by expert')).not.toBeInTheDocument()
+  })
+
+  it('says an expert is awaited when a crop got worse after the verdict', async () => {
+    const p = referred({ status: 'result_recorded', result_label: 'rice_blast', result_name: 'Rice blast' })
+    show({ ...p, case: { ...p.case!, status: 'open', queue_position: 1, eta_minutes: 10 } })
+    expect((await screen.findAllByText('Waiting for expert')).length).toBe(2)   // the pill and the card
   })
 
   it('puts the sampling steps on the screen rather than behind a tap', async () => {

@@ -570,6 +570,7 @@ const en = {
   labResultTitle: "Laboratory result",
   labSentBy: "Sent by {name}",
   labRingUniversity: "Ring the university office",
+  labNoAddress: "Ring and ask the way before you go.",
   awaitingExpert: 'Waiting for expert',
   advisedByModel: 'Advice from AI',
   advisedByDoubt: 'Settled by your answer',

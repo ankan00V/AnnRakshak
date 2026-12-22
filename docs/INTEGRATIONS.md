@@ -191,6 +191,12 @@ Rules this file keeps, enforced at load (`kb.validate_clinics`):
   numbers. Those are left out.
 - **Every lab must be reachable** — its own number, its email, or its
   university's — and must name its source.
+- **Every address is published by the centre or by ICAR.** The MPKV page that
+  gives the telephone numbers of its seventeen centres prints no addresses, so
+  those were read on 23 December 2026 from each centre's own site or, where it
+  has none, from [ICAR's list of KVK addresses](https://icar.org.in/en/node/15040);
+  `source` names both pages. Were an address ever missing, the farmer's card
+  gives the district and tells them to ring for the way.
 
 Known gap: no lab is listed for the seven Konkan districts. Dr. Balasaheb
 Sawant Konkan Krishi Vidyapeeth's site did not serve a readable contact page,
@@ -223,8 +229,8 @@ with no town listed is placed by its own position.
    of the queue, because there is nothing to do but wait, and not counted as
    answered, because the answer is a fortnight away in a jiffy bag. The farmer
    still gets the officer's provisional verdict and advice in the meantime.
-3. The farmer's screen shows the clinic's name, address, a telephone button and
-   the sampling steps — what to cut, how to pack it, what to write on the slip
+3. The farmer's screen shows the clinic's name, address, a telephone button, the
+   case number to pack with the sample, and the sampling steps — what to cut, how to pack it, what to write on the slip
    — in their own language. Insects get two extra steps, because a caterpillar
    posted in a polythene bag arrives as a smear. The steps follow university
    plant-clinic submission guidance (Mississippi State M1562; University of

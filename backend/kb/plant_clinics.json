@@ -1,7 +1,7 @@
 {
  "_source": {
   "what": "Where a farmer in Maharashtra can take a plant sample: the Krishi Vigyan Kendra network of the three state agricultural universities whose jurisdiction covers the state's cropped districts, the universities themselves, and the ICAR institute that holds the national cotton mandate.",
-  "read": "Each entry is copied from the institution's own page, named in its 'source'. Nothing here is reconstructed from memory: a KVK with no telephone number published is stored with phone null rather than a guessed one, and the app shows the university behind it instead.",
+  "read": "Each entry is copied from the institution's own page, named in its 'source'. Nothing here is reconstructed from memory: a KVK with no telephone number published is stored with phone null rather than a guessed one, and the app shows the university behind it instead. The MPKV page lists no street addresses, so for its seventeen centres the address comes from the centre's own site or, where that has none, from ICAR's published list; both are named in 'source'.",
   "phones": "Institutional lines only, as published. Officers' personal mobile numbers are deliberately left out even where a site lists them.",
   "gaps": "No lab is listed for the Konkan districts (Thane, Palghar, Raigad, Ratnagiri, Sindhudurg, Mumbai, Mumbai Suburban): Dr. Balasaheb Sawant Konkan Krishi Vidyapeeth's own site did not serve a contact page that could be read on 2026-12-22, and its numbers were only available third-hand. A farmer there is offered the lab whose district town is closest to theirs instead, and the officer can pick any other.",
   "sampling": "The sampling steps are written from university plant-clinic submission guidance: Mississippi State University Extension M1562 'How to Collect and Package Plant Disease Specimens for Diagnosis' and the University of Illinois Plant Clinic's 'How to prepare your sample'. They are deliberately generic — what to cut, how to pack it, what to write on it — because no Indian lab publishes a submission form we could point at.",
@@ -176,10 +176,10 @@
     "mr": "धुळे"
    },
    "district": "Dhule",
-   "address": null,
+   "address": "College of Agriculture Campus, Parola Chaufuli, Dhule 424004",
    "phone": "02562-230362",
    "email": "pckvkdhule@gmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://kvkdhule.org/, read 2026-12-23"
   },
   {
    "id": "kvk_mohol",
@@ -191,10 +191,10 @@
     "mr": "मोहोळ"
    },
    "district": "Solapur",
-   "address": null,
+   "address": "Agricultural Research Station, Mohol, Dist. Solapur",
    "phone": "02189-233001",
    "email": "kvkmohol@yahoo.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra), read 2026-12-23"
   },
   {
    "id": "kvk_mamurabad",
@@ -206,10 +206,10 @@
     "mr": "मामुराबाद फार्म, जळगाव"
    },
    "district": "Jalgaon",
-   "address": null,
+   "address": "Mamurabad Farm, Jalgaon 425001",
    "phone": "0257-2020510",
    "email": "kvkjalgaon@rediffmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://www.kvkjalgaon.org/contact.html, read 2026-12-23"
   },
   {
    "id": "kvk_borgaon",
@@ -221,10 +221,10 @@
     "mr": "बोरगाव, सातारा"
    },
    "district": "Satara",
-   "address": null,
+   "address": "Borgaon, Tal. and Dist. Satara",
    "phone": "02162-295625",
    "email": "kvkborgaon_satara@yahoo.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://kvksatara2.org/contact-us/ (the PIN printed there, 413519, is not a Satara one and is left out), read 2026-12-23"
   },
   {
    "id": "kvk_babhaleshwar",
@@ -236,10 +236,10 @@
     "mr": "बाभळेश्वर"
    },
    "district": "Ahmednagar",
-   "address": null,
+   "address": "Post Babhaleshwar, Tal. Rahata, Dist. Ahmednagar 413737",
    "phone": "02422-252612",
    "email": "kvkahmednagar@yahoo.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra), read 2026-12-23"
   },
   {
    "id": "kvk_nashik",
@@ -251,10 +251,10 @@
     "mr": "नाशिक"
    },
    "district": "Nashik",
-   "address": null,
+   "address": "Yashwantrao Chavan Maharashtra Open University, Dnyangangotri, Near Gangapur Dam, Nashik 422222",
    "phone": "0253-2230698",
    "email": "kvknashik@rediffmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://www.kvknashik.org/, read 2026-12-23"
   },
   {
    "id": "kvk_baramati",
@@ -266,10 +266,10 @@
     "mr": "बारामती"
    },
    "district": "Pune",
-   "address": null,
+   "address": "Sharda Nagar, Malegaon Khurd, Baramati, Dist. Pune 413115",
    "phone": "02112-255327",
    "email": "kvkbmt@yahoo.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://www.kvkbaramati.com/ and https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra), read 2026-12-23"
   },
   {
    "id": "kvk_kolde",
@@ -281,10 +281,10 @@
     "mr": "कोल्दे"
    },
    "district": "Nandurbar",
-   "address": null,
+   "address": "At and Post Kolde, Dist. Nandurbar 425412",
    "phone": "02564-240544",
    "email": "kvk_ndb@yahoo.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra), read 2026-12-23"
   },
   {
    "id": "kvk_pal",
@@ -296,10 +296,10 @@
     "mr": "पाल"
    },
    "district": "Jalgaon",
-   "address": null,
+   "address": "Post Pal, Tal. Raver, Dist. Jalgaon 425508",
    "phone": "02584-288525",
    "email": "kvk_pal@yahoo.co.in",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra), read 2026-12-23"
   },
   {
    "id": "kvk_kegaon",
@@ -311,10 +311,10 @@
     "mr": "केगाव"
    },
    "district": "Solapur",
-   "address": null,
+   "address": "Gat No. 22/1 B, Solapur-Barshi Road, At Khed, Post Kegaon, Tal. North Solapur, Dist. Solapur 413255",
    "phone": "0217-2990563",
    "email": null,
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://www.kvksolapur.org/contact, read 2026-12-23"
   },
   {
    "id": "kvk_kalwade",
@@ -326,10 +326,10 @@
     "mr": "कळवडे"
    },
    "district": "Satara",
-   "address": null,
+   "address": "Post Kalwade, Tal. Karad, Dist. Satara 415110",
    "phone": "02164-288070",
    "email": "pckvkkarad@gmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra), read 2026-12-23"
   },
   {
    "id": "kvk_prakashnagar",
@@ -341,10 +341,10 @@
     "mr": "प्रकाश नगर"
    },
    "district": "Sangli",
-   "address": null,
+   "address": "At and Post Kanchanpur, Tal. Miraj, Dist. Sangli 416306",
    "phone": "0233-2256725",
    "email": "kvksangli@rediffmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://www.kvksangli.org/, read 2026-12-23"
   },
   {
    "id": "kvk_talsande",
@@ -356,10 +356,10 @@
     "mr": "तळसंदे"
    },
    "district": "Kolhapur",
-   "address": null,
+   "address": "At and Post Talsande, Tal. Hatkanangale, Dist. Kolhapur 416112",
    "phone": "0230-2479099",
    "email": "kvkkolhapur@gmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://www.kvkkolhapur.com/, read 2026-12-23"
   },
   {
    "id": "kvk_narayangaon",
@@ -371,10 +371,10 @@
     "mr": "नारायणगाव"
    },
    "district": "Pune",
-   "address": null,
+   "address": "Gramonnati Mandal, Narayangaon, Tal. Junnar, Dist. Pune 410504",
    "phone": "02132-297018",
    "email": "gmnkvk@rediffmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra), read 2026-12-23"
   },
   {
    "id": "kvk_malegaon",
@@ -386,10 +386,10 @@
     "mr": "मालेगाव"
    },
    "district": "Nashik",
-   "address": null,
+   "address": "Vadel, Tal. Malegaon, Dist. Nashik",
    "phone": "0253-2577666",
    "email": "kvkmalegaon@gmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra), read 2026-12-23"
   },
   {
    "id": "kvk_kanerimath",
@@ -401,10 +401,10 @@
     "mr": "कणेरीमठ"
    },
    "district": "Kolhapur",
-   "address": null,
+   "address": "Shri Siddhagiri Math, Kaneri, Dist. Kolhapur",
    "phone": "0231-2980001",
    "email": "kvkkolhapur2@gmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from https://icar.org.in/en/node/15040 (ICAR's list of KVK addresses, Maharashtra) (the host's address; https://www.icar.org.in/en/agro-tourism-centre-inaugurated places the KVK campus at Kaneri), read 2026-12-23"
   },
   {
    "id": "kvk_dahigaon",
@@ -416,10 +416,10 @@
     "mr": "दहिगाव ने"
    },
    "district": "Ahmednagar",
-   "address": null,
+   "address": "Dahigaon Ne, Tal. Shevgaon, Dist. Ahmednagar",
    "phone": "02429-272030",
    "email": "kvkdahigaon@gmail.com",
-   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (read 2026-12-22)"
+   "source": "https://mpkv.ac.in/Extension/ExtensionKVK (telephone and email, read 2026-12-22); address from http://kvkdahigaon.org/contact-us/, read 2026-12-23"
   },
   {
    "id": "kvk_selsura",
@@ -663,14 +663,14 @@
     "रोग के हर स्तर वाली 4 से 5 प्रभावित पत्तियाँ या टहनियाँ काटें — अभी शुरू हुई, आधी खराब और पूरी तरह प्रभावित। पूरी तरह सूखी पत्ती से प्रयोगशाला कुछ नहीं बता पाती।",
     "तुलना के लिए उसी खेत से एक स्वस्थ भाग भी रखें। यदि पूरा पौधा मुरझा रहा है तो उसे जड़ और थोड़ी मिट्टी सहित खोदकर निकालें — खींचें नहीं।",
     "ऊपर का पानी झाड़ दें और नमूने को सूखे अख़बार में लपेटें। लपेटा हुआ नमूना थैली में रखें; उस पर पानी न छिड़कें।",
-    "थैली के अंदर एक पर्ची पर अपना नाम, गाँव, फसल और तारीख लिखें, और यह केस नंबर साथ रखें।",
+    "थैली के अंदर एक पर्ची पर अपना नाम, गाँव, फसल और तारीख लिखें, और यह मामला संख्या साथ रखें।",
     "दो दिन के भीतर केंद्र पर पहुँचाएँ। रास्ते में धूप से बचाएँ — गर्म गाड़ी में रखा नमूना सड़कर पहुँचता है।"
    ],
    "mr": [
     "रोगाच्या प्रत्येक अवस्थेतील 4 ते 5 बाधित पाने किंवा फांद्या कापा — नुकतीच सुरुवात झालेली, अर्धी खराब आणि पूर्ण बाधित. पूर्ण वाळलेल्या पानावरून प्रयोगशाळेला काहीच सांगता येत नाही.",
     "तुलनेसाठी त्याच शेतातील एक निरोगी भागही सोबत ठेवा. संपूर्ण रोप मलूल होत असेल तर मुळासह व थोड्या मातीसह खणून काढा — ओढू नका.",
     "वरचे पाणी झटकून टाका आणि नमुना कोरड्या वर्तमानपत्रात गुंडाळा. गुंडाळलेला नमुना पिशवीत ठेवा; त्यावर पाणी शिंपडू नका.",
-    "पिशवीत एका चिठ्ठीवर तुमचे नाव, गाव, पीक व तारीख लिहा आणि हा केस क्रमांक सोबत ठेवा.",
+    "पिशवीत एका चिठ्ठीवर तुमचे नाव, गाव, पीक व तारीख लिहा आणि हा प्रकरण क्रमांक सोबत ठेवा.",
     "दोन दिवसांत केंद्रावर पोहोचवा. वाटेत उन्हापासून जपा — तापलेल्या गाडीत ठेवलेला नमुना कुजून पोहोचतो."
    ]
   },
