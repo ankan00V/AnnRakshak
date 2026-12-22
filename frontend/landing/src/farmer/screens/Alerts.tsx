@@ -10,6 +10,7 @@ import LastKnown from '../components/LastKnown'
 import { useReadOnlyFarm } from '../components/DemoNotice'
 import { NoticeInbox, NotifySettings } from '../components/NotifyPanels'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import { FIELD, LABEL, PANEL, PRIMARY } from '../tokens'
 import { PanelHead } from '../ui'
 
@@ -17,7 +18,7 @@ import { PanelHead } from '../ui'
 export default function Alerts() {
   const { farmId, lang, t } = useFarmer()
   const readOnly = useReadOnlyFarm() !== null
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const alerts = useAsync(() => api.alerts(farmId!, lang), [farmId, lang], ['alerts', farmId!, lang].join(':'))
   // Checks answered here leave the list at once; the reload confirms it behind them.
   const [answered, setAnswered] = useState<number[]>([])

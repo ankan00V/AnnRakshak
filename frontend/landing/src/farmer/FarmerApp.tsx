@@ -3,7 +3,7 @@ import { AlertTriangle, Bell, Camera, CloudSun, FlaskConical, Headphones, Home a
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
 import type { Farm, Lang, LiveEvent } from '../api/types'
-import { useWide } from '../lib/hooks'
+import { markStale, useWide } from '../lib/hooks'
 import { registerWorker } from '../lib/push'
 import { EVENT as OUTBOX_EVENT, startOutbox, type OutboxChange } from '../lib/outbox'
 import { FarmerProvider, useFarmer } from './FarmerContext'
@@ -167,6 +167,7 @@ function Shell() {
     const on = (ev: MessageEvent) => {
       try {
         const e = JSON.parse(ev.data) as LiveEvent
+        markStale()   // the server's side changed: the next screen opened asks again
         setToast(e)
         if (e.type === 'notice') setUnread((n) => n + 1)
       } catch {

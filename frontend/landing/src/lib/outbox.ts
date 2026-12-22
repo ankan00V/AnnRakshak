@@ -17,6 +17,7 @@
  *  answer was lost is recognised there rather than diagnosed twice.
  */
 import type { DiagnoseResult, Lang } from '../api/types'
+import { markStale } from './hooks'
 
 export const DB_NAME = 'annrakshak'
 export const STORE = 'outbox'
@@ -165,6 +166,9 @@ export function setStore(s: Store | null) {
 export const inMemory = memoryStore
 
 function announce(change: Omit<OutboxChange, 'pending'>) {
+  // A photo sent (by this page or the service worker) is a new problem on the
+  // farm: Home and History must ask again rather than show the list from before.
+  if (change.sent) markStale()
   void pendingPhotos().then((p) => {
     window.dispatchEvent(new CustomEvent<OutboxChange>(EVENT, { detail: { pending: p.length, ...change } }))
   }).catch(() => undefined)

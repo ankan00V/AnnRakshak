@@ -22,10 +22,11 @@ import { PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import { TourButton } from '../tour/Tour'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 
 export default function Home() {
   const { farmId, lang, t } = useFarmer()
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const crops = useAsync(() => api.crops(lang), [lang], ['crops', lang].join(':'))
   // The same request, and the same cache entry, as the weather screen's.
   const weather = useAsync(() => api.weather(farmId!, lang), [farmId, lang], ['weather', farmId!, lang].join(':'))

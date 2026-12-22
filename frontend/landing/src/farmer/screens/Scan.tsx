@@ -10,6 +10,7 @@ import { shrink } from '../../lib/image'
 import { EVENT, newId, pendingPhotos, queuePhoto, type OutboxChange } from '../../lib/outbox'
 import { ErrorBox } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import ProblemRow from '../components/ProblemRow'
 import { PanelHead, hideBroken } from '../ui'
@@ -53,7 +54,7 @@ export default function Scan() {
   const [saved, setSaved] = useState(false)
   const [waiting, setWaiting] = useState(0)
   const [scenario, setScenario] = useState('')
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const farm = home.data?.farm
   const reloadHome = useRef(home.reload)
   useEffect(() => { reloadHome.current = home.reload })

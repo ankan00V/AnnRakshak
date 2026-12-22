@@ -52,6 +52,7 @@ import type {
   Worklist,
   Workload,
 } from './types'
+import { markStale } from '../lib/hooks'
 
 /** Fired when a signed-in call comes back 401 (session expired or revoked). */
 export const UNAUTHORIZED = 'ar:unauthorized'
@@ -132,6 +133,9 @@ async function req<T>(path: string, init?: RequestInit, timeoutMs?: number): Pro
     if (res.status === 401 && !path.startsWith('/api/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED))
     throw new ApiError(res.status, detail, field, code)
   }
+  // A write went through: whatever a screen is holding may no longer be what
+  // the server would say, so no freshness window covers it any more.
+  if ((init?.method ?? 'GET').toUpperCase() !== 'GET') markStale()
   // 204 has no body to parse; a delete answers with one.
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
@@ -214,7 +218,8 @@ export const api = {
     req<Farm>(`/api/farms/${farmId}`, { ...json({ lang }), method: 'PATCH' }),
   setFarmLocation: (farmId: number, lat: number, lon: number, confirmFar = false) =>
     req<Farm>(`/api/farms/${farmId}`, { ...json({ lat, lon, confirm_far: confirmFar }), method: 'PATCH' }),
-  home: (farmId: number, lang: Lang) => req<Home>(`/api/farms/${farmId}/home?lang=${lang}`),
+  home: (farmId: number, lang: Lang, signal?: AbortSignal) =>
+    req<Home>(`/api/farms/${farmId}/home?lang=${lang}`, signal ? { signal } : undefined),
 
   // `clientRef` names this one photograph. A photo sent from the offline queue
   // may reach the server and lose its answer on the way back; sent again with

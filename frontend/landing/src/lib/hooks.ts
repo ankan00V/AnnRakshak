@@ -71,11 +71,72 @@ function recall<T>(key: string): { data: T; at: number | null } | null {
   return { data: saved.data, at: saved.at }
 }
 
+/** Answers older than this moment are not fresh, whatever their age: something
+ *  was written since (lib/../api/client.ts marks every successful write) or the
+ *  server pushed news. A screen with a freshness window refetches them. */
+let staleBefore = 0
+
+/** Everything on screen may be out of date now: a write went through, or an
+ *  event said the server's side changed. The answers stay on screen; only
+ *  the freshness window (useAsync's `freshMs`) stops covering them. */
+export const markStale = () => {
+  staleBefore = Date.now()
+}
+
+function fresh(key: string, freshMs: number): boolean {
+  const at = WHEN.get(key)
+  return CACHE.has(key) && at != null && at > staleBefore && Date.now() - at < freshMs
+}
+
+/** A request in flight, shared by every screen that asks for the same key
+ *  while it is out. `users` counts those screens: when the last one has gone,
+ *  the request is cancelled instead of finishing for nobody. */
+type Flight = { promise: Promise<unknown>; controller: AbortController; users: number }
+const INFLIGHT = new Map<string, Flight>()
+
+/** Start `fn`, or join the request already out under `key`. Whatever arrives
+ *  is cached once, here, for every screen that asked. `fresh`: start a new
+ *  request even if one is out — a reload after a write must not be answered
+ *  by a request that left before the write. */
+function fly<T>(key: string | undefined, fn: (signal: AbortSignal) => Promise<T>, fresh: boolean) {
+  let f = key !== undefined && !fresh ? INFLIGHT.get(key) : undefined
+  if (!f) {
+    const controller = new AbortController()
+    const flight: Flight = { promise: Promise.resolve(), controller, users: 0 }
+    flight.promise = fn(controller.signal).then((d) => {
+      if (key !== undefined && !controller.signal.aborted) {
+        CACHE.set(key, d)
+        WHEN.set(key, save(key, d))
+      }
+      return d
+    }).finally(() => {
+      if (key !== undefined && INFLIGHT.get(key) === flight) INFLIGHT.delete(key)
+    })
+    if (key !== undefined) INFLIGHT.set(key, flight)
+    f = flight
+  }
+  const mine = f
+  mine.users += 1
+  let left = false
+  const release = () => {
+    if (left) return
+    left = true
+    mine.users -= 1
+    if (mine.users === 0) {
+      mine.controller.abort()
+      if (key !== undefined && INFLIGHT.get(key) === mine) INFLIGHT.delete(key)
+    }
+  }
+  return { promise: mine.promise as Promise<T>, release }
+}
+
 /** Forget every answer, in memory and on this phone. A farmer's home screen is
  *  their own; it must not be waiting here for whoever signs in next. */
 export const clearCache = () => {
   CACHE.clear()
   WHEN.clear()
+  for (const f of INFLIGHT.values()) f.controller.abort()
+  INFLIGHT.clear()
   try {
     const mine: string[] = []
     for (let i = 0; i < localStorage.length; i++) {
@@ -92,15 +153,24 @@ export const clearCache = () => {
 /** `key` (optional) names the request, e.g. ['home', farmId, lang].join(':').
  *  `savedAt` is when the answer now on screen came from the server, which for
  *  a kept request may be a previous day; a screen pairs it with `error` to say
- *  that what it is showing is the last known and not the current. */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], key?: string) {
+ *  that what it is showing is the last known and not the current.
+ *
+ *  Screens asking for the same key at once share one request, and a screen
+ *  that goes away cancels its share (`fn` is handed the signal). `freshMs`
+ *  lets a screen opened within that long of the last answer show it without
+ *  asking again — unless anything was written since (markStale). `reload()`
+ *  always asks. */
+export function useAsync<T>(fn: (signal: AbortSignal) => Promise<T>, deps: unknown[], key?: string,
+                            opts: { freshMs?: number } = {}) {
   const [data, setData] = useState<T | null>(() => (key !== undefined ? recall<T>(key)?.data ?? null : null))
   const [error, setError] = useState<Error | null>(null)
   const [loading, setLoading] = useState(true)
   const seq = useRef(0)
   const shown = useRef(key)
+  const release = useRef<(() => void) | null>(null)
+  const freshMs = opts.freshMs
 
-  const run = useCallback(() => {
+  const run = useCallback((force: boolean) => {
     const id = ++seq.current
     const cached = key !== undefined ? recall<T>(key) : null
     if (cached) setData(cached.data)
@@ -109,26 +179,41 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], key?: string)
     // leave the previous language on screen. A reload of the same key keeps it.
     else if (key !== shown.current) setData(null)
     shown.current = key
-    setLoading(!cached)
     setError(null)
-    fn()
-      .then((d) => {
-        if (key !== undefined) {
-          CACHE.set(key, d)
-          WHEN.set(key, save(key, d))
-        }
-        if (id === seq.current) setData(d)
-      })
+    release.current?.()
+    release.current = null
+    // Opened again within the window, with nothing written since: what is on
+    // screen is what the server would say. On 2G every tab tap reissued the
+    // heaviest farmer request while its answer was already showing.
+    if (!force && cached && key !== undefined && freshMs && fresh(key, freshMs)) {
+      setLoading(false)
+      return
+    }
+    setLoading(!cached)
+    const flight = fly(key, fn, force)
+    release.current = flight.release
+    flight.promise
+      .then((d) => { if (id === seq.current) setData(d) })
       .catch((e) => id === seq.current && setError(e))
-      .finally(() => id === seq.current && setLoading(false))
+      .finally(() => {
+        if (id !== seq.current) return
+        setLoading(false)
+        release.current = null
+      })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
+  }, [...deps, key, freshMs])
 
   useEffect(() => {
-    run()
+    run(false)
+    return () => {
+      seq.current += 1          // whatever arrives now is for a screen that has gone
+      release.current?.()
+      release.current = null
+    }
   }, [run])
 
-  return { data, error, loading, savedAt: key !== undefined ? WHEN.get(key) ?? null : null, reload: run, setData }
+  const reload = useCallback(() => run(true), [run])
+  return { data, error, loading, savedAt: key !== undefined ? WHEN.get(key) ?? null : null, reload, setData }
 }
 
 export function usePersistent<T>(key: string, initial: T) {

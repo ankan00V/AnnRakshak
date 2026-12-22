@@ -6,12 +6,13 @@ import {
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { LiveContext, LiveFrameReply, LiveGuide, LiveMark, LiveSummary, TargetView } from '../../api/types'
-import { useAsync, useCarryable } from '../../lib/hooks'
+import { useCarryable } from '../../lib/hooks'
 import { Speaker } from '../../lib/speaker'
 import type { Grabber } from '../../lib/videoframes'
 import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, VideoError, openVideo } from '../../lib/videoframes'
 import { ErrorBox, ListenButton } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import { PANEL, PRIMARY, RISK, SECONDARY } from '../tokens'
 import { PanelHead, PhotoCurve, hideBroken } from '../ui'
@@ -123,7 +124,7 @@ export default function Live() {
   const { farmId, lang, t } = useFarmer()
   const readOnly = useReadOnlyFarm() !== null
   const navigate = useNavigate()
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const [phase, setPhase] = useState<Phase>('intro')
   const [error, setError] = useState<string | null>(null)
   const [ctx, setCtx] = useState<LiveContext | null>(null)

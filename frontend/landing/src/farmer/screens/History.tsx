@@ -10,13 +10,14 @@ import CloserLook from '../components/CloserLook'
 import LastKnown from '../components/LastKnown'
 import ProblemRow, { problemStatus } from '../components/ProblemRow'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import { PANEL, STATUS_PILL } from '../tokens'
 import { PanelHead, PhotoCurve } from '../ui'
 
 /** Every photo check on this field, newest first. */
 export default function History() {
-  const { farmId, lang, t } = useFarmer()
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const { t } = useFarmer()
+  const home = useHome()
   if (home.loading && !home.data) return <HistorySkeleton />
   if (home.error && !home.data) return <ErrorBox offlineLabel={t('offline')} error={home.error} onRetry={home.reload} retryLabel={t('retry')} />
   const problems = home.data!.problems.filter((p) => p.gate_outcome !== 'retake')

@@ -6,6 +6,7 @@ import { useAsync } from '../../lib/hooks'
 import { ErrorBox, ListenButton, VoiceButton } from '../../ui/kit'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import SprayTimes from '../components/SprayTimes'
 import { PANEL } from '../tokens'
 
@@ -20,7 +21,7 @@ export default function Spray() {
   const [note, setNote] = useState<string | null>(null)
   const asked = useRef(0) // a note that arrives after a newer check is dropped
   const [error, setError] = useState<Error | null>(null)
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const weather = useAsync(() => api.weather(farmId!, lang), [farmId, lang], ['weather', farmId!, lang].join(':'))
   const readOnly = useReadOnlyFarm() !== null
   const [logged, setLogged] = useState<string | null>(null)
