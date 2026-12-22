@@ -211,7 +211,7 @@ const OUTBOX_DB = 'annrakshak'
 const OUTBOX_STORE = 'outbox'
 const OUTBOX_TAG = 'ar-outbox'
 const OUTBOX_KEEP_MS = 3 * 24 * 3600 * 1000
-const OUTBOX_LEASE_MS = 120000
+const OUTBOX_LEASE_MS = 240000   // src/lib/outbox.ts LEASE_MS
 
 function outboxReq(req) {
   return new Promise((resolve, reject) => {
@@ -294,6 +294,7 @@ async function outboxSend() {
       // Still no connection: give the lease back and let the browser try again.
       q.lease = 0
       q.tries = (q.tries || 0) + 1
+      q.lastTry = Date.now()
       await outboxReq((await outboxStore('readwrite')).put(q))
       throw e
     }
@@ -312,6 +313,7 @@ async function outboxSend() {
     } else if (res.status === 408 || res.status === 429 || res.status >= 500) {
       q.lease = 0
       q.tries = (q.tries || 0) + 1
+      q.lastTry = Date.now()
       await outboxReq((await outboxStore('readwrite')).put(q))
       throw new Error(`server ${res.status}`)   // the browser retries the sync later
     } else {

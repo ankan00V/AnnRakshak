@@ -142,7 +142,7 @@ function Shell() {
   // the farmer is told when the answer is back, wherever they are in the app.
   const tRef = useRef(t)
   useEffect(() => { tRef.current = t }, [t])
-  useEffect(() => startOutbox((q) => api.diagnose(q.farmId, q.blob, q.lang, undefined, q.id)), [])
+  useEffect(() => startOutbox((q) => api.diagnose(q.farmId, q.blob, q.lang, undefined, q.id, { patient: true })), [])
   useEffect(() => {
     const changed = (e: Event) => {
       const sent = (e as CustomEvent<OutboxChange>).detail?.sent

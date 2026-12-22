@@ -1,5 +1,5 @@
 import type { DiagnoseResult } from '../api/types'
-import { EVENT, KEEP_MS, LEASE_MS, flush, inMemory, keepAfter, pendingPhotos, queuePhoto, setStore, type OutboxChange, type Queued } from './outbox'
+import { BACKOFF_MAX_MS, BACKOFF_MS, EVENT, KEEP_MS, LEASE_MS, backoffMs, flush, inMemory, keepAfter, pendingPhotos, queuePhoto, setStore, startOutbox, type OutboxChange, type Queued } from './outbox'
 
 // A photograph taken where the signal gives out must survive until there is
 // signal again, be sent exactly once, and stop being kept when the server has
@@ -96,5 +96,55 @@ describe('photos waiting for signal', () => {
     } finally {
       window.removeEventListener(EVENT, on)
     }
+  })
+})
+
+describe('a slow link is not retried every minute', () => {
+  // Each try on a crawling link uploads most of the photo before it gives up.
+  // Every minute while the app was open, that was ~15 MB an hour of prepaid data.
+  it('waits longer after each failed send, up to half an hour', () => {
+    expect([0, 1, 2, 3, 4].map(backoffMs)).toEqual([0, BACKOFF_MS, 2 * BACKOFF_MS, 4 * BACKOFF_MS, 8 * BACKOFF_MS])
+    expect(backoffMs(40)).toBe(BACKOFF_MAX_MS)
+  })
+
+  it('leaves a photo alone until its wait is over', async () => {
+    await queuePhoto(7, photo(), 'en', 'slow')
+    const failing = vi.fn(async () => { throw refused(503) })
+    await flush(failing)
+    await flush(failing)                      // a minute has not passed
+    expect(failing).toHaveBeenCalledTimes(1)
+    const [q] = await pendingPhotos()
+    expect(q.tries).toBe(1)
+    expect(q.lastTry).toBeGreaterThan(Date.now() - 5000)
+
+    vi.useFakeTimers({ now: Date.now() + BACKOFF_MS + 1, toFake: ['Date'] })
+    try {
+      await flush(failing)
+      expect(failing).toHaveBeenCalledTimes(2)
+      await flush(failing)                    // now the wait is two minutes
+      expect(failing).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sends at once when the connection comes back, whatever the wait', async () => {
+    await queuePhoto(7, photo(), 'en', 'back')
+    await flush(async () => { throw offline() })
+    const send = vi.fn(async (q: Queued) => answer(q.farmId))
+    const stop = startOutbox(send)            // its first flush finds the photo still waiting
+    try {
+      await new Promise((r) => setTimeout(r, 0))
+      expect(send).not.toHaveBeenCalled()
+      window.dispatchEvent(new Event('online'))
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    } finally {
+      stop()
+    }
+  })
+
+  it('holds the lease longer than the patient upload may take', async () => {
+    const { PATIENT_UPLOAD_TIMEOUT_MS } = await import('../api/client')
+    expect(LEASE_MS).toBeGreaterThan(PATIENT_UPLOAD_TIMEOUT_MS)
   })
 })

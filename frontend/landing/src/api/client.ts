@@ -82,11 +82,16 @@ export class ApiError extends Error {
  *  considerably longer than a read before it is given up on. */
 const READ_TIMEOUT_MS = 15000
 const UPLOAD_TIMEOUT_MS = 60000
+/** For a send that is safe to wait on: an outbox photo carries its own
+ *  reference, so a slow upload that does arrive is answered once, and giving
+ *  up on it early only means uploading the whole photo again. Shorter than
+ *  the outbox lease (lib/outbox.ts LEASE_MS). */
+export const PATIENT_UPLOAD_TIMEOUT_MS = 180000
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+async function req<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
   let res: Response
   // Honour a caller's own signal as well as the timeout, where one is given.
-  const timeout = init?.body instanceof FormData ? UPLOAD_TIMEOUT_MS : READ_TIMEOUT_MS
+  const timeout = timeoutMs ?? (init?.body instanceof FormData ? UPLOAD_TIMEOUT_MS : READ_TIMEOUT_MS)
   const clock = new AbortController()
   const bell = setTimeout(() => clock.abort(), timeout)
   const theirs = init?.signal
@@ -215,13 +220,17 @@ export const api = {
   // may reach the server and lose its answer on the way back; sent again with
   // the same reference, the server hands back that answer instead of opening a
   // second case for the same plant.
-  diagnose: (farmId: number, image: Blob, lang: Lang, scenario?: string, clientRef?: string) => {
+  // `patient`: the outbox, with nobody watching a spinner, waits longer for a
+  // slow upload instead of starting it again from the first byte.
+  diagnose: (farmId: number, image: Blob, lang: Lang, scenario?: string, clientRef?: string,
+             opts: { patient?: boolean } = {}) => {
     const fd = new FormData()
     fd.append('image', image, 'photo.jpg')
     fd.append('lang', lang)
     if (scenario) fd.append('demo_scenario', scenario)
     if (clientRef) fd.append('client_ref', clientRef)
-    return req<DiagnoseResult>(`/api/farms/${farmId}/diagnose`, { method: 'POST', body: fd })
+    return req<DiagnoseResult>(`/api/farms/${farmId}/diagnose`, { method: 'POST', body: fd },
+      opts.patient && clientRef ? PATIENT_UPLOAD_TIMEOUT_MS : undefined)
   },
   clarify: (problemId: number, cueId: string, answer: 'yes' | 'no' | 'unknown', lang: Lang) =>
     req<ClarifyResult>(`/api/problems/${problemId}/clarify`, json({ cue_id: cueId, answer, lang })),
