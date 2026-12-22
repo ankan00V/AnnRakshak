@@ -89,20 +89,48 @@ function fresh(key: string, freshMs: number): boolean {
 }
 
 /** A request in flight, shared by every screen that asks for the same key
- *  while it is out. `users` counts those screens: when the last one has gone,
- *  the request is cancelled instead of finishing for nobody. */
-type Flight = { promise: Promise<unknown>; controller: AbortController; users: number }
+ *  while it is out. `users` counts those screens. `parting` is the timer that
+ *  cancels it once the last of them has gone (see LINGER_MS). */
+type Flight = {
+  promise: Promise<unknown>
+  controller: AbortController
+  users: number
+  parting: ReturnType<typeof setTimeout> | null
+}
 const INFLIGHT = new Map<string, Flight>()
+
+/** How long a named request keeps going after the last screen waiting on it
+ *  has gone, before it is cancelled.
+ *
+ *  Moving from one farmer tab to the next unmounts the old screen before the
+ *  new one mounts, so for a moment nobody is waiting on /home even though the
+ *  very next screen wants it. Cancelling right then threw away a half-loaded
+ *  answer and started again from nothing; on 2G, where /home takes longer
+ *  than a farmer stays on a tab, it was never cached at all. Kept going this
+ *  long, the next screen joins it, and a farmer who has really left stops
+ *  paying for it soon after. */
+export const LINGER_MS = 10_000
+
+function cancel(key: string | undefined, f: Flight) {
+  if (f.parting !== null) clearTimeout(f.parting)
+  f.parting = null
+  f.controller.abort()
+  if (key !== undefined && INFLIGHT.get(key) === f) INFLIGHT.delete(key)
+}
 
 /** Start `fn`, or join the request already out under `key`. Whatever arrives
  *  is cached once, here, for every screen that asked. `fresh`: start a new
  *  request even if one is out — a reload after a write must not be answered
  *  by a request that left before the write. */
 function fly<T>(key: string | undefined, fn: (signal: AbortSignal) => Promise<T>, fresh: boolean) {
-  let f = key !== undefined && !fresh ? INFLIGHT.get(key) : undefined
+  const out = key !== undefined ? INFLIGHT.get(key) : undefined
+  let f = !fresh ? out : undefined
   if (!f) {
+    // A reload replaces the request under this key. One that nobody is
+    // waiting on any more would only come back after it with older news.
+    if (out && out.users === 0) cancel(key, out)
     const controller = new AbortController()
-    const flight: Flight = { promise: Promise.resolve(), controller, users: 0 }
+    const flight: Flight = { promise: Promise.resolve(), controller, users: 0, parting: null }
     flight.promise = fn(controller.signal).then((d) => {
       if (key !== undefined && !controller.signal.aborted) {
         CACHE.set(key, d)
@@ -110,6 +138,8 @@ function fly<T>(key: string | undefined, fn: (signal: AbortSignal) => Promise<T>
       }
       return d
     }).finally(() => {
+      if (flight.parting !== null) clearTimeout(flight.parting)
+      flight.parting = null
       if (key !== undefined && INFLIGHT.get(key) === flight) INFLIGHT.delete(key)
     })
     if (key !== undefined) INFLIGHT.set(key, flight)
@@ -117,15 +147,18 @@ function fly<T>(key: string | undefined, fn: (signal: AbortSignal) => Promise<T>
   }
   const mine = f
   mine.users += 1
+  // Someone came back for it before it was cancelled.
+  if (mine.parting !== null) clearTimeout(mine.parting)
+  mine.parting = null
   let left = false
   const release = () => {
     if (left) return
     left = true
     mine.users -= 1
-    if (mine.users === 0) {
-      mine.controller.abort()
-      if (key !== undefined && INFLIGHT.get(key) === mine) INFLIGHT.delete(key)
-    }
+    if (mine.users > 0) return
+    // An unnamed request can never be joined, so nothing is gained by waiting.
+    if (key === undefined) cancel(key, mine)
+    else mine.parting = setTimeout(() => { if (mine.users === 0) cancel(key, mine) }, LINGER_MS)
   }
   return { promise: mine.promise as Promise<T>, release }
 }
@@ -135,8 +168,7 @@ function fly<T>(key: string | undefined, fn: (signal: AbortSignal) => Promise<T>
 export const clearCache = () => {
   CACHE.clear()
   WHEN.clear()
-  for (const f of INFLIGHT.values()) f.controller.abort()
-  INFLIGHT.clear()
+  for (const [k, f] of [...INFLIGHT]) cancel(k, f)
   try {
     const mine: string[] = []
     for (let i = 0; i < localStorage.length; i++) {
@@ -156,7 +188,8 @@ export const clearCache = () => {
  *  that what it is showing is the last known and not the current.
  *
  *  Screens asking for the same key at once share one request, and a screen
- *  that goes away cancels its share (`fn` is handed the signal). `freshMs`
+ *  that goes away gives up its share: a named request is cancelled once
+ *  nobody has come back for it within LINGER_MS (`fn` is handed the signal). `freshMs`
  *  lets a screen opened within that long of the last answer show it without
  *  asking again — unless anything was written since (markStale). `reload()`
  *  always asks. */

@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { api } from '../api/client'
-import { clearCache, markStale, useAsync } from './hooks'
+import { useState } from 'react'
+import { clearCache, LINGER_MS, markStale, useAsync } from './hooks'
 
 // Six farmer screens open on /home. On 2G every tab tap asked for it again
 // while the answer already on screen was seconds old, two screens mounted
@@ -65,15 +66,63 @@ describe('the home request', () => {
     expect(fn).toHaveBeenCalledTimes(2)
   })
 
-  it('is cancelled when the last screen waiting on it goes away', async () => {
+  it('is cancelled when the last screen waiting on it has been gone a while', () => {
+    vi.useFakeTimers()
+    try {
+      let signal: AbortSignal | undefined
+      const fn = vi.fn((s: AbortSignal) => { signal = s; return new Promise<string>(() => undefined) })
+      const a = render(<Reader fn={fn} id="a" />)
+      const b = render(<Reader fn={fn} id="b" />)
+      expect(fn).toHaveBeenCalledTimes(1)
+      a.unmount()
+      expect(signal?.aborted).toBe(false)                   // the other screen still wants it
+      b.unmount()
+      expect(signal?.aborted).toBe(false)                   // the next screen may want it too
+      vi.advanceTimersByTime(LINGER_MS)
+      expect(signal?.aborted).toBe(true)                    // nobody came back for it
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('carries over to the next tab, which gets the same answer without asking again', async () => {
+    // Home to Alerts: React unmounts Home before it mounts Alerts, so for a
+    // moment nobody is waiting on /home. That moment must not cost the
+    // half-downloaded answer.
+    let answer!: (v: string) => void
     let signal: AbortSignal | undefined
-    const fn = vi.fn((s: AbortSignal) => { signal = s; return new Promise<string>(() => undefined) })
-    const a = render(<Reader fn={fn} id="a" />)
-    const b = render(<Reader fn={fn} id="b" />)
+    const fn = vi.fn((s: AbortSignal) => {
+      signal = s
+      return new Promise<string>((r) => { answer = r })
+    })
+    let go!: () => void
+    function Tabs() {
+      const [tab, setTab] = useState<'home' | 'alerts'>('home')
+      go = () => setTab('alerts')
+      return tab === 'home' ? <Reader key="home" fn={fn} id="home" /> : <Reader key="alerts" fn={fn} id="alerts" />
+    }
+    render(<Tabs />)
+    act(() => go())
+    expect(screen.queryByTestId('home')).toBeNull()
+    expect(signal?.aborted).toBe(false)
+    await act(async () => answer('the morning'))
+    expect(screen.getByTestId('alerts')).toHaveTextContent('the morning')
     expect(fn).toHaveBeenCalledTimes(1)
-    a.unmount()
-    expect(signal?.aborted).toBe(false)                     // the other screen still wants it
-    b.unmount()
-    expect(signal?.aborted).toBe(true)
+  })
+
+  it('a screen that comes back before the request is cancelled joins it', () => {
+    vi.useFakeTimers()
+    try {
+      let signal: AbortSignal | undefined
+      const fn = vi.fn((s: AbortSignal) => { signal = s; return new Promise<string>(() => undefined) })
+      render(<Reader fn={fn} id="a" />).unmount()
+      vi.advanceTimersByTime(LINGER_MS - 1)
+      render(<Reader fn={fn} id="b" />)
+      vi.advanceTimersByTime(LINGER_MS)
+      expect(fn).toHaveBeenCalledTimes(1)
+      expect(signal?.aborted).toBe(false)                   // the screen back on it still wants it
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
