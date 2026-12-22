@@ -98,6 +98,32 @@ def texts(lang: str) -> dict[str, str]:
     return out
 
 
+def digest(text: str) -> str:
+    """What a clip was made from: the voice, its pace and the words. A clip
+    whose digest is not the one its text gives now says something other than
+    the screen does."""
+    return hashlib.sha256(f"{MODEL}|{SPEAKER}|{PACE}|{text}".encode()).hexdigest()[:16]
+
+
+SETS = ((OUT, texts, "tour"), (HELP_OUT, help_texts, "sign-up help"))
+
+
+def stale(langs: list[str] = LANGS) -> list[str]:
+    """Every clip that no longer matches its text, or was never made, as
+    "<set>/<lang>/<key>.mp3". Read from the manifests and the app's text only,
+    so it needs no network and no key."""
+    out = []
+    for out_dir, lines, _what in SETS:
+        manifest_path = out_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+        for lang in langs:
+            for key, text in lines(lang).items():
+                name = f"{lang}/{key}.mp3"
+                if manifest.get(name) != digest(text) or not (out_dir / name).exists():
+                    out.append(f"{out_dir.name}/{name}")
+    return out
+
+
 class Voice:
     def __init__(self, keys: list[str]):
         self.keys = keys
@@ -133,20 +159,20 @@ def main() -> None:
     if not keys:
         raise SystemExit("set SARVAM_TOUR_KEYS")
     voice = Voice(keys)
-    for out_dir, lines, what in ((OUT, texts, "tour"), (HELP_OUT, help_texts, "sign-up help")):
+    for out_dir, lines, what in SETS:
         manifest_path = out_dir / "manifest.json"
         manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
         for lang in args.lang.split(","):
             made = 0
             for key, text in lines(lang).items():
                 name = f"{lang}/{key}.mp3"
-                digest = hashlib.sha256(f"{MODEL}|{SPEAKER}|{PACE}|{text}".encode()).hexdigest()[:16]
+                made_from = digest(text)
                 path = out_dir / name
-                if not args.force and manifest.get(name) == digest and path.exists():
+                if not args.force and manifest.get(name) == made_from and path.exists():
                     continue
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(squeeze(voice.say(text, lang)))
-                manifest[name] = digest
+                manifest[name] = made_from
                 made += 1
             manifest_path.parent.mkdir(parents=True, exist_ok=True)
             manifest_path.write_text(json.dumps(dict(sorted(manifest.items())), indent=1) + "\n")
