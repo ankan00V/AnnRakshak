@@ -285,9 +285,25 @@ describe('a line that never connects', () => {
     // Still redialling, and the way out is there, over the top of it.
     const overlay = screen.getByText(/line dropped/i).parentElement!
     await userEvent.click(within(overlay).getByRole('button', { name: /^end$/i }))
-    expect(await screen.findByRole('button', { name: /start live check/i })).toBeInTheDocument()
+    // The walk had begun, so the farmer is told it is gone rather than put
+    // quietly back at the start as if it had been kept.
+    expect(await screen.findByText(/call with the AI dropped/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /start live check/i })).toBeInTheDocument()
     expect(screen.queryByText(/line dropped/i)).not.toBeInTheDocument()
     act(() => { vi.advanceTimersByTime(60000) })
     expect(FakeSocket.all.length).toBe(3)
+  })
+
+  it('says the walk is lost when End is pressed on a redial while the answer was awaited', async () => {
+    const first = await startCall()
+    first.receive(ready('t1'))
+    await userEvent.click(screen.getByRole('button', { name: /^end$/i }))   // ask for the summary
+    expect(first.sent.at(-1)).toMatchObject({ type: 'finish' })
+    first.drop()
+    const overlay = (await screen.findByText(/line dropped/i)).parentElement!
+    await userEvent.click(within(overlay).getByRole('button', { name: /^end$/i }))
+    expect(await screen.findByText(/call with the AI dropped/i)).toBeInTheDocument()
+    act(() => { vi.advanceTimersByTime(60000) })
+    expect(FakeSocket.all.length).toBe(1)                                    // no redial after End
   })
 })

@@ -241,6 +241,7 @@ export default function Live() {
     wsRef.current = null
     if (ws && ws.readyState <= WebSocket.OPEN) ws.close()
     speakerRef.current?.stop()
+    setRedialling(false)
     setAsk(null)
     setExpertChoice(false)
     setError(t('liveLost'))
@@ -823,6 +824,15 @@ export default function Live() {
     setPhase('intro')
   }
 
+  /** End, pressed while a dropped line is being got back. Once the walk has
+   *  begun there is something to lose, and the farmer is told it is gone —
+   *  going quietly back to the start read as if it had been saved, and the
+   *  walk the server was holding then simply ran out. */
+  const endRedial = () => {
+    if (phase === 'starting') hangUp()
+    else lost()
+  }
+
   const answer = (a: 'yes' | 'no' | 'unknown') => {
     if (!ask) return
     wsRef.current?.send(JSON.stringify({ type: 'answer', cue_id: ask.cue_id, answer: a }))
@@ -1076,7 +1086,7 @@ export default function Live() {
             {/* This covers the End button below. Without its own, a farmer on
                 a line that will not come back had no way out but to wait for
                 every redial to fail. */}
-            <button onClick={hangUp} className="mt-2 min-h-[48px] px-6 rounded-full bg-ember text-white font-medium flex items-center gap-2">
+            <button onClick={endRedial} className="mt-2 min-h-[48px] px-6 rounded-full bg-ember text-white font-medium flex items-center gap-2">
               <X className="w-4 h-4" /> {t('liveEnd')}
             </button>
           </div>
