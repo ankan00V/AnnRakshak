@@ -394,6 +394,39 @@ def test_trap_rule_needs_consecutive_nights_over_etl():
     assert not risk.score_traps("cotton_pink_bollworm", rule, gap, d).fired
 
 
+def test_trap_readings_of_another_kind_or_from_the_future_do_not_count():
+    """The pink bollworm ETL is per pheromone trap. A light trap catches far
+    more of everything, so its count says nothing against that line; and a
+    reading dated after today is not a night that has happened."""
+    rule = kb.rules["cotton_pink_bollworm"]
+    d = date(2026, 9, 14)
+    light = [{"recorded_on": d - timedelta(i), "count": 300, "traps": 1, "nights": 1, "trap_type": "light"}
+             for i in range(3)]
+    assert not risk.score_traps("cotton_pink_bollworm", rule, light, d).fired
+    ahead = [{"recorded_on": d + timedelta(i), "count": 30, "traps": 1, "nights": 1, "trap_type": "pheromone"}
+             for i in range(1, 4)]
+    assert not risk.score_traps("cotton_pink_bollworm", rule, ahead, d).fired
+
+
+def test_two_readings_of_one_night_are_pooled_not_overwritten():
+    """Two rows covering one night used to keep whichever came last: a quiet
+    second trap could hide a night over the line, or a busy one invent it.
+    Catches and traps add up, and the night is judged on the pooled rate."""
+    rule = kb.rules["cotton_pink_bollworm"]  # ETL 8 moths per trap per night, three nights
+    d = date(2026, 9, 14)
+    busy = [{"recorded_on": d - timedelta(i), "count": 30, "traps": 3, "nights": 1, "trap_type": "pheromone"}
+            for i in range(3)]                                 # 10 per trap-night
+    quiet = [{"recorded_on": d - timedelta(1), "count": 0, "traps": 1, "nights": 1, "trap_type": "pheromone"}]
+    # Pooled, the middle night is 30 moths over 4 traps: 7.5, under the line.
+    assert risk.score_traps("cotton_pink_bollworm", rule, busy, d).fired
+    assert not risk.score_traps("cotton_pink_bollworm", rule, busy + quiet, d).fired
+    # And the order the rows arrive in no longer decides it.
+    assert not risk.score_traps("cotton_pink_bollworm", rule, quiet + busy, d).fired
+    # A three-night reading spreads its catch over its nights.
+    week = [{"recorded_on": d, "count": 90, "traps": 1, "nights": 3, "trap_type": "pheromone"}]
+    assert risk.score_traps("cotton_pink_bollworm", rule, week, d).detail["streak"] == 3
+
+
 # --- routing a case to an officer -------------------------------------------
 
 def _cand(uid, load, last=None):

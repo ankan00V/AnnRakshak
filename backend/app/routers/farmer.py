@@ -644,6 +644,8 @@ def add_trap(farm_id: int, body: TrapIn, request: Request,
     farm = _writable_farm(db, farm_id, request)
     if body.target not in kb.targets or kb.targets[body.target]["crop"] != farm.crop:
         raise HTTPException(422, f"{body.target} is not a {farm.crop} pest")
+    if body.recorded_on and body.recorded_on > date.today():
+        raise HTTPException(422, "a trap count cannot be from the future")
     db.add(TrapReading(farm_id=farm.id, **body.model_dump(exclude={"recorded_on"}),
                        recorded_on=body.recorded_on or date.today()))
     db.commit()

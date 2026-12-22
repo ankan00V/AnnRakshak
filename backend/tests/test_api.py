@@ -1151,6 +1151,29 @@ def test_a_second_harvested_tap_adds_no_season(client):
         assert farm.season_no == 2
 
 
+def test_trap_counts_are_this_seasons_and_never_from_the_future(client):
+    """Last season's moths are not this crop's, however recent the date, and
+    a count dated tomorrow is refused rather than scored."""
+    ahead = client.post("/api/farms/4/traps", json={"target": "cotton_pink_bollworm", "count": 40,
+                                                    "recorded_on": (date.today() + timedelta(days=1)).isoformat()})
+    assert ahead.status_code == 422
+    for i in range(3):
+        on = (date.today() - timedelta(days=i)).isoformat()
+        r = client.post("/api/farms/4/traps", json={"target": "cotton_pink_bollworm", "count": 40, "recorded_on": on})
+        assert r.status_code == 201
+    with SessionLocal() as db:
+        out = services.run_risk(db, kb_for_tests(), db.get(Farm, 4))
+    assert any(f["trigger"] == "trap" for f in out["fired"]), out
+
+    client.post("/api/farms/4/harvest", json={})
+    client.post("/api/farms/4/sow", json={"crop": "cotton", "sowing_date": date.today().isoformat()})
+    with SessionLocal() as db:
+        farm = db.get(Farm, 4)
+        kb = kb_for_tests()
+        scores = services.risk_scores(db, kb, farm, date.today(), services.fetch_window(0, 0))
+    assert not any(s.trigger == "trap" for s in scores), "last season's trap counts warned the new crop"
+
+
 def test_a_fallow_field_is_not_warned_about(client, monkeypatch):
     """The risk engine must leave a field alone once the crop is off it."""
     client.post("/api/farms/2/harvest", json={})

@@ -1594,12 +1594,17 @@ def risk_scores(db: Session, kb: KB, farm: Farm, today: date, window,
         if s.fired:
             scores.append(s)
         if rule.get("trap"):
+            # This season's catches only: last season's moths are not this
+            # crop's, however recent the date.
             readings = db.scalars(select(TrapReading).where(
                 TrapReading.farm_id == farm.id, TrapReading.target == target,
+                TrapReading.season_no == farm.season_no,
                 TrapReading.recorded_on >= today - timedelta(days=14),
+                TrapReading.recorded_on <= today,
             )).all()
             ts = risk.score_traps(target, rule, [
-                {"recorded_on": r.recorded_on, "count": r.count, "traps": r.traps, "nights": r.nights}
+                {"recorded_on": r.recorded_on, "count": r.count, "traps": r.traps, "nights": r.nights,
+                 "trap_type": r.trap_type}
                 for r in readings
             ], today)
             if ts.fired:
