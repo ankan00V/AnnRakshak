@@ -5,6 +5,7 @@ import type { PlaceAt, PlaceHit, StatePlaces } from '../api/types'
 import { useFarmer } from '../farmer/FarmerContext'
 import { lookUpPlace } from '../lib/geocode'
 import { useAsync } from '../lib/hooks'
+import { placeOk } from './helpers'
 import { Field, Input, Select } from './parts'
 
 export interface Where {
@@ -205,10 +206,12 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
       {/* Stacked on a narrow phone: side by side, "Taluka / tehsil · optional"
           wrapped to two lines and pushed its box below the village box. */}
       <div className="grid gap-3 min-[400px]:grid-cols-2 min-[400px]:items-end lg:gap-4">
-        <Field label={t('authTaluka')} optional>
+        <Field label={t('authTaluka')} optional
+          error={showErrors && value.taluka.trim() !== '' && !placeOk(value.taluka) && t('authLettersOnly')}>
           <Input value={value.taluka} onChange={(e) => set({ taluka: e.target.value })} />
         </Field>
-        <Field label={t('authVillage')} error={showErrors && value.village.trim().length < 2 && t('authFixField')}>
+        <Field label={t('authVillage')} error={showErrors && (value.village.trim().length < 2 ? t('authFixField')
+          : !placeOk(value.village) && t('authLettersOnly'))}>
           <Input value={value.village} onChange={(e) => set({ village: e.target.value })} />
         </Field>
       </div>

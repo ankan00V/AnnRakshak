@@ -43,7 +43,7 @@ from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import auth, cache, config, erasure, geo, mailer, notify, report, services, sms, turnstile
+from app import auth, cache, config, erasure, geo, mailer, names, notify, report, services, sms, turnstile
 from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
@@ -176,6 +176,8 @@ MESSAGES = {
     "bad_district": {"en": "Please choose your district from the list, or type its name in letters.",
                      "hi": "कृपया सूची से अपना ज़िला चुनें, या उसका नाम अक्षरों में लिखें।",
                      "mr": "कृपया यादीतून तुमचा जिल्हा निवडा, किंवा त्याचे नाव अक्षरांत लिहा."},
+    "bad_name": names.BAD_NAME,
+    "bad_village": names.BAD_VILLAGE,
     "no_place": {"en": "We could not find that place. Allow location while you are in the field, or check the "
                        "district and village spelling.",
                  "hi": "यह जगह नहीं मिली। खेत में रहते हुए स्थान की अनुमति दें, या ज़िला और गाँव की वर्तनी जाँचें।",
@@ -187,6 +189,17 @@ LANG_NAMES = {"en": "English", "hi": "हिन्दी", "mr": "मराठ�
 
 def _say(key: str, lang: str, **kw) -> str:
     return tr(MESSAGES[key], lang if lang in LANGS else "en").format(**kw)
+
+
+def _check_name(name: str, lang: str) -> None:
+    if not names.is_person(name):
+        raise HTTPException(422, _say("bad_name", lang))
+
+
+def _check_place(lang: str, *places: str | None) -> None:
+    """The village and the taluka, each only when there is one."""
+    if any(p and p.strip() and not names.is_village(p) for p in places):
+        raise HTTPException(422, _say("bad_village", lang))
 
 
 def _districts() -> list[str]:
@@ -630,6 +643,8 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
     bad = [f.crop for f in body.farms if f.crop not in kb.crops]
     if bad:
         raise HTTPException(422, _say("pick_lists", body.lang, items=", ".join(bad)))
+    _check_name(body.name, body.lang)
+    _check_place(body.lang, body.village, body.taluka)
     place = geo.checked_district(body.state, body.district)
     if place is None:
         raise HTTPException(422, _say("bad_district", body.lang))
@@ -688,6 +703,7 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
     districts = _official_districts()
     if not body.declaration:
         raise HTTPException(422, _say("declaration", lang))
+    _check_name(body.name, lang)
     bad = [x for x, allowed in ((body.designation, DESIGNATIONS), (body.department, DEPARTMENTS),
                                 (body.qualification, QUALIFICATIONS)) if x not in allowed] \
         + [d for d in body.districts if d not in districts] + [c for c in body.crops if c not in kb.crops] \
@@ -955,7 +971,11 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
     if set(sent) - DEMO_MAY_CHANGE:
         _refuse_demo(user)
 
-    if "name" in sent and sent["name"]:
+    # The form sends every line it shows, so a name or a village saved before
+    # these rules comes back unchanged with the line that was edited: only a
+    # new one is checked.
+    if "name" in sent and sent["name"] and sent["name"].strip() != user.name:
+        _check_name(sent["name"], user.lang)
         user.name = sent["name"].strip()
     if sent.get("lang"):
         if sent["lang"] not in LANGS:
@@ -984,7 +1004,8 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
             state, district = place
             p.state, p.district = state, district or p.district
         for f in ("taluka", "village"):
-            if f in sent:
+            if f in sent and (sent[f] or "").strip() != (getattr(p, f) or ""):
+                _check_place(user.lang, sent[f])
                 setattr(p, f, (sent[f] or "").strip() or None)
         if "total_land_acres" in sent:
             p.total_land_acres = sent["total_land_acres"]

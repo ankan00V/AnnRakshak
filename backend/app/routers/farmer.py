@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth, bodylimit, cache, clock, config, devices, geo, llm, services, voice
+from app import auth, bodylimit, cache, clock, config, devices, geo, llm, names, services, voice
 from app.db import get_db
 from app.limits import client_ip, limit
 from app.engine import labelcheck, vision
@@ -367,6 +367,8 @@ REFUSALS = {
         "en": "Please choose your district from the list, or type its name in letters.",
         "hi": "कृपया सूची से अपना ज़िला चुनें, या उसका नाम अक्षरों में लिखें।",
         "mr": "कृपया यादीतून तुमचा जिल्हा निवडा, किंवा त्याचे नाव अक्षरांत लिहा."},
+    "bad_name": names.BAD_NAME,
+    "bad_village": names.BAD_VILLAGE,
 }
 """What a farmer adding a field is told when it is refused. The add-field
 screen shows a sentence the server wrote as it is (Onboard.tsx, refusal), so
@@ -375,6 +377,21 @@ it is written here in the farmer's own language, not in English."""
 
 def _refuse(status: int, key: str, lang: str, headers: dict | None = None, **kw) -> HTTPException:
     return HTTPException(status, tr(REFUSALS[key], lang).format(**kw), headers=headers)
+
+
+def _check_names(db: Session, user, body: FarmIn) -> None:
+    """The farmer's name and the village are names (app.names), or what this
+    account already goes by: the form fills both in from the account's other
+    fields, and one saved before the rule must not stop the next field."""
+    name, village = body.farmer_name.strip(), (body.village or "").strip()
+    held = {user.name} if user else set()
+    if user is not None:
+        for row in db.execute(select(Farm.farmer_name, Farm.village).where(Farm.user_id == user.id)):
+            held.update(row)
+    if name not in held and not names.is_person(name):
+        raise _refuse(422, "bad_name", body.lang)
+    if village and village not in held and not names.is_village(village):
+        raise _refuse(422, "bad_village", body.lang)
 
 
 def _room_for_another_field(db: Session, user, lang: str) -> None:
@@ -413,6 +430,7 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
     place = geo.checked_district(None, body.district)
     if place is None:
         raise _refuse(422, "bad_district", body.lang)
+    _check_names(db, user, body)
     if user is not None:
         _room_for_another_field(db, user, body.lang)
     farm = Farm(**(body.model_dump() | {"district": place[1]}), user_id=user.id if user else None)

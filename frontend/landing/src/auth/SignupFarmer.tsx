@@ -8,7 +8,7 @@ import { useFarmer } from '../farmer/FarmerContext'
 import { useAsync } from '../lib/hooks'
 import { Bone, Card, Loading } from '../ui/kit'
 import { useAuth } from './AuthContext'
-import { emailOk, phoneOk, showPhone, smsCodes } from './helpers'
+import { emailOk, nameOk, phoneOk, placeOk, showPhone, smsCodes } from './helpers'
 import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, Steps } from './parts'
 import { usePublishDraft } from './progress'
 import { useHumanCheck } from './humanCheck'
@@ -120,10 +120,11 @@ export default function SignupFarmer() {
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }))
 
   const bad = {
-    name: f.name.trim().length < 2,
+    name: f.name.trim().length < 2 || !nameOk(f.name),
     phone: !phoneOk(f.phone),
     email: smsOn ? f.email.trim() !== '' && !emailOk(f.email) : !emailOk(f.email),
-    where: !where.state || !where.district || where.village.trim().length < 2,
+    where: !where.state || !where.district || where.village.trim().length < 2 || !placeOk(where.village)
+      || (where.taluka.trim() !== '' && !placeOk(where.taluka)),
     totalLand: f.totalLand !== '' && !(parseFloat(f.totalLand) > 0),
     area: !(parseFloat(f.area) > 0 && parseFloat(f.area) <= 1000),
     sowing: !f.sowing || f.sowing > today(),
@@ -199,7 +200,7 @@ export default function SignupFarmer() {
         <div className="space-y-4">
           {/* Two short boxes sit side by side once there is room for them. */}
           <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
-            <Field label={t('authName')} error={show('name') && t('authFixField')}>
+            <Field label={t('authName')} error={show('name') && t(f.name.trim().length < 2 ? 'authFixField' : 'authLettersOnly')}>
               <Input value={f.name} onChange={(e) => set('name', e.target.value)} autoComplete="name" invalid={show('name')} />
             </Field>
             <Field label={t('authMobile')} hint={smsOn ? t('authMobileHintSms') : t('authMobileHint')}

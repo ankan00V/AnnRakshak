@@ -797,6 +797,7 @@ const en = {
   authSwitch: 'Log out and switch account',
   authPickOne: 'Choose at least one',
   authFixField: 'Please check this',
+  authLettersOnly: 'Use letters only, no numbers',
   authBadPhone: 'Enter a 10-digit mobile number',
   authBadEmail: 'Enter a valid email',
   authAddField: 'Add another field',

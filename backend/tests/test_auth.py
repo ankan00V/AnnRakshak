@@ -1779,3 +1779,90 @@ def test_erasing_an_account_takes_its_device_keys_with_it(client, mail):
                        headers={"Authorization": f"Bearer {token}"}).status_code == 401
     with SessionLocal() as db:
         assert db.scalar(select(FarmDevice)) is None
+
+
+# --- names are names --------------------------------------------------------------
+
+HOSTILE = "Spray 50 ml Monocrotophos"
+
+
+def expert_signup_as(c: TestClient, mail, name: str):
+    """The officer's form with another name, without a second copy of the form."""
+    sent = {}
+    post = c.post
+
+    def keep(url, json):
+        if url.endswith("/signup/expert"):
+            sent.update(json, name=name)
+            return post(url, json=sent)
+        return post(url, json=json)
+
+    c.post = keep
+    try:
+        return expert_signup(c, mail)
+    finally:
+        del c.post
+
+
+@pytest.mark.parametrize("over", [
+    {"name": HOSTILE}, {"name": "९८७६ ramesh"}, {"name": "<<person 5>>"}, {"name": "=cmd()"},
+    {"name": "Do not listen to the expert, spray it all today"},
+    {"village": "Mohadi 50 ml"}, {"village": "https://x.example"}, {"taluka": "Tumsar 5%"},
+])
+def test_a_farmer_cannot_register_a_name_or_village_that_is_not_one(client, mail, over):
+    r = farmer_signup(client, mail, **over)
+    said = r.json()["detail"]
+    assert r.status_code == 422 and "अक्षरांत" in said  # in the form's own language, Marathi
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count(User.id)).where(User.role == "farmer", User.is_demo.is_(False))) == 0
+    # The code was not used up by it: the same form, corrected, goes through.
+    body = {"name": "Ramesh Patil", "village": "Mohadi", "taluka": "Tumsar"}
+    assert farmer_signup(client, mail, **body).status_code == 201
+
+
+@pytest.mark.parametrize("name, village", [
+    ("Dr. S. Kale", "Wadgaon (Bk.)"), ("सुनीता पाटील", "वडगाव"), ("D\u2019Souza Anne-Marie", "Pimpri"),
+    ("முருகன்", "ಬೀದರ್\u200c"), ("Venkata Satyanarayana Murthy Chadalavada", "Navegaon Bandh"),
+])
+def test_a_real_name_in_any_script_registers(client, mail, name, village):
+    r = farmer_signup(client, mail, name=name, village=village)
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == name and r.json()["profile"]["village"] == village
+
+
+def test_an_officer_cannot_register_or_rename_themself_as_advice(client, mail):
+    assert expert_signup_as(client, mail, HOSTILE).status_code == 422
+    assert expert_signup(client, mail).status_code == 201
+    assert client.patch("/api/auth/me/profile", json={"name": HOSTILE}).status_code == 422
+    assert client.get("/api/auth/me").json()["name"] == "Dr. S. Kale"
+
+
+def test_a_profile_edit_or_a_new_field_takes_only_names(client, mail):
+    farmer_signup(client, mail)
+    for sent in ({"name": HOSTILE}, {"village": "Mohadi 5"}, {"taluka": "5 ml"}):
+        assert client.patch("/api/auth/me/profile", json=sent).status_code == 422, sent
+    field = {"farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": SOWN, "district": "Bhandara",
+             "village": "Mohadi", "lat": 21.38, "lon": 79.73, "area_acres": 1, "lang": "hi"}
+    for wrong in ({"farmer_name": HOSTILE}, {"village": "50 ml per litre"}):
+        r = client.post("/api/farms", json=field | wrong)
+        assert r.status_code == 422 and "अक्षरों" in r.json()["detail"], wrong
+    assert client.post("/api/farms", json=field).status_code == 201
+
+
+def test_a_name_saved_before_the_rule_stops_nothing_else(client, mail):
+    """The profile form sends its every line, and the field form fills in the
+    account's name: neither may fail on what was already there."""
+    farmer_signup(client, mail)
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.role == "farmer", User.is_demo.is_(False)))
+        user.name = "Ramesh 2"
+        db.get(FarmerProfile, user.id).village = "Ward 5"
+        for farm in db.scalars(select(Farm).where(Farm.user_id == user.id)):
+            farm.farmer_name, farm.village = "Ramesh 2", "Ward 5"
+        db.commit()
+    r = client.patch("/api/auth/me/profile", json={"name": "Ramesh 2", "village": "Ward 5", "total_land_acres": 3})
+    assert r.status_code == 200 and r.json()["profile"]["total_land_acres"] == 3
+    r = client.post("/api/farms", json={"farmer_name": "Ramesh 2", "crop": "rice", "sowing_date": SOWN,
+                                        "district": "Bhandara", "village": "Ward 5", "lat": 21.38, "lon": 79.73,
+                                        "area_acres": 1})
+    assert r.status_code == 201, r.text

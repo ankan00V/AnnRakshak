@@ -45,6 +45,13 @@ def test_a_long_district_from_a_reverse_lookup_is_dropped(monkeypatch):
     assert out["village"] == "Sakoli"
 
 
+@pytest.mark.parametrize("name", ["Ward No. 5", "Sector 12", "Chak 4/B"])
+def test_a_village_the_forms_would_refuse_is_dropped(name):
+    """The form is filled in from this answer (app.names holds its rule)."""
+    out = geo.reverse(21.17, 79.65, {"state": "Maharashtra", "district": "Bhandara", "village": name})
+    assert out["village"] is None and out["district"] == "Bhandara"
+
+
 def test_a_name_that_fits_is_untouched():
     assert geo.reverse(21.17, 79.65, {"state": "Maharashtra", "district": "Bhandara", "village": "Sakoli"}) == {
         "state": "Maharashtra", "district": "Bhandara", "village": "Sakoli", "source": "bigdatacloud"}

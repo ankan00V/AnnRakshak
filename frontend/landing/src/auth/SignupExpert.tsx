@@ -8,7 +8,7 @@ import { LANGS } from '../lib/i18n'
 import { useAsync } from '../lib/hooks'
 import { Bone, Card, ErrorBox, Loading } from '../ui/kit'
 import { useAuth } from './AuthContext'
-import { emailOk, phoneOk } from './helpers'
+import { emailOk, nameOk, phoneOk } from './helpers'
 import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, Select, Steps } from './parts'
 import { usePublishDraft } from './progress'
 import { useHumanCheck } from './humanCheck'
@@ -48,7 +48,7 @@ export default function SignupExpert() {
   }
 
   const bad = {
-    name: f.name.trim().length < 2,
+    name: f.name.trim().length < 2 || !nameOk(f.name),
     email: !emailOk(f.email),
     phone: !phoneOk(f.phone),
     organisation: f.organisation.trim().length < 2,
@@ -177,7 +177,7 @@ export default function SignupExpert() {
       {step === 0 && (
         <div className="space-y-4">
           <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
-            <Field label={t('authName')} error={show('name') && t('authFixField')}>
+            <Field label={t('authName')} error={show('name') && t(f.name.trim().length < 2 ? 'authFixField' : 'authLettersOnly')}>
               <Input value={f.name} onChange={(e) => set('name', e.target.value)} autoComplete="name"
                 placeholder="Dr. S. Kale" invalid={show('name')} />
             </Field>

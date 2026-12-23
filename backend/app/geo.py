@@ -38,7 +38,7 @@ from functools import lru_cache
 
 import httpx
 
-from app import cache
+from app import cache, names
 from app.config import GEOCODER_CONTACT, KB_DIR, PUBLIC_APP_URL
 
 TIMEOUT_S = 3.0
@@ -87,12 +87,16 @@ confirms their field's position has `reverse()`'s answer written straight into
 those columns, so one long name was a failed write on the farmer's own screen.
 A name that does not fit is dropped rather than cut: half a village's name is
 a different village, and the field it would fill already holds either the
-farmer's own answer or nothing.
+farmer's own answer or nothing. So is a village the forms would refuse
+("Ward No. 5", app.names): it is what the geocoder calls the spot, and the
+farmer types their own.
 """
 
 
 def _fits(kind: str, name: str | None) -> str | None:
     name = (name or "").strip()
+    if kind in ("village", "taluka") and not names.is_village(name):
+        return None
     return name if name and len(name) <= PLACE_LIMITS[kind] else None
 
 
