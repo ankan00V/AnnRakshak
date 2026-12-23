@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { BadgeCheck, ClipboardList, Crown, Loader2, MapPinned, ShieldOff, UserPlus, Users, UserX } from 'lucide-react'
-import { api } from '../../api/client'
+import { api, ApiError } from '../../api/client'
 import type { PendingOfficer, RosterOfficer } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { useAuth } from '../../auth/AuthContext'
@@ -83,6 +83,7 @@ export default function Officers() {
       </Card>
 
       <Roster rows={roster.data} error={roster.error} reload={roster.reload} />
+      {!me?.is_demo && myDistricts.length > 0 && <AddToDistrict districts={myDistricts} onDone={roster.reload} />}
       <OfficerLoadPanel />
       <Performance />
       <TheRecord />
@@ -225,6 +226,54 @@ function Roster({ rows, error, reload }: { rows: RosterOfficer[] | null; error: 
             ))}
           </ul>
         )}
+    </Card>
+  )
+}
+
+/** Putting an officer who works elsewhere onto one of this supervisor's
+ *  districts. Nobody adds a district to their own record, so this is where a
+ *  patch grows. By sign-in email, because an officer who does not cover this
+ *  district yet is not on the list above. */
+function AddToDistrict({ districts, onDone }: { districts: string[]; onDone: () => void }) {
+  const { t } = useOT()
+  const { say, complain } = useToast()
+  const [email, setEmail] = useState('')
+  const [picked, setPicked] = useState(districts[0])
+  const [busy, setBusy] = useState(false)
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const r = await api.grantDistricts(email.trim(), [picked])
+      say(t('offAddedDistrictToast', { name: r.name, district: picked }))
+      setEmail('')
+      onDone()
+    } catch (err) {
+      complain(err instanceof ApiError && err.status === 404 ? t('offNoSuchOfficer') : (err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const box = 'min-h-[44px] rounded-2xl bg-white px-3.5 text-[14px] ring-1 ring-soil-dark/10 focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]'
+  return (
+    <Card className="p-5 lg:p-6">
+      <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight"><MapPinned className="w-4 h-4 text-leaf" /> {t('offAddDistrictTitle')}</h2>
+      <p className="text-[13px] text-soil-dark/70 mt-0.5">{t('offAddDistrictSub')}</p>
+      <form onSubmit={(e) => void add(e)} className="mt-4 flex flex-wrap gap-2">
+        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+          aria-label={t('offSignInEmail')} placeholder={t('offSignInEmail')} className={`${box} min-w-0 flex-1 basis-60`} />
+        {districts.length > 1 && (
+          <select value={picked} onChange={(e) => setPicked(e.target.value)} aria-label={t('offDistrict')} className={box}>
+            {districts.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        )}
+        <button type="submit" disabled={busy || !email.trim()}
+          className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#1d4a2c] px-4 text-[14px] font-semibold text-white disabled:opacity-60">
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} {t('offAddDistrictTo', { district: picked })}
+        </button>
+      </form>
     </Card>
   )
 }

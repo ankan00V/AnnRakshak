@@ -368,6 +368,10 @@ export const api = {
   verifyOfficer: (userId: number, verified: boolean, supervisor?: boolean) =>
     req<{ user_id: number; verified: boolean }>(`/api/officials/officers/${userId}/verify`,
       json(supervisor === undefined ? { verified } : { verified, supervisor })),
+  /** A supervisor puts a verified officer onto a district they cover themselves. */
+  grantDistricts: (email: string, districts: string[]) =>
+    req<{ user_id: number; name: string; districts: string[]; added: string[] }>('/api/officials/officers/districts',
+      json({ email, districts })),
   declineOfficer: (userId: number, reason?: string) =>
     req<{ user_id: number; declined: boolean }>(`/api/officials/officers/${userId}/decline`,
       json({ reason: reason || null })),

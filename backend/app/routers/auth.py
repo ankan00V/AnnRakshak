@@ -1006,9 +1006,12 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
         # field. Adding one to your own record would be granting yourself the
         # district office's permission, which is the one thing verification
         # exists to withhold. Giving a district up asks for nothing, so it is
-        # yours to do; taking one on is theirs to grant, and a supervisor —
-        # who may already verify officers and route a whole district — has it.
-        if sent.get("districts") is not None and not services.is_supervisor(db, user):
+        # yours to do; taking one on is granted by a supervisor who covers it
+        # (office.grant_districts), and by nobody to themselves. A supervisor
+        # used to be let off that, and since the farms they may open are the
+        # ones in their districts (auth._officer_farms), picking the whole
+        # state here handed them every farmer in it.
+        if sent.get("districts") is not None:
             added = [d for d in sent["districts"] if d not in (p.districts or [])]
             if added:
                 raise HTTPException(403, _say("districts_are_granted", user.lang,

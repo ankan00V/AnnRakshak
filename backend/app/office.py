@@ -686,6 +686,40 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
             "released": released}
 
 
+def grant_districts(db: Session, email: str, districts: list[str], *, by: User) -> dict:
+    """Put a verified officer onto more districts: ones the granting
+    supervisor covers themselves, and never their own record.
+
+    An officer's districts decide whose cases reach them and, for a supervisor,
+    whose farms they may open, so nobody adds one to their own profile
+    (routers/auth.update_profile). This is the other half of that rule: the
+    supervisor who answers for a district is the one who lets somebody into it,
+    as with verifying. A district with no supervisor yet is opened from the
+    server's own shell (app/admin.py).
+
+    The officer is named by their sign-in email, because one who works
+    elsewhere is, rightly, not on this supervisor's list of staff."""
+    subject = db.scalar(select(User).where(func.lower(User.email) == email.strip().lower()))
+    profile = db.get(ExpertProfile, subject.id) if subject else None
+    # One answer for no account, a farmer's, one not yet verified, and one on
+    # the other side of the demo line: which it was is nobody's to learn here.
+    if profile is None or not profile.verified or subject.is_demo != by.is_demo:
+        raise ValueError("no verified officer signs in with this email")
+    if subject.id == by.id:
+        raise PermissionError("an officer cannot add a district to their own account")
+    outside = sorted(set(districts) - (districts_of(db, by) or set()))
+    if outside:
+        raise PermissionError("you do not cover: " + ", ".join(outside))
+    had = set(profile.districts or [])
+    added = sorted(set(districts) - had)
+    if added:
+        profile.districts = sorted(had | set(added))
+        record(db, actor=by, action="grant_district", subject="officer", subject_id=subject.id,
+               detail={"name": subject.name, "districts": added})
+        db.commit()
+    return {"user_id": subject.id, "name": subject.name, "districts": profile.districts, "added": added}
+
+
 # --------------------------------------------------------------------------
 # What the model cannot name yet
 # --------------------------------------------------------------------------

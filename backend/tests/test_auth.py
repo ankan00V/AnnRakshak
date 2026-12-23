@@ -13,7 +13,8 @@ from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
 from app.main import app
 from tests.test_api import _leaf_jpeg  # the same textured leaf
-from app.models import (Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, FarmerProfile, OtpChallenge,
+from app.models import (Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, FarmerProfile, OfficerAction,
+                        OtpChallenge,
                         Problem, PushSubscription, User, UserSession)
 from app.routers import auth as auth_router
 
@@ -1222,14 +1223,62 @@ def test_an_officer_cannot_grant_themselves_another_district(client, mail):
     assert drop.status_code == 200, drop.text
 
 
-def test_a_supervisor_may_take_on_a_district(client, mail):
-    """A supervisor already verifies officers and routes a district's backlog;
-    withholding this from them would be a lock with the key beside it."""
-    expert_signup(client, mail)   # a KVK scientist: supervisor by post
-    assert client.get("/api/auth/me").json()["profile"]["supervisor"] is True
-    r = client.patch("/api/auth/me/profile", json={"districts": ["Bhandara", "Gondia", "Nagpur"]})
-    assert r.status_code == 200, r.text
-    assert "Nagpur" in r.json()["profile"]["districts"]
+def _field_in(district: str) -> int:
+    with SessionLocal() as db:
+        farm = Farm(farmer_name="Sunita Jadhav", crop="rice", sowing_date=date.today() - timedelta(days=30),
+                    district=district, village="Kuhi", lat=21.1, lon=79.3, area_acres=2, is_demo=False)
+        db.add(farm)
+        db.commit()
+        return farm.id
+
+
+def test_a_supervisor_cannot_open_a_districts_farms_by_adding_it_to_their_own_record(client, mail):
+    """The farms a supervisor may open are the ones in their districts, so a
+    supervisor who could write that list could read every farmer in the state."""
+    _expert(client, mail, verified=True, supervisor=True)       # covers Bhandara
+    nagpur = _field_in("Nagpur")
+    grab = client.patch("/api/auth/me/profile", json={"districts": ["Bhandara", "Nagpur"]})
+    assert grab.status_code == 403 and "Nagpur" in grab.json()["detail"]
+    assert client.get("/api/auth/me").json()["profile"]["districts"] == ["Bhandara"]
+    assert nagpur not in [f["id"] for f in client.get("/api/farms").json()]
+    assert client.get(f"/api/farms/{nagpur}").status_code == 403
+
+
+def test_a_district_is_added_by_the_supervisor_who_covers_it_and_written_down(client, mail):
+    uid = _expert(client, mail, verified=True, supervisor=True)           # covers Bhandara
+    nagpur = _field_in("Nagpur")
+    boss_id = _expert(client, mail, verified=True, supervisor=True, email="boss@kvk.org.in", phone="9000000002")
+    with SessionLocal() as db:
+        db.get(ExpertProfile, boss_id).districts = ["Nagpur"]
+        db.commit()
+
+    def grant(email, districts):
+        return client.post("/api/officials/officers/districts", json={"email": email, "districts": districts})
+
+    # Not a district they do not hold, not their own record, not somebody unknown.
+    assert grant("new.officer@kvk.org.in", ["Pune"]).status_code == 403
+    assert grant("boss@kvk.org.in", ["Nagpur"]).status_code == 403
+    assert grant("nobody@kvk.org.in", ["Nagpur"]).status_code == 404
+    r = grant("New.Officer@kvk.org.in", ["Nagpur"])
+    assert r.status_code == 200 and r.json()["added"] == ["Nagpur"], r.text
+    with SessionLocal() as db:
+        assert db.get(ExpertProfile, uid).districts == ["Bhandara", "Nagpur"]
+        line = db.scalar(select(OfficerAction).where(OfficerAction.action == "grant_district"))
+        assert (line.actor_id, line.subject_id, line.detail["districts"]) == (boss_id, uid, ["Nagpur"])
+    assert login(client, mail, "new.officer@kvk.org.in", role="expert").status_code == 200
+    assert nagpur in [f["id"] for f in client.get("/api/farms").json()]
+
+
+def test_only_a_verified_supervisor_adds_a_district_and_only_to_a_verified_officer(client, mail):
+    _expert(client, mail, verified=False, email="waiting@kvk.org.in", phone="9000000003")
+    _expert(client, mail, verified=True, supervisor=False)
+    body = {"email": "waiting@kvk.org.in", "districts": ["Bhandara"]}
+    assert client.post("/api/officials/officers/districts", json=body).status_code == 403
+    client.post("/api/auth/demo", json={"role": "expert"})
+    r = client.post("/api/officials/officers/districts", json=body)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "demo_read_only"
+    _expert(client, mail, verified=True, supervisor=True, email="boss@kvk.org.in", phone="9000000002")
+    assert client.post("/api/officials/officers/districts", json=body).status_code == 404
 
 
 def test_the_record_the_office_checked_is_not_self_service(client, mail):

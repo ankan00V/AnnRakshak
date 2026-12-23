@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from app import auth, cache, config, geo, notify, office, redecide, services
-from app.limits import room, spend
+from app.limits import limit, room, spend
 from app.db import get_db
 from app.engine import vision
 from app.engine.gate import short_of_target
@@ -869,6 +869,30 @@ def verify_officer(user_id: int, body: VerifyIn, request: Request, db: Session =
         raise HTTPException(403, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409 if "own" in str(exc) else 404, str(exc)) from exc
+
+
+class GrantIn(BaseModel):
+    email: str = Field(min_length=3, max_length=200)
+    districts: list[str] = Field(min_length=1, max_length=40)
+
+
+@router.post("/officers/districts", dependencies=[Depends(auth.require_supervisor)])
+def grant_districts(body: GrantIn, request: Request, db: Session = Depends(get_db)):
+    """A supervisor puts a verified officer onto a district the supervisor
+    covers. The only way a district is added to anybody's record from the
+    console, and never to one's own (office.grant_districts)."""
+    me = _me(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in")
+    if me.is_demo:
+        raise HTTPException(403, {"code": "demo_read_only"})
+    limit(f"grant-district:{me.id}", 30, 3600)   # it answers whether an email is an officer's
+    try:
+        return office.grant_districts(db, body.email, body.districts, by=me)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.get("/farms/{farm_id}")

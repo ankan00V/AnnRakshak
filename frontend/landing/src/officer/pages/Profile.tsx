@@ -24,7 +24,6 @@ export default function Profile() {
   const { me } = useAuth()
   const { t, lang } = useOT()
   const options = useAsync(() => api.authOptions(lang), [lang])
-  const places = useAsync(() => api.places(), [], 'places')
   const { save, busy, done, error } = useProfileSave()
   const p = me?.profile
   // The demo officer is one record every visitor shares, so it is shown and not
@@ -43,13 +42,12 @@ export default function Profile() {
 
   // Which districts this officer may put on their own record. Taking one on
   // is reach — a case from that district gets routed to them, carrying a
-  // farmer's name, their village and photographs of their field — so only a
-  // supervisor may widen a patch here; anyone else may drop one. The server
-  // refuses the rest either way; this is so the screen does not offer what it
-  // knows will be refused.
-  const mine = p?.districts ?? []
-  const inState = places.data?.states.find((s) => s.name === (p?.state ?? ''))?.districts ?? []
-  const choices = p?.supervisor && inState.length ? inState.map((d) => d.name) : mine
+  // farmer's name, their village and photographs of their field — so nobody
+  // widens their own patch here, a supervisor included: the supervisor who
+  // covers a district adds an officer to it (Officers). One may be dropped.
+  // The server refuses the rest either way; this is so the screen does not
+  // offer what it knows will be refused.
+  const choices = p?.districts ?? []
   const toggle = (list: string[], set: (v: string[]) => void, id: string) =>
     set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
 
@@ -108,7 +106,7 @@ export default function Profile() {
           </ProfileCard>
 
           <ProfileCard title={t('offWhatYouCover')}
-            sub={p?.supervisor ? t('offCoverSub') : `${t('offCoverSub')} ${t('offCoverSubOfficer')}`}>
+            sub={`${t('offCoverSub')} ${t('offCoverSubOfficer')}`}>
             <div className="flex flex-wrap gap-1.5">
               {choices.map((d) => (
                 <button key={d} type="button" onClick={() => toggle(districts, setDistricts, d)}

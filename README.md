@@ -448,6 +448,9 @@ docker compose exec -w /app/backend api python -m app.admin make-supervisor \
 It works only for an officer's own account, never a demo one, and only for
 districts that have no supervisor yet. After that, officers are verified by
 their supervisor in the console, where the district office can see it.
+Nobody adds a district to their own record, a supervisor included: an officer who
+takes on another one is added to it, by sign-in email, by the supervisor who
+covers it (Officers).
 
 **Backups and restoring.** The `backup` service saves the database
 (`pg_dump`, with the same Postgres image the database runs) and the
