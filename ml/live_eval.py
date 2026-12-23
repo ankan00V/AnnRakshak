@@ -230,8 +230,9 @@ def record(photo: list[dict], live: list[dict], model_version: str) -> None:
         sys.exit(f"ml/artifacts now holds {meta['model_version']}, not the {model_version} this run measured")
     meta["measured_live"] = evaluate.end_to_end(photo, live, model_version)
     (ART / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
-    evaluate.write_readme(evaluate.readme_block(meta))
-    print("wrote ml/artifacts/meta.json (measured_live) and the README block; next: ml/model_release.py pack")
+    evaluate.publish(meta)
+    print("wrote ml/artifacts/meta.json (measured_live), ml/measured.json and the README block; "
+          "next: ml/model_release.py pack")
 
 
 def report(photo: list[dict], live: list[dict], status: dict) -> None:

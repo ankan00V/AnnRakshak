@@ -32,7 +32,7 @@ candidate is not compared with that record: ml/train.py scores the deployed
 weights again on the candidate's own test photos (train.score_deployed).
 
     .venv/bin/python ml/evaluate.py            # print
-    .venv/bin/python ml/evaluate.py --write    # also meta.json and the README block
+    .venv/bin/python ml/evaluate.py --write    # also meta.json, ml/measured.json and the README block
 """
 
 from __future__ import annotations
@@ -62,6 +62,12 @@ from app.engine.gate import crop_of, short_of_target  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
 README = ROOT / "README.md"
+RECORD = ROOT / "ml" / "measured.json"
+PUBLISHED = ("model_version", "trained_at", "dataset", "split", "classes", "model_targets", "class_to_target",
+             "test", "gate_on_test", "deploy_checks", "benchmark", "benchmark_note", "measured", "measured_live")
+"""What of meta.json is published. meta.json sits beside the weights and is not
+in the repository, so the README's figures could be checked by nobody but the
+person who made them."""
 START = "<!-- model-measured:start (written by ml/evaluate.py --write; edit that, not this) -->"
 END = "<!-- model-measured:end -->"
 CROPS = ("rice", "maize", "cotton", "soybean")
@@ -338,6 +344,15 @@ def write_readme(block: str, readme: Path = README) -> None:
     readme.write_text(f"{head}{START}\n{block}\n{END}{tail}")
 
 
+def publish(meta: dict, readme: Path = README, record: Path = RECORD) -> None:
+    """Write the public record (ml/measured.json) and the README's model
+    section from it, together: the section is rebuilt from the record in the
+    tests (tests/test_docs.py), so neither can change without the other."""
+    kept = {k: meta[k] for k in PUBLISHED if k in meta}
+    write_readme(readme_block(kept), readme)
+    record.write_text(json.dumps(kept, indent=1, ensure_ascii=False) + "\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true", help="write meta.json and the README block")
@@ -385,8 +400,9 @@ def main() -> None:
                                   "not a score of this model")
         meta.pop("sha256", None)  # the file changed: ml/model_release.py pack records it again
         (ART / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
-        write_readme(readme_block(meta))
-        print("\nwrote ml/artifacts/meta.json (measured, dataset, extra_test.gate_by_crop) and the README block; "
+        publish(meta)
+        print("\nwrote ml/artifacts/meta.json (measured, dataset, extra_test.gate_by_crop), ml/measured.json and "
+              "the README block; "
               "next: ml/model_release.py pack")
 
 
