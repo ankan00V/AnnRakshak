@@ -398,6 +398,18 @@ def house_spelling(out: str, lang: str) -> str:
     return out
 
 
+def _finished(text: str, out: str, names: list[str], lang: str) -> str | None:
+    """A translator's answer made ready to show, or None when it cannot be:
+    a marker lost, shuffled away from its unit, or an engine that looped."""
+    holes = sum(1 for n in names if n != BRAND and not n.startswith(NUM))
+    if holes > 1 and UNIT_BOUND.search(text) and not kept_order(out, holes):
+        return None  # shuffled: better in English than with the wrong number
+    out = house_spelling(tidy(text, out), lang)
+    if runaway(text, out):
+        return None  # a looping engine: better in English than forty repeats
+    return join_endings(restore(out, names) or "", lang) or None if names else out
+
+
 def machine_translate(text: str, lang: str) -> str | None:
     from app import voice  # noqa: PLC0415  (Sarvam, key pool)
 
@@ -405,16 +417,10 @@ def machine_translate(text: str, lang: str) -> str | None:
         return text  # numbers, units, symbols: nothing to translate
     safe, names = protect(text, lang)
     try:
-        out = voice.translate(safe, "en", lang)
+        out = voice.translate(safe, "en", lang, accept=lambda x: bool(_finished(text, x, names, lang)))
     except Exception:  # noqa: BLE001  one failed string must not stop the batch
         return None
-    holes = sum(1 for n in names if n != BRAND and not n.startswith(NUM))
-    if holes > 1 and UNIT_BOUND.search(text) and not kept_order(out, holes):
-        return None  # shuffled: better in English than with the wrong number
-    out = house_spelling(tidy(text, out), lang)
-    if runaway(text, out):
-        return None  # a looping engine: better in English than forty repeats
-    return join_endings(restore(out, names), lang) if names else out
+    return _finished(text, out, names, lang)
 
 
 SENTENCE_END = re.compile(r"[.।॥|!?]+\s*$")

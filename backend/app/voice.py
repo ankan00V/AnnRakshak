@@ -232,12 +232,25 @@ def _sarvam_translate(text: str, source: str, target: str) -> str:
     return resp.translated_text
 
 
-def translate(text: str, source: str, target: str) -> str:
+def translate(text: str, source: str, target: str, accept=None) -> str:
+    """`accept` is the caller's own check on an answer. One it turns down
+    counts as that provider failing, so the next is asked: Bhashini writes
+    the marker XX0XX out in Bengali letters, which is an answer and not an
+    error, and Sarvam, which keeps it, was never reached."""
     if source == target or not text.strip():
         return text
     makers = {"bhashini": lambda: bhashini.translate(text[:1900], source, target),
               "sarvam": lambda: _sarvam_translate(text, source, target)}
-    return _first([(n, makers[n]) for n in _providers()])
+
+    def checked(name):
+        def run():
+            out = makers[name]()
+            if accept and not accept(out):
+                raise ValueError(f"{name} returned a translation that failed its check")
+            return out
+        return run
+
+    return _first([(n, checked(n)) for n in _providers()])
 
 
 def status() -> dict:

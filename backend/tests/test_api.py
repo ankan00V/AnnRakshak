@@ -1132,6 +1132,20 @@ def test_voice_prefers_bhashini_and_never_calls_sarvam_when_it_works(monkeypatch
     assert voice.translate("hello", "en", "hi") == "भाषिणी"
 
 
+def test_a_translation_that_loses_its_number_is_asked_of_the_next_provider(monkeypatch):
+    """Bhashini writes the marker out in Bengali letters: an answer, not an
+    error, so 81 Bengali lines stayed English with a working Sarvam behind it."""
+    from app import bhashini, i18n, voice
+    monkeypatch.setattr(bhashini, "enabled", lambda: True)
+    monkeypatch.setattr(voice.pool, "keys", ["k"])
+    monkeypatch.setattr(bhashini, "translate", lambda t, s, g: "এক্সএক্সএক্সএক্স দিন আগে")
+    monkeypatch.setattr(voice, "_sarvam_translate", lambda t, s, g: "XX0XX দিন আগে")
+    assert i18n.machine_translate("{n} days ago", "bn") == "{n} দিন আগে"
+    # both of them losing it leaves the English, never a line without its number
+    monkeypatch.setattr(voice, "_sarvam_translate", lambda t, s, g: "দিন আগে")
+    assert i18n.machine_translate("{n} days ago", "bn") is None
+
+
 def test_no_voice_provider_is_a_clear_503(monkeypatch):
     from app import bhashini, voice
     monkeypatch.setattr(bhashini, "enabled", lambda: False)

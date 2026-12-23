@@ -183,7 +183,7 @@ def test_the_translation_job_writes_no_review_marks(tmp_path, monkeypatch):
 
     import translate_i18n as job
 
-    monkeypatch.setattr(job, "api_model", lambda: "test-engine")
+    monkeypatch.setattr(job, "api_models", lambda: {"test-engine"})
     kb_path, ui_path = tmp_path / "ta.json", tmp_path / "ui.json"
     job.write("ta", kb_path, ui_path, {"Do not spray this": "இதை தெளிக்க வேண்டாம்"}, {}, None)
     assert "reviewed" not in json.loads(kb_path.read_text(encoding="utf-8"))
@@ -202,7 +202,7 @@ def test_a_marked_line_the_machine_writes_again_loses_its_mark(tmp_path, monkeyp
     import translate_i18n as job
 
     line = labelcheck.TITLES["stop"]["en"]
-    monkeypatch.setattr(job, "api_model", lambda: "test-engine")
+    monkeypatch.setattr(job, "api_models", lambda: {"test-engine"})
     kb_path, ui_path = tmp_path / "ta.json", tmp_path / "ui.json"
     kb_path.write_text(json.dumps({"strings": {}, "reviewed": [line], "reviewed_by": {line: "S. Murugan"}}),
                        encoding="utf-8")

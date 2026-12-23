@@ -209,12 +209,14 @@ def _save(path: Path, text: str) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def api_model() -> str:
-    """The model the voice layer's translate() actually used: Bhashini first
-    when its key is set, Sarvam otherwise (app/voice.py) — recorded as such."""
-    from app import bhashini  # noqa: PLC0415
+def api_models() -> set[str]:
+    """The models the voice layer's translate() may have used: Bhashini when
+    its key is set, and Sarvam, which is asked for the lines Bhashini fails or
+    breaks (app/voice.py). Both are recorded, since either may have written a line."""
+    from app import voice  # noqa: PLC0415
     from app.config import BHASHINI_TRANSLATE_SERVICE  # noqa: PLC0415
-    return f"bhashini:{BHASHINI_TRANSLATE_SERVICE}" if bhashini.enabled() else SARVAM_TRANSLATE_MODEL
+    names = {"bhashini": f"bhashini:{BHASHINI_TRANSLATE_SERVICE}", "sarvam": SARVAM_TRANSLATE_MODEL}
+    return {names[p] for p in voice._providers()}
 
 
 def write(lang: str, kb_path: Path, ui_path: Path, kb: dict, ui: dict, engine, translated: bool = True,
@@ -225,7 +227,7 @@ def write(lang: str, kb_path: Path, ui_path: Path, kb: dict, ui: dict, engine, t
     old = load(kb_path)
     models = set(old.get("models") or ([old["model"]] if old.get("model") else []))
     if translated:  # a prune translates nothing, so it names no engine
-        models.add(INDICTRANS2 if engine else api_model())
+        models |= {INDICTRANS2} if engine else api_models()
     strings = dict(sorted(kb.items()))
     updated = old.get("updated") if old.get("strings") == strings else date.today().isoformat()
     out = {"_note": NOTE, "models": sorted(models), "source": "en", "updated": updated, "strings": strings}
