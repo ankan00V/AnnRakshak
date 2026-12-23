@@ -4,6 +4,7 @@ import { AuthProvider } from '../auth/AuthContext'
 import { FarmerProvider } from '../farmer/FarmerContext'
 import { LANG_KEY, makeT } from '../lib/i18n'
 import { MEASURED } from '../lib/measured'
+import mr from '../locales/mr.json'
 import { ISSUES_URL, REPO_URL } from '../lib/project'
 import FinalCta from './FinalCta'
 import HelpsYou from './HelpsYou'
@@ -39,7 +40,8 @@ describe('the landing page', () => {
   it('writes them in Latin digits in Marathi too', async () => {
     localStorage.setItem(LANG_KEY, JSON.stringify('mr'))
     show(<HelpsYou />)
-    expect(await screen.findByText('2,62,778')).toBeInTheDocument()
+    expect(await screen.findByText(mr.landMeasured)).toBeInTheDocument()   // the language has loaded
+    expect(screen.getByText('2,62,778')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/[०-९]/)
   })
 })

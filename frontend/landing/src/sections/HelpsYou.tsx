@@ -18,9 +18,9 @@ export default function HelpsYou() {
   const { t, lang } = useFarmer()
   const num = (n: number) => n.toLocaleString(dateLocale(lang))
   const figures = [
-    [`${num(MEASURED.rightPct)}%`, t('landMeasuredRight').replace('{n}', num(MEASURED.photos))],
-    [`${num(MEASURED.walksRight)} / ${num(MEASURED.walks)}`, t('landMeasuredWalks')],
-    [num(MEASURED.kccCalls), t('landMeasuredCalls')],
+    ['right', `${num(MEASURED.rightPct)}%`, t('landMeasuredRight').replace('{n}', num(MEASURED.photos))],
+    ['walks', `${num(MEASURED.walksRight)} / ${num(MEASURED.walks)}`, t('landMeasuredWalks')],
+    ['calls', num(MEASURED.kccCalls), t('landMeasuredCalls')],
   ] as const
   return (
     <section id="helps" className="w-full bg-[#f6f1e6] text-[#1f3a26]">
@@ -60,8 +60,8 @@ export default function HelpsYou() {
             <LeafSolid className="h-7 w-7" from="#a6dc6e" to="#5fa53b" /> {t('landMeasured')}
           </h3>
           <dl className="mt-4 divide-y divide-white/15 lg:mt-[1vw]">
-            {figures.map(([value, label]) => (
-              <div key={label} className="flex flex-col-reverse py-3.5 lg:py-[0.8vw]">
+            {figures.map(([id, value, label]) => (
+              <div key={id} className="flex flex-col-reverse py-3.5 lg:py-[0.8vw]">
                 <dt className="mt-1 text-[15px] leading-snug text-white/85 text-pretty lg:text-[clamp(13px,0.92vw,17px)]">{label}</dt>
                 <dd className="font-display text-[38px] leading-none tabular-nums text-[#f0c060] lg:text-[clamp(28px,2.3vw,44px)]">{value}</dd>
               </div>
