@@ -174,6 +174,31 @@ NOT_EXPORTED = {
 }
 
 
+KEPT_ON_ERASURE = {
+    "farm": "emptied of its owner, contacts and village, its position rounded to about 11 km",
+    "problem": "what was found, in which district and season",
+    "diagnosis": "the outcome alone: the photograph and the model's reading of it are cleared",
+    "case": "that a person was asked, and when",
+    "confirmation": "the expert's verdict, without their notes on this field",
+    "lab_referral": "the laboratory's finding, without its notes",
+    "alert": "that a field in this district was warned, and what was found",
+}
+"""What erase_account leaves of a farmer's fields: the district's disease
+record, with nobody in it. tests/test_forgetting.py fills every table that
+points at a field and fails on one that is still there and not named here."""
+
+OFFICERS_ONLY = {
+    "expert_profile.user_id": "an officer's own record",
+    "officer_action.actor_id": "the office's log of what officers did",
+    "officer_advisory.issued_by": "what the office sent out",
+    "case.assigned_to": "the desk a case is on",
+    "confirmation.expert_user_id": "who gave the verdict",
+}
+"""Columns that name an officer and never a farmer. An officer's account is not
+erased (it is the district's record), so erase_account has nothing to do for
+them; every other column that names a person must be clear once it has run."""
+
+
 def _iso(value) -> str | None:
     return value.isoformat() if value is not None else None
 
