@@ -47,9 +47,8 @@
 			read_header 30s
 			# No read_body. In Caddy it is a deadline on the whole request
 			# that stays set while the answer is streamed, so an HTTP/1.1
-			# phone's alert stream was cut every time it ran out. The body's
-			# size is capped below instead, and a slow photograph over a weak
-			# rural connection is allowed the minutes it takes.
+			# phone's alert stream was cut every time it ran out. The time a
+			# body may take is set below instead, on the requests that send one.
 			idle 5m
 		}
 	}
@@ -67,6 +66,18 @@
 	# body before it reaches the app at all.
 	request_body {
 		max_size 20MB
+	}
+
+	# And how long one may take to arrive. Ten minutes is a 12 MB photograph
+	# at 20 KB a second, a weak rural connection; a sender slower than that is
+	# holding a connection open for nothing. The alert stream (GET) and the
+	# live walk's WebSocket (GET, or CONNECT over HTTP/2) stay open for as long
+	# as the farmer does and must never match this. The app holds the same
+	# line itself and a shorter one for everything that is not an upload
+	# (backend/app/bodylimit.py): change them together.
+	@sends_a_body not method GET HEAD OPTIONS CONNECT
+	request_body @sends_a_body {
+		read_timeout 10m
 	}
 
 	# The app's numbers are for the scraper on the compose network, which

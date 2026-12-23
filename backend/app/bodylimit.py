@@ -1,4 +1,5 @@
-"""How much a request may send, decided before any of it lands on disk.
+"""How much a request may send and how long it may take over it, decided before
+any of it lands on disk.
 
 A photo upload used to be read in capped chunks inside the route — but by then
 Starlette's form parser had already written the whole multipart body into a
@@ -13,11 +14,22 @@ over the route's cap at once, and counts the bytes of a body that does not
 declare one (chunked), stopping the read the moment it crosses the line. Either
 way the answer is a 413 the app can put in words, and the most a request can
 ever spool is its route's cap.
+
+It holds the time as well. A sender that let one byte go now and then kept its
+connection, and the half-read form behind it, for as long as it liked, and a
+few thousand of those are every connection the server has. A body has to finish
+within its route's time, and may not go silent for longer than QUIET_SECONDS;
+otherwise the answer is a 408, which the app's outbox keeps and sends again.
+The clock runs only while a body is still arriving: an alert stream that stays
+open all day has none, and a WebSocket never comes through here.
+deploy/Caddyfile keeps the same time for uploads at the proxy.
 """
 
 from __future__ import annotations
 
+import asyncio
 import re
+import time
 
 from fastapi import UploadFile
 from starlette.exceptions import HTTPException
@@ -40,6 +52,18 @@ DEFAULT_BYTES = 1 * MB
 """Everything that is not an upload is JSON or a short form. The longest field
 the API accepts is a few thousand characters; a megabyte is generous."""
 
+UPLOAD_SECONDS = 600
+"""The longest a photograph or a recording may take to arrive: 12 MB at 20 KB a
+second, a weak rural connection. The same number as read_timeout in
+deploy/Caddyfile."""
+
+DEFAULT_SECONDS = 120
+"""The same for JSON and short forms, which are a few kilobytes."""
+
+QUIET_SECONDS = 60
+"""The longest a body may stop arriving altogether: a phone walking out of
+signal and back, not one that has gone."""
+
 CHUNK_BYTES = 256 * 1024
 
 # Routes that take a file, and what each may send in all. Matched on the path
@@ -60,6 +84,11 @@ def cap_for(path: str) -> int:
     return DEFAULT_BYTES
 
 
+def seconds_for(path: str) -> float:
+    """The longest a body to this path may take to arrive."""
+    return UPLOAD_SECONDS if any(p.match(path) for p, _ in _UPLOADS) else DEFAULT_SECONDS
+
+
 def _said(cap: int) -> str:
     return f"too large (max {cap // MB} MB)"
 
@@ -70,7 +99,15 @@ class BodyTooLarge(HTTPException):
     the farmer's screen gets a 413 it can name."""
 
     def __init__(self, cap: int) -> None:
-        super().__init__(413, _said(cap))
+        # Closing: the rest of the body is not going to be read.
+        super().__init__(413, _said(cap), headers={"Connection": "close"})
+
+
+class BodyTooSlow(HTTPException):
+    """As above, for a body that did not finish in time."""
+
+    def __init__(self) -> None:
+        super().__init__(408, "the upload took too long to arrive", headers={"Connection": "close"})
 
 
 class BodyLimit:
@@ -86,15 +123,32 @@ class BodyLimit:
         cap = cap_for(scope.get("path", ""))
         declared = _content_length(scope)
         if declared is not None and declared > cap:
-            await _refuse(send, cap)
+            await _refuse(send, BodyTooLarge(cap))
             return
 
         seen = 0
-        started = False
+        started = arrived = False
+        deadline: float | None = None   # set by the first read, not while the request waits its turn
+
+        async def in_time() -> Message:
+            nonlocal deadline
+            now = time.monotonic()
+            if deadline is None:
+                deadline = now + seconds_for(scope.get("path", ""))
+            try:
+                return await asyncio.wait_for(receive(), max(0, min(QUIET_SECONDS, deadline - now)))
+            except TimeoutError:
+                if started:
+                    # Already answered, so nobody is waiting for a 408: to the
+                    # app this caller is simply gone.
+                    return {"type": "http.disconnect"}
+                raise BodyTooSlow from None
 
         async def counted() -> Message:
-            nonlocal seen
-            message = await receive()
+            nonlocal seen, arrived
+            message = await (receive() if arrived else in_time())
+            if not message.get("more_body"):
+                arrived = True
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
                 if seen > cap:
@@ -109,12 +163,12 @@ class BodyLimit:
 
         try:
             await self.app(scope, counted, watched)
-        except BodyTooLarge:
+        except (BodyTooLarge, BodyTooSlow) as refusal:
             # Raised where no handler was listening (something that read the
             # body itself). Answer it here if nothing has been said yet.
             if started:
                 raise
-            await _refuse(send, cap)
+            await _refuse(send, refusal)
 
 
 def _content_length(scope: Scope) -> int | None:
@@ -127,9 +181,9 @@ def _content_length(scope: Scope) -> int | None:
     return None
 
 
-async def _refuse(send: Send, cap: int) -> None:
-    body = ('{"detail":"%s"}' % _said(cap)).encode()
-    await send({"type": "http.response.start", "status": 413,
+async def _refuse(send: Send, refusal: HTTPException) -> None:
+    body = ('{"detail":"%s"}' % refusal.detail).encode()
+    await send({"type": "http.response.start", "status": refusal.status_code,
                 "headers": [(b"content-type", b"application/json"),
                             (b"content-length", str(len(body)).encode()),
                             # The rest of the body is not going to be read.

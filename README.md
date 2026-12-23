@@ -339,7 +339,9 @@ gets and renews the certificate itself (`deploy/Caddyfile`). It streams the
 alert feed and the live walk's WebSocket rather than buffering them, and it is
 the only way in: the API is not published on the host, which is what lets the
 app believe the caller's address Caddy passes on (`ANNRAKSHAK_TRUST_PROXY=1`)
-for its per-IP limits. `SITE_ADDRESS=localhost` tries the whole stack on a
+for its per-IP limits. A photograph has ten minutes to arrive and anything else
+two, then the sender is let go; the alert feed and the live walk have no such
+clock. `SITE_ADDRESS=localhost` tries the whole stack on a
 laptop with a locally trusted certificate.
 
 **Health and logs.** `/health` says the process is up and which model it
