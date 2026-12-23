@@ -1,12 +1,17 @@
 """Languages for farmers across India.
 
 English, Hindi and Marathi are authored by hand in the knowledge base (the
-PS is Maharashtra's). The other eight languages Sarvam speaks — Bengali,
-Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi, Odia — are machine
-translated ONCE from the approved English with Sarvam-Translate, placeholders
-protected, and saved to kb/i18n/<lang>.json: a reviewable, committed
-translation memory (English source -> translation). Nothing is translated on
-the request path; a string missing from memory shows in English.
+PS is Maharashtra's). Seven more are in the menu: Bengali, Tamil, Telugu,
+Kannada, Malayalam, Gujarati and Punjabi. They are machine translated ONCE
+from the approved English (IndicTrans2, Bhashini or Sarvam-Translate;
+translate_i18n.py), placeholders protected, and saved to kb/i18n/<lang>.json:
+a reviewable, committed translation memory (English source -> translation).
+Nothing is translated on the request path; a string missing from memory shows
+in English.
+
+Odia has a memory too and is not in the menu (LANGS): our voice provider
+has no Odia voice yet. A farmer who types Odia to
+Krishi is still answered in it (TEXT_LANGS).
 
 Never machine translated: pesticide verdicts (app.engine.labelcheck), which
 stay exactly as authored — English in the new languages until reviewed.

@@ -28,7 +28,7 @@ export default function AuthLayout() {
 }
 
 /** What this screen is for, in the strings the forms already use, so it
- *  speaks all eleven languages. */
+ *  speaks every language in the menu. */
 function useCopy() {
   const { t } = useFarmer()
   const { pathname } = useLocation()

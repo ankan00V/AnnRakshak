@@ -6,7 +6,7 @@ import { AUTHORED, LANGS } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
 import { lockScroll, onEscape } from '../../lib/sheet'
 
-/** All eleven languages in their own script. `grid` for onboarding, the
+/** Every language in the menu, in its own script. `grid` for onboarding, the
  *  default is the header button that opens a sheet.
  *
  *  `wide` is whether the grid has a page to spread across: five abreast under
