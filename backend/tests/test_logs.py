@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import sys
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -185,3 +186,30 @@ def test_redaction_leaves_every_other_path_alone():
     assert logs.redact("/api/farms/12/cases") == "/api/farms/12/cases"
     assert logs.redact(f"POST /api/sms/inbound/{PATH_SECRET} 200") == "POST /api/sms/inbound/[redacted] 200"
     assert logs.redact("did it work? yes") == "did it work? yes"
+
+
+@pytest.mark.parametrize("end", ["", "x=1", " no query here"])
+def test_a_long_run_of_question_marks_does_not_hold_the_server_up(end):
+    """The pattern read the rest of the run again from every "?" in it: nine
+    seconds on the event loop, for one request from anybody."""
+    started = time.perf_counter()
+    out = logs.redact("/" + "?" * 65536 + end)
+    assert time.perf_counter() - started < 0.1
+    assert out == ("/?[redacted]" if "=" in end else "/" + "?" * 65536 + end)
+
+
+def test_an_address_of_any_length_is_a_short_line(client, caplog):
+    """Whoever calls chooses the address, and it was written down whole, in the
+    message and again in the path field."""
+    caplog.set_level(logging.INFO, logger="annrakshak.request")
+    client.get("/" + "a" * 20_000)
+    rec = next(r for r in caplog.records if r.name == "annrakshak.request")
+    assert len(rec.path) < 600 and len(rec.getMessage()) < 700
+    line = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                             ("1.2.3.4:5", "GET", "/x?token=" + PATH_SECRET * 3000, "1.1", 404), None)
+    logs.RedactSecrets().filter(line)
+    assert line.getMessage() == '1.2.3.4:5 - "GET /x?[redacted] HTTP/1.1" 404'
+    # A long line of our own is left whole: only an address is cut.
+    ours = logging.LogRecord("annrakshak.other", logging.INFO, __file__, 1, "%s", ("b" * 5000,), None)
+    logs.RedactSecrets().filter(ours)
+    assert len(ours.getMessage()) == 5000

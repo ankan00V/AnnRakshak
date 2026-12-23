@@ -185,7 +185,7 @@ app.add_middleware(logs.RequestLog)
 async def unhandled(request: Request, exc: Exception):
     """The last word, so a bug is a logged 500 with a sentence a screen can
     show — not a traceback on its way to a farmer's phone."""
-    log.exception("unhandled error on %s %s", request.method, request.url.path)
+    log.exception("unhandled error on %s %s", request.method, logs.capped(request.url.path))
     return JSONResponse(status_code=500, content={"detail": "Something went wrong at our end. Please try again."})
 
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

@@ -63,7 +63,22 @@ _SECRET_IN_PATH = (
 # name=value behind it and no space between. Uvicorn's access line carries the
 # whole of what was asked for, an unsubscribe token included, and httpx writes
 # a line for every call we make, the weather key and a field's position in it.
-_QUERY = re.compile(r"\?(?=[^\s\"'<>]*=)[^\s\"'<>]+")
+#
+# The whole run is matched first and looked at once. Asking with a lookahead
+# whether an "=" follows read the rest of the run again from every "?" in it:
+# an address of 64,000 question marks held the event loop, and every farmer's
+# request on it, for nine seconds.
+_QUERY = re.compile(r"\?[^\s\"'<>]+")
+
+MAX_PATH = 500
+"""How much of an address is written down. The longest route the app has is
+under a hundred characters, and what a stranger sends may be 64 KB."""
+
+
+def capped(path: str) -> str:
+    """An address as a log line holds it, however long the caller made it.
+    Cut before it is redacted: what follows an "=" that was cut off is gone too."""
+    return path if len(path) <= MAX_PATH else path[:MAX_PATH] + "..."
 
 
 def redact(text: str) -> str:
@@ -71,10 +86,15 @@ def redact(text: str) -> str:
     [redacted]."""
     for pattern in _SECRET_IN_PATH:
         text = pattern.sub(r"\1[redacted]", text)
-    return _QUERY.sub("?[redacted]", text)
+    return _QUERY.sub(lambda m: "?[redacted]" if "=" in m.group(0) else m.group(0), text)
 
 
-def _redact_any(value):
+def _redact_address(path: str) -> str:
+    """An address a caller sent, as a log line holds it: short, and clean."""
+    return redact(capped(path))
+
+
+def _redact_any(value, redact=redact):
     """An argument of a log call, clean. One that is not text is left as it is
     unless its text would have shown something: httpx passes its URL as an
     object, which used to go through untouched."""
@@ -95,13 +115,15 @@ class RedactSecrets(logging.Filter):
     itself, which writes the full path of every request."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        # Uvicorn's access line passes the address as the caller sent it.
+        clean = _redact_address if record.name == "uvicorn.access" else redact
         record.msg = _redact_any(record.msg)
         if isinstance(record.args, tuple):
-            record.args = tuple(_redact_any(a) for a in record.args)
+            record.args = tuple(_redact_any(a, clean) for a in record.args)
         elif isinstance(record.args, Mapping):
-            record.args = {k: _redact_any(v) for k, v in record.args.items()}
+            record.args = {k: _redact_any(v, clean) for k, v in record.args.items()}
         if isinstance(getattr(record, "path", None), str):
-            record.path = redact(record.path)
+            record.path = _redact_address(record.path)
         return True
 
 
@@ -202,7 +224,7 @@ class RequestLog:
             # The container's health probe asks every thirty seconds; a line
             # for each would bury the requests farmers made.
             seconds = time.perf_counter() - started
-            path = redact(scope.get("path", ""))
+            path = _redact_address(scope.get("path", ""))
             method = scope.get("method", "WS")
             # The template that answered (/api/farms/{farm_id}): what the
             # metrics count by, and what a log store groups lines by.
