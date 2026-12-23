@@ -579,10 +579,14 @@ def test_a_demo_reviewer_never_sees_a_real_farmers_case(client, mail):
     assert client.post("/api/auth/demo", json={"role": "expert"}).status_code == 200
     assert client.get("/api/cases?status=open&scope=all").json() == []
     assert client.get(f"/api/cases/{case_id}").status_code == 404      # not by id either
-    assert client.post(f"/api/cases/{case_id}/reassign", json={}).status_code == 404
-    assert client.post(f"/api/cases/{case_id}/resolve", json={
-        "verdict": "confirmed", "final_label": "rice_brown_spot",
-        "expert_name": "Demo expert"}).status_code == 404
+    # Nor changed: a demo writes nothing, so it is refused before the case is
+    # looked up, and in the same words whether or not there is one.
+    for cid in (case_id, 987654):
+        r = client.post(f"/api/cases/{cid}/resolve", json={
+            "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "Demo expert"})
+        assert r.status_code == 403 and r.json()["detail"] == {"code": "demo_read_only"}
+    with SessionLocal() as db:
+        assert db.get(Case, case_id).status == "open"
 
 
 def _expert(client, mail, *, verified: bool, supervisor: bool = False,
@@ -680,11 +684,15 @@ def test_the_office_keeps_a_record_of_who_did_what(client, mail):
 
 
 def test_a_bulk_move_cannot_reach_across_the_demo_line(client, mail):
-    """The boundary holds for a selection, not only for one case at a time."""
-    case_id = _real_case()
-    assert client.post("/api/auth/demo", json={"role": "expert"}).status_code == 200
-    out = client.post("/api/cases/bulk/assign", json={"case_ids": [case_id], "to_user_id": None}).json()
-    assert out == {"moved": 0, "skipped": 1}
+    """The boundary holds for a selection, not only for one case at a time:
+    a real supervisor moves their own case, and the demo one beside it stays."""
+    real, demo = _real_case(), _real_case()
+    with SessionLocal() as db:
+        db.get(Problem, db.get(Case, demo).problem_id).farm.is_demo = True
+        db.commit()
+    _expert(client, mail, verified=True, supervisor=True)
+    out = client.post("/api/cases/bulk/assign", json={"case_ids": [real, demo], "to_user_id": None}).json()
+    assert out == {"moved": 1, "skipped": 1}
 
 
 def test_a_real_officer_is_not_shown_showcase_data(client, mail):

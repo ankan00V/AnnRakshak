@@ -1436,3 +1436,84 @@ def test_asking_whether_a_number_is_free_needs_the_person_box(client, mail, monk
                         lambda *a, **k: type("R", (), {"json": staticmethod(lambda: {"success": True})})())
     r = client.post("/api/auth/check", json={"phone": "9876543210", "turnstile_token": "a-person"})
     assert r.status_code == 200 and r.json()["field"] == "phone"
+
+
+# --------------------------------------------------------------------------
+# The shared demo officer reads the console and writes nothing in it
+# --------------------------------------------------------------------------
+
+DEMO_OFFICER_MAY_POST = {
+    # Writes nothing: what would go out, counted and worded.
+    "/api/officials/advisories/preview",
+    # This browser's own notifications: no field and no case in it.
+    "/api/cases/push/subscribe", "/api/cases/push/status", "/api/cases/push/unsubscribe", "/api/cases/push/test",
+    # Stopped at the demo line instead: no officer on the demo side but the
+    # demo officer, who may not decide on themselves (office.set_verified).
+    "/api/officials/officers/{user_id}/decline", "/api/officials/officers/{user_id}/verify",
+}
+
+
+def _console_writes() -> list[tuple[str, str]]:
+    """Every route of the officers' console that is not a read, off the app
+    itself, so that one added tomorrow is held to this without being listed."""
+    return sorted((method, path) for path, methods in app.openapi()["paths"].items()
+                  if path.startswith(("/api/cases", "/api/officials"))
+                  for method in methods if method != "get" and path not in DEMO_OFFICER_MAY_POST)
+
+
+def _demo_case() -> int:
+    """An open case on the fixture's shared demo field."""
+    with SessionLocal() as db:
+        farm = db.scalar(select(Farm).where(Farm.is_demo.is_(True), Farm.user_id.is_(None)))
+        p = Problem(farm_id=farm.id, status="open", target="rice_blast")
+        db.add(p)
+        db.flush()
+        c = Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", created_at=datetime.now())
+        db.add(c)
+        db.commit()
+        return c.id
+
+
+def test_the_demo_officer_is_refused_by_every_route_that_writes(client):
+    writes = _console_writes()
+    # The walk found the routes it is about: an empty walk would pass too.
+    assert {("post", "/api/cases/{case_id}/resolve"), ("post", "/api/cases/{case_id}/amend"),
+            ("post", "/api/cases/bulk/assign"), ("post", "/api/officials/cases/route"),
+            ("post", "/api/officials/risk/run-all"), ("post", "/api/officials/watch/run")} <= set(writes)
+    cid = _demo_case()
+    assert client.post("/api/auth/demo", json={"role": "expert"}).status_code == 200
+    assert client.get(f"/api/cases/{cid}").status_code == 200          # it reads the whole case
+    for method, path in writes:
+        url = path.format(case_id=cid, alert_id=1, user_id=1)
+        r = client.request(method, url, json={})
+        assert r.status_code == 403 and r.json()["detail"] == {"code": "demo_read_only"}, (path, r.text)
+
+
+def test_what_one_demo_visitor_types_never_reaches_the_next(client):
+    """One press of the demo sign-in could put any words, as an expert's
+    verdict, on the field the next judge opens."""
+    cid = _demo_case()
+    client.post("/api/auth/demo", json={"role": "expert"})
+    r = client.post(f"/api/cases/{cid}/resolve", json={
+        "verdict": "corrected", "final_label": "rice_brown_spot", "expert_name": "x", "notes": "Visitor was here"})
+    assert r.status_code == 403
+    with TestClient(app) as judge:
+        judge.post("/api/auth/demo", json={"role": "farmer"})
+        home = judge.get("/api/farms/1/home")
+        assert home.status_code == 200 and "Visitor was here" not in home.text
+        assert [p["target"] for p in home.json()["problems"]] == ["rice_blast"]
+    with SessionLocal() as db:
+        assert db.get(Case, cid).status == "open"
+
+
+def test_a_presenters_account_still_does_an_officers_work(client, mail):
+    """A demonstration is given from ordinary accounts, which this leaves alone."""
+    uid = _expert(client, mail, verified=True, supervisor=True)
+    farm = _real_farm(case_for=uid)
+    with SessionLocal() as db:
+        cid = db.scalar(select(Case.id).join(Problem, Problem.id == Case.problem_id).where(Problem.farm_id == farm))
+    assert client.post(f"/api/cases/{cid}/snooze", json={"hours": 1}).status_code == 200
+    assert client.post(f"/api/cases/{cid}/wake").status_code == 200
+    r = client.post(f"/api/cases/{cid}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_blast", "expert_name": "x"})
+    assert r.status_code == 200, r.text

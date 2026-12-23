@@ -601,7 +601,7 @@ def unsubscribe_one_click(token: str = "", db: Session = Depends(get_db)):
 
 @router.post("/officials/watch/run",
              dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified),
-                           Depends(auth.require_supervisor)])
+                           Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 async def watch_run():
     """One sweep now. Refused while another is running, here or on another
     container: two at once would each send the same alert. Refused too while

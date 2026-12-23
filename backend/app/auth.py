@@ -960,6 +960,20 @@ def require_supervisor(conn: HTTPConnection, db: Session = Depends(get_db)) -> N
         raise AuthError(403, say("supervisor_only"))
 
 
+def refuse_demo(conn: HTTPConnection, db: Session = Depends(get_db)) -> None:
+    """The shared demo officer reads the console and changes nothing in it.
+
+    Every visitor who presses "demo officer" is that one account, and the demo
+    cases it opens are the ones the next visitor opens. A verdict it gave, with
+    a note in its own words, was in front of the next judge as the expert's
+    answer. So every console route that writes to a field or a case depends on
+    this, and answers with the code the app turns into "register as an
+    officer". A presenter's account is an ordinary one and is not stopped."""
+    user = current_user(conn, db)
+    if user is not None and user.is_demo:
+        raise HTTPException(403, {"code": "demo_read_only"})
+
+
 def require(role: str | None = None):
     """A router dependency: `APIRouter(dependencies=[Depends(auth.require("expert"))])`.
     WebSockets check for themselves (live.py), since an HTTP error cannot be

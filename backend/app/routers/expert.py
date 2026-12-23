@@ -287,7 +287,7 @@ class BulkIn(BaseModel):
     """None = give each case to whichever officer is freest at that moment."""
 
 
-@router.post("/bulk/assign", dependencies=[Depends(auth.require_supervisor)])
+@router.post("/bulk/assign", dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def bulk_assign(body: BulkIn, request: Request, db: Session = Depends(get_db),
                 kb: KB = Depends(get_kb)):
     """Move a selection of cases at once — a morning's triage in one press.
@@ -329,7 +329,7 @@ class SnoozeIn(BaseModel):
     note: str | None = Field(default=None, max_length=200)
 
 
-@router.post("/{case_id}/snooze")
+@router.post("/{case_id}/snooze", dependencies=[Depends(auth.refuse_demo)])
 def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends(get_db)):
     """Set a case aside — waiting on a lab, or on a better photo — and have it
     come back on its own rather than be forgotten at the bottom of a list."""
@@ -345,7 +345,7 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
     return services.case_brief(db, case) | {"snoozed_until": case.snoozed_until.isoformat()}
 
 
-@router.post("/{case_id}/wake")
+@router.post("/{case_id}/wake", dependencies=[Depends(auth.refuse_demo)])
 def wake(case_id: int, request: Request, db: Session = Depends(get_db)):
     """Back into the queue now."""
     case = _case_for(request, db, case_id)
@@ -369,7 +369,7 @@ def since(case_id: int, request: Request, scope: Literal["mine", "all", "unassig
     return {"new_cases": db.scalar(q) or 0}
 
 
-@router.post("/{case_id}/take")
+@router.post("/{case_id}/take", dependencies=[Depends(auth.refuse_demo)])
 def take(case_id: int, request: Request, db: Session = Depends(get_db)):
     """Put a case on my own desk: one nobody holds, or one already mine (which
     starts my clock again). Every verified officer's to do — the queue shows
@@ -395,7 +395,7 @@ class ReassignIn(BaseModel):
     """None = let the router pick whoever is freest."""
 
 
-@router.post("/{case_id}/reassign")
+@router.post("/{case_id}/reassign", dependencies=[Depends(auth.refuse_demo)])
 def reassign(case_id: int, body: ReassignIn, request: Request, db: Session = Depends(get_db),
              kb: KB = Depends(get_kb)):
     """Hand a case back: wrong speciality, or off for the day.
@@ -458,7 +458,7 @@ def _writer_lang(db: Session, me, asked: str | None) -> str | None:
     return next((x for x in (profile.languages or []) if x in ("hi", "mr")), None) if profile else None
 
 
-@router.post("/{case_id}/resolve")
+@router.post("/{case_id}/resolve", dependencies=[Depends(auth.refuse_demo)])
 def resolve(case_id: int, body: ResolveIn, request: Request, db: Session = Depends(get_db),
             kb: KB = Depends(get_kb)):
     case = _case_for(request, db, case_id)
@@ -515,7 +515,7 @@ class WithdrawIn(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
-@router.post("/{case_id}/referral/withdraw")
+@router.post("/{case_id}/referral/withdraw", dependencies=[Depends(auth.refuse_demo)])
 def withdraw(case_id: int, body: WithdrawIn, request: Request, db: Session = Depends(get_db)):
     """No result is coming. The case goes back in this desk's queue, to be
     answered from what is known instead of waiting on a letter for ever."""
@@ -531,7 +531,7 @@ def withdraw(case_id: int, body: WithdrawIn, request: Request, db: Session = Dep
     return services.case_brief(db, case)
 
 
-@router.post("/{case_id}/referral/result")
+@router.post("/{case_id}/referral/result", dependencies=[Depends(auth.refuse_demo)])
 def record_result(case_id: int, body: LabResultIn, request: Request,
                   db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """The clinic has answered. The verdict is amended if they disagree, the
@@ -569,7 +569,7 @@ class AmendIn(BaseModel):
     verdict as it stood."""
 
 
-@router.post("/{case_id}/amend", dependencies=[Depends(auth.require_supervisor)])
+@router.post("/{case_id}/amend", dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def amend(case_id: int, body: AmendIn, request: Request, db: Session = Depends(get_db),
           kb: KB = Depends(get_kb)):
     """Change a verdict already given. A supervisor's decision, with a reason:

@@ -539,7 +539,7 @@ def _older_reads(db: Session, demo: bool) -> int | None:
     return len(redecide.stale(db, status["model_version"], demo=demo))
 
 
-@router.post("/cases/route", dependencies=[Depends(auth.require_supervisor)])
+@router.post("/cases/route", dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def route_cases(request: Request, db: Session = Depends(get_db)):
     """Give every unplaced open case to whichever officer is freest."""
     me = auth.current_user(request, db)
@@ -564,7 +564,7 @@ REREAD_BATCH = 40
 REREAD_BUDGET_S = 8.0
 
 
-@router.post("/cases/reread", dependencies=[Depends(auth.require_supervisor)])
+@router.post("/cases/reread", dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def reread_cases(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """Re-read the real open cases the model opened, with the model now deployed.
 
@@ -579,8 +579,6 @@ def reread_cases(request: Request, db: Session = Depends(get_db), kb: KB = Depen
     read (its photo is gone, or the crop has no photo model) is "skipped",
     and is not offered again until another model ships."""
     me = auth.current_user(request, db)
-    if me is not None and me.is_demo:
-        raise HTTPException(403, {"code": "demo_read_only"})
     if vision.model_status()["is_stub"]:
         raise HTTPException(409, "no trained model is loaded, so there is nothing to re-read with")
     rows = redecide.redecide(db, kb, apply=True, demo=False, limit=REREAD_BATCH,
@@ -629,7 +627,8 @@ def _sweep(job: dict, farm_ids: list[int], kb: KB) -> None:
     cache.set_json(_sweep_key(job["id"]), job, SWEEP_TTL_S)
 
 
-@router.post("/risk/run-all", status_code=202, dependencies=[Depends(auth.require_supervisor)])
+@router.post("/risk/run-all", status_code=202,
+             dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def run_all(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """Start scoring every farm against today's weather, and answer at once
     with a job to watch.
@@ -773,7 +772,7 @@ def advisory_preview(body: AdvisoryIn, request: Request,
                           note_lang=_note_hint(db, me, body.note_lang))
 
 
-@router.post("/advisories")
+@router.post("/advisories", dependencies=[Depends(auth.refuse_demo)])
 def issue_advisory(body: AdvisoryIn, request: Request, background: BackgroundTasks,
                    db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """Send it. Every farm of that crop in those districts gets the alert —
@@ -790,8 +789,6 @@ def issue_advisory(body: AdvisoryIn, request: Request, background: BackgroundTas
     me = _me(request, db)
     if me is None:
         raise HTTPException(401, "sign in")
-    if me.is_demo:
-        raise HTTPException(403, {"code": "demo_read_only"})
     # An advisory is a message to thousands of people; a slip of the hand, or a
     # script, should not be able to send twenty of them in a minute. Only what
     # actually went out is counted: the turn is taken before the send, so that
@@ -884,7 +881,7 @@ class GrantIn(BaseModel):
     districts: list[str] = Field(min_length=1, max_length=40)
 
 
-@router.post("/officers/districts", dependencies=[Depends(auth.require_supervisor)])
+@router.post("/officers/districts", dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def grant_districts(body: GrantIn, request: Request, db: Session = Depends(get_db)):
     """A supervisor puts a verified officer onto a district the supervisor
     covers. The only way a district is added to anybody's record from the
@@ -892,8 +889,6 @@ def grant_districts(body: GrantIn, request: Request, db: Session = Depends(get_d
     me = _me(request, db)
     if me is None:
         raise HTTPException(401, "sign in")
-    if me.is_demo:
-        raise HTTPException(403, {"code": "demo_read_only"})
     limit(f"grant-district:{me.id}", 30, 3600)   # it answers whether an email is an officer's
     try:
         return office.grant_districts(db, body.email, body.districts, by=me)
@@ -907,15 +902,14 @@ class RemoveDistrictIn(BaseModel):
     district: str = Field(min_length=2, max_length=60)
 
 
-@router.post("/officers/{user_id}/districts/remove", dependencies=[Depends(auth.require_supervisor)])
+@router.post("/officers/{user_id}/districts/remove",
+             dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def remove_district(user_id: int, body: RemoveDistrictIn, request: Request, db: Session = Depends(get_db)):
     """A supervisor ends an officer's work in one district the supervisor
     covers, whatever other districts the officer holds."""
     me = _me(request, db)
     if me is None:
         raise HTTPException(401, "sign in")
-    if me.is_demo:
-        raise HTTPException(403, {"code": "demo_read_only"})
     try:
         return office.remove_district(db, user_id, body.district, by=me)
     except PermissionError as exc:
@@ -952,7 +946,7 @@ ANSWERED = ("found", "nothing_found")
 "later", which an answer may replace."""
 
 
-@router.post("/alerts/{alert_id}/outcome")
+@router.post("/alerts/{alert_id}/outcome", dependencies=[Depends(auth.refuse_demo)])
 def record_inspection(alert_id: int, body: OutcomeIn, request: Request,
                       db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """A farmer rings the office, or a scout walks the block: the answer belongs
