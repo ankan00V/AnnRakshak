@@ -51,7 +51,7 @@ describe('what the field badge on Home may say', () => {
   it('takes an expert who called it healthy at their word', () => {
     const cleared = problem({
       status: 'resolved', target: null, advisory_source: null,
-      expert: { verdict: 'rejected', final_label: 'healthy', expert_name: 'A', notes: null, referred_to_lab: false },
+      expert: { verdict: 'rejected', final_label: 'healthy', expert_name: 'A', by_laboratory: false, notes: null, referred_to_lab: false },
     })
     expect(fieldState([cleared], [], NOW)).toBe('healthy')
   })

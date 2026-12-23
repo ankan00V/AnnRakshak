@@ -35,7 +35,7 @@ from collections.abc import Iterable
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app import config
+from app import config, services
 from app.models import (
     Advisory,
     Alert,
@@ -45,9 +45,11 @@ from app.models import (
     EmailLog,
     ExpertProfile,
     Farm,
+    FarmDevice,
     FarmerProfile,
     FollowUp,
     KnownDevice,
+    LabReferral,
     LiveScan,
     Notice,
     Observation,
@@ -146,6 +148,8 @@ EXPORTED = {
     "live_scan": "live_walks",
     "trap_reading": "trap_readings",
     "sensor_reading": "sensor_readings",
+    "farm_device": "field_devices",
+    "lab_referral": "laboratory_samples",
     "alert": "alerts",
     "notice": "weather_notices",
     "spray_log": "sprays",
@@ -280,6 +284,16 @@ def export_account(db: Session, user: User) -> dict:
                              "rain_mm": r.rain_mm, "leaf_wetness_h": r.leaf_wetness_h, "soil_ph": r.soil_ph,
                              "soil_moisture_pct": r.soil_moisture_pct}
                             for r in _rows(db, SensorReading, by_farm(SensorReading))],
+        # Samples sent to a plant clinic, and what the clinic wrote back.
+        "laboratory_samples": [{"problem_id": r.problem_id, "laboratory": r.lab_id, "status": r.status,
+                                "result": r.result_label, "notes": r.result_notes,
+                                "sent": _iso(r.referred_at), "answered": _iso(r.result_at)}
+                               for r in _rows(db, LabReferral, by_problem(LabReferral))],
+        # Not the key, which is not kept: what is posting to the field, and since when.
+        "field_devices": [{"farm_id": d.farm_id, "name": d.label, "sends": d.kind, "readings": d.readings,
+                           "stopped": d.revoked_at is not None, "added": _iso(d.created_at),
+                           "last_reading": _iso(d.last_seen_at)}
+                          for d in _rows(db, FarmDevice, by_farm(FarmDevice))],
         "alerts": [{"target": a.target, "level": a.level, "issued_on": _iso(a.issued_on),
                     "what_you_found": a.outcome} for a in _rows(db, Alert, by_farm(Alert))],
         "weather_notices": [{"rule": n.rule, "severity": n.severity, "category": n.category,
@@ -358,12 +372,17 @@ def erase_account(db: Session, user: User) -> dict:
         # The texts we sent and the farmer's own replies to them.
         (SmsLog, SmsLog.farm_id.in_(farm_ids) if farm_ids else None),
         (SprayLog, SprayLog.farm_id.in_(farm_ids) if farm_ids else None),
-        (SensorReading, SensorReading.farm_id.in_(farm_ids) if farm_ids else None),
+        # Before the devices: a count says which trap sent it.
         (TrapReading, TrapReading.farm_id.in_(farm_ids) if farm_ids else None),
         # Which crop they grew each year and the note they wrote at harvest:
         # a history of one field, which the rounded coordinates below would
         # still tie to a family.
         (Season, Season.farm_id.in_(farm_ids) if farm_ids else None),
+        # A device key outlives a session by design, so erasure has to take it:
+        # a probe left holding a live token would go on writing readings into
+        # the record of a person who asked to be forgotten.
+        (FarmDevice, FarmDevice.farm_id.in_(farm_ids) if farm_ids else None),
+        (SensorReading, SensorReading.farm_id.in_(farm_ids) if farm_ids else None),
         (FollowUp, FollowUp.problem_id.in_(problem_ids) if problem_ids else None),
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
@@ -392,9 +411,20 @@ def erase_account(db: Session, user: User) -> dict:
     # to tell the answer to.
     if problem_ids:
         for case in db.scalars(select(Case).where(Case.problem_id.in_(problem_ids),
-                                                  Case.status == "open")).all():
+                                                  Case.status.in_(("open", "pending_lab")))).all():
             case.status = "resolved"
             case.resolved_at = clock.now()
+        # Nor is there anybody left to carry a sample. What came back from one
+        # stays, like the verdict it checked: it is the district's record. The
+        # laboratory's words about this farmer's field go, like the expert's.
+        services.withdraw_referrals(db, problem_ids)
+        for r in db.scalars(select(LabReferral).where(LabReferral.problem_id.in_(problem_ids))).all():
+            r.result_notes = None
+
+    # The keys on this farmer's own fields went above. One they made on a field
+    # that is somebody else's now goes on counting; only who set it up goes.
+    for device in db.scalars(select(FarmDevice).where(FarmDevice.created_by == user.id)).all():
+        device.created_by = None
 
     profile = db.get(FarmerProfile, user.id)
     if profile is not None:

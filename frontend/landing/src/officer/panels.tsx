@@ -589,7 +589,11 @@ export function Kpis({ s }: { s: Summary }) {
       sub: t(demo ? 'offKpiAgreedSubDemo' : 'offKpiAgreedSub', { c: n.confirmed, x: n.corrected }), to: '/officer/model' },
     { icon: Target, label: t('offKpiAudit'), value: a ? pct(a.agreement) : '—',
       sub: a ? t('offKpiAuditSub', { agreed: a.agreed, corrected: a.corrected, waiting: a.waiting }) : '', to: '/officer/queue' },
-    { icon: Activity, label: t('offKpiClosed'), value: n.resolved_cases, sub: t('offKpiLab', { n: n.referred_to_lab }), to: '/officer/queue?status=resolved' },
+    // The referral count on its own read as finished work. What a desk needs
+    // to see is how many are still waiting on a clinic, and to open those.
+    { icon: Activity, label: t('offKpiClosed'), value: n.resolved_cases,
+      sub: n.awaiting_lab ? t('offKpiLabWaiting', { waiting: n.awaiting_lab, n: n.referred_to_lab }) : t('offKpiLab', { n: n.referred_to_lab }),
+      to: `/officer/queue?status=${n.awaiting_lab ? 'pending_lab' : 'resolved'}` },
     { icon: TriangleAlert, label: t('offKpiAlerts'), value: n.alerts_issued,
       sub: t(demo ? 'offKpiAlertsSubDemo' : 'offKpiAlertsSub', { n: n.alerts_answered, pct: pct(foundRate) }), to: '/officer/map' },
     { icon: Megaphone, label: t('offKpiAdvisories'), value: n.advisories_sent ?? 0,

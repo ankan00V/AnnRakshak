@@ -349,19 +349,55 @@ def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: st
     body = (tr(NEW_PHOTO_TEXT, lang) if new_photo
             else tr(VERDICT_TEXT["found"], lang).replace("{name}", name) if name
             else tr(VERDICT_TEXT["none"], lang))
-    title, url = tr(VERDICT_TEXT["title"], lang), f"/app/history/{problem_id}"
+    # The SMS key carries the label, so a corrected verdict is news and the same
+    # one sent twice is not.
+    return _tell_verdict(db, farm, problem_id, tr(VERDICT_TEXT["title"], lang), body,
+                         f"verdict:{problem_id}:{'new_photo' if new_photo else target or 'none'}",
+                         verdict_sms(kb, farm, target, new_photo=new_photo))
+
+
+def _tell_verdict(db: Session, farm: Farm, problem_id: int, title: str, body: str, ref: str,
+                  text_message: tuple[str, str, object]) -> dict:
+    """An answer about one problem, on every channel this farmer has.
+    `text_message` is its SMS: (free text, DLT template, slots)."""
+    url = f"/app/history/{problem_id}"
     broker.publish(farm.id, {"type": "verdict", "id": problem_id, "severity": "info",
                              "title": title, "body": body, "url": url})
     out = push(db, farm.id, _payload(title, body, url, f"verdict-{problem_id}", "info"))
     # And by SMS, for the farmer who sent a photo from a borrowed smartphone or
-    # whose own has no data left: push reaches neither. The key carries the
-    # label, so a corrected verdict is news and the same one sent twice is not.
-    text, template, slots = verdict_sms(kb, farm, target, new_photo=new_photo)
-    out["sms"] = text_farm(db, farm, kind="verdict",
-                           ref=f"verdict:{problem_id}:{'new_photo' if new_photo else target or 'none'}",
-                           text=text, link=app_url(url), now=clock.now(), template=template, slots=slots)
+    # whose own has no data left: push reaches neither.
+    text, template, slots = text_message
+    out["sms"] = text_farm(db, farm, kind="verdict", ref=ref, text=text, link=app_url(url), now=clock.now(),
+                           template=template, slots=slots)
     db.commit()  # the verdict itself is already committed; this keeps the push and SMS records
     return out
+
+
+LAB_TEXT = {
+    "title": {"en": "The laboratory has answered", "hi": "प्रयोगशाला का जवाब आ गया है",
+              "mr": "प्रयोगशाळेचे उत्तर आले आहे"},
+    "other": {"en": "It is something else. Open it to read what they found.",
+              "hi": "यह कुछ और है। उन्हें क्या मिला, देखिए।",
+              "mr": "हे काहीतरी वेगळे आहे. त्यांना काय आढळले ते पाहा."},
+}
+"""The other languages come from the translation memory (tr), like the rest of
+the app's text."""
+
+
+def lab_result_reached(db: Session, kb: KB, farm: Farm, problem_id: int, result_label: str) -> dict:
+    """Tell the farmer what the laboratory found — also when it agrees.
+
+    Its own message, with its own once-only key. Sent through verdict_reached,
+    a result that agreed with the officer carried the key of the text the
+    farmer already had, so no SMS went, and what did arrive said "an expert has
+    answered" to somebody waiting on a laboratory."""
+    lang = farm.lang or "en"
+    if result_label in kb.targets:
+        body = tr(VERDICT_TEXT["found"], lang).replace("{name}", tr(kb.targets[result_label]["names"], lang))
+    else:
+        body = tr(LAB_TEXT["other"] if result_label == "other" else VERDICT_TEXT["none"], lang)
+    return _tell_verdict(db, farm, problem_id, tr(LAB_TEXT["title"], lang), body,
+                         f"lab:{problem_id}:{result_label}", lab_sms(kb, farm, result_label))
 
 
 FOLLOWUP_TEXT = {
@@ -589,13 +625,31 @@ def verdict_sms(kb: KB, farm: Farm, target: str | None, *, new_photo: bool = Fal
         return f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}. {tr(NEW_PHOTO_TEXT, lang)}", "verdict_photo", None
     if not target or target not in kb.targets:
         return f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}. {tr(VERDICT_TEXT['none'], lang)}", "verdict_none", None
+    return _named_sms(kb, farm, target, VERDICT_TEXT["title"], "verdict")
+
+
+def _named_sms(kb: KB, farm: Farm, target: str, title: dict, template: str) -> tuple[str, str, object]:
+    """The SMS that names a problem and its first step, under `title`."""
+    lang = farm.lang or "en"
     name = tr(kb.targets[target]["names"], lang)
     steps = live.prevention_for(kb, target, lang)["do"] if target in kb.advisories else []
     step = tr(FIRST_STEP, lang).format(step=steps[0]) if steps else ""
-    text = f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}: {name}. {tr(KCC_TEXT, lang)} {step}".strip()
+    text = f"AnnRakshak: {tr(title, lang)}: {name}. {tr(KCC_TEXT, lang)} {step}".strip()
     short = (kb.advisories.get(target) or {}).get("sms_step")
-    return text, "verdict", lambda lg: {"what": tr(kb.targets[target]["names"], lg),
-                                        "step": tr(short, lg) if short else ""}
+    return text, template, lambda lg: {"what": tr(kb.targets[target]["names"], lg),
+                                       "step": tr(short, lg) if short else ""}
+
+
+def lab_sms(kb: KB, farm: Farm, result_label: str) -> tuple[str, str, object]:
+    """The laboratory's answer by SMS: the same shape as the expert's, under the
+    laboratory's own name and templates, so nobody is told an expert found what
+    a laboratory did. "Something else" is not "nothing": it says to read it."""
+    lang = farm.lang or "en"
+    if result_label in kb.targets:
+        return _named_sms(kb, farm, result_label, LAB_TEXT["title"], "lab")
+    other = result_label == "other"
+    body = tr(LAB_TEXT["other"] if other else VERDICT_TEXT["none"], lang)
+    return f"AnnRakshak: {tr(LAB_TEXT['title'], lang)}. {body}", "lab_other" if other else "lab_none", None
 
 
 def _alert_sms(kb: KB, farm: Farm, a: Alert) -> tuple[str, object]:
@@ -681,14 +735,17 @@ def retry_verdicts(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
     sent = 0
     for ref in sorted(r for r in refs if r):
         try:
-            _, problem_id, label = ref.split(":", 2)
+            source, problem_id, label = ref.split(":", 2)
             problem = db.get(Problem, int(problem_id))
         except ValueError:
             continue
         if problem is None or problem.farm_id != farm.id:
             continue
-        target = None if label in ("none", "new_photo") else label
-        text, template, slots = verdict_sms(kb, farm, target, new_photo=label == "new_photo")
+        if source == "lab":
+            text, template, slots = lab_sms(kb, farm, label)
+        else:
+            target = None if label in ("none", "new_photo") else label
+            text, template, slots = verdict_sms(kb, farm, target, new_photo=label == "new_photo")
         sent += text_farm(db, farm, kind="verdict", ref=ref, text=text,
                           link=app_url(f"/app/history/{problem.id}"), now=now, template=template,
                           slots=slots) in WENT

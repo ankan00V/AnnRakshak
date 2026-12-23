@@ -23,6 +23,7 @@ import type {
   DiagnoseResult,
   EmailPref,
   Farm,
+  FarmDevice,
   FarmDossier,
   Home,
   Hotspots,
@@ -32,6 +33,7 @@ import type {
   KrishiAnswer,
   KrishiChip,
   LabelVerdict,
+  LabReferral,
   Lang,
   LiveSummary,
   Me,
@@ -45,6 +47,7 @@ import type {
   PendingOfficer,
   PlaceAt,
   PlaceHit,
+  PlantClinic,
   ProblemView,
   Role,
   SamplePhoto,
@@ -319,12 +322,19 @@ export const api = {
   },
   bulkAssign: (caseIds: number[], toUserId: number | null) =>
     req<{ moved: number; skipped: number }>('/api/cases/bulk/assign', json({ case_ids: caseIds, to_user_id: toUserId })),
+  devices: (farmId: number) => req<FarmDevice[]>(`/api/farms/${farmId}/devices`),
+  /** The answer carries the token once; it is never served again. */
+  addDevice: (farmId: number, label: string, kind: FarmDevice['kind']) =>
+    req<FarmDevice>(`/api/farms/${farmId}/devices`, json({ label, kind })),
+  revokeDevice: (farmId: number, deviceId: number) =>
+    req<FarmDevice>(`/api/farms/${farmId}/devices/${deviceId}/revoke`, { method: 'POST' }),
   farmDossier: (id: number, lang: Lang = 'en') => req<FarmDossier>(`/api/officials/farms/${id}?lang=${lang}`),
   caseBundle: (id: number, lang: Lang = 'en') => req<CaseBundle>(`/api/cases/${id}?lang=${lang}`),
   caseCounts: () => req<CaseCounts>('/api/cases/counts'),
   takeCase: (id: number) => req<CaseBrief>(`/api/cases/${id}/take`, { method: 'POST' }),
+  /** `lab_id` names the clinic when the amendment sends a sample that had not gone. */
   amendCase: (id: number, body: { final_label: string; notes?: string | null; notes_lang?: Lang | null;
-    referred_to_lab?: boolean; reason: string }) =>
+    referred_to_lab?: boolean; lab_id?: string | null; reason: string }) =>
     req<{ verdict: string; final_label: string; withdrawn_alerts: number; spread_alerts: number }>(
       `/api/cases/${id}/amend`, json(body)),
   officers: (district?: string) =>
@@ -367,9 +377,27 @@ export const api = {
   /** Re-read the open model cases with the deployed model. Closes nothing. */
   rereadCases: () => req<{ reread: number; skipped: number; left: number; actions: Record<string, number> }>('/api/officials/cases/reread', { method: 'POST' }),
   resolveCase: (id: number, body: Record<string, unknown>) =>
-    req<{ verdict: string; final_label: string; model_label: string | null; spread_alerts: number; radius_km: number }>(
+    req<{ verdict: string; final_label: string; model_label: string | null; spread_alerts: number; radius_km: number;
+      lab_referral: LabReferral | null }>(
       `/api/cases/${id}/resolve`,
       json(body),
+    ),
+  labDirectory: (district?: string, crop?: string, lang: Lang = 'en') => {
+    const p = new URLSearchParams({ lang })
+    if (district) p.set('district', district)
+    if (crop) p.set('crop', crop)
+    return req<PlantClinic[]>(`/api/cases/labs/directory?${p.toString()}`)
+  },
+  /** No result is coming: the case goes back in the queue to be answered. */
+  withdrawReferral: (caseId: number, note: string | null) =>
+    req<CaseBrief>(`/api/cases/${caseId}/referral/withdraw`, json({ note })),
+  /** What the plant clinic found. Amends the verdict when they disagree. */
+  recordLabResult: (caseId: number, resultLabel: string, notes: string | null, notesLang: Lang | null = null) =>
+    req<LabReferral & { label_changed: boolean; spread_alerts: number;
+      /** The farmer had said it got worse, so an officer's answer is still owed. */
+      case_open: boolean }>(
+      `/api/cases/${caseId}/referral/result`,
+      json({ result_label: resultLabel, notes, notes_lang: notesLang }),
     ),
 
   summary: (lang: Lang = 'en') => req<Summary>(`/api/officials/summary?lang=${lang}`),

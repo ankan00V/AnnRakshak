@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Cpu, Loader2, ShieldCheck } from 'lucide-react'
-import type { TargetView } from '../../api/types'
+import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Copy, Cpu, Loader2, Plus, Radio, ShieldCheck, TriangleAlert } from 'lucide-react'
+import type { FarmDevice, TargetView } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
 import { atLevelNotYet, nightsNeeded, trapRuleLabel } from '../../lib/traps'
+import { bcp47 } from '../../lib/i18n'
 import { AlertsSkeleton } from '../components/Skeletons'
 import AlertCard from '../components/AlertCard'
 import LastKnown from '../components/LastKnown'
@@ -66,6 +67,7 @@ export default function Alerts() {
             <>
               {crop && <TrapForm crop={crop} onSaved={alerts.reload} />}
               <SensorForm onSaved={alerts.reload} />
+              <DevicePanel />
             </>
           )}
 
@@ -86,6 +88,136 @@ export default function Alerts() {
         </aside>
       </div>
     </div>
+  )
+}
+
+/** The traps and probes posting to this field by themselves.
+ *
+ *  Most farmers will never open this; the officer who hangs the trap and the
+ *  farmer who buys a probe both need it, and a key that posts readings into
+ *  somebody's field has to be revocable by the person whose field it is. So it
+ *  is one row per device — a green dot for one that is speaking, amber
+ *  for one that has gone quiet, grey for one that was stopped — and the key itself is shown once, on the row that
+ *  just made it, because that is the only time it exists. */
+function DevicePanel() {
+  const { farmId, lang, t } = useFarmer()
+  const devices = useAsync(() => api.devices(farmId!), [farmId], ['devices', farmId!].join(':'))
+  const [adding, setAdding] = useState(false)
+  const [label, setLabel] = useState('')
+  const [kind, setKind] = useState<FarmDevice['kind']>('sensor')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [fresh, setFresh] = useState<FarmDevice | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const add = async () => {
+    setBusy(true)
+    setFailed(false)
+    try {
+      setFresh(await api.addDevice(farmId!, label.trim(), kind))
+      setLabel('')
+      setAdding(false)
+      devices.reload()
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const stop = async (id: number) => {
+    setFailed(false)
+    try {
+      await api.revokeDevice(farmId!, id)
+      if (fresh?.id === id) setFresh(null)
+      devices.reload()
+    } catch {
+      setFailed(true)  // a key the farmer believes is stopped must really be stopped
+    }
+  }
+
+  // "Copied" only when it was: the key is never shown again, and an old browser
+  // or a plain-http page has no clipboard to put it on.
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(fresh!.token!)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
+
+  const rows = devices.data ?? []
+  return (
+    <section className={`${PANEL} space-y-4 p-5`}>
+      <PanelHead icon={Radio} title={t('devicesTitle')} sub={t('devicesSub')} />
+      {rows.length === 0 && !adding && <p className="text-[15px] text-soil-dark/75">{t('deviceNone')}</p>}
+      {rows.length > 0 && (
+        <ul className="divide-y divide-soil-dark/[0.07]">
+          {rows.map((d) => (
+            <li key={d.id} className="flex items-center gap-3 py-3">
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${d.revoked ? 'bg-soil-dark/25' : d.quiet ? 'bg-ochre' : 'bg-[#4b8b3b]'}`} aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-[15px] font-semibold ${d.revoked ? 'text-soil-dark/70 line-through' : ''}`}>{d.label}</span>
+                {/* In words: a dot that turned from green to amber is not seen in
+                    sunlight, and a flat battery looks like a night with no moths. */}
+                {!d.revoked && d.quiet && d.last_seen_at && (
+                  <span className="flex items-start gap-1.5 text-[15px] font-semibold text-[#9a6210]">
+                    <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {t('deviceStopped')}
+                  </span>
+                )}
+                <span className="block text-[13px] text-soil-dark/70">
+                  {d.revoked ? t('deviceRevoked')
+                    : d.last_seen_at
+                      ? `${t('deviceReadings').replace('{n}', String(d.readings))} · ${t('deviceLastSeen').replace('{when}', new Date(d.last_seen_at).toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' }))}`
+                      : t('deviceQuiet')}
+                </span>
+              </span>
+              {!d.revoked && (
+                <button onClick={() => stop(d.id)}
+                  className="shrink-0 rounded-full px-3 py-2 text-[14px] font-medium text-ember hover:bg-ember/10">
+                  {t('deviceRevoke')}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {fresh?.token && (
+        <div className="rounded-[20px] bg-[#fdf5e6] p-4">
+          <p className="text-[14px] font-medium text-[#7a4f12]">{t('deviceKeyOnce')}</p>
+          <code className="mt-2 block break-all rounded-xl bg-white/80 p-3 font-mono text-[13px]">{fresh.token}</code>
+          <button onClick={() => void copy()}
+            className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#7a4f12] px-4 text-[15px] font-semibold text-white">
+            <Copy className="h-4 w-4" aria-hidden /> {copied ? t('deviceCopied') : t('deviceCopy')}
+          </button>
+        </div>
+      )}
+      {adding ? (
+        <div className="space-y-3">
+          <label className={LABEL}>{t('deviceLabel')}
+            <input className={FIELD} value={label} placeholder={t('deviceLabelHint')}
+              onChange={(e) => setLabel(e.target.value)} maxLength={60} />
+          </label>
+          <label className={LABEL}>{t('deviceKind')}
+            <select className={FIELD} value={kind} onChange={(e) => setKind(e.target.value as FarmDevice['kind'])}>
+              <option value="sensor">{t('deviceKindSensor')}</option>
+              <option value="trap">{t('deviceKindTrap')}</option>
+              <option value="both">{t('deviceKindBoth')}</option>
+            </select>
+          </label>
+          <button onClick={add} disabled={busy || label.trim() === ''} className={PRIMARY}>
+            {busy && <Loader2 className="h-5 w-5 animate-spin" />}
+            {t('deviceAdd')}
+          </button>
+        </div>
+      ) : (
+        <button onClick={() => { setAdding(true); setCopied(false) }} className={PRIMARY}>
+          <Plus className="h-5 w-5" aria-hidden /> {t('deviceAdd')}
+        </button>
+      )}
+      {failed && <p role="alert" className="text-center text-[15px] text-ember">{t('notSaved')}</p>}
+    </section>
   )
 }
 
@@ -182,9 +314,13 @@ function TrapForm({ crop, onSaved }: { crop: string; onSaved: () => void }) {
   )
 }
 
-/** In-field sensor or a farmer's own gauge: overrides the regional forecast for
- *  that day in the risk engine. The same endpoint takes readings from IoT
- *  devices (POST /api/farms/{id}/sensor). */
+/** In-field sensor or a farmer's own gauge, typed in by hand: overrides the
+ *  regional forecast for that day in the risk engine.
+ *
+ *  A device posts the same readings by itself and does not come through here —
+ *  it has a key of its own (POST /api/device/sensor, docs/INTEGRATIONS.md).
+ *  This comment used to claim that IoT devices posted to this endpoint, with
+ *  the farmer's browser cookie, which nothing could have done. */
 function SensorForm({ onSaved }: { onSaved: () => void }) {
   const { farmId, t } = useFarmer()
   const [open, setOpen] = useState(false)

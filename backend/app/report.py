@@ -214,11 +214,21 @@ L = {
     "oc_found": {"en": "You found it", "hi": "आपको मिला", "mr": "तुम्हाला आढळले"},
     "oc_nothing_found": {"en": "You found nothing", "hi": "कुछ नहीं मिला", "mr": "काही आढळले नाही"},
     "oc_snoozed": {"en": "Reminded later", "hi": "बाद में याद दिलाया", "mr": "नंतर आठवण केली"},
+    "oc_withdrawn": {"en": "We took it back", "hi": "हमने वापस ली", "mr": "आम्ही मागे घेतला"},
     "oc_open": {"en": "Not checked yet", "hi": "अभी जाँचा नहीं", "mr": "अजून तपासले नाही"},
     "weather_notices": {"en": "Weather warnings we sent you", "hi": "हमने भेजी मौसम चेतावनियाँ",
                         "mr": "आम्ही पाठवलेले हवामान इशारे"},
     "warning": {"en": "Warning", "hi": "चेतावनी", "mr": "इशारा"},
     "read_on": {"en": "You read it", "hi": "आपने पढ़ा", "mr": "तुम्ही वाचले"},
+    "laboratory_samples": {"en": "Samples sent to a laboratory", "hi": "प्रयोगशाला भेजे गए नमूने",
+                           "mr": "प्रयोगशाळेत पाठवलेले नमुने"},
+    "laboratory": {"en": "Laboratory", "hi": "प्रयोगशाला", "mr": "प्रयोगशाळा"},
+    "result": {"en": "Result", "hi": "परिणाम", "mr": "निकाल"},
+    "lr_pending": {"en": "Not answered yet", "hi": "अभी जवाब नहीं आया", "mr": "अजून उत्तर आले नाही"},
+    "lr_cancelled": {"en": "No result came", "hi": "कोई परिणाम नहीं आया", "mr": "निकाल आला नाही"},
+    "field_devices": {"en": "Traps and sensors in your fields", "hi": "आपके खेतों के ट्रैप और सेंसर",
+                      "mr": "तुमच्या शेतातील सापळे व सेन्सर"},
+    "readings": {"en": "Readings", "hi": "रीडिंग", "mr": "नोंदी"},
     "sprays": {"en": "Sprays you recorded", "hi": "आपने दर्ज किए छिड़काव",
                "mr": "तुम्ही नोंदवलेली फवारणी"},
     "product": {"en": "Product", "hi": "उत्पाद", "mr": "उत्पादन"},
@@ -292,8 +302,8 @@ L = {
 }
 
 SECTIONS = ("account", "profile", "officer_profile", "farms", "seasons", "problems", "photographs",
-            "answers", "advice", "expert_reviews", "followups", "live_walks", "trap_readings",
-            "sensor_readings", "alerts", "weather_notices", "sprays", "emails_we_sent", "sms", "devices",
+            "answers", "advice", "expert_reviews", "laboratory_samples", "followups", "live_walks",
+            "field_devices", "trap_readings", "sensor_readings", "alerts", "weather_notices", "sprays", "emails_we_sent", "sms", "devices",
             "sign_ins", "officer_actions", "officer_advisories")
 """Every section of erasure.export_account this report prints, in order."""
 
@@ -748,6 +758,13 @@ def build(data: dict, lang: str = "en", kb: KB | None = None) -> _Report:
           (c.get("notes") or "—") + (f" — {_t('lab', lang)}" if c.get("referred_to_lab") else "")]
          for c in rows]))
 
+    _section(pdf, "laboratory_samples", data.get("laboratory_samples") or [], lambda rows: _table(
+        pdf, [_t("laboratory", lang), _t("result", lang), _t("at", lang)], [2.4, 3, 1.2],
+        [[kb.lab_name(kb.lab(x.get("laboratory")), lang) if kb.lab(x.get("laboratory")) else x.get("laboratory"),
+          " — ".join(v for v in (say.target(x["result"]) if x.get("result") else _say("lr_", x.get("status"), lang),
+                                 x.get("notes")) if v),
+          _day(x.get("sent"), lang)] for x in rows]))
+
     _section(pdf, "followups", data.get("followups") or [], lambda rows: _table(
         pdf, [_t("due", lang), _t("answer", lang), _t("at", lang)], [1.2, 2, 1.2],
         [[_day(f.get("due_on"), lang), _say("fu_", f.get("response"), lang, _t("not_answered", lang)),
@@ -762,6 +779,10 @@ def build(data: dict, lang: str = "en", kb: KB | None = None) -> _Report:
           w.get("frames"),
           ", ".join(say.target(t) for t in (w.get("found") or []) + (w.get("possible") or []))
           or _t("nothing_seen", lang)] for w in rows]))
+
+    _section(pdf, "field_devices", data.get("field_devices") or [], lambda rows: _table(
+        pdf, [_t("device", lang), _t("readings", lang), _t("added", lang)], [3, 1, 1.2],
+        [[x.get("name"), x.get("readings") or 0, _day(x.get("added"), lang)] for x in rows]))
 
     _section(pdf, "trap_readings", data.get("trap_readings") or [], lambda rows: _table(
         pdf, [_t("problem", lang), _t("count", lang), _t("traps", lang), _t("nights", lang), _t("at", lang)],

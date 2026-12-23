@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ArrowLeft, MapPin, Phone, Sprout } from 'lucide-react'
+import { ArrowLeft, MapPin, Phone, Radio, Sprout } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
+import type { FarmDevice } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
 import { Card, Pill } from '../../ui/kit'
@@ -137,7 +138,9 @@ export default function FarmPage() {
                         {t('offCaseN', { id: c.id })}
                         <span className="text-soil-dark/70"> · {c.name ?? reasonText(c.reason, t)}</span>
                       </span>
-                      <Pill tone={c.status === 'open' ? 'ochre' : 'leaf'}>{c.status === 'open' ? t('offOpen') : t('offResolved')}</Pill>
+                      <Pill tone={c.status === 'open' ? 'ochre' : c.status === 'pending_lab' ? 'neutral' : 'leaf'}>
+                        {t(c.status === 'open' ? 'offOpen' : c.status === 'pending_lab' ? 'offWithLab' : 'offResolved')}
+                      </Pill>
                     </Link>
                   </li>
                 ))}
@@ -160,6 +163,114 @@ export default function FarmPage() {
           )}
         </Card>
       </div>
+
+      <Devices farmId={farm.id} />
     </>
+  )
+}
+
+const DEVICE_KIND: Record<FarmDevice['kind'], string> = {
+  sensor: 'deviceKindSensor', trap: 'deviceKindTrap', both: 'deviceKindBoth',
+}
+
+/** The traps and probes posting to this field, for the desk that usually hangs
+ *  them. An officer installs the pheromone trap and flashes the counter; asking
+ *  the farmer to read a key back over the telephone is how keys end up in a
+ *  WhatsApp group. The key is shown once, here, and never served again. */
+function Devices({ farmId }: { farmId: number }) {
+  const { t, date } = useOT()
+  const d = useAsync(() => api.devices(farmId), [farmId])
+  const [label, setLabel] = useState('')
+  const [kind, setKind] = useState<FarmDevice['kind']>('sensor')
+  const [busy, setBusy] = useState(false)
+  const [fresh, setFresh] = useState<FarmDevice | null>(null)
+  const [error, setError] = useState<Error | null>(null)
+
+  const add = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      setFresh(await api.addDevice(farmId, label.trim(), kind))
+      setLabel('')
+      d.reload()
+    } catch (e) {
+      setError(e as Error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const revoke = async (id: number) => {
+    setError(null)
+    try {
+      await api.revokeDevice(farmId, id)
+      if (fresh?.id === id) setFresh(null)
+      d.reload()
+    } catch (e) {
+      setError(e as Error)  // a key believed revoked must really be revoked
+    }
+  }
+
+  const rows = d.data ?? []
+  return (
+    <Card className="p-4">
+      <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-soil-dark/70">
+        <Radio className="h-3.5 w-3.5" aria-hidden /> {t('devicesTitle')}
+      </h2>
+      {rows.length === 0 ? (
+        <p className="mt-3 text-sm text-soil-dark/70">{t('offNoDevice')}</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-soil-dark/10">
+          {rows.map((x) => (
+            <li key={x.id} className="flex items-center justify-between gap-3 py-2.5">
+              <span className="min-w-0">
+                <span className={`block truncate text-sm font-medium ${x.revoked ? 'text-soil-dark/50 line-through' : ''}`}>{x.label}</span>
+                <span className="block text-[12px] text-soil-dark/70">
+                  {t(DEVICE_KIND[x.kind])} · {x.token_prefix}… · {x.last_seen_at
+                    ? `${t('deviceReadings', { n: x.readings })} · ${t('deviceLastSeen', { when: date(x.last_seen_at) })}` : t('deviceQuiet')}
+                </span>
+              </span>
+              {!x.revoked && x.quiet && x.last_seen_at && <Pill tone="ochre">{t('deviceStopped')}</Pill>}
+              {x.revoked ? <Pill tone="neutral">{t('deviceRevoked')}</Pill> : (
+                <button onClick={() => void revoke(x.id)}
+                  className="shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium text-ember hover:bg-ember/10">
+                  {t('deviceRevoke')}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {fresh?.token && (
+        <div className="mt-3 rounded-xl bg-[#fdf5e6] p-3">
+          <p className="text-[13px] font-medium text-[#7a4f12]">
+            {t('deviceKeyOnce')}
+          </p>
+          <code className="mt-1.5 block break-all font-mono text-[12px]">{fresh.token}</code>
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-soil-dark/10 pt-3">
+        <label className="min-w-[180px] flex-1 text-[12px] font-semibold text-soil-dark/70">
+          {t('deviceLabel')}
+          <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60}
+            placeholder={t('deviceLabelHint')}
+            className="mt-1 w-full min-h-[40px] rounded-xl bg-[#f8f6f0] px-3 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]" />
+        </label>
+        <label className="text-[12px] font-semibold text-soil-dark/70">
+          {t('deviceKind')}
+          <select value={kind} onChange={(e) => setKind(e.target.value as FarmDevice['kind'])}
+            className="mt-1 min-h-[40px] rounded-xl bg-[#f8f6f0] px-3 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]">
+            <option value="sensor">{t('deviceKindSensor')}</option>
+            <option value="trap">{t('deviceKindTrap')}</option>
+            <option value="both">{t('deviceKindBoth')}</option>
+          </select>
+        </label>
+        <button onClick={add} disabled={busy || label.trim() === ''}
+          className="min-h-[40px] rounded-full bg-[#1d4a2c] px-4 text-[14px] font-semibold text-white hover:bg-[#245a35] disabled:opacity-50">
+          {t('deviceAdd')}
+        </button>
+      </div>
+      {error && <div className="mt-2"><OError error={error} /></div>}
+    </Card>
   )
 }

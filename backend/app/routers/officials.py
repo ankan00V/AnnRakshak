@@ -145,6 +145,10 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
             "farms_registered": len(farms),
             "diagnoses": len(diags),
             "open_cases": sum(c.status == "open" for c in cases),
+            # A case with a sample out at a plant clinic is in neither of the
+            # other two counts: it has been looked at and is not answered. Left
+            # out it would simply go missing from the district's arithmetic.
+            "awaiting_lab": sum(c.status == "pending_lab" for c in cases),
             "resolved_cases": sum(c.status == "resolved" for c in cases),
             "confirmed": verdicts["confirmed"],
             "corrected": verdicts["corrected"],
@@ -966,9 +970,9 @@ def office_actions(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/gaps")
-def gaps(request: Request, db: Session = Depends(get_db)):
+def gaps(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """Problems officers named that the model cannot: the training backlog."""
-    return office.gaps(db, demo=_demo(request, db))
+    return office.gaps(db, kb, demo=_demo(request, db))
 
 
 @router.get("/indent")

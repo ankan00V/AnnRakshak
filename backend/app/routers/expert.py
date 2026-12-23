@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app import auth, desk, office, redecide, services
 from app.db import get_db
 from app.kb import KB, get_kb
-from app.models import Case, ExpertProfile, Farm, OfficerPushSubscription, Problem, User
+from app.models import Case, ExpertProfile, Farm, LabReferral, OfficerPushSubscription, Problem, User
 from app.routers.weather import _push_host_allowed
 from app import clock
 
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api/cases", tags=["expert"],
 
 
 @router.get("")
-def list_cases(status: Literal["open", "resolved", "all"] = "open",
+def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open",
                scope: Literal["mine", "all", "unassigned"] = "all",
                district: str | None = None, crop: str | None = None, target: str | None = None,
                severity: str | None = None, overdue: bool = False, snoozed: bool = False,
@@ -334,7 +334,8 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
     come back on its own rather than be forgotten at the bottom of a list."""
     case = _case_for(request, db, case_id)
     if case.status != "open":
-        raise HTTPException(409, "case is already resolved")
+        raise HTTPException(409, "this case is with a laboratory" if case.status == "pending_lab"
+                            else "case is already resolved")
     case.snoozed_until = services.office_now() + timedelta(hours=body.hours)
     office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
                   action="snooze", subject="case",
@@ -442,6 +443,9 @@ class ResolveIn(BaseModel):
     """The language the note is written in, when the officer says. Only
     needed to tell Hindi from Marathi; every other script says it itself."""
     referred_to_lab: bool = False
+    lab_id: str | None = Field(default=None, max_length=40)
+    """Which plant clinic the sample goes to (kb/plant_clinics.json). Absent
+    with referred_to_lab set, the district's own centre is used."""
 
 
 def _writer_lang(db: Session, me, asked: str | None) -> str | None:
@@ -463,9 +467,93 @@ def resolve(case_id: int, body: ResolveIn, request: Request, db: Session = Depen
         verdict["expert_name"] = expert.name[:80]
     verdict["notes_lang"] = _writer_lang(db, expert, body.notes_lang)
     try:
-        return services.resolve_case(db, kb, case, expert=expert, **verdict)
+        out = services.resolve_case(db, kb, case, expert=expert, **verdict)
     except ValueError as exc:
         raise HTTPException(409 if "already" in str(exc) else 422, str(exc)) from exc
+    if out.get("lab_referral"):
+        office.record(db, actor=expert, demo=office.case_is_demo(db, case),
+                      action="refer_to_lab", subject="case", subject_id=case.id,
+                      detail={"lab_id": out["lab_referral"]["lab"]["id"] if out["lab_referral"]["lab"] else None,
+                              "label": out["final_label"]})
+        db.commit()
+    return out
+
+
+@router.get("/labs/directory")
+def labs(request: Request, district: str | None = None, crop: str | None = None, lang: str = "en",
+         db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """The plant clinics a sample can go to, nearest first.
+
+    Separate from the case bundle because an officer also looks this up
+    without a case in front of them — a farmer rings and asks where to take a
+    sample, and the answer is the same directory."""
+    return [kb.lab_view(x, lang, district=district) for x in kb.labs_for(district, crop)]
+
+
+class LabResultIn(BaseModel):
+    result_label: str = Field(min_length=1, max_length=60)
+    notes: str | None = Field(default=None, max_length=2000)
+    notes_lang: NoteLang | None = None
+
+
+@router.get("/{case_id}/referral")
+def referral(case_id: int, request: Request, lang: str = "en",
+             db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """Where this case's sample went, and what came back."""
+    case = _case_for(request, db, case_id)
+    row = db.scalar(select(LabReferral).where(LabReferral.case_id == case.id)
+                    .order_by(LabReferral.id.desc()))
+    if row is None:
+        raise HTTPException(404, "no lab referral on this case")
+    problem = db.get(Problem, case.problem_id)
+    return services.referral_view(kb, row, lang, district=problem.farm.district,
+                                  target_kind=kb.targets.get(problem.target or "", {}).get("kind"))
+
+
+class WithdrawIn(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{case_id}/referral/withdraw")
+def withdraw(case_id: int, body: WithdrawIn, request: Request, db: Session = Depends(get_db)):
+    """No result is coming. The case goes back in this desk's queue, to be
+    answered from what is known instead of waiting on a letter for ever."""
+    case = _case_for(request, db, case_id)
+    row = services.pending_referral(db, case.problem_id)
+    if row is None or row.case_id != case.id:
+        raise HTTPException(404, "no sample is out with a laboratory on this case")
+    services.withdraw_referral(db, row, note=body.note)
+    office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
+                  action="lab_withdrawn", subject="case",
+                  subject_id=case.id, detail={"lab_id": row.lab_id, "note": body.note})
+    db.commit()
+    return services.case_brief(db, case)
+
+
+@router.post("/{case_id}/referral/result")
+def record_result(case_id: int, body: LabResultIn, request: Request,
+                  db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """The clinic has answered. The verdict is amended if they disagree, the
+    farmer is told, and a case that was waiting for this closes. One the farmer
+    has since called worse stays open for the officer's answer."""
+    case = _case_for(request, db, case_id)
+    row = db.scalar(select(LabReferral).where(LabReferral.case_id == case.id,
+                                              LabReferral.status == "pending"))
+    if row is None:
+        raise HTTPException(404, "no sample is out with a laboratory on this case")
+    me = auth.current_user(request, db)
+    try:
+        out = services.record_lab_result(db, kb, row, result_label=body.result_label, notes=body.notes,
+                                         notes_lang=_writer_lang(db, me, body.notes_lang),
+                                         officer_name=(me.name[:80] if me else "officer"))
+    except ValueError as exc:
+        raise HTTPException(409 if "already" in str(exc) else 422, str(exc)) from exc
+    office.record(db, actor=me, demo=office.case_is_demo(db, case),
+                  action="lab_result", subject="case", subject_id=case.id,
+                  detail={"lab_id": row.lab_id, "label": body.result_label,
+                          "label_changed": out["label_changed"]})
+    db.commit()
+    return out
 
 
 class AmendIn(BaseModel):
@@ -473,6 +561,8 @@ class AmendIn(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     notes_lang: NoteLang | None = None
     referred_to_lab: bool = False
+    lab_id: str | None = Field(default=None, max_length=40)
+    """Which plant clinic, when the supervisor is the one sending the sample."""
     reason: str = Field(min_length=3, max_length=400)
     """Why it is being changed. Goes into the office's record beside the
     verdict as it stood."""
@@ -491,6 +581,7 @@ def amend(case_id: int, body: AmendIn, request: Request, db: Session = Depends(g
     try:
         return services.amend_case(db, kb, case, final_label=body.final_label, notes=body.notes,
                                    notes_lang=_writer_lang(db, me, body.notes_lang),
-                                   referred_to_lab=body.referred_to_lab, reason=body.reason, by=me)
+                                   referred_to_lab=body.referred_to_lab, lab_id=body.lab_id,
+                                   reason=body.reason, by=me)
     except ValueError as exc:
         raise HTTPException(409 if "only a resolved" in str(exc) else 422, str(exc)) from exc

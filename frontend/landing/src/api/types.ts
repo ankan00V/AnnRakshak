@@ -447,7 +447,7 @@ export interface OfficeAction {
 }
 
 export interface CaseQuery {
-  status?: 'open' | 'resolved' | 'all'
+  status?: 'open' | 'pending_lab' | 'resolved' | 'all'
   scope?: 'mine' | 'all' | 'unassigned'
   district?: string
   crop?: string
@@ -615,6 +615,55 @@ export interface RainContext {
   text?: string
 }
 
+export interface FarmDevice {
+  id: number
+  farm_id: number
+  label: string
+  /** What this credential may write — a permission, not a description. */
+  kind: 'trap' | 'sensor' | 'both'
+  token_prefix: string
+  created_at: string | null
+  last_seen_at: string | null
+  /** Never posted, or not for two days: the server decides, so both screens agree. */
+  quiet: boolean
+  readings: number
+  revoked: boolean
+  /** Present exactly once: in the answer to the request that made the device. */
+  token?: string
+}
+
+export interface PlantClinic {
+  id: string
+  kind: 'kvk' | 'sau' | 'icar'
+  name: string
+  district: string
+  address: string | null
+  phone: string | null
+  email: string | null
+  /** The page the entry was read from. Shown to the officer, not the farmer. */
+  source: string
+  /** The university behind a Krishi Vigyan Kendra — the number to ring when the
+   *  centre itself publishes none. */
+  university: { name: string; phone: string | null; email: string | null; address: string | null } | null
+  in_district: boolean
+}
+
+export interface LabReferral {
+  id: number
+  status: 'pending' | 'result_recorded' | 'cancelled'
+  lab: PlantClinic | null
+  referred_by: string
+  referred_at: string | null
+  /** What the farmer has to cut, pack and carry. Empty once a result is in. */
+  sampling_steps: string[]
+  result_label: string | null
+  result_name: string | null
+  result_notes: string | null
+  result_notes_translated: boolean
+  result_by: string | null
+  result_at: string | null
+}
+
 export interface ProblemView {
   id: number
   farm_id: number
@@ -635,10 +684,14 @@ export interface ProblemView {
   expert: {
     verdict: string
     final_label: string
+    /** Whose finding it is: the officer, or the laboratory that overruled them. */
     expert_name: string
+    /** A laboratory result changed the label; the officer's note is withheld. */
+    by_laboratory: boolean
     notes: string | null
     referred_to_lab: boolean
   } | null
+  lab_referral: LabReferral | null
   followup: { id: number; due_on: string; due: boolean } | null
 }
 
@@ -781,6 +834,9 @@ export interface CaseBundle {
   candidate_labels: TargetView[]
   icar_referral: IcarTech[]
   satellite: CaseSatellite | null
+  /** The plant clinics this sample can go to, the farmer's district first. */
+  labs: PlantClinic[]
+  lab_referral: LabReferral | null
 }
 
 export interface Summary {
@@ -791,6 +847,7 @@ export interface Summary {
     farms: number
     diagnoses: number
     open_cases: number
+    awaiting_lab: number
     resolved_cases: number
     confirmed: number
     corrected: number

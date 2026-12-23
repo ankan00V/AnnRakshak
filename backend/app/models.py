@@ -554,6 +554,11 @@ class Confirmation(Base):
     """What the model predicted, frozen at confirm time. A correction overwrites
     Problem.target, so the model's guess is unrecoverable afterwards."""
     final_label: Mapped[str] = mapped_column(String(60))
+    officer_label: Mapped[str | None] = mapped_column(String(60))
+    """What the officer had said, kept when a laboratory result changed
+    final_label. While it is set, the label is the laboratory's: expert_name and
+    notes belong to the verdict that was overruled, and must not be shown as if
+    the officer had found, or advised on, what the laboratory did."""
     expert_name: Mapped[str] = mapped_column(String(80))
     expert_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     """The account that gave the verdict. The name above is frozen for the
@@ -585,6 +590,50 @@ class Confirmation(Base):
         # used to file two, each bumping the label prior, warning the
         # neighbours and notifying the farmer again.
         Index("uq_confirmation_case", "case_id", unique=True),
+    )
+
+
+class LabReferral(Base):
+    """A sample on its way to a plant clinic, and what the clinic said.
+
+    `Confirmation.referred_to_lab` was the whole of this: a tick that closed the
+    case and showed the farmer a pill reading "Sent to a laboratory" — no lab,
+    no address, nothing to carry, and no way for a result to come back and
+    correct the label. A referral is a thing that happens over a fortnight, so
+    it is a row with a state: the case waits in `pending_lab` while this is
+    `pending`, and recording the result closes both.
+    """
+
+    __tablename__ = "lab_referral"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("case.id"), index=True)
+    problem_id: Mapped[int] = mapped_column(ForeignKey("problem.id"), index=True)
+    confirmation_id: Mapped[int | None] = mapped_column(ForeignKey("confirmation.id"))
+    """The verdict this amends when the result arrives."""
+    lab_id: Mapped[str] = mapped_column(String(40))
+    """Which clinic, by its id in kb/plant_clinics.json. The name, address and
+    telephone are not copied here: the directory is the one place they live, so
+    a corrected telephone number corrects every referral ever made."""
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    """pending | result_recorded | cancelled."""
+    referred_by: Mapped[str] = mapped_column(String(80))
+    """Frozen, like OfficerAction.actor_name: the record must still read
+    correctly if the officer's account is renamed."""
+    referred_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
+    result_label: Mapped[str | None] = mapped_column(String(60))
+    """What the clinic found: a knowledge-base target, or one of the two
+    sentinels an expert may also give ('healthy', 'other')."""
+    result_notes: Mapped[str | None] = mapped_column(Text)
+    notes_lang: Mapped[str | None] = mapped_column(String(5))
+    """The language result_notes is written in (services.note_lang), so it is
+    translated for the farmer from what it is rather than from English."""
+    result_by: Mapped[str | None] = mapped_column(String(80))
+    result_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'result_recorded', 'cancelled')",
+                        name="ck_lab_referral_status"),
     )
 
 
@@ -647,10 +696,55 @@ class TrapReading(Base):
     traps: Mapped[int] = mapped_column(Integer, default=1)
     nights: Mapped[int] = mapped_column(Integer, default=1)
     recorded_on: Mapped[date] = mapped_column(Date)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("farm_device.id"))
+    """Which device counted it; null for one typed in by hand. A field may hold
+    several traps, and two of them reporting the same number for the same night
+    are two readings, not one sent twice."""
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
 
     __table_args__ = (
         CheckConstraint("count >= 0 AND traps > 0 AND nights > 0", name="ck_trap_positive"),
+    )
+
+
+class FarmDevice(Base):
+    """A trap counter or sensor that posts to this farm by itself.
+
+    The PS asks for pest-trap and sensor integration, and until this existed
+    the only way in was the farmer's browser session: a probe in a field would
+    have had to hold a cookie that lasts a day, re-enter a one-time code every
+    morning, and — because one account has one live session — log the farmer's
+    own phone out each time it did. So a device gets its own credential, tied
+    to one farm, doing nothing but writing readings.
+
+    Only the hash of the token is kept, as for a sign-in session: a database
+    that leaks must not hand anybody the keys to a district's traps. The token
+    is shown once, when it is made, and never again.
+    """
+
+    __tablename__ = "farm_device"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    label: Mapped[str] = mapped_column(String(60))
+    """What it is, in the owner's words: "pheromone trap, north corner"."""
+    kind: Mapped[str] = mapped_column(String(10))
+    """trap | sensor | both — what this credential is allowed to write."""
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    token_prefix: Mapped[str] = mapped_column(String(12))
+    """The first characters of the token, so the owner can tell two devices
+    apart in a list without the token itself being stored anywhere."""
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When it last posted. A field device that has gone quiet is the thing its
+    owner most needs to see, and nothing else would show it."""
+    readings: Mapped[int] = mapped_column(Integer, default=0)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """Revoked, not deleted: the readings it wrote are still the field's record."""
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('trap', 'sensor', 'both')", name="ck_farm_device_kind"),
     )
 
 

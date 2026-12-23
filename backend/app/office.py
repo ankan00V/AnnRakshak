@@ -658,7 +658,10 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
         # And the cases they were holding go back to the open queue: an
         # officer who has left reviews nothing, so a farmer's photograph
         # waiting on their desk would wait until the clock ran out.
-        for case in db.scalars(select(Case).where(Case.assigned_to == user_id, Case.status == "open")):
+        # A case waiting on a laboratory goes too: its result has to be written
+        # down by somebody who is still here.
+        for case in db.scalars(select(Case).where(Case.assigned_to == user_id,
+                                                  Case.status.in_(("open", "pending_lab")))):
             case.assigned_to = None
             case.assigned_at = None
             released += 1
@@ -698,18 +701,22 @@ def gaps_total(db: Session, *, demo: bool) -> int:
     return db.scalar(select(func.count()).select_from(_unnamed(demo).subquery())) or 0
 
 
-def gaps(db: Session, *, demo: bool, limit: int = 50) -> dict:
+def gaps(db: Session, kb: KB, *, demo: bool, limit: int = 50) -> dict:
     """Every case an officer closed as 'something else'. This is the training
     backlog, in the officers' own words: a problem seen in the field often
     enough here should become a class the model knows.
 
     The newest `limit`, with the total beside them: the page's count stopped
     at fifty while Today's, counting all of them, went on past it."""
+    from app import services  # noqa: PLC0415
+
     rows = db.execute(_unnamed(demo).order_by(Confirmation.id.desc()).limit(limit)).all()
+    labs = services.latest_referrals(db, [c.problem_id for c, _, _ in rows])
     return {"total": gaps_total(db, demo=demo), "rows": [{
         "id": c.id, "case_id": c.case_id, "on": c.created_at.date().isoformat() if c.created_at else None,
         "district": district, "crop": crop, "model_label": c.model_label,
-        "expert": c.expert_name, "note": c.notes, "referred_to_lab": c.referred_to_lab,
+        "expert": services.verdict_by(kb, c, labs.get(c.problem_id), "en"),
+        "note": services.verdict_note(c, labs.get(c.problem_id)), "referred_to_lab": c.referred_to_lab,
     } for c, district, crop in rows]}
 
 
@@ -1012,10 +1019,14 @@ def performance(db: Session, *, demo: bool) -> list[dict]:
     given_by = func.coalesce(Confirmation.expert_user_id, Case.assigned_to)
     for uid, name in rows:
         done = db.execute(
-            select(Case.created_at, Case.resolved_at)
+            # When the officer answered, not when the case closed: a case sent
+            # to a laboratory closes a fortnight later, and those two weeks are
+            # the laboratory's and the bus's, not this desk's.
+            select(Case.created_at, func.coalesce(func.min(Confirmation.created_at), Case.resolved_at))
             .join(Confirmation, Confirmation.case_id == Case.id)
             .where(given_by == uid, Case.status == "resolved",
                    Case.resolved_at.is_not(None), Case.created_at.is_not(None))
+            .group_by(Case.id, Case.created_at, Case.resolved_at)
         ).all()
         hours = sorted((r.total_seconds() / 3600 for r in
                         ((resolved.replace(tzinfo=None) - created) for created, resolved in done)))
@@ -1100,6 +1111,7 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
         select(Confirmation).join(Problem, Problem.id == Confirmation.problem_id)
         .where(Problem.farm_id == farm.id).order_by(Confirmation.id.desc())
     ).all()[:10]
+    labs = services.latest_referrals(db, [c.problem_id for c in confirmations])
     answered = [a for a in alerts if a.outcome in ("found", "nothing_found")]
     return {
         # The number is what the dossier is for: ringing the farmer back before
@@ -1125,10 +1137,11 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
         if answered else None,
         "confirmations": [{"case_id": c.case_id, "final_label": c.final_label,
                            "final_name": services.case_verdict(kb, c, lang)["final_name"],
-                           "verdict": c.verdict, "expert": c.expert_name,
+                           "verdict": c.verdict,
+                           "expert": services.verdict_by(kb, c, labs.get(c.problem_id), lang),
                            "on": c.created_at.date().isoformat() if c.created_at else None,
                            "amended": c.amended_at is not None,
-                           "notes": c.notes} for c in confirmations],
+                           "notes": services.verdict_note(c, labs.get(c.problem_id))} for c in confirmations],
     }
 
 

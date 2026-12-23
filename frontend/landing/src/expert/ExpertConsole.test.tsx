@@ -1,0 +1,136 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import type { CaseBundle, LabReferral, PlantClinic } from '../api/types'
+import { CaseView } from './ExpertConsole'
+
+// The officer's half of a laboratory referral: name the clinic, wait without
+// losing the case, write down what came back, and have a way out when nothing
+// does. Ticking a box used to be all of it.
+
+const calls = { resolve: vi.fn(), result: vi.fn(), withdraw: vi.fn() }
+let bundle: CaseBundle
+
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ me: { id: 1, name: 'Dr. Kale' } }) }))
+vi.mock('../api/client', async (orig) => {
+  const real = await orig<typeof import('../api/client')>()
+  return {
+    ...real,
+    api: {
+      ...real.api,
+      caseBundle: async () => bundle,
+      officers: async () => [],
+      resolveCase: (...a: unknown[]) => calls.resolve(...a),
+      recordLabResult: (...a: unknown[]) => calls.result(...a),
+      withdrawReferral: (...a: unknown[]) => calls.withdraw(...a),
+    },
+  }
+})
+
+const clinic = (id: string, name: string, near: boolean): PlantClinic => ({
+  id, kind: 'kvk', name, district: near ? 'Bhandara' : 'Pune', address: `${name}, address`, phone: '07186-236343',
+  email: null, source: 'pdkv.ac.in', university: null, in_district: near,
+})
+const sakoli = clinic('kvk_sakoli', 'KVK Sakoli', true)
+const target = (id: string, name: string) => ({ id, name, tier: 'diagnosable', crop: 'rice' })
+
+const referral = (over: Partial<LabReferral> = {}): LabReferral => ({
+  id: 1, status: 'pending', lab: sakoli, referred_by: 'Dr. Kale', referred_at: null, sampling_steps: [],
+  result_label: null, result_name: null, result_notes: null, result_notes_translated: false,
+  result_by: null, result_at: null, ...over,
+})
+
+function show(status: string, lab_referral: LabReferral | null) {
+  bundle = {
+    case: { id: 5, status, reason: 'BELOW_GATE', queue_position: 1, assigned_to: 1,
+      assigned_name: 'Dr. Kale', respond_by: null, handovers: 0, created_at: null },
+    farm: { id: 1, farmer_name: 'Sunita', crop: 'rice', crop_name: 'Rice', district: 'Bhandara',
+      stage_name: 'Tillering', das: 40, area_acres: 2 },
+    problem: { id: 1, severity: 'medium', status: 'open' },
+    photos: [], heatmaps: [],
+    model: { version: null, is_stub: false, gate_reason: 'BELOW_GATE', hypotheses: [] },
+    doubt_doctor: [], farmer_report: [], followups: [], trap_readings: [], recent_alerts: [], farm_history: [],
+    candidate_labels: [target('rice_blast', 'Rice blast'), target('rice_brown_spot', 'Brown spot')],
+    icar_referral: [], satellite: null, labs: [sakoli, clinic('kvk_baramati', 'KVK Baramati', false)], lab_referral,
+  } as unknown as CaseBundle
+  return render(
+    <MemoryRouter><CaseView id={5} onBack={() => {}} onResolved={() => {}} onHandedOff={() => {}} /></MemoryRouter>,
+  )
+}
+
+beforeEach(() => Object.values(calls).forEach((f) => f.mockReset()))
+
+describe('sending a sample to a laboratory', () => {
+  it('names the clinic in the farmer\'s own district and sends that one', async () => {
+    calls.resolve.mockResolvedValue({ verdict: 'confirmed', spread_alerts: 0, lab_referral: referral() })
+    show('open', null)
+    await userEvent.click(await screen.findByRole('checkbox', { name: /refer sample/i }))
+    const where = screen.getByLabelText(/where the sample goes/i)
+    expect(where).toHaveValue('kvk_sakoli')
+    expect(screen.getByText('KVK Sakoli, address')).toBeInTheDocument()
+
+    const verdict = screen.getAllByRole('combobox').find((s) => s !== where)!
+    await userEvent.selectOptions(verdict, 'rice_blast')
+    await userEvent.click(screen.getByRole('button', { name: /resolve|send|confirm/i }))
+    expect(calls.resolve).toHaveBeenCalledWith(5, expect.objectContaining({
+      final_label: 'rice_blast', referred_to_lab: true, lab_id: 'kvk_sakoli',
+    }))
+  })
+
+  it('asks what the laboratory found, not for a second verdict, while the case waits', async () => {
+    calls.result.mockResolvedValue({ ...referral({ status: 'result_recorded' }), label_changed: true })
+    show('pending_lab', referral())
+    expect(await screen.findByText('With the laboratory')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /refer sample/i })).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText(/laboratory's finding/i), 'rice_brown_spot')
+    await userEvent.type(screen.getByLabelText(/report notes/i), 'Bipolaris on culture')
+    await userEvent.click(screen.getByRole('button', { name: /record the result/i }))
+    expect(calls.result).toHaveBeenCalledWith(5, 'rice_brown_spot', 'Bipolaris on culture', null)
+  })
+
+  it('goes on saying what the result changed after the case has reloaded', async () => {
+    const recorded = referral({ status: 'result_recorded', result_label: 'rice_brown_spot', result_name: 'Brown spot' })
+    calls.result.mockImplementation(async () => {
+      bundle = { ...bundle, case: { ...bundle.case, status: 'resolved' }, lab_referral: recorded }
+      return { ...recorded, label_changed: true, case_open: false }
+    })
+    show('pending_lab', referral())
+    await userEvent.selectOptions(await screen.findByLabelText(/laboratory's finding/i), 'rice_brown_spot')
+    await userEvent.click(screen.getByRole('button', { name: /record the result/i }))
+    expect(await screen.findByText('Laboratory referral')).toBeInTheDocument()     // the reload has landed
+    expect(screen.getByText(/the laboratory disagreed/i)).toBeInTheDocument()
+    expect(screen.getByText(/the case is closed/i)).toBeInTheDocument()
+  })
+
+  it('does not say a result closes a case the farmer has called worse', async () => {
+    const recorded = referral({ status: 'result_recorded', result_label: 'rice_blast', result_name: 'Rice blast' })
+    calls.result.mockImplementation(async () => {
+      bundle = { ...bundle, lab_referral: recorded }
+      return { ...recorded, label_changed: false, case_open: true }
+    })
+    show('open', referral())
+    expect(await screen.findByText(/the case stays open/i)).toBeInTheDocument()
+    expect(screen.queryByText(/closes the case/i)).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText(/laboratory's finding/i), 'rice_blast')
+    await userEvent.click(screen.getByRole('button', { name: /record the result/i }))
+    expect(await screen.findByText(/the case is still open/i)).toBeInTheDocument()
+    expect(await screen.findByText('Your decision')).toBeInTheDocument()
+  })
+
+  it('lets the desk stop waiting when no result is coming', async () => {
+    calls.withdraw.mockResolvedValue({ id: 5, status: 'open' })
+    show('pending_lab', referral())
+    await userEvent.type(await screen.findByLabelText(/report notes/i), 'Sample rotted')
+    await userEvent.click(screen.getByRole('button', { name: /no result is coming/i }))
+    await waitFor(() => expect(calls.withdraw).toHaveBeenCalledWith(5, 'Sample rotted'))
+    expect(calls.result).not.toHaveBeenCalled()
+  })
+
+  it('offers both forms, and no second sample, when a waiting crop got worse', async () => {
+    show('open', referral())
+    expect(await screen.findByText(/a sample is already with KVK Sakoli/i)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /refer sample/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /record the result/i })).toBeInTheDocument()
+  })
+})

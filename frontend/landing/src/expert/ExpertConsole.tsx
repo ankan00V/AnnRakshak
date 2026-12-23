@@ -5,7 +5,9 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import type { CaseBundle, CaseSatellite, CaseBrief, CaseVerdict, Lang, LiveReading, TargetView } from '../api/types'
+import type {
+  CaseBundle, CaseSatellite, CaseBrief, CaseVerdict, LabReferral, Lang, LiveReading, PlantClinic, TargetView,
+} from '../api/types'
 import { useAsync, useNow } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
 import { Bone, BoneLines, Card, GradCamOverlay, Loading, Pill } from '../ui/kit'
@@ -294,6 +296,18 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
   const [showCam, setShowCam] = useState(true)
   const [taking, setTaking] = useState(false)
   const open = b.case.status === 'open'
+  // Not open and not finished: the sample is out with a plant clinic and this
+  // desk is the one that writes down what comes back.
+  // The case can also be back in the queue while the sample is still away,
+  // because the farmer said it got worse: then the desk owes a verdict now and
+  // a result later, and both forms are here.
+  const sampleOut = b.lab_referral?.status === 'pending'
+  const waitingOnLab = b.case.status === 'pending_lab' && sampleOut
+  // Held here and not in the form: recording a result reloads the case, the
+  // referral stops being pending, and the form goes — with the only sentence
+  // that said whether the laboratory disagreed.
+  const [labOutcome, setLabOutcome] = useState<LabOutcome | null>(null)
+  const justRecorded = labOutcome !== null && labOutcome.referralId === b.lab_referral?.id
   const top = b.model.hypotheses[0]
   const audit = b.case.reason === 'AI_AUDIT'
   const mine = b.case.assigned_to !== null && b.case.assigned_to === me?.id
@@ -323,8 +337,9 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-instrument-serif text-[34px] leading-none text-[#1d3a24]">{t('offCaseN', { id: b.case.id })}</h1>
-              <span className={`rounded-full px-3 py-1 text-[13px] font-semibold ${open ? 'bg-[#fdf5e6] text-[#9a6210]' : 'bg-[#eef6ea] text-[#2f6a39]'}`}>
-                {open ? t('offOpen') : t('offResolved')}
+              <span className={`rounded-full px-3 py-1 text-[13px] font-semibold ${
+                open ? 'bg-[#fdf5e6] text-[#9a6210]' : waitingOnLab ? 'bg-[#e8f1fa] text-[#1d5a8a]' : 'bg-[#eef6ea] text-[#2f6a39]'}`}>
+                {t(open ? 'offOpen' : waitingOnLab ? 'offWithLab' : 'offResolved')}
               </span>
             </div>
             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] text-soil-dark/75">
@@ -534,7 +549,13 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
       {b.satellite && <SatelliteEvidence s={b.satellite} />}
 
       {open ? <Decision b={b} top={suggested} elapsed={timer.s} onResolved={onResolved} />
-        : b.verdict && <VerdictCard b={b} v={b.verdict} mayAmend={boss} onAmended={onResolved} />}
+        : !waitingOnLab && b.verdict && <VerdictCard b={b} v={b.verdict} mayAmend={boss} onAmended={onResolved} />}
+      {/* What was sent where, kept visible after the result is in: the case
+          record has to say which clinic answered, not only what they said. */}
+      {justRecorded && <LabOutcomeCard o={labOutcome!} />}
+      {sampleOut && !justRecorded ? (
+        <LabResult b={b} onWithdrawn={onResolved} onRecorded={(o) => { setLabOutcome(o); onResolved() }} />
+      ) : !sampleOut && b.lab_referral && <ReferralCard r={b.lab_referral} />}
 
       {b.icar_referral?.length > 0 && <IcarReferral b={b} />}
     </div>
@@ -626,7 +647,10 @@ function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCa
   const { say } = useToast()
   const [label, setLabel] = useState(v.final_label)
   const [notes, setNotes] = useState('')
-  const [lab, setLab] = useState(v.referred_to_lab)
+  // A sample that went cannot be unsent, so the box is only for one that has not gone.
+  const mayRefer = !v.referred_to_lab && !b.lab_referral
+  const [lab, setLab] = useState(false)
+  const [labId, setLabId] = useState(b.labs[0]?.id ?? '')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error | null>(null)
@@ -636,7 +660,8 @@ function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCa
     setError(null)
     try {
       const r = await api.amendCase(b.case.id, {
-        final_label: label, notes: notes.trim() || null, notes_lang: noteLang(lang), referred_to_lab: lab, reason: reason.trim(),
+        final_label: label, notes: notes.trim() || null, notes_lang: noteLang(lang),
+        referred_to_lab: lab || v.referred_to_lab, lab_id: lab ? labId || null : null, reason: reason.trim(),
       })
       say(t('offAmendDone', { withdrawn: r.withdrawn_alerts, spread: r.spread_alerts }))
       onDone()
@@ -648,7 +673,7 @@ function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCa
   }
 
   // Something has to change, and the record has to say why.
-  const changed = label !== v.final_label || notes.trim().length > 0 || lab !== v.referred_to_lab
+  const changed = label !== v.final_label || notes.trim().length > 0 || lab
   const ready = changed && reason.trim().length >= 3 && !(label === 'other' && !notes.trim())
   return (
     <div className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-soil-dark/10">
@@ -660,10 +685,7 @@ function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCa
           className="mt-1.5 w-full rounded-2xl bg-[#f8f6f0] px-3.5 py-2.5 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]" />
         <span className="mt-1 block text-[12px] font-normal text-soil-dark/65">{t('offNoteTranslated')}</span>
       </label>
-      <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px]">
-        <input type="checkbox" checked={lab} onChange={(e) => setLab(e.target.checked)} className="h-4 w-4 accent-[#2f6a39]" />
-        <FlaskRound className="w-4 h-4 text-soil-dark/70" /> {t('offReferLab')}
-      </label>
+      {mayRefer && <LabPicker b={b} on={lab} onToggle={setLab} labId={labId} onPick={setLabId} />}
       <label className="block text-[13px] font-semibold text-soil-dark/80">
         {t('offAmendReason')}
         <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={400} className={DFIELD} />
@@ -688,11 +710,15 @@ const DFIELD = 'mt-1.5 w-full min-h-[46px] rounded-2xl bg-[#f8f6f0] px-3.5 text-
  *  read, which says nothing about whether the model was right. */
 const NEW_PHOTO = 'new_photo'
 
+const VERDICT_WORDS = { title: 'offFinalDiagnosis', choose: 'offChooseDiagnosis', healthy: 'offHealthyOption' }
+
 /** Every diagnosis an officer may give, the photo-diagnosable first, then the
  *  ones that sit outside the model's list. `newPhoto` offers asking the farmer
- *  for another photo: a first verdict's choice, not an amendment's. */
-function LabelSelect({ b, value, onChange, top, newPhoto = false }: {
-  b: CaseBundle; value: string; onChange: (v: string) => void; top?: string; newPhoto?: boolean
+ *  for another photo: a first verdict's choice, not an amendment's. `words`
+ *  are the keys it speaks with: a laboratory's finding is asked for the same
+ *  way, in a laboratory's terms. */
+function LabelSelect({ b, value, onChange, top, newPhoto = false, words = VERDICT_WORDS }: {
+  b: CaseBundle; value: string; onChange: (v: string) => void; top?: string; newPhoto?: boolean; words?: typeof VERDICT_WORDS
 }) {
   const { t } = useOT()
   const groups = useMemo(() => {
@@ -702,9 +728,9 @@ function LabelSelect({ b, value, onChange, top, newPhoto = false }: {
   }, [b.candidate_labels])
   return (
     <label className="block text-[13px] font-semibold text-soil-dark/80">
-      {t('offFinalDiagnosis')}
+      {t(words.title)}
       <select value={value} onChange={(e) => onChange(e.target.value)} className={DFIELD}>
-        {!value && <option value="" disabled>{t('offChooseDiagnosis')}</option>}
+        {!value && <option value="" disabled>{t(words.choose)}</option>}
         {groups.map(([g, items]) => items.length > 0 && (
           <optgroup key={g} label={t(g)}>
             {items.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === top ? t('offModelTopGuess') : ''}</option>)}
@@ -713,7 +739,7 @@ function LabelSelect({ b, value, onChange, top, newPhoto = false }: {
         {/* The model only knows what it was trained on. A crop can be fine,
             and a real problem can sit outside the knowledge base entirely. */}
         <optgroup label={t('offNeither')}>
-          <option value="healthy">{t('offHealthyOption')}</option>
+          <option value="healthy">{t(words.healthy)}</option>
           <option value="other">{t('offOtherOption')}</option>
           {newPhoto && <option value={NEW_PHOTO}>{t('offNewPhotoOption')}</option>}
         </optgroup>
@@ -730,8 +756,14 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
   const [label, setLabel] = useState(top && (top === NEW_PHOTO || b.candidate_labels.some((c) => c.id === top)) ? top : '')
   const [notes, setNotes] = useState('')
   const [lab, setLab] = useState(false)
+  // The farmer's own district first (the server orders the list), so the
+  // default is the centre they can actually reach.
+  const [labId, setLabId] = useState(b.labs[0]?.id ?? '')
+  const sampleOut = b.lab_referral?.status === 'pending'
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<{ verdict: string; spread: number; secs: number; label: string; km: number } | null>(null)
+  const [done, setDone] = useState<{
+    verdict: string; spread: number; secs: number; label: string; km: number; lab: LabReferral | null
+  } | null>(null)
   const [error, setError] = useState<Error | null>(null)
 
   const submit = async () => {
@@ -741,11 +773,11 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
     try {
       const r = await api.resolveCase(b.case.id, {
         verdict: label === top ? 'confirmed' : 'corrected', final_label: label, expert_name: name,
-        notes: notes || null, notes_lang: noteLang(lang), referred_to_lab: lab,
+        notes: notes || null, notes_lang: noteLang(lang), referred_to_lab: lab, lab_id: lab ? labId || null : null,
       })
       // The radius the server warned within, not a number this screen
       // carried in its own words.
-      setDone({ verdict: r.verdict, spread: r.spread_alerts, secs: elapsed, label, km: r.radius_km })
+      setDone({ verdict: r.verdict, spread: r.spread_alerts, secs: elapsed, label, km: r.radius_km, lab: r.lab_referral })
       onResolved()
     } catch (e) {
       setError(e as Error)
@@ -787,6 +819,9 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
               <li>• {t('offDoneSick3')}</li>
             </>
           )}
+          {done.lab?.lab && (
+            <li>• {t('offLabSent', { name: done.lab.lab.name })}</li>
+          )}
         </ul>
       </Card>
     )
@@ -822,10 +857,12 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
       {label === 'other' && (
         <p className="rounded-2xl bg-[#fdf5e6] p-3.5 text-[14px] text-[#7a4f12]">{t('offOtherNote')}</p>
       )}
-      <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px]">
-        <input type="checkbox" checked={lab} onChange={(e) => setLab(e.target.checked)} className="h-4 w-4 accent-[#2f6a39]" />
-        <FlaskRound className="w-4 h-4 text-soil-dark/70" /> {t('offReferLab')}
-      </label>
+      {/* One sample at a time: a second referral would orphan the first. */}
+      {sampleOut ? (
+        <p className="rounded-2xl bg-[#e8f1fa] px-3.5 py-3 text-[14px] text-[#1d5a8a]">
+          {t('offLabAlready', { name: b.lab_referral?.lab?.name ?? t('offLabTheLab') })}
+        </p>
+      ) : <LabPicker b={b} on={lab} onToggle={setLab} labId={labId} onPick={setLabId} />}
       {error && <OError error={error} />}
       <button onClick={submit} disabled={busy || !label || !name.trim() || (label === 'other' && !notes.trim())}
         className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
@@ -834,6 +871,191 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
           : label === NEW_PHOTO ? t('offAskNewPhoto')
           : label === 'other' ? t('offRecordRefer')
             : label === top ? t('offConfirmModel') : t('offCorrectSend')}
+      </button>
+    </Card>
+  )
+}
+
+/** Sending a sample: the box, and then which clinic. Ticking the box used to
+ *  be the whole referral; now it names the clinic, and the case stays open
+ *  until the clinic answers. */
+function LabPicker({ b, on, onToggle, labId, onPick }: {
+  b: CaseBundle; on: boolean; onToggle: (v: boolean) => void; labId: string; onPick: (id: string) => void
+}) {
+  const { t } = useOT()
+  const chosen = b.labs.find((l) => l.id === labId)
+  return (
+    <div className="rounded-2xl bg-[#f8f6f0] p-1">
+      <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 px-2.5 text-[14px]">
+        <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} className="h-4 w-4 accent-[#2f6a39]" />
+        <FlaskRound className="w-4 h-4 text-soil-dark/70" aria-hidden /> {t('offReferLab')}
+      </label>
+      {on && (
+        <div className="space-y-2 px-2.5 pb-2.5">
+          <label className="block text-[13px] font-semibold text-soil-dark/80">
+            {t('offLabWhere')}
+            <select value={labId} onChange={(e) => onPick(e.target.value)} className={DFIELD}>
+              {b.labs.map((l) => (
+                <option key={l.id} value={l.id}>{l.in_district ? t('offLabInDistrict', { name: l.name }) : l.name}</option>
+              ))}
+            </select>
+          </label>
+          {chosen && <ClinicLines c={chosen} />}
+          <p className="text-[13px] text-[#1d5a8a]">{t('offLabWaitsNote')}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Address, telephone and where the entry was read from. A KVK that publishes
+ *  no number of its own shows its university's — the officer must have somebody
+ *  to ring before telling a farmer to travel. */
+function ClinicLines({ c }: { c: PlantClinic }) {
+  const { t } = useOT()
+  const tel = (n: string) => `tel:${dialable(n)}`
+  return (
+    <div className="rounded-xl bg-white/70 p-3 text-[13px] leading-relaxed text-soil-dark/80">
+      <p>{c.address ?? t('offLabNoAddress', { district: c.district })}</p>
+      <p>
+        {c.phone ? <a className="font-semibold text-leaf-deep" href={tel(c.phone)}>{c.phone}</a>
+          : c.university?.phone ? (
+            <>{t('offLabNoLine', { name: c.university.name })}{' '}
+              <a className="font-semibold text-leaf-deep" href={tel(c.university.phone)}>{c.university.phone}</a>
+            </>
+          ) : null}
+        {c.email && <> · {c.email}</>}
+      </p>
+      <p className="mt-1 text-[12px] text-soil-dark/60">{t('offLabDirectory', { source: c.source })}</p>
+    </div>
+  )
+}
+
+/** The referral itself, once it exists: who sent what where, and the answer. */
+function ReferralCard({ r }: { r: LabReferral }) {
+  const { t, date } = useOT()
+  return (
+    <Card className="p-5 lg:p-6">
+      <h2 className="flex items-center gap-2 text-[17px] font-semibold">
+        <FlaskRound className="h-5 w-5 text-[#1d5a8a]" aria-hidden /> {t('offLabReferral')}
+      </h2>
+      <p className="mt-1 text-[13px] text-soil-dark/70">
+        {t('offLabReferredBy', { name: r.referred_by })}{r.referred_at && ` · ${date(r.referred_at)}`}
+      </p>
+      {r.lab && <div className="mt-3"><ClinicLines c={r.lab} /></div>}
+      {r.status === 'cancelled' && (
+        <p className="mt-3 rounded-2xl bg-[#f8f6f0] p-4 text-[14px] text-soil-dark/80">
+          {t('offLabNoResultCame')}{r.result_notes && `: ${r.result_notes}`}
+        </p>
+      )}
+      {r.status === 'result_recorded' && (
+        <div className="mt-3 rounded-2xl bg-[#eef6ea] p-4 text-[14px]">
+          <p className="font-semibold text-[#2f6a39]">{t('offLabResultIs', { name: r.result_name ?? r.result_label ?? '' })}</p>
+          {r.result_notes && <p className="mt-1 leading-relaxed text-soil-dark/85">{r.result_notes}</p>}
+          <p className="mt-1 text-[13px] text-soil-dark/70">
+            {t('offLabRecordedBy', { name: r.result_by ?? '' })}{r.result_at && ` · ${date(r.result_at)}`}
+          </p>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+interface LabOutcome { referralId: number; changed: boolean; name: string | null; stillOpen: boolean }
+
+/** What recording a result did, for as long as the officer has the case up. */
+function LabOutcomeCard({ o }: { o: LabOutcome }) {
+  const { t } = useOT()
+  return (
+    <Card className="bg-[#eef6ea] p-5 lg:p-6">
+      <p className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]">
+        <CheckCircle2 className="h-5 w-5" /> {t('offLabRecorded')}{o.name ? `: ${o.name}` : ''}
+      </p>
+      <ul className="mt-3 space-y-1.5 text-[14px] text-soil-dark/85">
+        {o.stillOpen
+          ? <li>• {t('offLabToldOpen')}</li>
+          : <li>• {t('offLabToldClosed')}</li>}
+        {o.changed
+          ? <li>• {t('offLabDisagreed')}</li>
+          : <li>• {t('offLabAgreed')}</li>}
+      </ul>
+    </Card>
+  )
+}
+
+/** Writing down what the clinic said. This is the half of a referral that used
+ *  not to exist: the result can disagree with the officer who sent the sample,
+ *  and when it does it amends the verdict the farmer was given. */
+function LabResult({ b, onRecorded, onWithdrawn }: {
+  b: CaseBundle; onRecorded: (o: LabOutcome) => void; onWithdrawn: () => void
+}) {
+  const { t, lang } = useOT()
+  const r = b.lab_referral!
+  const [label, setLabel] = useState('')
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<Error | null>(null)
+
+  /** The way out when no answer is coming, so a lost sample cannot hold a
+   *  farmer's case open for ever. What is typed in the notes says why. */
+  const withdraw = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.withdrawReferral(b.case.id, notes.trim() || null)
+      onWithdrawn()
+    } catch (e) {
+      setError(e as Error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submit = async () => {
+    if (!label) return
+    setBusy(true)
+    setError(null)
+    try {
+      const out = await api.recordLabResult(b.case.id, label, notes.trim() || null, noteLang(lang))
+      onRecorded({ referralId: r.id, changed: out.label_changed, name: out.result_name, stillOpen: out.case_open })
+    } catch (e) {
+      setError(e as Error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="space-y-4 p-5 ring-2 ring-[#1d5a8a]/25 lg:p-6">
+      <div>
+        <h2 className="flex items-center gap-2 text-[20px] font-semibold tracking-tight">
+          <FlaskRound className="h-5 w-5 text-[#1d5a8a]" aria-hidden /> {t('offLabAsk')}
+        </h2>
+        <p className="mt-1 text-[14px] text-soil-dark/70">
+          {t('offLabSentTo', { lab: r.lab?.name ?? t('offLabTheLab'), name: r.referred_by })}{' '}
+          {t(b.case.status === 'open' ? 'offLabStaysOpen' : 'offLabCloses')}
+        </p>
+      </div>
+      {r.lab && <ClinicLines c={r.lab} />}
+      <LabelSelect b={b} value={label} onChange={setLabel}
+        words={{ title: 'offLabFinding', choose: 'offLabChoose', healthy: 'offLabNoPathogen' }} />
+      <label className="block text-[13px] font-semibold text-soil-dark/80">
+        {t(label === 'other' ? 'offLabWhatFound' : 'offLabNotes')}
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
+          placeholder={label === 'other' ? t('offLabNotesHint') : undefined}
+          className={`mt-1.5 w-full rounded-2xl bg-[#f8f6f0] px-3.5 py-2.5 text-[14px] font-normal ring-1 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b] ${
+            label === 'other' && !notes.trim() ? 'ring-[#b5381c]/50' : 'ring-soil-dark/10'}`} />
+        <span className="mt-1 block text-[12px] font-normal text-soil-dark/65">{t('offNoteTranslated')}</span>
+      </label>
+      {error && <OError error={error} />}
+      <button onClick={submit} disabled={busy || !label || (label === 'other' && !notes.trim())}
+        className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        {t('offLabRecord')}
+      </button>
+      <button onClick={withdraw} disabled={busy}
+        className="min-h-[44px] w-full rounded-full text-[14px] font-medium text-soil-dark/75 hover:bg-soil-dark/5 disabled:opacity-50">
+        {t('offLabNoneComing')}
       </button>
     </Card>
   )

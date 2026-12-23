@@ -108,6 +108,11 @@ REASONS = {
         "hi": " (आपके खेत के सेंसर की रीडिंग सहित)",
         "mr": " (तुमच्या शेतातील सेन्सरच्या नोंदींसह)",
     },
+    "wetness": {
+        "en": " Your field's sensor measured {hours} hours of leaf wetness — above the {need} hours this disease needs to infect.",
+        "hi": " आपके खेत के सेंसर ने {hours} घंटे तक पत्तियाँ गीली मापीं — इस रोग के संक्रमण के लिए आवश्यक {need} घंटे से ज़्यादा।",
+        "mr": " तुमच्या शेतातील सेन्सरने {hours} तास पाने ओली असल्याचे मोजले — या रोगाच्या संसर्गासाठी लागणाऱ्या {need} तासांपेक्षा जास्त.",
+    },
 }
 
 
@@ -137,7 +142,7 @@ def _bump(level: str) -> str:
 # on a phone that no source stands behind.
 WEATHER_KEYS = ("rh_min", "days")
 UNDERSTOOD_WEATHER_KEYS = frozenset({"rh_min", "rh_max_cap", "days", "t_min", "t_max", "rain_min", "rain_max",
-                                     "rain_total_min"})
+                                     "rain_total_min", "leaf_wetness_min_h"})
 """Every condition favourable() and score_rule() read. A rule that names
 anything else is asking for a check nobody makes — which is how rh_max_cap sat
 in the knowledge base, cited and ignored. The KB lint test holds rules to it."""
@@ -163,6 +168,20 @@ def run_rain_mm(days: list[Day], first: Day | None, last: Day | None) -> float:
     if first is None or last is None:
         return 0.0
     return sum(d.rain_mm or 0.0 for d in days if first.on <= d.on <= last.on)
+
+
+def wetness_hours(days: list[Day], first: Day | None, last: Day | None) -> float | None:
+    """The longest leaf-wetness reading inside the favourable run, or None when
+    no device in this field reported one.
+
+    The longest single night rather than the total: infection is a thing that
+    happens in one unbroken wet period, so four nights of six hours is not the
+    same as one night of twelve, and adding them up would say it was."""
+    if first is None or last is None:
+        return None
+    hours = [d.leaf_wetness_h for d in days
+             if first.on <= d.on <= last.on and d.leaf_wetness_h is not None]
+    return max(hours) if hours else None
 
 
 def favourable(day: Day, w: dict) -> bool:
@@ -353,6 +372,20 @@ def score_rule(
             detail |= {"rain_mm": round(rain, 1)}
         if used_sensor:
             parts.append({"key": "sensor"})
+        # Leaf wetness only ever raises a warning that has already fired, never
+        # cancels one. A probe in the canopy measures the thing the fungus
+        # actually waits for, so when it says the leaves were wet for longer
+        # than the rule's sourced infection period, that is stronger evidence
+        # than humidity and the level goes up. The other direction is not
+        # allowed: a sensor sited in the wind, or reading low, would otherwise
+        # silence a warning the regional weather earned — which is the one
+        # thing this app must never do.
+        wet = wetness_hours(window.days, first, last)
+        need = w.get("leaf_wetness_min_h")
+        if need is not None and wet is not None and wet >= need:
+            level = _bump(level)
+            parts.append({"key": "wetness", "args": {"hours": round(wet), "need": need}})
+            detail["leaf_wetness_h"] = wet
         detail |= {"first": first.on.isoformat(), "last": last.on.isoformat(),
                    "includes_forecast": includes_forecast, "used_sensor": used_sensor}
         trigger = "weather+phenology" if ph else "weather"
@@ -391,27 +424,32 @@ def score_traps(target: str, rule: dict, readings: list[dict], today: date | Non
     Each reading covers `nights` nights ending on recorded_on.
 
     Only the trap the threshold was set for counts: an ETL per pheromone trap
-    says nothing about a light trap, which catches far more of everything. Two
-    readings covering the same night are pooled — their catches and their
-    traps added — rather than the later one silently replacing the earlier,
-    which could hide a night over the threshold or invent one. A reading dated
-    after today is not a night that has happened."""
+    says nothing about a light trap, which catches far more of everything. The
+    action level is moths per trap per night, so several traps in one field
+    are pooled: all their moths over all their trap-nights. Letting the later
+    reading silently replace the earlier could hide a night over the threshold
+    or invent one, and an empty trap in one corner cancelled the warning a full
+    one had raised. A device (`device_id`) that sends a night again is
+    correcting itself, so its later reading, in the order given, replaces its
+    earlier one. A reading dated after today is not a night that has happened."""
     trap = rule.get("trap")
     if not trap or not readings:
         return Score(target, False, "low", "trap")
     today = today or clock.today()
     kind = trap.get("trap_type")
     readings = [r for r in readings if not kind or r.get("trap_type", kind) == kind]
-    caught: dict[date, float] = {}
-    traps: dict[date, int] = {}
-    for r in readings:
+    caught: dict[date, dict[tuple, tuple[float, int]]] = {}  # night -> {who counted: (moths, traps)}
+    for n, r in enumerate(readings):
+        device = r.get("device_id")
+        # Counts typed in by hand name no trap, so each stands for its own.
+        who = ("hand", n) if device is None else (device, r.get("trap_type"))
         for i in range(r["nights"]):
             night = r["recorded_on"] - timedelta(days=i)
             if night > today:
                 continue
-            caught[night] = caught.get(night, 0.0) + r["count"] / r["nights"]
-            traps[night] = traps.get(night, 0) + r["traps"]
-    nightly = {night: caught[night] / traps[night] for night in caught}
+            caught.setdefault(night, {})[who] = (r["count"] / r["nights"], r["traps"])
+    nightly = {night: sum(moths for moths, _ in by.values()) / sum(traps for _, traps in by.values())
+               for night, by in caught.items()}
     if not nightly:
         return Score(target, False, "low", "trap")
     latest = max(nightly)

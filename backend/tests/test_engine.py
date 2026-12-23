@@ -727,6 +727,29 @@ def test_two_readings_of_one_night_are_pooled_not_overwritten():
     assert risk.score_traps("cotton_pink_bollworm", rule, week, d).detail["streak"] == 3
 
 
+def _trap_nights(count, *, traps=1, device=None, d=date(2026, 9, 14)):
+    return {"recorded_on": d, "count": count, "traps": traps, "nights": 3, "device_id": device}
+
+
+@pytest.mark.parametrize("devices", [(1, 2), (None, None), (1, None)])
+def test_several_traps_on_one_night_are_all_their_moths_over_all_their_trap_nights(devices):
+    """Whichever was read last used to speak for the whole field."""
+    rule, d = kb.rules["cotton_pink_bollworm"], date(2026, 9, 14)
+    full, empty = _trap_nights(60, device=devices[0]), _trap_nights(0, device=devices[1])
+    for order in ([full, empty], [empty, full]):
+        s = risk.score_traps("cotton_pink_bollworm", rule, order, d)
+        assert s.fired and s.detail["rate"] == 10
+    # Weighted by traps, not an average of two averages: 60 moths, 12 trap-nights.
+    assert not risk.score_traps("cotton_pink_bollworm", rule,
+                                [full, _trap_nights(0, traps=3, device=devices[1])], d).fired
+
+
+def test_a_trap_that_sends_a_night_again_corrects_itself():
+    rule, d = kb.rules["cotton_pink_bollworm"], date(2026, 9, 14)
+    s = risk.score_traps("cotton_pink_bollworm", rule, [_trap_nights(0, device=1), _trap_nights(30, device=1)], d)
+    assert s.fired and s.detail["rate"] == 10
+
+
 # --- routing a case to an officer -------------------------------------------
 
 def _cand(uid, load, last=None):
@@ -1772,3 +1795,50 @@ def test_maharashtra_sources_set_the_trap_counts_they_give():
         trap = next(r for r in a["ladder"] if "कामगंध" in r["action"])
         assert "हेक्टरी 5" in trap["action"] and trap["source"].startswith("VNMKV Parbhani"), target
         assert any("vnmkv.ac.in" in c["url"] for c in a["citations"]), target
+
+
+# --- leaf wetness ----------------------------------------------------------
+#
+# The one measurement no forecast carries and only a device in the canopy can
+# make. It is allowed to raise a warning that the weather already earned, and
+# never to cancel one: a probe sited in the wind, or reading low, must not be
+# able to silence an alert the regional weather stands behind.
+
+def _wet_window(hours, days=5, rh=94, start=date(2026, 9, 1)):
+    """A favourable maize window whose days carry a leaf-wetness reading."""
+    return Window([Day(start + timedelta(i), rh, 23, 28, 0.0, True, leaf_wetness_h=hours)
+                   for i in range(days)], "test", None)
+
+
+def test_leaf_wetness_past_the_sourced_infection_period_raises_the_level():
+    dry = _score("maize_gray_leaf_spot", _window(5, 94, 23, 28), "whorl", 40)
+    wet = _score("maize_gray_leaf_spot", _wet_window(13), "whorl", 40)
+    assert dry.fired and wet.fired
+    assert risk.LEVELS.index(wet.level) == risk.LEVELS.index(dry.level) + 1
+    assert "13 hours of leaf wetness" in wet.reason["en"]
+    assert wet.detail["leaf_wetness_h"] == 13
+
+
+def test_leaf_wetness_below_the_infection_period_changes_nothing():
+    """Short of the threshold the alert stands exactly as the weather left it —
+    the sensor neither raises it nor takes it away."""
+    dry = _score("maize_gray_leaf_spot", _window(5, 94, 23, 28), "whorl", 40)
+    damp = _score("maize_gray_leaf_spot", _wet_window(6), "whorl", 40)
+    assert damp.fired and damp.level == dry.level
+    assert "leaf wetness" not in damp.reason["en"]
+
+
+def test_the_longest_wet_night_counts_not_the_sum_of_several():
+    """Infection happens in one unbroken wet period: four nights of six hours
+    is not one night of twelve, and adding them up would say it was."""
+    w = _window(5, 94, 23, 28)
+    w.days = [Day(d.on, d.rh_max, d.t_min, d.t_max, d.rain_mm, True, leaf_wetness_h=6) for d in w.days]
+    assert "leaf wetness" not in _score("maize_gray_leaf_spot", w, "whorl", 40).reason["en"]
+
+
+def test_a_leaf_wetness_threshold_has_to_name_its_source():
+    """The number raises a farmer's warning a level, so it is held to the same
+    rule as every other number in the knowledge base."""
+    for tid, rule in kb.rules.items():
+        if (rule.get("weather") or {}).get("leaf_wetness_min_h") is not None:
+            assert rule.get("leaf_wetness_source"), tid

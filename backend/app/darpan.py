@@ -532,7 +532,7 @@ def _model(db, kb, *, demo, args, officer, text):
 
 
 def _gaps(db, kb, *, demo, args, officer, text):
-    found = office.gaps(db, demo=demo)
+    found = office.gaps(db, kb, demo=demo)
     rows, total = found["rows"], found["total"]
     if not rows:
         return {"lines": ["Nothing yet: every case so far fitted a problem the knowledge base knows."],

@@ -285,6 +285,25 @@ DLT = {
         "hi": "AnnRakshak: विशेषज्ञ ने आपकी फसल देखी, कोई रोग या कीट नहीं मिला। {link}",
         "mr": "AnnRakshak: तज्ज्ञांनी तुमचे पीक पाहिले, कोणताही रोग किंवा कीड आढळली नाही. {link}",
     }),
+    # What a plant clinic found in the sample the farmer sent.
+    "lab": ("verdict", {
+        "en": "AnnRakshak: the laboratory found {what} in your sample. First step: {step}. More: {link} "
+              "Free help: Kisan Call Centre 1800-180-1551",
+        "hi": "AnnRakshak: प्रयोगशाला को आपके नमूने में {what} मिला। पहला कदम: {step}। पूरी जानकारी: {link} "
+              "मुफ़्त मदद: किसान कॉल सेंटर 1800-180-1551",
+        "mr": "AnnRakshak: प्रयोगशाळेला तुमच्या नमुन्यात {what} आढळले. पहिले पाऊल: {step}. संपूर्ण माहिती: {link} "
+              "मोफत मदत: किसान कॉल सेंटर 1800-180-1551",
+    }),
+    "lab_none": ("verdict", {
+        "en": "AnnRakshak: the laboratory found no disease or pest in your sample. {link}",
+        "hi": "AnnRakshak: प्रयोगशाला को आपके नमूने में कोई रोग या कीट नहीं मिला। {link}",
+        "mr": "AnnRakshak: प्रयोगशाळेला तुमच्या नमुन्यात कोणताही रोग किंवा कीड आढळली नाही. {link}",
+    }),
+    "lab_other": ("verdict", {
+        "en": "AnnRakshak: the laboratory found something else in your sample. Read what they found: {link}",
+        "hi": "AnnRakshak: प्रयोगशाला को आपके नमूने में कुछ और मिला। उन्हें क्या मिला, यहाँ पढ़ें: {link}",
+        "mr": "AnnRakshak: प्रयोगशाळेला तुमच्या नमुन्यात काहीतरी वेगळे आढळले. त्यांना काय आढळले ते इथे वाचा: {link}",
+    }),
     "followup": ("followup", {
         "en": "AnnRakshak: how is your crop now ({what})? Reply 1 if better, 2 if the same, 3 if worse.",
         "hi": "AnnRakshak: अब आपकी फसल कैसी है ({what})? बेहतर हो तो 1, वैसा ही हो तो 2, बिगड़ा हो तो 3 भेजें।",

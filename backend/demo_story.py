@@ -21,7 +21,9 @@ What it does:
   4. resolves escalated cases with the dataset's ground-truth label, under a
      reviewer name that says exactly that — except a few left open for the
      expert console;
-  5. marks some of the alerts as inspected, and says on every one of them that
+  5. sends a sample or two to a plant clinic — one answered, one still out —
+     so the waiting state and the result loop are both on the screens;
+  6. marks some of the alerts as inspected, and says on every one of them that
      the inspection is simulated.
 
 The shared demo fields are read-only to every request, by design: every
@@ -65,6 +67,11 @@ ROOT = HERE.parent
 REVIEWER = "Demo reviewer (dataset ground-truth label)"
 PHOTOS_PER_FARM = 2
 LEAVE_OPEN = 3  # escalated cases left unresolved, so the expert console has a queue
+LAB_NOTE = ("Demonstration result: the ICAR dataset's label for this held-out photo. "
+            "No sample was sent to this centre.")
+"""The centre is a real one from the directory, so the story must not say it
+examined anything: what stands in for its answer is the dataset's label."""
+REFER_TO_LAB = 2  # samples sent to a plant clinic: one gets its result back, one is still out
 
 # A high alert gets somebody out to look far more often than a low one does,
 # and what they find follows the same slope. Without this the follow-up column
@@ -126,12 +133,23 @@ def play_photo(db, kb, farm: Farm, path: str, truth: str, rng: random.Random, st
     if case_id and truth in kb.targets and stats["left_open"] < LEAVE_OPEN and rng.random() < 0.35:
         stats["left_open"] += 1  # keep a live queue for the expert console
     elif case_id and truth in kb.targets:
+        # A couple of cases go to a plant clinic instead of closing, so the
+        # queue, the farmer's screen and the district's arithmetic all show
+        # the waiting state a referral really has.
+        refer = stats["referred_to_lab"] < REFER_TO_LAB
         res = services.resolve_case(
             db, kb, db.get(Case, case_id), verdict="confirmed" if truth == top else "corrected",
-            final_label=truth, expert_name=REVIEWER, referred_to_lab=False,
+            final_label=truth, expert_name=REVIEWER, referred_to_lab=refer,
             notes="Resolved with the dataset's own label for this held-out photo.")
         stats[f"expert_{res['verdict']}"] += 1
         stats["spread_alerts"] += res["spread_alerts"]
+        if refer:
+            stats["referred_to_lab"] += 1
+            print(f"    sample referred to {res['lab_referral']['lab']['name']}")
+            if stats["referred_to_lab"] == 1:   # the first one answers; the rest wait
+                services.record_lab_result(db, kb, services.pending_referral(db, r["problem_id"]),
+                                           result_label=truth, notes=LAB_NOTE, officer_name=REVIEWER)
+                stats["lab_results"] += 1
     elif outcome == "advise" and truth in kb.targets:
         stats["advised_correct" if top == truth else "advised_wrong"] += 1
     print(f"  {farm.farmer_name:22s} {farm.crop:7s} truth={truth:32s} top={top or '-':32s} → {outcome}")

@@ -689,6 +689,29 @@ CASE_RESPONSE_HOURS: two working days."""
 
 
 # --------------------------------------------------------------------------
+# Field devices (traps and sensors that post by themselves)
+# --------------------------------------------------------------------------
+
+MAX_DEVICES_PER_FARM = int(os.environ.get("ANNRAKSHAK_MAX_DEVICES_PER_FARM") or 8)
+"""Live credentials one field may hold. A field has a handful of traps and one
+weather station; a hundred tokens on one farm is a mistake or an attack."""
+
+DEVICE_QUIET_HOURS = int(os.environ.get("ANNRAKSHAK_DEVICE_QUIET_HOURS") or 48)
+"""After this long without a post a device is shown as gone quiet. Two days,
+because a trap counter speaks once a night and may miss one."""
+
+MAX_DEVICE_POSTS_PER_HOUR = int(os.environ.get("ANNRAKSHAK_DEVICE_POSTS_PER_HOUR") or 120)
+"""Per device. A trap is read once a night and a probe hourly, so this is
+generous by a factor of ten and still stops a stuck firmware loop from filling
+the district's database overnight."""
+
+MAX_SENSOR_DAYS_PER_POST = int(os.environ.get("ANNRAKSHAK_SENSOR_DAYS_PER_POST") or 31)
+"""Daily summaries one request may carry. A device that lost signal for a month
+catches up in one post; an unbounded list was one request that could hold a
+million rows, each of them a separate SELECT."""
+
+
+# --------------------------------------------------------------------------
 # What production must not start without
 # --------------------------------------------------------------------------
 

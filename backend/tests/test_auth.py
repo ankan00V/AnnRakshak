@@ -1664,3 +1664,65 @@ def test_a_farmer_cannot_answer_another_farmers_field_check(client, mail):
     with SessionLocal() as db:
         assert db.get(Alert, aid).outcome is None
         assert db.scalar(select(func.count()).select_from(Problem).where(Problem.farm_id == theirs)) == 0
+
+
+# --- field devices ---------------------------------------------------------
+
+def test_a_farmer_mints_a_device_token_for_their_own_field_only(client, mail):
+    """A device token writes readings into a field's record, so who may make one
+    is the same question as who may work the field."""
+    mine = farmer_signup(client, mail).json()["farm_ids"][0]
+    r = client.post(f"/api/farms/{mine}/devices", json={"label": "Canopy probe", "kind": "sensor"})
+    assert r.status_code == 201, r.text
+    token = r.json()["token"]
+
+    # A second farmer, signed in on the same client, is refused the first
+    # one's field — the router's own ownership guard, the same one that stands
+    # in front of every other /farms/{id} write.
+    client.post("/api/auth/logout")
+    other = farmer_signup(client, mail, phone="9876500000", email="other@example.com").json()["farm_ids"][0]
+    assert client.post(f"/api/farms/{mine}/devices", json={"label": "theirs", "kind": "sensor"}).status_code == 403
+    assert client.get(f"/api/farms/{mine}/devices").status_code == 403
+    assert other != mine
+
+    # The token the first farmer made still posts to the first farmer's field,
+    # with nobody signed in as them: that is the whole point of a device.
+    client.post("/api/auth/logout")
+    posted = client.post("/api/device/sensor", json={"readings": [{"on": SOWN, "rh_max": 90}]},
+                         headers={"Authorization": f"Bearer {token}"})
+    assert posted.status_code == 201 and posted.json()["farm_id"] == mine
+
+
+def test_a_device_token_cannot_be_used_to_read_the_farm_it_belongs_to(client, mail):
+    """It is a write credential for readings, not a way into a farmer's record:
+    their name, village, photographs and case history are on the other side of
+    the session cookie and stay there."""
+    farm_id = farmer_signup(client, mail).json()["farm_ids"][0]
+    token = client.post(f"/api/farms/{farm_id}/devices",
+                        json={"label": "probe", "kind": "sensor"}).json()["token"]
+    client.post("/api/auth/logout")
+    head = {"Authorization": f"Bearer {token}"}
+    assert client.get(f"/api/farms/{farm_id}", headers=head).status_code == 401
+    assert client.get("/api/farms", headers=head).status_code == 401
+    assert client.get(f"/api/farms/{farm_id}/devices", headers=head).status_code == 401
+
+
+def test_erasing_an_account_takes_its_device_keys_with_it(client, mail):
+    """A device key outlives a session on purpose. So erasure has to take it:
+    a probe left holding a live token would go on writing readings into the
+    record of a person who asked to be forgotten."""
+    from app.db import SessionLocal
+    from app.models import FarmDevice
+
+    farm_id = farmer_signup(client, mail).json()["farm_ids"][0]
+    token = client.post(f"/api/farms/{farm_id}/devices",
+                        json={"label": "probe", "kind": "sensor"}).json()["token"]
+    assert client.post("/api/device/sensor", json={"readings": [{"on": SOWN, "rh_max": 90}]},
+                       headers={"Authorization": f"Bearer {token}"}).status_code == 201
+
+    assert client.post("/api/auth/me/erase", json={"confirm": "DELETE"}).status_code == 200
+
+    assert client.post("/api/device/sensor", json={"readings": [{"on": SOWN, "rh_max": 91}]},
+                       headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    with SessionLocal() as db:
+        assert db.scalar(select(FarmDevice)) is None

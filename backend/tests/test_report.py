@@ -22,12 +22,13 @@ from app import erasure, report
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
 from app.i18n import LANGS
-from app.models import (Advisory, Alert, Case, Confirmation, Diagnosis, Farm, FarmerProfile, FollowUp, KnownDevice,
-                        LiveScan, Notice, Observation, Problem, PushSubscription, Season, SensorReading, SmsLog, TrapReading,
-                        User, UserSession)
+from app.models import (Advisory, Alert, Case, Confirmation, Diagnosis, Farm, FarmDevice, FarmerProfile, FollowUp,
+                        KnownDevice, LabReferral, LiveScan, Notice, Observation, Problem, PushSubscription, Season,
+                        SensorReading, SmsLog, TrapReading, User, UserSession)
 
 NOTE = "Sold to the trader in Tumsar"
 EXPERT_NOTE = "Blast lesions on the flag leaf"
+LAB_NOTE = "Bipolaris spores under the microscope"
 
 
 @pytest.fixture()
@@ -65,6 +66,10 @@ def farmer():
         db.flush()
         db.add(Confirmation(case_id=case.id, problem_id=problem.id, verdict="confirmed",
                             final_label="rice_brown_spot", expert_name="Dr. Kale", notes=EXPERT_NOTE))
+        db.add(LabReferral(case_id=case.id, problem_id=problem.id, lab_id="kvk_sakoli", referred_by="Dr. Kale",
+                           status="result_recorded", result_label="rice_brown_spot", result_notes=LAB_NOTE))
+        db.add(FarmDevice(farm_id=farm.id, label="North corner trap", kind="trap", token_hash="0" * 64,
+                          token_prefix="ark_xxxxxxxx", readings=7))
         db.add(FollowUp(problem_id=problem.id, due_on=date.today(), response="improved"))
         db.add(LiveScan(farm_id=farm.id, lat=21.171, lon=79.651, location_source="gps", frames=40,
                         verdict="seen", findings={"seen": [{"target": "rice_blast"}], "possible": []},
@@ -152,7 +157,8 @@ def test_the_export_has_every_section_and_the_report_prints_each(farmer):
     data = _export(farmer)
     assert set(data) - {"exported_at"} == set(report.SECTIONS)
     for key in ("seasons", "answers", "advice", "expert_reviews", "followups", "live_walks",
-                "trap_readings", "sensor_readings", "weather_notices", "sms", "devices", "sign_ins"):
+                "trap_readings", "sensor_readings", "weather_notices", "sms", "devices", "sign_ins",
+                "laboratory_samples", "field_devices"):
         assert data[key], f"the fixture holds {key}, and the export left it out"
     assert data["seasons"][0]["note"] == NOTE and data["expert_reviews"][0]["notes"] == EXPERT_NOTE
     assert data["live_walks"][0]["location"] == {"lat": 21.171, "lon": 79.651}
@@ -182,6 +188,9 @@ def test_what_reaches_the_page_is_words_not_codes(farmer, tmp_path):
     assert "Brown spot" in text or "brown spot" in text.lower()
     assert NOTE in text and EXPERT_NOTE in text   # their own words, and the expert's
     assert "Gave advice" in text and "Canal" in text
+    # Where the sample went by its name, what came back, and the trap in the field.
+    assert "Sakoli" in text and "kvk_sakoli" not in text and LAB_NOTE in text
+    assert "North corner trap" in text
 
 
 def test_a_marathi_copy_has_its_title_and_headings(farmer, tmp_path):

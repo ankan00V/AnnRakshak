@@ -291,6 +291,10 @@ export default function Queue() {
             </button>
             <select value={params.get('status') ?? 'open'} onChange={(e) => set('status', e.target.value)} aria-label={t('offStatus')} className={field}>
               <option value="open">{t('offOpen')}</option>
+              {/* A case whose sample is out with a plant clinic is in neither
+                  of the other two lists: it is waiting, and somebody has to be
+                  able to find it when the report arrives. */}
+              <option value="pending_lab">{t('offWithLab')}</option>
               <option value="resolved">{t('offResolved')}</option>
               <option value="all">{t('offAll')}</option>
             </select>

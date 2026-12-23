@@ -15,13 +15,12 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth, bodylimit, cache, config, geo, llm, services, voice
+from app import auth, bodylimit, cache, clock, config, devices, geo, llm, services, voice
 from app.db import get_db
 from app.limits import client_ip, limit
 from app.engine import labelcheck, vision
 from app.kb import KB, get_kb, tr
-from app.models import Alert, Farm, FollowUp, Problem, SensorReading, TrapReading
-from app import clock
+from app.models import Alert, Farm, FarmDevice, FollowUp, Problem, TrapReading
 
 # Every /farms/{farm_id}, /problems/{id}, /alerts/{id} and /followups/{id} URL is
 # checked against the signed-in farmer (app.auth.guard); experts may open any farm.
@@ -828,12 +827,13 @@ def add_trap(farm_id: int, body: TrapIn, request: Request,
     farm = _writable_farm(db, farm_id, request)
     if body.target not in kb.targets or kb.targets[body.target]["crop"] != farm.crop:
         raise HTTPException(422, f"{body.target} is not a {farm.crop} pest")
-    if body.recorded_on and body.recorded_on > clock.today():
+    today = clock.today()
+    if body.recorded_on and body.recorded_on > today:
         raise HTTPException(422, "a trap count cannot be from the future")
     db.add(TrapReading(farm_id=farm.id, **body.model_dump(exclude={"recorded_on"}),
-                       recorded_on=body.recorded_on or clock.today()))
+                       recorded_on=body.recorded_on or today))
     db.commit()
-    return services.run_risk(db, kb, farm)
+    return services.run_risk(db, kb, farm, today)
 
 
 @router.get("/farms/{farm_id}/traps")
@@ -859,8 +859,8 @@ class SensorIn(BaseModel):
     soil_moisture_pct: float | None = Field(default=None, ge=0, le=100)
 
 
-# A device that was offline sends what it kept; two months of days is more
-# than any field kit holds, and each reading is a lookup of its own.
+# A farmer copying out a gauge's notebook: two months of days is more than
+# anybody keeps, and a request is not a place to post a million of them.
 MAX_SENSOR_READINGS = 62
 
 
@@ -868,16 +868,79 @@ MAX_SENSOR_READINGS = 62
 def add_sensor(farm_id: int, request: Request,
                readings: list[SensorIn] = Body(max_length=MAX_SENSOR_READINGS),
                db: Session = Depends(get_db)):
+    """A reading the farmer types in, or a gauge read by hand.
+
+    The same store as the device API (app/routers/device.py), so a field with a
+    probe and a farmer who also writes down the rain gauge do not keep two
+    different sets of numbers. The list is capped and written in one query:
+    unbounded, it was one request per million rows, a SELECT each."""
     farm = _writable_farm(db, farm_id, request)
-    for r in readings:
-        row = db.scalar(select(SensorReading).where(SensorReading.farm_id == farm.id, SensorReading.on == r.on))
-        if row is None:
-            row = SensorReading(farm_id=farm.id, on=r.on)
-            db.add(row)
-        for k, v in r.model_dump(exclude={"on"}, exclude_unset=True).items():
-            setattr(row, k, v)  # only what the device sent; a pH-only reading keeps the day's weather
+    try:
+        stored = services.store_sensor_readings(db, farm, [r.model_dump(exclude_unset=True) for r in readings])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     db.commit()
-    return {"stored": len(readings)}
+    return {"stored": stored}
+
+
+class DeviceIn(BaseModel):
+    label: str = Field(min_length=1, max_length=60)
+    kind: Literal["trap", "sensor", "both"] = "sensor"
+
+
+def _device_farm(db: Session, farm_id: int, request: Request) -> Farm:
+    """A field whose devices this caller may manage.
+
+    The farmer whose field it is, or a verified officer who may open it — an
+    officer is often the one who hangs the pheromone trap and flashes the
+    counter, and asking the farmer to read a token over the phone is how tokens
+    end up in a WhatsApp group. The shared demo fields take no devices at all,
+    like every other write to them."""
+    farm = _farm(db, farm_id)
+    me = auth.signed_in(request, db) if config.AUTH_ENFORCE else None
+    if auth.is_shared_demo(farm):
+        raise HTTPException(403, {"code": "demo_read_only"})
+    if auth.may_change_farm(me, farm):
+        return farm
+    if me is not None and me.role == "expert" and auth.can_open_farm(me, farm, db):
+        return farm
+    if not config.AUTH_ENFORCE:
+        return farm
+    raise HTTPException(404, "farm not found")
+
+
+@router.get("/farms/{farm_id}/devices")
+def list_devices(farm_id: int, request: Request, db: Session = Depends(get_db)):
+    """The traps and probes posting to this field, and which have gone quiet."""
+    farm = _device_farm(db, farm_id, request)
+    return [devices.device_view(d) for d in devices.list_for_farm(db, farm.id)]
+
+
+@router.post("/farms/{farm_id}/devices", status_code=201)
+def add_device(farm_id: int, body: DeviceIn, request: Request, db: Session = Depends(get_db)):
+    """Make a credential for a device in this field.
+
+    The token comes back once, in this answer, and is never stored or shown
+    again — only its hash is kept. A lost token is revoked and replaced."""
+    farm = _device_farm(db, farm_id, request)
+    me = auth.signed_in(request, db) if config.AUTH_ENFORCE else None
+    try:
+        device, token = devices.mint(db, farm, label=body.label, kind=body.kind,
+                                     created_by=me.id if me else None)
+    except devices.DeviceError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return devices.device_view(device, token=token)
+
+
+@router.post("/farms/{farm_id}/devices/{device_id}/revoke")
+def revoke_device(farm_id: int, device_id: int, request: Request, db: Session = Depends(get_db)):
+    """Stop a device posting — it was stolen, replaced, or is reading nonsense.
+    What it already wrote stays: that is the field's record, not the device's."""
+    farm = _device_farm(db, farm_id, request)
+    device = db.get(FarmDevice, device_id)
+    if device is None or device.farm_id != farm.id:
+        raise HTTPException(404, "device not found")
+    return devices.device_view(devices.revoke(db, device))
 
 
 class LabelCheckIn(BaseModel):

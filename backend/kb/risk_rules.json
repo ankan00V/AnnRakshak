@@ -1,5 +1,5 @@
 {
- "_note": "Starting favourability rules from the plant-pathology literature, to be calibrated against confirmed field cases and Kisan Call Centre query peaks. A weather rule fires when the daily window has `days` consecutive favourable days: RH max >= rh_min, rh_max_cap not exceeded (if set), daily mean temperature inside [t_min, t_max], rain >= rain_min (if set) and rain <= rain_max (if set). Phenology rules read days after sowing. If both are present both must hold. Trap rules are one of three kinds, each with its own source: moths per trap per night against the economic threshold level (ETL) for `nights` consecutive nights (cotton bollworms); moths per trap over the last week against a weekly ETL (rice stem borers); or arrival, where any catch means the moths are here and the field must be scouted, for a pest whose sources give no trap threshold (maize fall armyworm, soybean tobacco caterpillar). Every rule carries at least two inspection tasks — an alert without a task is noise. Where a rule's numbers are not all in its source sentence, 'basis' states them and says why: a night temperature read as a daily mean, or a source that names no number, so the value is a starting point to calibrate. kb.validate() refuses a rule whose numbers neither its source nor its basis states.",
+ "_note": "Starting favourability rules from the plant-pathology literature, to be calibrated against confirmed field cases and Kisan Call Centre query peaks. A weather rule fires when the daily window has `days` consecutive favourable days: RH max >= rh_min, rh_max_cap not exceeded (if set), daily mean temperature inside [t_min, t_max], rain >= rain_min (if set) and rain <= rain_max (if set). Phenology rules read days after sowing. If both are present both must hold. Trap rules are one of three kinds, each with its own source: moths per trap per night against the economic threshold level (ETL) for `nights` consecutive nights (cotton bollworms); moths per trap over the last week against a weekly ETL (rice stem borers); or arrival, where any catch means the moths are here and the field must be scouted, for a pest whose sources give no trap threshold (maize fall armyworm, soybean tobacco caterpillar). `leaf_wetness_min_h` is the hours of leaf wetness a sourced infection period needs: a device in that field measuring at least that many hours in one night inside the favourable run raises the alert's level by one, and never lowers or cancels it (`leaf_wetness_source` says where the number comes from). Every rule carries at least two inspection tasks — an alert without a task is noise. Where a rule's numbers are not all in its source sentence, 'basis' states them and says why: a night temperature read as a daily mean, or a source that names no number, so the value is a starting point to calibrate. kb.validate() refuses a rule whose numbers neither its source nor its basis states.",
  "rules": {
   "rice_blast": {
    "stages": [
@@ -1043,7 +1043,8 @@
     "rh_min": 92,
     "t_min": 22,
     "t_max": 30,
-    "days": 4
+    "days": 4,
+    "leaf_wetness_min_h": 11
    },
    "source": "Gray leaf spot needs long leaf wetness and high humidity at 22–30 °C (CIMMYT; ICAR-IIMR).",
    "basis": "Rule: humidity at least 92%, a daily mean of 22–30 °C, for 4 days running. The 22–30 °C band is the source's. Humidity of 92% stands for its \"high humidity\" with long leaf wetness: the source gives no number for it, so it is a starting value, to be calibrated against confirmed field cases.",
@@ -1060,7 +1061,8 @@
      "10 झाडांच्या सर्वात खालच्या 4 पानांवर अरुंद राखाडी आयताकृती ठिपके पाहा.",
      "ठिपके कणसाखालच्या पानापर्यंत पोहोचले का ते नोंदवा."
     ]
-   }
+   },
+   "leaf_wetness_source": "Infection requires 11 to 13 hours of dew or foggy conditions with canopy humidity at or above 90% (Salgado, Schoenhals & Paul, 'Gray Leaf Spot of Corn', Ohio State University Extension PLPATH-CER-05; the same 11-13 h range is given by the University of Kentucky IPM programme). The lower bound is used, and only to raise a warning the weather rule has already fired."
   },
   "maize_ear_rot": {
    "stages": [

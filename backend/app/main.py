@@ -33,7 +33,7 @@ from app import voice
 from app.bodylimit import BodyLimit
 from app import cache, logs, metrics, mosdac, notify, runtime, watch
 from app import krishi as krishi_kb
-from app.routers import auth, client_errors, darpan, expert, farmer, geo, krishi, live, officials, weather
+from app.routers import auth, client_errors, darpan, device, expert, farmer, geo, krishi, live, officials, weather
 from app.routers import sms as sms_replies
 
 
@@ -230,6 +230,7 @@ app.include_router(krishi.router)
 app.include_router(darpan.router)
 app.include_router(geo.router)
 app.include_router(farmer.router)
+app.include_router(device.router)
 app.include_router(expert.router)
 app.include_router(officials.router)
 app.include_router(live.router)

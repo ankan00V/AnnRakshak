@@ -42,6 +42,7 @@ from app.config import (
     SPREAD_RADIUS_KM,
     UPLOAD_DIR,
 )
+from app.distance import haversine_km
 from app.engine import advisory as advisory_engine
 from app.engine import assign, doubt, gate, labelcheck, prior, risk, vision
 from app.engine import phenology
@@ -58,8 +59,10 @@ from app.models import (
     EmailLog,
     ExpertProfile,
     Farm,
+    FarmDevice,
     FollowUp,
     LabelPrior,
+    LabReferral,
     LiveScan,
     Notice,
     Observation,
@@ -574,8 +577,10 @@ def close_season(db: Session, farm: Farm, *, on: date | None = None, note: str |
         # routed and chased, for a plant nobody can go and look at — the
         # officer's time is the scarcest thing in this system.
         now = clock.now()
-        for case in db.scalars(select(Case).where(Case.problem_id.in_(pids), Case.status == "open")):
+        for case in db.scalars(select(Case).where(Case.problem_id.in_(pids),
+                                                  Case.status.in_(("open", "pending_lab")))):
             case.status, case.resolved_at = "resolved", now
+        withdraw_referrals(db, pids)
 
     # The field moves on to the next season here rather than when it is sown
     # again, so the moment the crop is off, this season's warnings, problems
@@ -682,13 +687,21 @@ def delete_farm(db: Session, farm: Farm) -> None:
     # a later erasure of the account could not find them either.
     photos = erasure.photos_of(db, pids)
 
-    # Confirmations point at both a case and a problem, so they go first.
+    # A referral points at a case, a problem and a confirmation, so it goes
+    # before all three.
+    if pids:
+        db.execute(sql_delete(LabReferral).where(LabReferral.problem_id.in_(pids)))
+    # Confirmations point at both a case and a problem, so they go next.
     if cids:
         db.execute(sql_delete(Confirmation).where(Confirmation.case_id.in_(cids)))
     if pids:
         db.execute(sql_delete(Confirmation).where(Confirmation.problem_id.in_(pids)))
-    # Alerts carry a case id, so they clear before the cases do.
+    # Alerts carry a case id, so they clear before the cases do. A neighbour's
+    # warning stays, without the case it came from: the disease was confirmed,
+    # and taking the field off the app does not make it any less so.
     db.execute(sql_delete(Alert).where(Alert.farm_id == farm.id))
+    if cids:
+        db.execute(sql_update(Alert).where(Alert.source_case_id.in_(cids)).values(source_case_id=None))
     if pids:
         for model in (Diagnosis, Observation, Advisory, FollowUp):
             db.execute(sql_delete(model).where(model.problem_id.in_(pids)))
@@ -703,7 +716,9 @@ def delete_farm(db: Session, farm: Farm) -> None:
         db.execute(sql_update(PushSubscription).where(
             PushSubscription.farm_id == farm.id, PushSubscription.user_id == farm.user_id)
             .values(farm_id=other))
-    for model in (Season, TrapReading, SensorReading, LiveScan, Notice,
+    # The device keys too: a probe must not be left holding a live key to a
+    # field that is gone. After the counts, which say which trap sent them.
+    for model in (Season, TrapReading, FarmDevice, SensorReading, LiveScan, Notice,
                   PushSubscription, SprayLog, EmailLog):
         db.execute(sql_delete(model).where(model.farm_id == farm.id))
     db.delete(farm)
@@ -1287,8 +1302,15 @@ def warn_before_handover(db: Session, cases, now: datetime) -> int:
 
 
 def escalate(db: Session, problem: Problem, reason: str) -> Case:
-    existing = db.scalar(select(Case).where(Case.problem_id == problem.id, Case.status == "open"))
-    if existing and existing.reason == AI_AUDIT:
+    # A case waiting on a plant clinic counts as already with the office: the
+    # officer has seen this problem and sent a sample. Opening a second case
+    # for it would put the same field in the queue twice and leave the
+    # referral attached to the one nobody is looking at. But something has
+    # happened that a laboratory cannot answer — the farmer says it is worse —
+    # so the case comes back to the desk while the sample is still out.
+    existing = db.scalar(select(Case).where(Case.problem_id == problem.id,
+                                            Case.status.in_(("open", "pending_lab"))))
+    if existing and existing.status == "open" and existing.reason == AI_AUDIT:
         # The farmer has asked for a person (or the crop got worse) while a
         # routine audit of the same problem sat in the queue. It is not routine
         # any more: it takes the farmer's reason, the ordinary clock, and the
@@ -1298,6 +1320,8 @@ def escalate(db: Session, problem: Problem, reason: str) -> Case:
             place_case(db, existing, existing.assigned_to)
         return existing
     if existing:
+        if existing.status == "pending_lab":
+            _back_to_the_desk(db, existing, problem.farm, reason)
         return existing
     case = Case(problem_id=problem.id, reason=reason)
     db.add(case)
@@ -1342,16 +1366,31 @@ def maybe_audit(db: Session, farm: Farm, problem: Problem, target: str) -> Case 
 
     Random rather than chosen, because a sample the model's own confidence
     picked would measure only what it already doubts. A problem that already
-    has an open case is already in front of somebody."""
+    has an open case, or a sample out, is already in front of somebody."""
     if _audit_draw() >= audit_rate(db, farm, target):
         return None
-    if db.scalar(select(Case.id).where(Case.problem_id == problem.id, Case.status == "open")):
+    if db.scalar(select(Case.id).where(Case.problem_id == problem.id,
+                                       Case.status.in_(("open", "pending_lab")))):
         return None
     case = Case(problem_id=problem.id, reason=AI_AUDIT)
     db.add(case)
     db.flush()
     assign_case(db, case, farm)
     return case
+
+
+def _back_to_the_desk(db: Session, case: Case, farm: Farm, reason: str) -> None:
+    """Put a case that was waiting on a laboratory back in the officer's queue.
+
+    With a fresh clock, because the old one ran out while the sample was
+    travelling and the sweep would take the case off this desk at once. It goes
+    back to the officer who sent the sample: they know what was in the bag."""
+    case.status, case.reason, case.snoozed_until = "open", reason, None
+    if case.assigned_to is None:
+        assign_case(db, case, farm)
+    else:
+        place_case(db, case, case.assigned_to)
+    db.flush()
 
 
 def _schedule_followup(db: Session, problem: Problem, today: date | None = None) -> FollowUp:
@@ -1793,22 +1832,64 @@ def problem_views(db: Session, kb: KB, problems: list[Problem], lang: str) -> li
     cases = _latest(db, Case, ids, or_(Case.reason != AI_AUDIT, Case.status != "open"))
     confs = _latest(db, Confirmation, ids)
     fus = _latest(db, FollowUp, ids, FollowUp.response.is_(None))
+    labs = _latest(db, LabReferral, ids)
     return [_problem_view(db, kb, p, lang, diags.get(p.id), advs.get(p.id), cases.get(p.id),
-                          confs.get(p.id), fus.get(p.id)) for p in problems]
+                          confs.get(p.id), fus.get(p.id), labs.get(p.id)) for p in problems]
 
 
 def problem_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
     return problem_views(db, kb, [problem], lang)[0]
 
 
-def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, advisory_row, case, conf, fu) -> dict:
+def verdict_by(kb: KB, conf: Confirmation, referral: LabReferral | None, lang: str) -> str:
+    """Who the current label belongs to: the officer, or the laboratory whose
+    result changed it."""
+    if conf.officer_label is None:
+        return conf.expert_name
+    lab = kb.lab(referral.lab_id) if referral else None
+    return kb.lab_name(lab, lang) if lab else tr(LABORATORY, lang)
+
+
+def verdict_note(conf: Confirmation, referral: LabReferral | None) -> str | None:
+    """The note that goes with the current label, for the office's own records:
+    the laboratory's when its result changed the label, else the officer's."""
+    if conf.officer_label is None:
+        return conf.notes
+    return referral.result_notes if referral else None
+
+
+def latest_referrals(db: Session, problem_ids: list[int]) -> dict[int, LabReferral]:
+    """{problem_id: its newest referral}."""
+    return _latest(db, LabReferral, problem_ids) if problem_ids else {}
+
+
+def _verdict_view(kb: KB, conf: Confirmation, referral: LabReferral | None, lang: str) -> dict:
+    """The verdict on a problem, credited to whoever gave it.
+
+    Once a laboratory has overruled the officer, the officer's note is about a
+    disease that is not there — it may say what to spray for it — so it is kept
+    on the record and off every screen that reads this."""
+    by_lab = conf.officer_label is not None
+    notes, translated = note_in(conf, lang) if conf.notes and not by_lab else (None, False)
+    return {
+        "verdict": conf.verdict, "final_label": conf.final_label,
+        "expert_name": verdict_by(kb, conf, referral, lang),
+        "by_laboratory": by_lab,
+        "final_name": (tr(kb.targets[conf.final_label]["names"], lang)
+                       if conf.final_label in kb.targets else verdict_name(conf.final_label, lang)),
+        "notes": notes, "notes_translated": translated,
+        "referred_to_lab": conf.referred_to_lab,
+    }
+
+
+def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, advisory_row, case, conf, fu,
+                  referral=None) -> dict:
     target = problem.target
     # An officer who looked and said "healthy" or "something else" has
     # overruled whatever advice came before — the model's, on a case that was
     # sampled for audit. Showing that advice beside the verdict would tell the
     # farmer to treat a disease a person says is not there.
     shown_advice = advisory_row if not (conf and conf.final_label in SPECIAL_VERDICTS) else None
-    note = note_in(conf, lang) if conf and conf.notes else (None, False)
     return {
         "id": problem.id,
         "farm_id": problem.farm_id,
@@ -1833,14 +1914,15 @@ def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, a
                                             problem.farm.state)
         if shown_advice else None,
         "case": case_brief(db, case) if case else None,
-        "expert": {
-            "verdict": conf.verdict, "final_label": conf.final_label, "expert_name": conf.expert_name,
-            "final_name": (tr(kb.targets[conf.final_label]["names"], lang)
-                           if conf.final_label in kb.targets else verdict_name(conf.final_label, lang)),
-            "notes": note[0],
-            "notes_translated": note[1],
-            "referred_to_lab": conf.referred_to_lab,
-        } if conf else None,
+        "expert": _verdict_view(kb, conf, referral, lang) if conf else None,
+        # Where the sample went, what to put in the bag, and what came back.
+        # The pill that used to say "Sent to a laboratory" and nothing else is
+        # the reason this is on the farmer's own screen rather than only the
+        # officer's.
+        "lab_referral": referral_view(
+            kb, referral, lang, district=problem.farm.district,
+            target_kind=kb.targets.get(target, {}).get("kind"),
+        ) if referral else None,
         "followup": {"id": fu.id, "due_on": fu.due_on.isoformat(),
                      "due": fu.due_on <= clock.today()} if fu else None,
     }
@@ -1930,7 +2012,7 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
         # What was decided on this case, by whom — a resolved case showed
         # "Resolved" and nothing else, so an officer could not read back the
         # verdict they or a colleague gave.
-        "verdict": case_verdict(kb, own, lang),
+        "verdict": case_verdict(kb, own, lang, latest_referrals(db, [problem.id]).get(problem.id)),
         "problem": {"id": problem.id, "severity": problem.severity, "status": problem.status},
         "photos": [_image_url(d.image_path) for d in shown],
         "heatmaps": [d.heatmap for d in shown],  # aligned with photos; null = none
@@ -1966,6 +2048,11 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
         ],
         "icar_referral": icar_referral(kb, [p["target"] for p in (last.topk if last else [])], farm.crop, lang),
         "satellite": case_satellite(db, kb, farm),
+        # The plant clinics this field's sample can go to, the farmer's own
+        # district first, so referring is a choice from a list rather than a
+        # tick that means nothing.
+        "labs": [kb.lab_view(x, lang, district=farm.district) for x in kb.labs_for(farm.district, farm.crop, (farm.lat, farm.lon))],
+        "lab_referral": _case_referral_view(db, kb, case, farm, problem, lang),
     }
 
 
@@ -1975,6 +2062,16 @@ def farmer_phone(db: Session, farm: Farm) -> str | None:
         return farm.phone
     owner = db.get(User, farm.user_id) if farm.user_id else None
     return owner.phone if owner else None
+
+
+def _case_referral_view(db: Session, kb: KB, case: Case, farm: Farm, problem: Problem, lang: str) -> dict | None:
+    """This case's referral, for the officer reading it."""
+    referral = db.scalar(select(LabReferral).where(LabReferral.case_id == case.id)
+                         .order_by(LabReferral.id.desc()))
+    if referral is None:
+        return None
+    return referral_view(kb, referral, lang, district=farm.district,
+                         target_kind=kb.targets.get(problem.target or "", {}).get("kind"))
 
 
 def case_satellite(db: Session, kb: KB, farm: Farm) -> dict | None:
@@ -2079,6 +2176,10 @@ def judged(column):
     return column != NEW_PHOTO_VERDICT
 
 
+LABORATORY = {"en": "the laboratory", "hi": "प्रयोगशाला", "mr": "प्रयोगशाळा"}
+"""For a clinic that has since left the directory and has no name to give."""
+
+
 def verdict_name(final_label: str | None, lang: str) -> str | None:
     """The farmer-facing name of a verdict that is not a disease."""
     table = NEW_PHOTO_NAME if final_label == NEW_PHOTO_VERDICT else VERDICT_NAMES.get(final_label or "")
@@ -2123,6 +2224,23 @@ def _teaches(farm: Farm, final_label: str) -> bool:
     return not farm.is_demo and final_label != NEW_PHOTO_VERDICT
 
 
+def _teach(db: Session, kb: KB, farm: Farm, conf: Confirmation) -> None:
+    """Put this verdict's lesson into the label prior, and note on the row
+    whether it had one, so that only a lesson that was given is taken back."""
+    conf.taught_prior = _teaches(farm, conf.final_label)
+    if conf.taught_prior:
+        _teach_prior(db, kb, farm, conf.final_label, conf.model_label, +1)
+
+
+def _unteach(db: Session, kb: KB, farm: Farm, conf: Confirmation) -> None:
+    """Take this verdict's lesson back out: a supervisor, a laboratory or the
+    officer's own second look has changed it, and one case is one answer. NULL
+    is a verdict from before taught_prior was kept, which taught (the boot has
+    already settled the demo ones)."""
+    if conf.taught_prior is not False:
+        _teach_prior(db, kb, farm, conf.final_label, conf.model_label, -1)
+
+
 def _teach_prior(db: Session, kb: KB, farm: Farm, final_label: str, model_label: str | None,
                  by: int) -> None:
     """What one verdict teaches the label prior: the label the officer named was
@@ -2145,15 +2263,23 @@ def _check_label(kb: KB, farm: Farm, final_label: str, notes: str | None) -> Non
 
 
 def _settle_problem(db: Session, kb: KB, problem: Problem, farm: Farm, final_label: str,
-                    case_id: int, today: date | None) -> tuple[dict, int]:
+                    case_id: int, today: date | None, *, waiting: bool = False,
+                    warn: bool = True) -> tuple[dict, int]:
     """Put a verdict into effect: advice and warnings for a named problem,
-    nothing for one that is not a disease."""
+    nothing for one that is not a disease.
+
+    `waiting` is a sample on its way to a clinic. A sentinel with one is not a
+    finished problem: "something else" is precisely what the clinic is being
+    asked. `warn` is False when the neighbours have heard this verdict."""
     if final_label in SPECIAL_VERDICTS:
         problem.target = None  # neither sentinel is a label the rest of the app can act on
-        problem.status = "resolved"
-        problem.resolved_at = clock.now()
+        if not waiting:
+            problem.status = "resolved"
+            problem.resolved_at = clock.now()
         return {"followup": None}, 0
     advice = _advise(db, kb, problem, final_label, "expert", farm.lang, farm)
+    if not warn:
+        return advice, 0
     return advice, propagate(db, kb, farm, final_label, case_id, today)
 
 
@@ -2197,9 +2323,25 @@ def _translate_for_farmer(db: Session, conf: Confirmation, lang: str) -> None:
         db.commit()
 
 
+def refer_to_lab(db: Session, kb: KB, case: Case, conf: Confirmation, farm: Farm,
+                 *, lab_id: str | None, expert_name: str) -> LabReferral:
+    """Send the sample to a plant clinic and hold the case open for the answer.
+
+    The lab the officer picked, or the one this district is offered first —
+    an officer who ticks the box without choosing still sends the farmer
+    somewhere real rather than to the word "laboratory"."""
+    lab = kb.lab(lab_id) if lab_id else kb.suggested_lab(farm.district, farm.crop, (farm.lat, farm.lon))
+    if lab is None:
+        raise ValueError("no such lab in the plant-clinic directory")
+    referral = LabReferral(case_id=case.id, problem_id=conf.problem_id, confirmation_id=conf.id,
+                           lab_id=lab["id"], status="pending", referred_by=expert_name)
+    db.add(referral)
+    return referral
+
+
 def resolve_case(
     db: Session, kb: KB, case: Case, *, verdict: str, final_label: str, expert_name: str,
-    notes: str | None, referred_to_lab: bool, today: date | None = None,
+    notes: str | None, referred_to_lab: bool, lab_id: str | None = None, today: date | None = None,
     expert: User | None = None, notes_lang: str | None = None,
 ) -> dict:
     from app import office  # noqa: PLC0415  (office reads services lazily too)
@@ -2209,38 +2351,64 @@ def resolve_case(
     # (SQLite has no row locks; the unique index on confirmation.case_id is
     # the guard there, below.)
     status = db.scalar(select(Case.status).where(Case.id == case.id).with_for_update())
+    if status == "pending_lab":
+        # Not "already resolved": it is answered and waiting, and what the
+        # officer in front of it needs is the result form, not a second verdict.
+        raise ValueError("this case is already with a laboratory — record the result instead")
     if status != "open":
         raise ValueError("case already resolved")
     problem = db.get(Problem, case.problem_id)
     farm = problem.farm
     _check_label(kb, farm, final_label, notes)
+    if lab_id and not referred_to_lab:
+        raise ValueError("a lab was named but the sample is not being referred")
+    out_already = pending_referral(db, problem.id)
+    if out_already and referred_to_lab:
+        raise ValueError("a sample from this problem is with a laboratory — record or withdraw that one first")
     last = problem.diagnoses[-1] if problem.diagnoses else None
     model_label = last.topk[0]["target"] if last and last.topk else None
     if verdict == "confirmed" and model_label and model_label != final_label:
         verdict = "corrected"
 
-    conf = Confirmation(
-        case_id=case.id, problem_id=problem.id, verdict=verdict, model_label=model_label,
-        final_label=final_label, expert_name=expert_name, notes=notes, referred_to_lab=referred_to_lab,
-        expert_user_id=expert.id if expert else None,
-        notes_lang=note_lang(notes, notes_lang) if notes else None,
-    )
-    db.add(conf)
-    case.status, case.resolved_at = "resolved", clock.now()
+    # A case that came back from the laboratory already has a verdict on it. One
+    # case is one answer, so that row is amended: a second one would count this
+    # field twice in the district's prior and in the model's accuracy.
+    conf = db.scalar(select(Confirmation).where(Confirmation.case_id == case.id))
+    before = conf.final_label if conf else None
+    if conf is None:
+        conf = Confirmation(case_id=case.id, problem_id=problem.id)
+        db.add(conf)
+    else:
+        _unteach(db, kb, farm, conf)
+        if before != final_label:
+            _withdraw_spread(db, kb, case.id, before)
+            conf.amended_at = clock.now()
+    conf.officer_label = None  # whatever a laboratory said before, this is the officer's answer
+    conf.verdict, conf.model_label, conf.final_label = verdict, model_label, final_label
+    conf.expert_name, conf.expert_user_id = expert_name, expert.id if expert else None
+    conf.notes, conf.notes_i18n = notes, None
+    conf.notes_lang = note_lang(notes, notes_lang) if notes else None
+    conf.referred_to_lab = bool(conf.referred_to_lab or referred_to_lab)
     try:
-        db.flush()
+        db.flush()  # the referral below points at this confirmation
     except IntegrityError:
         db.rollback()
         raise ValueError("case already resolved") from None
+    referral = (refer_to_lab(db, kb, case, conf, farm, lab_id=lab_id, expert_name=expert_name)
+                if referred_to_lab else out_already)
+    # A case waiting on a clinic is not a closed case. It leaves the officer's
+    # queue — there is nothing to do but wait — and it is not counted as
+    # answered either, because the answer is a fortnight away in a jiffy bag.
+    if referral is not None:
+        case.status = "pending_lab"
+    else:
+        case.status, case.resolved_at = "resolved", clock.now()
 
-    # Learning from field confirmations: counts only.
-    # A verdict on a shared demo farm teaches nothing, nor does a request for
-    # a new photo (_teaches); the row says which, so an amendment takes back
-    # only a lesson that was given.
-    conf.taught_prior = _teaches(farm, final_label)
-    if conf.taught_prior:
-        _teach_prior(db, kb, farm, final_label, model_label, +1)
-    advice, spread = _settle_problem(db, kb, problem, farm, final_label, case.id, today)
+    _teach(db, kb, farm, conf)
+    # The neighbours were warned the first time; the same verdict given again
+    # is not news to them.
+    advice, spread = _settle_problem(db, kb, problem, farm, final_label, case.id, today,
+                                     waiting=referral is not None, warn=before != final_label)
     # The office's most consequential decision belongs in its own record, with
     # the name of whoever made it.
     office.record(db, actor=expert, demo=None if expert else bool(farm.is_demo),
@@ -2257,12 +2425,15 @@ def resolve_case(
         "model_label": model_label, "spread_alerts": spread, "followup": advice["followup"],
         # The console said "within 5 km" in its own words; the radius is ours.
         "radius_km": SPREAD_RADIUS_KM,
+        "lab_referral": referral_view(kb, referral, farm.lang, district=farm.district,
+                                      target_kind=kb.targets.get(final_label, {}).get("kind"))
+        if referral else None,
     }
 
 
 def amend_case(db: Session, kb: KB, case: Case, *, final_label: str, notes: str | None,
                referred_to_lab: bool, reason: str, by: User, notes_lang: str | None = None,
-               today: date | None = None) -> dict:
+               lab_id: str | None = None, today: date | None = None) -> dict:
     """Change a verdict that has already gone out.
 
     A verdict does three things at once — it advises the farmer, it teaches
@@ -2272,7 +2443,11 @@ def amend_case(db: Session, kb: KB, case: Case, *, final_label: str, notes: str 
     label did (its prior counts, and any warning it raised that nobody has
     answered yet, which is withdrawn rather than deleted) and then does what
     the new one does. Supervisor's work, with a reason, and recorded with the
-    verdict as it stood before."""
+    verdict as it stood before.
+
+    A supervisor may also be the one who wants a laboratory to look. Then it is
+    a real referral, to a named clinic, and the case waits for the answer like
+    any other: a tick that sent the sample nowhere is what referrals replaced."""
     from app import office  # noqa: PLC0415
 
     if case.status != "resolved":
@@ -2288,32 +2463,30 @@ def amend_case(db: Session, kb: KB, case: Case, *, final_label: str, notes: str 
     before = {"final_label": conf.final_label, "verdict": conf.verdict, "notes": conf.notes,
               "referred_to_lab": conf.referred_to_lab, "expert": conf.expert_name}
     relabelled = final_label != conf.final_label
+    sending = referred_to_lab and not conf.referred_to_lab
+    if lab_id and not sending:
+        raise ValueError("a lab was named but no new sample is being referred")
 
-    withdrawn = 0
+    withdrawn, spread = 0, 0
     if relabelled:
-        # Only a lesson that was given is taken back. NULL is a verdict from
-        # before taught_prior was kept, which taught (the boot has already
-        # settled the demo ones).
-        if conf.taught_prior is not False:
-            _teach_prior(db, kb, farm, conf.final_label, conf.model_label, -1)
-        for a in db.scalars(select(Alert).where(Alert.source_case_id == case.id,
-                                                Alert.outcome.is_(None))).all():
-            a.outcome, a.outcome_at = "withdrawn", clock.now()
-            withdrawn += 1
-        conf.taught_prior = _teaches(farm, final_label)
-        if conf.taught_prior:
-            _teach_prior(db, kb, farm, final_label, conf.model_label, +1)
+        _unteach(db, kb, farm, conf)
+        withdrawn = _withdraw_spread(db, kb, case.id, conf.final_label)
         if conf.model_label:
             conf.verdict = "confirmed" if conf.model_label == final_label else "corrected"
         conf.final_label = final_label
-        _, spread = _settle_problem(db, kb, problem, farm, final_label, case.id, today)
-    else:
-        spread = 0
+        _teach(db, kb, farm, conf)
+        _, spread = _settle_problem(db, kb, problem, farm, final_label, case.id, today, waiting=sending)
+    # Whatever a laboratory had said, the verdict is the supervisor's now.
+    conf.officer_label = None
     if notes != conf.notes:
         conf.notes = notes
         conf.notes_lang = note_lang(notes, notes_lang) if notes else None
         conf.notes_i18n = None
-    conf.referred_to_lab = referred_to_lab
+    if sending:
+        refer_to_lab(db, kb, case, conf, farm, lab_id=lab_id, expert_name=by.name[:80])
+        case.status, case.resolved_at = "pending_lab", None
+    # Never unticked: the sample went, and what came back is on the record.
+    conf.referred_to_lab = bool(conf.referred_to_lab or referred_to_lab)
     conf.expert_name, conf.expert_user_id = by.name[:80], by.id
     conf.amended_at = clock.now()
     office.record(db, actor=by, action="amend_verdict", subject="case", subject_id=case.id,
@@ -2332,27 +2505,208 @@ def amend_case(db: Session, kb: KB, case: Case, *, final_label: str, notes: str 
             "withdrawn_alerts": withdrawn, "spread_alerts": spread}
 
 
-def case_verdict(kb: KB, conf: Confirmation | None, lang: str) -> dict | None:
+def case_verdict(kb: KB, conf: Confirmation | None, lang: str,
+                 referral: LabReferral | None = None) -> dict | None:
     """A case's verdict as an officer reads it back: what was decided, by whom,
-    when, and whether it has since been changed."""
+    when, and whether it has since been changed. One a laboratory overruled is
+    the laboratory's (verdict_by)."""
     if conf is None:
         return None
     return {
         "verdict": conf.verdict, "final_label": conf.final_label, "model_label": conf.model_label,
         "final_name": (tr(kb.targets[conf.final_label]["names"], lang) if conf.final_label in kb.targets
                        else verdict_name(conf.final_label, lang)),
-        "expert_name": conf.expert_name, "notes": conf.notes, "referred_to_lab": conf.referred_to_lab,
+        "expert_name": verdict_by(kb, conf, referral, lang), "notes": verdict_note(conf, referral),
+        "by_laboratory": conf.officer_label is not None, "referred_to_lab": conf.referred_to_lab,
         "on": conf.created_at.isoformat() if conf.created_at else None,
         "amended_at": conf.amended_at.isoformat() if conf.amended_at else None,
     }
 
 
-def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6371.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = p2 - p1, math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(a))
+def referral_view(kb: KB, referral: LabReferral, lang: str, *, district: str | None = None,
+                  target_kind: str | None = None) -> dict:
+    """A referral as the farmer and the officer both read it: where the sample
+    goes, what to do with it, and what came back."""
+    lab = kb.lab(referral.lab_id)
+    notes, translated = (translate_note(referral.result_notes, lang,
+                                        referral.notes_lang or note_lang(referral.result_notes))
+                         if referral.result_notes else (None, False))
+    return {
+        "id": referral.id,
+        "status": referral.status,
+        "lab": kb.lab_view(lab, lang, district=district) if lab else None,
+        "referred_by": referral.referred_by,
+        "referred_at": referral.referred_at.isoformat() if referral.referred_at else None,
+        "sampling_steps": kb.sampling_steps(target_kind, lang) if referral.status == "pending" else [],
+        "result_label": referral.result_label,
+        "result_name": (tr(kb.targets[referral.result_label]["names"], lang)
+                        if referral.result_label in kb.targets
+                        else verdict_name(referral.result_label, lang)),
+        "result_notes": notes, "result_notes_translated": translated,
+        "result_by": referral.result_by,
+        "result_at": referral.result_at.isoformat() if referral.result_at else None,
+    }
+
+
+def pending_referral(db: Session, problem_id: int) -> LabReferral | None:
+    """The referral this problem is waiting on, if any."""
+    return db.scalar(select(LabReferral).where(LabReferral.problem_id == problem_id,
+                                               LabReferral.status == "pending"))
+
+
+def withdraw_referrals(db: Session, problem_ids: list[int]) -> int:
+    """Stop waiting on any sample these problems still have out. Without it a
+    field whose season is over told its farmer to carry a leaf to the lab."""
+    if not problem_ids:
+        return 0
+    rows = db.scalars(select(LabReferral).where(LabReferral.problem_id.in_(problem_ids),
+                                                LabReferral.status == "pending")).all()
+    for row in rows:
+        row.status = "cancelled"
+    return len(rows)
+
+
+def withdraw_referral(db: Session, referral: LabReferral, *, note: str | None = None) -> Case:
+    """The laboratory is not going to answer: the sample rotted on the way, the
+    farmer never took it, or nobody replied. The case comes back to the desk to
+    be answered from what is known, because a case that can only be closed by a
+    third party's letter is a case that can stay open for ever."""
+    if referral.status != "pending":
+        raise ValueError("this referral already has a result")
+    referral.status, referral.result_notes = "cancelled", note
+    case = db.get(Case, referral.case_id)
+    if case.status == "pending_lab":
+        _back_to_the_desk(db, case, db.get(Problem, referral.problem_id).farm, "LAB_NO_RESULT")
+    db.commit()
+    return case
+
+
+def _still_confirmed_near(db: Session, target: str, farm: Farm, not_case: int) -> list[tuple[int, float, bool]]:
+    """The other cases this season with this target confirmed, close enough to
+    warn this field: (case id, distance in km, whether both fields were located
+    by GPS so that the distance is a measured one), nearest first."""
+    rows = db.execute(
+        select(Case.id, Farm.lat, Farm.lon, Farm.location_source)
+        .join(Confirmation, Confirmation.case_id == Case.id)
+        .join(Problem, Problem.id == Case.problem_id)
+        .join(Farm, Farm.id == Problem.farm_id)
+        .where(Confirmation.final_label == target, Case.id != not_case, Farm.id != farm.id,
+               Farm.is_demo.is_(bool(farm.is_demo)), Problem.season_no == Farm.season_no)
+    ).all()
+    near = [(cid, haversine_km(lat, lon, farm.lat, farm.lon), source == "gps" and farm.location_source == "gps")
+            for cid, lat, lon, source in rows]
+    return sorted((x for x in near if x[1] <= SPREAD_RADIUS_KM), key=lambda x: x[1])
+
+
+def _withdraw_spread(db: Session, kb: KB, case_id: int, target: str) -> int:
+    """Take back the warnings a corrected verdict sent to the neighbours.
+
+    They were told to look for a disease that was not there. Withdrawn, not
+    deleted: the farm was told, and the record keeps saying so. Only the ones
+    nobody has acted on: a farmer who walked the field and answered has made a
+    record of their own, and it stays.
+
+    A neighbour warned once is not warned again the same day by the next case
+    (propagate), so this warning may be standing in for another field that
+    really does have it. Then it is handed to that case, with that case's
+    distance, and not taken away. Returns how many were taken back."""
+    rows = db.scalars(select(Alert).where(
+        Alert.source_case_id == case_id, Alert.target == target, Alert.trigger == "spread",
+        or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"))).all()
+    withdrawn = 0
+    for row in rows:
+        farm = db.get(Farm, row.farm_id)
+        others = _still_confirmed_near(db, target, farm, case_id)
+        warned_already = others and db.scalar(select(Alert.id).where(
+            Alert.farm_id == farm.id, Alert.target == target, Alert.trigger == "spread",
+            Alert.source_case_id.in_([o[0] for o in others]),
+            Alert.outcome.is_distinct_from("withdrawn")).limit(1))
+        if not others or warned_already:
+            row.outcome, row.outcome_at = "withdrawn", clock.now()
+            withdrawn += 1
+        else:
+            row.source_case_id, km, measured = others[0]
+            row.reason = risk.spread_reason(kb.targets[target]["names"], kb.crops[farm.crop]["names"], km,
+                                            measured=measured)
+    db.flush()
+    return withdrawn
+
+
+def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_label: str,
+                      notes: str | None, officer_name: str, notes_lang: str | None = None,
+                      today: date | None = None) -> dict:
+    """What the clinic found, written back onto the case the sample came from.
+
+    This is the half of a referral that never existed. The result can disagree
+    with the officer who sent the sample — that is the point of sending it —
+    so when it does, the Confirmation is amended, the district's label prior is
+    corrected rather than left holding both answers, the advice is rebuilt for
+    the label that is actually there, and the neighbours are warned about it.
+    The farmer is told either way: "the laboratory agrees" is also news when
+    you have been waiting a fortnight.
+
+    It closes a case that was waiting for it, and only that. A case back on the
+    desk because the farmer said the crop got worse is waiting for the officer:
+    a result, even one that agrees, does not say what to do about a treatment
+    that is not working, and the farmer was told an expert would look.
+    """
+    if referral.status != "pending":
+        raise ValueError("this referral already has a result")
+    problem = db.get(Problem, referral.problem_id)
+    farm = problem.farm
+    special = result_label in SPECIAL_VERDICTS
+    if not special and (result_label not in kb.targets or kb.targets[result_label]["crop"] != farm.crop):
+        raise ValueError(f"{result_label} is not a {farm.crop} target")
+    if result_label == OTHER_VERDICT and not (notes or "").strip():
+        raise ValueError("say what the laboratory found: a note is required")
+
+    conf = db.get(Confirmation, referral.confirmation_id) if referral.confirmation_id else None
+    before = conf.final_label if conf else None
+    changed = conf is not None and before != result_label
+    if changed:
+        # Take the officer's verdict back out of the prior before putting the
+        # clinic's in, so the count stays one case = one answer.
+        _unteach(db, kb, farm, conf)
+        conf.officer_label = before
+        conf.final_label = result_label
+        _teach(db, kb, farm, conf)
+        conf.verdict = "corrected" if conf.model_label and conf.model_label != result_label else "confirmed"
+        _withdraw_spread(db, kb, referral.case_id, before)
+
+    referral.status = "result_recorded"
+    referral.result_label = result_label
+    referral.result_notes = notes
+    referral.notes_lang = note_lang(notes, notes_lang) if notes else None
+    referral.result_by = officer_name
+    referral.result_at = clock.now()
+    case = db.get(Case, referral.case_id)
+    still_open = case is not None and case.status == "open"
+    if case is not None and case.status == "pending_lab":
+        case.status, case.resolved_at = "resolved", clock.now()
+
+    spread, advice = 0, {"followup": None}
+    if special:
+        problem.target = None
+        if not still_open:
+            problem.status = "resolved"
+            problem.resolved_at = clock.now()
+        # Nothing is being treated any more, so there is nothing to ask after.
+        db.execute(sql_delete(FollowUp).where(FollowUp.problem_id == problem.id, FollowUp.response.is_(None)))
+    elif changed or problem.target != result_label:
+        advice = _advise(db, kb, problem, result_label, "expert", farm.lang, farm)
+        spread = propagate(db, kb, farm, result_label, referral.case_id, today)
+    db.commit()
+    try:
+        from app import notify  # noqa: PLC0415  notify imports this module
+        notify.lab_result_reached(db, kb, farm, problem.id, result_label)
+    except Exception:  # noqa: BLE001  a dead push endpoint is not a lost result
+        log.exception("lab result notification failed for farm %s", farm.id)
+    if spread:
+        _deliver_spread(db, referral.case_id)
+    return referral_view(kb, referral, farm.lang) | {
+        "label_changed": changed, "spread_alerts": spread, "followup": advice["followup"],
+        "case_open": still_open,
+    }
 
 
 def propagate(db: Session, kb: KB, origin: Farm, target: str, case_id: int, today: date | None = None) -> int:
@@ -2385,7 +2739,10 @@ def propagate(db: Session, kb: KB, origin: Farm, target: str, case_id: int, toda
     # Who already carries today's warning about this, in one query.
     warned = {fid for (fid,) in db.execute(select(Alert.farm_id).where(
         Alert.farm_id.in_([f.id for f in near]), Alert.target == target,
-        Alert.trigger == "spread", Alert.issued_on == today)).all()} if near else set()
+        Alert.trigger == "spread", Alert.issued_on == today,
+        # A warning taken back is not one they carry: if the disease turns out
+        # to be here after all, they are told again.
+        Alert.outcome.is_distinct_from("withdrawn"))).all()} if near else set()
     issued = 0
     for farm in near:
         km = haversine_km(origin.lat, origin.lon, farm.lat, farm.lon)
@@ -2451,6 +2808,38 @@ def _already_warned(db: Session, farm: Farm, s: risk.Score, today: date) -> bool
     )))
 
 
+def store_sensor_readings(db: Session, farm: Farm, readings: list[dict]) -> int:
+    """Write daily sensor summaries for one field, newest value winning.
+
+    One SELECT for the whole batch rather than one per day: a device catching
+    up after a week without signal posts seven days at once, and the database
+    is a network hop away. Only the fields a reading actually carried are
+    written, so a probe that reports soil pH alone does not wipe the day's
+    weather with nulls.
+
+    A day that has not happened yet is refused outright. A sensor day replaces
+    the forecast, so a probe with a wrong clock would otherwise overwrite next
+    week's weather with last week's reading.
+    """
+    if not readings:
+        return 0
+    days = [r["on"] for r in readings]
+    if max(days) > clock.today():
+        raise ValueError("a reading cannot be dated in the future — check the device's clock")
+    have = {row.on: row for row in db.scalars(
+        select(SensorReading).where(SensorReading.farm_id == farm.id, SensorReading.on.in_(days))).all()}
+    for r in readings:
+        row = have.get(r["on"])
+        if row is None:
+            row = SensorReading(farm_id=farm.id, on=r["on"], season_no=farm.season_no)
+            db.add(row)
+            have[r["on"]] = row
+        for key, value in r.items():
+            if key != "on":
+                setattr(row, key, value)
+    return len(readings)
+
+
 def weather_for(db: Session, farm: Farm):
     try:
         window = fetch_window(farm.lat, farm.lon)
@@ -2476,7 +2865,8 @@ def weather_for(db: Session, farm: Farm):
     ).all()
     if readings:
         window = merge_sensor(window, [
-            {"on": r.on, "rh_max": r.rh_max, "t_min": r.t_min, "t_max": r.t_max, "rain_mm": r.rain_mm}
+            {"on": r.on, "rh_max": r.rh_max, "t_min": r.t_min, "t_max": r.t_max, "rain_mm": r.rain_mm,
+             "leaf_wetness_h": r.leaf_wetness_h}
             for r in readings
         ])
     return window
@@ -2534,10 +2924,10 @@ def risk_scores(db: Session, kb: KB, farm: Farm, today: date, window,
                 TrapReading.season_no == farm.season_no,
                 TrapReading.recorded_on >= today - timedelta(days=14),
                 TrapReading.recorded_on <= today,
-            )).all()
+            ).order_by(TrapReading.id)).all()
             ts = risk.score_traps(target, rule, [
                 {"recorded_on": r.recorded_on, "count": r.count, "traps": r.traps, "nights": r.nights,
-                 "trap_type": r.trap_type}
+                 "device_id": r.device_id, "trap_type": r.trap_type}
                 for r in readings
             ], today, target_name=kb.targets[target]["names"])
             if ts.fired:
@@ -2557,7 +2947,10 @@ def run_risk(db: Session, kb: KB, farm: Farm, today: date | None = None, window=
     settle_season(db, kb, farm, today)
     if farm.status != "growing":
         why = "field is fallow" if farm.status == "fallow" else "season is over"
-        return {"issued": [], "spread_alerts": 0, "scores": [], "why": why}
+        # The same keys as a scored field: a trap posts for as long as it has a
+        # battery, and its answer reads `fired` whether or not a crop stands.
+        return {"farm_id": farm.id, "issued": [], "evaluated": 0, "fired": [],
+                "weather_source": "unavailable", "satellite_bump": False, "why": why}
     if window is ...:
         window = weather_for(db, farm)
         # The one place already allowed to go to the network for this field, so
@@ -2598,6 +2991,7 @@ def run_risk(db: Session, kb: KB, farm: Farm, today: date | None = None, window=
         "fired": [{"target": s.target, "level": s.level, "trigger": s.trigger, "detail": s.detail} for s in scores],
         "weather_source": window.source if window else "unavailable",
         "satellite_bump": bool(satellite),
+        "why": None,
     }
 
 

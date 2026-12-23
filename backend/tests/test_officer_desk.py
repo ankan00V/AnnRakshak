@@ -457,16 +457,21 @@ def test_the_officers_page_can_decline_revoke_and_promote(client, mail):
     assert {o["user_id"]: o for o in client.get("/api/officials/officers/roster").json()}[working]["supervisor"]
     held = _case(assigned_to=working)
     closed = _case(assigned_to=working)
+    at_the_lab = _case(assigned_to=working)
     with SessionLocal() as db:
         db.get(Case, closed).status = "resolved"
+        db.get(Case, at_the_lab).status = "pending_lab"
         db.commit()
     r = client.post(f"/api/officials/officers/{working}/verify", json={"verified": False})
-    assert r.json()["released"] == 1
+    assert r.json()["released"] == 2
     assert working not in {o["user_id"] for o in client.get("/api/officials/officers/roster").json()}
     with SessionLocal() as db:
         # Their open case goes back to the queue rather than waiting on a desk
         # nobody sits at; a closed one keeps the name that closed it.
         assert db.get(Case, held).assigned_to is None
+        # And so does one waiting on a laboratory: somebody still here has to
+        # be able to write the result down.
+        assert db.get(Case, at_the_lab).assigned_to is None
         assert db.get(Case, closed).assigned_to == working
     log = [a["action"] for a in client.get("/api/officials/actions").json()]
     assert {"decline_officer", "grant_supervisor", "unverify_officer"} <= set(log)
