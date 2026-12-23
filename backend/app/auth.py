@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 
 from app import config, mailer
 from app.kb import tr
+from app.limits import counted_as
 from app.db import get_db
 from app.models import Alert, Farm, FollowUp, KnownDevice, OtpChallenge, Problem, User, UserSession
 from app import clock
@@ -231,8 +232,10 @@ def new_holder(holder: str | None) -> str:
 
 def _place_hash(ip: str | None) -> str | None:
     """Where a request came from, as the challenge keeps it: a hash, so the
-    table of codes is not also a day's list of who asked from which address."""
-    return hashlib.sha256(f"otp-place:{ip}".encode()).hexdigest() if ip else None
+    table of codes is not also a day's list of who asked from which address. Of
+    the connection, not the one address in it (limits.counted_as): the wait for
+    wrong codes is no wait to a caller with 2^64 addresses to ask from."""
+    return hashlib.sha256(f"otp-place:{counted_as(ip)}".encode()).hexdigest() if ip else None
 
 
 KNOWN_DEVICE_COOKIE = "ar_known"

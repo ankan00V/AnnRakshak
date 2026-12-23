@@ -47,7 +47,7 @@ from app import auth, cache, config, erasure, geo, mailer, names, notify, report
 from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
-from app.limits import caller, client_ip, limit, place
+from app.limits import caller, client_ip, limit, place, remote_address
 from app.models import ExpertProfile, Farm, FarmerProfile, PushSubscription, User
 from app import clock
 
@@ -364,7 +364,7 @@ def check_identifiers(body: CheckIn, request: Request, db: Session = Depends(get
     # Per address, and generous: farmers on one mobile network share one.
     limit(f"check:ip:{client_ip(request)}", 40, 900)
     lang = body.lang if body.lang in LANGS else "en"
-    passed, _why = turnstile.verify(body.turnstile_token, client_ip(request))
+    passed, _why = turnstile.verify(body.turnstile_token, remote_address(request))
     if not passed:
         raise HTTPException(403, _say("not_a_person", lang))
     field = _taken(db, _optional_email(body.email, lang), _phone(body.phone, lang))
@@ -421,7 +421,7 @@ def request_otp(body: OtpIn, request: Request, response: Response, db: Session =
     limit(f"otp:ip:{client_ip(request)}", 60, 900)
     lang = body.lang if body.lang in LANGS else "en"
     # Both sign-up and login start here, so one check covers both screens.
-    passed, why = turnstile.verify(body.turnstile_token, client_ip(request))
+    passed, why = turnstile.verify(body.turnstile_token, remote_address(request))
     if not passed:
         raise HTTPException(403, _say("not_a_person", lang))
     # Where the code may go, best first. A farmer's mobile number goes by SMS

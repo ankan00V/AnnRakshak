@@ -42,8 +42,37 @@ def refund(turn: str) -> None:
     cache.unhit(turn)
 
 
+def counted_as(ip: str) -> str:
+    """The connection an address belongs to, which is what a count is kept by.
+
+    An IPv6 line, at home or on a phone, is given a whole /64: 2^64 addresses,
+    any of which it may use from one request to the next. Counted whole, each
+    was a stranger with a fresh allowance of sign-in codes and place lookups.
+    An IPv4 address that arrives written as IPv6 ("::ffff:1.2.3.4", what a
+    dual-stack socket reports) is the same caller as "1.2.3.4". Anything that
+    is not an address (a test client's name) is itself."""
+    addr = _address(ip)
+    if isinstance(addr, ipaddress.IPv6Address):
+        return str(ipaddress.ip_network((int(addr), 64), strict=False))
+    return ip if addr is None else str(addr)
+
+
+def _address(ip: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """`ip` parsed, an IPv4 address inside an IPv6 one taken out of it."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    return getattr(addr, "ipv4_mapped", None) or addr
+
+
 def client_ip(request: Request) -> str:
-    """Who to count a request against.
+    """Who to count a request against: the caller's connection (counted_as)."""
+    return counted_as(remote_address(request))
+
+
+def remote_address(request: Request) -> str:
+    """The caller's address itself, for a service that asks for one.
 
     X-Forwarded-For is a header the client can send. Believing it when nothing
     is in front of this server means a per-IP limit counts whatever the caller
@@ -84,16 +113,12 @@ def place(request: Request) -> str | None:
     per address was one allowance, or one wait, for the whole audience. What
     is counted per address uses this, and does without the address when there
     is none to go by."""
-    ip = client_ip(request)
-    try:
-        addr = ipaddress.ip_address(ip)
-    except ValueError:
-        return ip  # not an address at all (a test client's name): nothing to see through
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
-        addr = addr.ipv4_mapped
-    if addr.is_loopback or (addr.is_private and config.TRUST_PROXY <= 0):
+    ip = remote_address(request)
+    addr = _address(ip)
+    # None is not an address at all (a test client's name): nothing to see through.
+    if addr is not None and (addr.is_loopback or (addr.is_private and config.TRUST_PROXY <= 0)):
         return None
-    return ip
+    return counted_as(ip)
 
 
 def caller(request: Request) -> str:

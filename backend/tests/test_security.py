@@ -920,6 +920,30 @@ def test_only_an_address_that_names_a_caller_is_counted_by(monkeypatch):
     assert seen_from("49.36.12.7", 0) == "49.36.12.7"             # a phone, straight in
     assert seen_from("127.0.0.1", 2, "49.36.12.7, 127.0.0.1") == "49.36.12.7"   # tunnel + Vite, declared
     assert seen_from("10.0.0.5", 1, "192.168.1.20") == "192.168.1.20"   # an office LAN behind its proxy
+    assert seen_from("2401:4900:1c2a:9f3::7", 0) == "2401:4900:1c2a:9f3::/64"   # a phone's whole line, not one address
+
+
+def test_one_ipv6_connection_is_one_caller(client, mail, monkeypatch):
+    """A phone's connection is a /64, and it may use any address in it for any
+    request: counted whole, each was a stranger with ten wrong codes of its own."""
+    from app import auth, limits
+
+    monkeypatch.setattr(config, "TRUST_PROXY", 1)
+    one, same, other = "2401:4900:1c2a:9f3::7", "2401:4900:1c2a:9f3:dead:beef:0:1", "2401:4900:1c2a:9f4::7"
+    assert limits.client_ip(_request(one)) == limits.client_ip(_request(same)) != limits.client_ip(_request(other))
+    assert auth._place_hash(one) == auth._place_hash(same) != auth._place_hash(other)
+    # An IPv4 caller through a dual-stack socket is the same caller.
+    assert limits.client_ip(_request("::ffff:1.2.3.4")) == limits.client_ip(_request("1.2.3.4")) == "1.2.3.4"
+    assert auth._place_hash("::ffff:1.2.3.4") == auth._place_hash("1.2.3.4") != auth._place_hash("1.2.3.5")
+    # Cloudflare is told the address, not the network it was counted by.
+    assert limits.remote_address(_request(one)) == one
+
+    who = _officer_signed_out(client, mail, monkeypatch)
+    with _browser(one) as guesser:
+        assert _wrong_tries(guesser, mail, who, config.OTP_WRONG_PER_DEVICE)[-1].status_code == 429
+    with _browser(same) as moved:                 # no cookie, and the next address along
+        r = moved.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+        assert r.status_code == 429 and "from here" in r.json()["detail"]
 
 
 # --------------------------------------------------------------------------
