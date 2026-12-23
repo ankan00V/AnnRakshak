@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+from email.utils import parseaddr
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -514,20 +516,47 @@ PUBLIC_APP_URL = os.environ.get("ANNRAKSHAK_PUBLIC_URL", "http://localhost:5173"
 
 # Secrets and delivery settings (from .env; see .env.example)
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY")  # PEM; generated into DATA_DIR if unset
-VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:alerts@annrakshak.in")
-GEOCODER_CONTACT = (os.environ.get("ANNRAKSHAK_GEOCODER_CONTACT")
-                    or VAPID_SUBJECT.removeprefix("mailto:")).strip()
-"""Who a geocoding service should write to about our traffic (app/geo.py).
-
-OpenStreetMap's Nominatim asks every application to say who it is and how to
-reach it, and bans the ones it cannot reach before it bans the ones it can.
-Defaults to the address push services already have for the same reason."""
 SMTP_HOST = os.environ.get("SMTP_HOST")
 SMTP_PORT = int(os.environ.get("SMTP_PORT") or 587)
 SMTP_USER = os.environ.get("SMTP_USER")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
 SMTP_SECURITY = os.environ.get("SMTP_SECURITY", "starttls")  # starttls | ssl | none
 EMAIL_FROM = os.environ.get("EMAIL_FROM") or (f"AnnRakshak <{SMTP_USER}>" if SMTP_USER else "AnnRakshak <alerts@localhost>")
+PROJECT_URL = "https://github.com/ankan00V/AnnRakshak"
+"""Where this project really is: its code, and a page anyone can write to."""
+
+
+def real_address(email_from: str) -> str | None:
+    """The address in "Name <address>" when mail sent to it could arrive: not
+    this laptop's own name, nor the one kept for tests."""
+    address = parseaddr(email_from)[1]
+    host = address.rpartition("@")[2]
+    return address if "." in host and not host.endswith(".test") else None
+
+
+def push_subject(email_from: str, public_url: str) -> str:
+    """How a push service can reach whoever runs this server (RFC 8292's
+    "sub"): the address its emails come from, or its public site.
+
+    It was an address at a domain nobody had registered. A push service with a
+    complaint about our traffic would have written to nobody, and the next
+    thing it does is refuse the notifications. With no mail and no public site
+    this is a laptop, and only a browser on it is being notified."""
+    if address := real_address(email_from):
+        return f"mailto:{address}"
+    # The site alone: the signing library refuses a subject with a path.
+    return public_url if re.fullmatch(r"https://[\w-]+(\.[\w-]+)+", public_url) else "mailto:alerts@localhost"
+
+
+VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT") or push_subject(EMAIL_FROM, PUBLIC_APP_URL)
+GEOCODER_CONTACT = (os.environ.get("ANNRAKSHAK_GEOCODER_CONTACT")
+                    or real_address(VAPID_SUBJECT.removeprefix("mailto:")) or PROJECT_URL).strip()
+"""Who a geocoding service should write to about our traffic (app/geo.py).
+
+OpenStreetMap's Nominatim asks every application to say who it is and how to
+reach it, and bans the ones it cannot reach before it bans the ones it can.
+Defaults to the address push services have for the same reason, and on a server
+with none to the project's own page, which anyone can write to."""
 EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND") or ("smtp" if SMTP_HOST else "outbox")
 """'smtp' sends; 'outbox' writes .eml files to DATA_DIR/outbox (dev and tests)."""
 

@@ -73,8 +73,20 @@ def test_nominatim_is_told_who_is_asking_and_how_to_reach_them(monkeypatch):
     ua = sent[0]["headers"]["User-Agent"]
     assert geo.GEOCODER_CONTACT and geo.GEOCODER_CONTACT in ua
     assert "github.com/annrakshak" not in ua           # the old address went nowhere
-    assert sent[0]["params"]["email"] == geo.GEOCODER_CONTACT
+    assert ("email" in sent[0]["params"]) is ("@" in geo.GEOCODER_CONTACT)
     assert sent[0]["url"] == geo.NOMINATIM_URL
+
+
+@pytest.mark.parametrize("contact, email", [("ops@example.org", "ops@example.org"),
+                                            ("https://github.com/ankan00V/AnnRakshak", None)])
+def test_nominatim_is_given_an_address_only_when_there_is_one(monkeypatch, contact, email):
+    """Its `email` parameter is for an address; a project page goes in the
+    User-Agent alone, not into a field where it reads as a broken address."""
+    sent: list = []
+    monkeypatch.setattr(httpx, "Client", _osm(sent))
+    monkeypatch.setattr(geo, "GEOCODER_CONTACT", contact)
+    geo.reverse(21.17, 79.65)
+    assert sent[0]["params"].get("email") == email
 
 
 def test_an_answer_from_openstreetmap_says_so_for_the_credit(monkeypatch):

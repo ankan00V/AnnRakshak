@@ -21,7 +21,7 @@ import smtplib
 import ssl
 import uuid
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formatdate, make_msgid, parseaddr
 from pathlib import Path
 
 from app.kb import tr
@@ -439,7 +439,9 @@ def send(to: str, subject: str, text: str, html_body: str, *, unsubscribe_url: s
     msg["To"] = to
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain="annrakshak.in")
+    # The domain the email comes from, as a mail server would stamp it: an id
+    # at a domain that is not the sender's is one more reason to call it spam.
+    msg["Message-ID"] = make_msgid(domain=parseaddr(EMAIL_FROM)[1].rpartition("@")[2] or "localhost")
     if unsubscribe_url:
         msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"

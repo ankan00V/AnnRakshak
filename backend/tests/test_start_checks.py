@@ -210,3 +210,30 @@ def test_production_refuses_to_start_without_its_photo_model(safe, real_model_ex
 
     with pytest.raises(RuntimeError, match="photo model|model_release"):
         asyncio.run(start())
+
+
+@pytest.mark.parametrize("email_from, public_url, subject", [
+    ("AnnRakshak <helpdesk@example.org>", "https://app.example.org", "mailto:helpdesk@example.org"),
+    ("alerts@farm.example.in", "http://localhost:5173", "mailto:alerts@farm.example.in"),
+    # No mail server, or a name kept for tests: nobody reads mail there.
+    ("AnnRakshak <alerts@localhost>", "https://app.example.org", "https://app.example.org"),
+    ("AnnRakshak <demo@annrakshak.test>", "https://app.example.org", "https://app.example.org"),
+    ("AnnRakshak <alerts@localhost>", "http://localhost:5173", "mailto:alerts@localhost"),
+    ("AnnRakshak <alerts@localhost>", "https://example.org/farm", "mailto:alerts@localhost"),
+    ("", "http://localhost:5173", "mailto:alerts@localhost"),
+])
+def test_push_services_are_given_a_contact_that_answers(email_from, public_url, subject):
+    """They were given an address at a domain nobody had registered. What they
+    get now is also a form the signing library takes: refused there, no phone
+    is notified of anything."""
+    from py_vapid import Vapid02
+
+    assert config.push_subject(email_from, public_url) == subject
+    key = Vapid02()
+    key.generate_keys()
+    assert key.sign({"sub": subject, "aud": "https://fcm.googleapis.com"})
+
+
+def test_no_default_contact_is_at_a_domain_we_do_not_have():
+    for said in (config.VAPID_SUBJECT, config.GEOCODER_CONTACT):
+        assert "annrakshak.in" not in said

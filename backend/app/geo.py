@@ -320,8 +320,10 @@ def reverse(lat: float, lon: float, found: dict | None = None, *, asker: str | N
 
 def _nominatim(c: httpx.Client, lat: float, lon: float) -> dict | None:
     try:
-        r = c.get(NOMINATIM_URL, params={"lat": lat, "lon": lon, "format": "json", "zoom": 12,
-                                         "accept-language": "en", "email": GEOCODER_CONTACT})
+        params = {"lat": lat, "lon": lon, "format": "json", "zoom": 12, "accept-language": "en"}
+        if "@" in GEOCODER_CONTACT:  # the parameter is for an address; a page's URL is in the User-Agent
+            params["email"] = GEOCODER_CONTACT
+        r = c.get(NOMINATIM_URL, params=params)
         a = (r.json() if r.status_code == 200 else {}).get("address") or {}
     except (httpx.HTTPError, ValueError):
         return None

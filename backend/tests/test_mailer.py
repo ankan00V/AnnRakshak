@@ -7,6 +7,8 @@ a field and its weather, and read it as the farmer would: no raw key, no empty
 placeholder, all three lights there, and short enough for a phone.
 """
 
+import email
+import email.policy
 import re
 from datetime import timedelta
 
@@ -178,3 +180,11 @@ def test_the_other_fields_ride_in_one_summary(world):  # noqa: F811
     line = next(x for x in text.splitlines() if "Ner" in x)
     assert tr(kb.crops["cotton"]["names"], "hi") in line and mailer.t("weather", "hi") in line  # its storm, not its water
     assert mailer._e(d["others"][0]["verdict"]) in html
+
+
+def test_the_message_id_is_at_the_domain_the_email_comes_from(monkeypatch, tmp_path):
+    monkeypatch.setattr(mailer, "OUTBOX", tmp_path)
+    monkeypatch.setattr(mailer, "EMAIL_FROM", "AnnRakshak <helpdesk@example.org>")
+    assert mailer.send("sunita@example.in", "s", "t", "<p>h</p>") == ("outbox", None)
+    sent = email.message_from_bytes(next(tmp_path.glob("*.eml")).read_bytes(), policy=email.policy.default)
+    assert sent["Message-ID"].endswith("@example.org>")
