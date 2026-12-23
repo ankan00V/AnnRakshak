@@ -564,10 +564,14 @@ def close_season(db: Session, farm: Farm, *, on: date | None = None, note: str |
 
     # An open problem belongs to the season that has just ended, and a
     # follow-up is a question about a crop that is no longer in the ground.
-    problems = db.scalars(select(Problem).where(
-        Problem.farm_id == farm.id, Problem.season_no == ending, Problem.status == "open")).all()
+    # Every problem the field has had, not only the ones still open: a farmer
+    # who said "it improved" while the sample was away settled the problem and
+    # left its case waiting on the laboratory, and the result, a fortnight
+    # after the harvest, then changed the verdict and warned the neighbours.
+    problems = db.scalars(select(Problem).where(Problem.farm_id == farm.id)).all()
     for p in problems:
-        p.status = "closed"
+        if p.status == "open":
+            p.status = "closed"
     if problems:
         pids = [p.id for p in problems]
         db.execute(sql_delete(FollowUp).where(
@@ -2650,9 +2654,22 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
     desk because the farmer said the crop got worse is waiting for the officer:
     a result, even one that agrees, does not say what to do about a treatment
     that is not working, and the farmer was told an expert would look.
+
+    And only while somebody is still waiting. A case closed because the crop is
+    off, or because its farmer has left the app, has nobody to advise and no
+    crop to protect, so a letter that comes afterwards changes nothing: not the
+    verdict, not the district's counts, not the neighbours' warnings.
     """
+    # The case's row first, locked: two officers holding the same letter, or a
+    # letter and a harvest at the same moment, must not both get past this.
+    # Read afresh, over whatever this session loaded before it had the lock.
+    case = db.scalar(select(Case).where(Case.id == referral.case_id).with_for_update()
+                     .execution_options(populate_existing=True))
+    db.refresh(referral)
     if referral.status != "pending":
         raise ValueError("this referral already has a result")
+    if case is None or case.status not in ("open", "pending_lab"):
+        raise ValueError("this case is already closed, so there is nothing left for a result to change")
     problem = db.get(Problem, referral.problem_id)
     farm = problem.farm
     special = result_label in SPECIAL_VERDICTS
@@ -2680,9 +2697,8 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
     referral.notes_lang = note_lang(notes, notes_lang) if notes else None
     referral.result_by = officer_name
     referral.result_at = clock.now()
-    case = db.get(Case, referral.case_id)
-    still_open = case is not None and case.status == "open"
-    if case is not None and case.status == "pending_lab":
+    still_open = case.status == "open"
+    if case.status == "pending_lab":
         case.status, case.resolved_at = "resolved", clock.now()
 
     spread, advice = 0, {"followup": None}

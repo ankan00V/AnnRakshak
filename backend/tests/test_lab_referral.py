@@ -18,7 +18,7 @@ from app.engine.weather import Day, Window
 from app.kb import get_kb
 from app.main import app
 from app.models import (
-    Alert, Case, Confirmation, Farm, FarmDevice, FollowUp, LabelPrior, LabReferral, OfficerAction,
+    Alert, Case, Confirmation, Farm, FarmDevice, FollowUp, LabelPrior, LabReferral, OfficerAction, Problem,
 )
 
 from tests.test_api import _leaf_jpeg, _officers, diagnose
@@ -229,14 +229,14 @@ def test_a_case_with_a_sample_out_cannot_be_given_a_second_verdict(client):
     assert client.post(f"/api/cases/{case_id}/snooze", json={"hours": 24}).status_code == 409
 
 
-def _worse(c):
-    """The follow-up falls due and the farmer says it got worse."""
+def _worse(c, response="got_worse"):
+    """The follow-up falls due and the farmer says it got worse (or better)."""
     with SessionLocal() as db:
         fu = db.scalar(select(FollowUp).where(FollowUp.problem_id == 1, FollowUp.response.is_(None)))
         fu.due_on = clock.today()
         db.commit()
         fu_id = fu.id
-    r = c.post(f"/api/followups/{fu_id}", data={"response": "got_worse", "lang": "en"},
+    r = c.post(f"/api/followups/{fu_id}", data={"response": response, "lang": "en"},
                files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")})
     assert r.status_code == 200, r.text
 
@@ -376,6 +376,50 @@ def test_closing_the_season_stops_asking_the_farmer_to_carry_a_sample(client):
         services.close_season(db, db.get(Farm, 1))
         db.commit()
         assert db.scalar(select(LabReferral)).status == "cancelled"
+
+
+def _verdict():
+    """What a late letter could change: the verdict, and the district's counts."""
+    with SessionLocal() as db:
+        return (db.scalar(select(Confirmation.final_label)),
+                sorted((p.target, p.confirmed, p.corrected) for p in db.scalars(select(LabelPrior)).all()))
+
+
+def test_closing_the_season_ends_the_wait_even_when_the_farmer_said_it_improved(client):
+    """"It improved" settles the problem and leaves its case with the
+    laboratory. Harvest passed over it, being closed to "open" problems only,
+    and the letter then changed the verdict on a crop that was already off."""
+    case_id = _case(client)
+    _refer(client, case_id, label="rice_brown_spot")
+    _worse(client, "improved")
+    _neighbour()
+    before, warned = _verdict(), _spread_targets()
+    with SessionLocal() as db:
+        assert db.get(Problem, 1).status == "resolved"
+        services.close_season(db, db.get(Farm, 1))
+        assert db.get(Case, case_id).status == "resolved"
+        assert db.scalar(select(LabReferral)).status == "cancelled"
+        assert db.get(Problem, 1).status == "resolved"       # it did improve: that stands
+
+    late = client.post(f"/api/cases/{case_id}/referral/result", json={"result_label": "rice_blast"})
+    assert late.status_code == 404
+    assert _verdict() == before and _spread_targets() == warned
+
+
+def test_a_result_for_a_case_that_is_already_closed_changes_nothing(client):
+    """Whatever closed it, there is nobody left waiting for the answer."""
+    case_id = _case(client)
+    _refer(client, case_id, label="rice_brown_spot")
+    _neighbour()
+    before, warned = _verdict(), _spread_targets()
+    with SessionLocal() as db:
+        db.get(Case, case_id).status = "resolved"
+        db.commit()
+    late = client.post(f"/api/cases/{case_id}/referral/result", json={"result_label": "rice_blast"})
+    assert late.status_code == 409 and "already closed" in late.json()["detail"]
+    assert _verdict() == before and _spread_targets() == warned
+    with SessionLocal() as db:
+        assert db.scalar(select(LabReferral)).result_label is None
 
 
 def test_the_wait_for_a_laboratory_is_not_counted_against_the_officer(client):
