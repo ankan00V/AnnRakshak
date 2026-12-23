@@ -1181,6 +1181,7 @@ const en = {
   offLevelEffect_high: 'Pushed to phones and texted at once, emailed, and shown as high risk. Held until 6 am if sent after 9 pm.',
   offLevelEffect_medium: 'Pushed to phones at once and shown in the app. Not texted or emailed. Held until 6 am if sent after 9 pm.',
   offLevelEffect_low: 'Shown in the app and pushed to phones; not texted or emailed. Held until 6 am if sent after 9 pm.',
+  offDemoOfficerCaseReadOnly: 'This is the shared demo officer, so cases can be read here but not answered or moved. Register as an officer to answer the cases of the districts you cover.',
   offDemoOfficerPreviewOnly: 'This is the shared demo officer, so it shows what would go out and sends nothing. Register as an officer to send advisories to the farms you cover.',
   offRegisterOfficer: 'Register as an officer',
   offSharedDemoRecord: 'This is the shared demo record',

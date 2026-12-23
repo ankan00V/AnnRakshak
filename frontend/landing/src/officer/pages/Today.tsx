@@ -24,7 +24,8 @@ export default function Today() {
   const [routeFailed, setRouteFailed] = useState<string | null>(null)
   // Routing a backlog and verifying a colleague are supervisor decisions, so an
   // ordinary desk is told who does them rather than handed a button the server
-  // will refuse.
+  // will refuse. The shared demo officer has the rank and changes nothing, so
+  // it is not handed the button either.
   const supervisor = me?.profile?.supervisor === true
 
   const route = async () => {
@@ -111,7 +112,7 @@ export default function Today() {
                 sub={w.unrouted.length === 0
                   ? t('offEveryCaseNamed')
                   : supervisor ? t('offNotGivenYet') : t('offTakeOrWait')}
-                action={w.unrouted.length > 0 && supervisor ? (
+                action={w.unrouted.length > 0 && supervisor && !me?.is_demo ? (
                   <button onClick={route} disabled={routing}
                     className="flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full bg-[#2f6a39] px-4 text-[13px] font-semibold text-white hover:bg-[#2a5f33] disabled:opacity-60">
                     {routing && <Loader2 className="h-4 w-4 animate-spin" />} {t('offRouteThem')}

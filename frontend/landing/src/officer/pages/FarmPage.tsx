@@ -53,6 +53,8 @@ export default function FarmPage() {
   const { id } = useParams()
   const { t, date, lang } = useOT()
   const d = useAsync(() => api.farmDossier(Number(id), lang), [id, lang])
+  // The shared demo fields are read by every visitor and answered by none.
+  const demo = useAuth().me?.is_demo === true
 
   if (d.error) return <Card className="p-4"><OError error={d.error} onRetry={d.reload} /></Card>
   if (!d.data) return <PanelBone rows={8} />
@@ -112,8 +114,8 @@ export default function FarmPage() {
                   </span>
                   <span className="flex items-center gap-1.5 shrink-0">
                     <Pill tone={LEVEL[a.level] ?? 'neutral'}>{t(LEVEL_WORD[a.level] ?? a.level)}</Pill>
-                    {a.outcome
-                      ? <Pill tone={a.outcome === 'found' ? 'ember' : 'leaf'}>{outcomeWord(a.outcome, t)}</Pill>
+                    {a.outcome || demo
+                      ? <Pill tone={a.outcome === 'found' ? 'ember' : a.outcome ? 'leaf' : 'neutral'}>{outcomeWord(a.outcome, t)}</Pill>
                       : <RecordIt alertId={a.id} onDone={d.reload} />}
                   </span>
                 </li>

@@ -75,8 +75,9 @@ export function OfficerLoadPanel() {
   const [failed, setFailed] = useState<string | null>(null)
   // Routing a district's backlog is a supervisor's call. The button used to be
   // offered to every officer and refused by the server on press, with nothing
-  // caught and nothing shown, so it read as a dead control.
-  const mayRoute = me?.profile?.supervisor === true
+  // caught and nothing shown, so it read as a dead control. The shared demo
+  // officer has the rank and moves nothing, so it reads the count instead.
+  const mayRoute = me?.profile?.supervisor === true && !me.is_demo
 
   const reread = async () => {
     setBusy(true)

@@ -10,8 +10,9 @@ import { CaseView } from './ExpertConsole'
 
 const calls = { resolve: vi.fn(), result: vi.fn(), withdraw: vi.fn() }
 let bundle: CaseBundle
+let me: { id: number; name: string; is_demo?: boolean; profile?: { supervisor: boolean } }
 
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ me: { id: 1, name: 'Dr. Kale' } }) }))
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ me }) }))
 vi.mock('../api/client', async (orig) => {
   const real = await orig<typeof import('../api/client')>()
   return {
@@ -54,11 +55,14 @@ function show(status: string, lab_referral: LabReferral | null, contact: FarmerC
     icar_referral: [], satellite: null, labs: [sakoli, clinic('kvk_baramati', 'KVK Baramati', false)], lab_referral,
   } as unknown as CaseBundle
   return render(
-    <MemoryRouter><CaseView id={5} onBack={() => {}} onResolved={() => {}} onHandedOff={() => {}} /></MemoryRouter>,
+    <MemoryRouter><CaseView id={5} onBack={() => {}} onResolved={() => {}} onHandedOff={() => {}} onTake={() => {}} onSetAside={() => {}} /></MemoryRouter>,
   )
 }
 
-beforeEach(() => Object.values(calls).forEach((f) => f.mockReset()))
+beforeEach(() => {
+  Object.values(calls).forEach((f) => f.mockReset())
+  me = { id: 1, name: 'Dr. Kale' }
+})
 
 describe('sending a sample to a laboratory', () => {
   it('names the clinic in the farmer\'s own district and sends that one', async () => {
@@ -152,4 +156,54 @@ describe('the farmer\'s number', () => {
     show('open', null, { phone: null, phone_held: 'not_yours' })
     expect(await screen.findByText(/only the officer who has this case/i)).toBeInTheDocument()
   })
+})
+
+// Every visitor who presses "demo officer" is one account. What it wrote on a
+// case was read by the next visitor as the expert's answer.
+describe('the shared demo officer on a case', () => {
+  beforeEach(() => { me = { id: 99, name: 'Demo expert', is_demo: true, profile: { supervisor: true } } })
+
+  const registers = () => expect(screen.getByRole('link', { name: /register as an officer/i }))
+    .toHaveAttribute('href', '/signup/expert')
+
+  it('sees the whole decision, and registration where the button would be', async () => {
+    show('open', null)
+    expect(await screen.findByText('Your decision')).toBeInTheDocument()
+    expect(screen.getByLabelText(/final diagnosis/i)).toBeInTheDocument()
+    registers()
+    expect(screen.queryByRole('button', { name: /resolve|send|confirm the/i })).not.toBeInTheDocument()
+  })
+
+  it('is not offered to take a case, set it aside or hand it on', async () => {
+    show('open', null)
+    await screen.findByText('Your decision')
+    for (const name of [/take/i, /set aside/i, /with dr\. kale/i]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+  })
+
+  it('reads a sample\'s form and cannot record or withdraw its result', async () => {
+    show('pending_lab', referral())
+    expect(await screen.findByLabelText(/laboratory's finding/i)).toBeInTheDocument()
+    registers()
+    expect(screen.queryByRole('button', { name: /record the result|no result is coming/i })).not.toBeInTheDocument()
+  })
+
+  it('cannot save a change to a verdict', async () => {
+    show('resolved', null)
+    bundle.verdict = { verdict: 'confirmed', final_label: 'rice_blast', model_label: 'rice_blast', final_name: 'Rice blast',
+      expert_name: 'Dr. Kale', notes: null, referred_to_lab: false, on: null, amended_at: null }
+    await userEvent.click(await screen.findByRole('button', { name: /amend/i }))
+    registers()
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument()
+  })
+})
+
+it('offers an ordinary officer everything the demo officer is not', async () => {
+  show('open', null)
+  await screen.findByText('Your decision')
+  for (const name of [/take/i, /set aside/i, /with dr\. kale/i]) {
+    expect(screen.getByRole('button', { name })).toBeInTheDocument()
+  }
+  expect(screen.queryByRole('link', { name: /register as an officer/i })).not.toBeInTheDocument()
 })

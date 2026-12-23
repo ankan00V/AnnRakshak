@@ -14,6 +14,7 @@ import { useAuth } from '../auth/AuthContext'
 import { Bone, BoneLines, Card, GradCamOverlay, Loading, Pill } from '../ui/kit'
 import { useToast } from '../ui/Toast'
 import { OError, useOT, type OT } from '../officer/lang'
+import DemoOfficerNotice from '../officer/DemoOfficerNotice'
 
 /** Why a case is on the queue, in the officer's language. A reason the table
  *  has no words for yet still reads as words, never as a code like
@@ -325,7 +326,10 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
   const boss = me?.profile?.supervisor === true
   // Taking is for a case nobody holds, or one already mine (it restarts my
   // clock). A colleague's case is moved by a supervisor, by name.
-  const mayTake = open && !!onTake && (b.case.assigned_to === null || mine || boss)
+  // The shared demo officer moves no case at all (DemoOfficerNotice), so it is
+  // not offered a take, a set-aside or a hand-on the server would refuse.
+  const demo = me?.is_demo === true
+  const mayTake = open && !demo && !!onTake && (b.case.assigned_to === null || mine || boss)
   const live = b.model.live_reading
   // What the deployed model would answer, when it would answer: chosen for the
   // officer already, so confirming it is one press.
@@ -396,13 +400,13 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
                   {taking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Hand className="h-4 w-4" aria-hidden />} {t('offTakeIt')}
                 </button>
               )}
-              {onSetAside && (
+              {onSetAside && !demo && (
                 <button onClick={onSetAside} title={t('offSetAsideTitle')}
                   className={`${action} bg-white text-soil-dark/85 ring-soil-dark/15 hover:bg-[#f8f6f0]`}>
                   <Clock className="h-4 w-4" aria-hidden /> {t('offSetAside')}
                 </button>
               )}
-              <HandOff b={b} onHandedOff={onHandedOff} />
+              {!demo && <HandOff b={b} onHandedOff={onHandedOff} />}
             </span>
           </div>
         )}
@@ -656,6 +660,7 @@ export const noteLang = (lang: Lang): Lang | null => (lang === 'hi' || lang === 
 function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCancel: () => void; onDone: () => void }) {
   const { t, lang } = useOT()
   const { say } = useToast()
+  const demo = useAuth().me?.is_demo === true
   const [label, setLabel] = useState(v.final_label)
   const [notes, setNotes] = useState('')
   // A sample that went cannot be unsent, so the box is only for one that has not gone.
@@ -702,11 +707,14 @@ function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCa
         <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={400} className={DFIELD} />
       </label>
       {error && <OError error={error} />}
+      {demo && <DemoOfficerNotice />}
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => void save()} disabled={busy || !ready}
-          className="flex min-h-[48px] items-center gap-2 rounded-full bg-[#1d4a2c] px-5 text-[15px] font-semibold text-white hover:bg-[#245a35] disabled:opacity-50">
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {t('offAmendSave')}
-        </button>
+        {!demo && (
+          <button onClick={() => void save()} disabled={busy || !ready}
+            className="flex min-h-[48px] items-center gap-2 rounded-full bg-[#1d4a2c] px-5 text-[15px] font-semibold text-white hover:bg-[#245a35] disabled:opacity-50">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {t('offAmendSave')}
+          </button>
+        )}
         <button onClick={onCancel} className="min-h-[48px] rounded-full px-4 text-[14px] text-soil-dark/75 hover:text-soil-dark">
           {t('offCancel')}
         </button>
@@ -762,7 +770,8 @@ function LabelSelect({ b, value, onChange, top, newPhoto = false, words = VERDIC
 function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string; elapsed: number; onResolved: () => void }) {
   const { t, lang } = useOT()
   // The verdict is recorded under the signed-in expert (the server takes the name from the session).
-  const name = useAuth().me?.name ?? ''
+  const { me } = useAuth()
+  const name = me?.name ?? ''
   // No default beyond the model's own guess: pre-filling some other label would nudge the reviewer.
   const [label, setLabel] = useState(top && (top === NEW_PHOTO || b.candidate_labels.some((c) => c.id === top)) ? top : '')
   const [notes, setNotes] = useState('')
@@ -875,14 +884,16 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
         </p>
       ) : <LabPicker b={b} on={lab} onToggle={setLab} labId={labId} onPick={setLabId} />}
       {error && <OError error={error} />}
-      <button onClick={submit} disabled={busy || !label || !name.trim() || (label === 'other' && !notes.trim())}
-        className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
-        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-        {label === 'healthy' ? t('offRecordHealthy')
-          : label === NEW_PHOTO ? t('offAskNewPhoto')
-          : label === 'other' ? t('offRecordRefer')
-            : label === top ? t('offConfirmModel') : t('offCorrectSend')}
-      </button>
+      {me?.is_demo ? <DemoOfficerNotice /> : (
+        <button onClick={submit} disabled={busy || !label || !name.trim() || (label === 'other' && !notes.trim())}
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+          {label === 'healthy' ? t('offRecordHealthy')
+            : label === NEW_PHOTO ? t('offAskNewPhoto')
+            : label === 'other' ? t('offRecordRefer')
+              : label === top ? t('offConfirmModel') : t('offCorrectSend')}
+        </button>
+      )}
     </Card>
   )
 }
@@ -1001,6 +1012,7 @@ function LabResult({ b, onRecorded, onWithdrawn }: {
   b: CaseBundle; onRecorded: (o: LabOutcome) => void; onWithdrawn: () => void
 }) {
   const { t, lang } = useOT()
+  const demo = useAuth().me?.is_demo === true
   const r = b.lab_referral!
   const [label, setLabel] = useState('')
   const [notes, setNotes] = useState('')
@@ -1059,15 +1071,19 @@ function LabResult({ b, onRecorded, onWithdrawn }: {
         <span className="mt-1 block text-[12px] font-normal text-soil-dark/65">{t('offNoteTranslated')}</span>
       </label>
       {error && <OError error={error} />}
-      <button onClick={submit} disabled={busy || !label || (label === 'other' && !notes.trim())}
-        className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        {t('offLabRecord')}
-      </button>
-      <button onClick={withdraw} disabled={busy}
-        className="min-h-[44px] w-full rounded-full text-[14px] font-medium text-soil-dark/75 hover:bg-soil-dark/5 disabled:opacity-50">
-        {t('offLabNoneComing')}
-      </button>
+      {demo ? <DemoOfficerNotice /> : (
+        <>
+          <button onClick={submit} disabled={busy || !label || (label === 'other' && !notes.trim())}
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            {t('offLabRecord')}
+          </button>
+          <button onClick={withdraw} disabled={busy}
+            className="min-h-[44px] w-full rounded-full text-[14px] font-medium text-soil-dark/75 hover:bg-soil-dark/5 disabled:opacity-50">
+            {t('offLabNoneComing')}
+          </button>
+        </>
+      )}
     </Card>
   )
 }

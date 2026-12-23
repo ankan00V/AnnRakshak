@@ -12,6 +12,7 @@ import { PageHead } from '../panels'
 import { useOT, type OT } from '../lang'
 import { useAuth } from '../../auth/AuthContext'
 import { CaseView, QueueSkeleton, reasonText, RespondBy } from '../../expert/ExpertConsole'
+import DemoOfficerNotice from '../DemoOfficerNotice'
 
 const VIEWS_KEY = 'ar.officer.views'
 const POLL_MS = 30000
@@ -81,6 +82,8 @@ export default function Queue() {
   // Only a supervisor may place a case by name, so only a supervisor asks
   // who is on the books.
   const mayMoveOthers = me?.profile?.supervisor === true
+  // The shared demo officer walks the queue and moves nothing in it.
+  const demo = me?.is_demo === true
   const officers = useAsync(
     () => (mayMoveOthers ? api.officers(query.district) : Promise.resolve([])),
     [query.district, mayMoveOthers])
@@ -212,13 +215,13 @@ export default function Queue() {
       else if (e.key === 'k') { e.preventDefault(); go(selected == null ? 0 : at - 1) }
       else if (e.key === '?') { e.preventDefault(); setShowKeys((v) => !v) }
       else if (e.key === 'Escape') setSelected(null)
-      else if (selected != null && e.key === 'a') { e.preventDefault(); void takeIt(selected) }
-      else if (selected != null && e.key === 's') { e.preventDefault(); void snooze(selected) }
+      else if (selected != null && !demo && e.key === 'a') { e.preventDefault(); void takeIt(selected) }
+      else if (selected != null && !demo && e.key === 's') { e.preventDefault(); void snooze(selected) }
       else if (selected != null && e.key === 'x') { e.preventDefault(); toggle(selected) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [rows, selected, takeIt, snooze])
+  }, [rows, selected, demo, takeIt, snooze])
 
   const saveView = () => {
     const name = window.prompt(t('offNameView'), params.toString() ? t('offNameViewDefault') : t('offEverything'))
@@ -334,7 +337,7 @@ export default function Queue() {
             <p className="flex items-center gap-1.5 text-[14px] font-semibold">
               <Users className="h-4 w-4" /> {t('offSelected', { n: picked.size })}
             </p>
-            {mayMoveOthers ? (
+            {demo ? <DemoOfficerNotice className="mt-3" /> : mayMoveOthers ? (
               <div className="mt-3 flex flex-wrap gap-2">
                 <button onClick={() => move(null)} disabled={busy}
                   className="flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#2f6a39] px-4 text-[13px] font-semibold text-white disabled:opacity-60">
@@ -356,7 +359,7 @@ export default function Queue() {
         {showKeys && (
           <Card className="space-y-1.5 p-4 text-[13px] text-soil-dark/80">
             <p>{t('offKeysWalk')}</p>
-            <p>{t('offKeysTake')}</p>
+            {!demo && <p>{t('offKeysTake')}</p>}
             <p>{t('offKeysPick')}</p>
           </Card>
         )}

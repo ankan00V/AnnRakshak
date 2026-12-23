@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { CheckCircle2, FileText, History, Loader2, Megaphone, Plus, Search, Send } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { AdvisoryDraft, AdvisoryPreview, Lang } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
@@ -9,6 +9,7 @@ import { MAIN, SIDE, SPLIT } from '../../ui/layout'
 import { Card, Pill } from '../../ui/kit'
 import { CardHead, OutlookPanel, PageHead, Panel, PanelBone, targetName } from '../panels'
 import { OError, useOT } from '../lang'
+import DemoOfficerNotice from '../DemoOfficerNotice'
 import { noteLang } from '../../expert/ExpertConsole'
 
 // Every language the app sends in. This list was three, so an officer could
@@ -331,13 +332,7 @@ export default function Advisories() {
                  sent landed on the demo fields the next visitor reads. It sees
                  exactly what would go out and sends nothing; the server
                  refuses the send either way. */
-              <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-soil-dark/10">
-                <p className="text-[13px] text-soil-dark/80">{t('offDemoOfficerPreviewOnly')}</p>
-                <Link to="/signup/expert"
-                  className="mt-3 flex min-h-[48px] w-full items-center justify-center rounded-full bg-[#1d4a2c] text-[15px] font-semibold text-white hover:bg-[#245a35]">
-                  {t('offRegisterOfficer')}
-                </Link>
-              </div>
+              <DemoOfficerNotice say="offDemoOfficerPreviewOnly" className="mt-3" />
             ) : (
               <button onClick={send} disabled={busy}
                 className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#b5381c] text-[15px] font-semibold text-white hover:brightness-110 disabled:opacity-60">

@@ -143,7 +143,9 @@ function Desk() {
           </div>
           <div className="flex items-center gap-2.5">
             <OfficerLangPicker />
-            {boss && <button onClick={() => void sweep.start()} disabled={sweeping} title={t('offRunSweepTitle')}
+            {/* A sweep writes alerts on every field it scores; the shared demo
+                officer writes on none (backend auth.refuse_demo). */}
+            {boss && !me?.is_demo && <button onClick={() => void sweep.start()} disabled={sweeping} title={t('offRunSweepTitle')}
               className="flex min-h-[40px] items-center gap-2 rounded-full bg-[#d29a3a] px-4 text-[14px] font-semibold text-white shadow-[0_6px_16px_-8px_rgba(0,0,0,0.5)] transition hover:brightness-110 disabled:opacity-60">
               {sweeping ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               <span className="hidden sm:inline">{t('offRunSweep')}</span>
