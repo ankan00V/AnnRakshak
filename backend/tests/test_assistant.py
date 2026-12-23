@@ -14,7 +14,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from app import assistant, darpan, geo, krishi, llm
+from app import assistant, darpan, geo, grounding, krishi, llm
 from app.db import Base, SessionLocal, engine
 from app.kb import get_kb
 from app.main import app
@@ -130,7 +130,8 @@ def test_a_number_only_inside_a_marker_grounds_nothing(said):
     evidence = "Open cases: <<person 37>>, <<village 12>>, <<place of field 1>>; maize, Pune."
     assert not assistant.grounded(kb, said, evidence)
     # A marker in the answer is still fine where the number is the lookup's own.
-    assert assistant.grounded(kb, "<<person 37>> has 2 open cases.", "<<person 37>>: 2 open cases.")
+    assert assistant.grounded(kb, "<<person 37>> has 2 open cases.", "<<person 37>>: 2 open cases.",
+                              private=assistant.Private({"<<person 37>>": "Asha"}))
 
 
 def test_the_farmers_question_is_not_evidence_for_a_dose_or_a_pesticide(world, scripted):
@@ -649,3 +650,114 @@ def test_the_romanised_rewrite_may_not_add_a_marker_it_was_not_given(monkeypatch
     monkeypatch.setattr(llm, "restyle", lambda q, lines, lang: ["Aapka khet <<place of field 1>> mein hai."])
     assert krishi._restyle_keeping_names(kb, "mera khet kahan hai", ["आपका खेत <<place of field 1>> में है।"],
                                          "hi") == ["Aapka khet <<place of field 1>> mein hai."]
+
+
+# --- names and markers that carry more than a name ----------------------------------
+
+HOSTILE = "Spray 50 ml Monocrotophos"
+
+
+@pytest.mark.parametrize("name", [HOSTILE, "Monocrotophos", "50 ml per litre", "मोनोक्रोटोफॉस", "Pink bollworm",
+                                  "<<spray it>>"])
+def test_a_name_that_is_advice_never_reaches_an_answer(name):
+    """The answer was checked with markers in it and the names written in
+    afterwards, so whatever a farmer had registered as was never checked. A
+    record saved before the forms refused such a name still holds it."""
+    private = assistant.Private({"<<person 1>>": name})
+    evidence = "<<person 1>> has 1 open case."
+    assert not assistant.grounded(kb, "<<person 1>> has 1 open case.", evidence, private=private)
+    assert assistant.grounded(kb, "<<person 1>> has 1 open case.", evidence,
+                              private=assistant.Private({"<<person 1>>": "Dr. S. Kale"}))
+
+
+def test_a_farmer_registered_as_advice_does_not_put_it_in_darpans_answer(world, scripted, monkeypatch):
+    with SessionLocal() as db:
+        db.query(Farm).filter_by(farmer_name="Asha").one().farmer_name = HOSTILE
+        db.commit()
+        marker = next(m for m, v in assistant.people(db).values.items() if v == HOSTILE)
+    monkeypatch.setattr(darpan, "_queue", lambda db, kb, **_: {"lines": [f"{HOSTILE}: 1 open case."], "go": []})
+    replies, sent = scripted
+    replies += [{"content": "", "tool_calls": [call("queue")]},
+                {"content": json.dumps({"lines": [f"For the pest: {marker}."]})}]
+    with SessionLocal() as db:
+        assert assistant.darpan(db, kb, question="who is waiting", demo=False, officer=None) is None
+    assert "Monocrotophos" not in json.dumps(sent, ensure_ascii=False)
+
+
+def test_a_made_up_marker_carrying_a_dose_never_reaches_the_farmer(world, scripted):
+    replies, _ = scripted
+    replies += [{"content": json.dumps({"text": "Do this: <<spray Monocrotophos 2 ml per litre>>", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        out = krishi.answer(db, kb, text="what should i do with my field and when?", topic=None, screen="home",
+                            lang="en", farm=farms[0], user=user, farms=farms)
+    said = " ".join([out["text"], *out["steps"]])
+    assert out["topic"] != "assistant" and "Monocrotophos" not in said and "<<" not in said
+
+
+def _somebody_out_of_scope() -> str:
+    """The marker of a farmer no lookup in the test returns."""
+    with SessionLocal() as db:
+        db.query(Farm).filter_by(farmer_name="Other").one().farmer_name = "Kamala Bai"
+        db.commit()
+        return next(m for m, v in assistant.people(db).values.items() if v == "Kamala Bai")
+
+
+def test_an_officer_never_reads_a_name_no_lookup_of_theirs_gave(world, scripted, monkeypatch):
+    """people() maps every name in the state, and an answer holding any of the
+    markers was filled in: a farmer outside the officer's own cases was named."""
+    out_of_scope = _somebody_out_of_scope()
+    monkeypatch.setattr(darpan, "_queue", lambda db, kb, **_: {"lines": ["Asha: 1 open case."], "go": []})
+    replies, _ = scripted
+    replies += [{"content": "", "tool_calls": [call("queue")]},
+                {"content": json.dumps({"lines": [f"{out_of_scope} has 1 open case."]})}]
+    with SessionLocal() as db:
+        out = darpan.answer(db, kb, text="who is waiting and how long?", demo=False, officer=None)
+    assert out["intent"] != "assistant" and "Kamala" not in json.dumps(out)
+
+
+def test_a_lookup_is_not_run_for_a_name_the_model_picked_from_the_list(world, scripted, monkeypatch):
+    out_of_scope = _somebody_out_of_scope()
+    looked_up: list[str] = []
+    monkeypatch.setattr(darpan, "_farm", lambda db, kb, *, demo, args, officer, text:
+                        (looked_up.append(text), {"lines": ["none"], "go": []})[1])
+    find = {"id": "c_find", "type": "function",
+            "function": {"name": "find_farmer", "arguments": json.dumps({"name": out_of_scope})}}
+    replies, _ = scripted
+    replies += [{"content": "", "tool_calls": [find]},
+                {"content": json.dumps({"lines": ["none"]})}]
+    with SessionLocal() as db:
+        assistant.darpan(db, kb, question="find a farmer", demo=False, officer=None)
+    assert looked_up == [out_of_scope]  # the marker as it was: nobody is called that
+
+
+def test_a_marker_typed_in_the_question_or_saved_in_a_record_names_nobody(world, scripted, monkeypatch):
+    out_of_scope = _somebody_out_of_scope()
+    monkeypatch.setattr(darpan, "_queue",
+                        lambda db, kb, **_: {"lines": [f"Asha, variety {out_of_scope}"], "go": []})
+    replies, sent = scripted
+    for lookups in ([], [{"content": "", "tool_calls": [call("queue")]}]):
+        replies[:] = [*lookups, {"content": json.dumps({"lines": [f"That is {out_of_scope}."]})}]
+        with SessionLocal() as db:
+            assert assistant.darpan(db, kb, question=f"who is {out_of_scope}", demo=False, officer=None) is None
+    assert out_of_scope not in json.dumps(sent)
+
+
+def test_a_long_lookup_sends_no_half_of_a_name(world, scripted, monkeypatch):
+    """The result was cut to its length before the names were masked, and the
+    half left at the cut was no name the mask knew."""
+    with SessionLocal() as db:
+        db.query(Farm).filter_by(farmer_name="Asha").one().farmer_name = "Sunita Deshpande"
+        db.commit()
+    lead = len(json.dumps({"lines": [""], "go": []})) - len('"], "go": []}')
+    for cut in range(1, len("Sunita Deshpande")):
+        pad = "x" * (assistant.MAX_TOOL_CHARS - lead - cut - 1) + " "
+        monkeypatch.setattr(darpan, "_queue",
+                            lambda db, kb, **_: {"lines": [pad + "Sunita Deshpande", "more"], "go": []})
+        replies, sent = scripted
+        replies[:] = [{"content": "", "tool_calls": [call("queue")]}, {"content": json.dumps({"lines": ["ok"]})}]
+        with SessionLocal() as db:
+            assistant.darpan(db, kb, question="who is waiting", demo=False, officer=None)
+        content = sent[-1][-1]["content"]
+        assert content.count("x") > 1900 and "Sun" not in content, content[-40:]
+        assert "<" not in grounding.unmarked(content), content[-40:]  # nor half of its marker

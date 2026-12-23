@@ -983,7 +983,8 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> tuple[str,
     return "\n".join(out), assistant.own(db, user, farms).joined(assistant.Private(private))
 
 
-def grounded(kb: KB, reply: str, source: str, question: str = "") -> bool:
+def grounded(kb: KB, reply: str, source: str, question: str = "",
+             private: assistant.Private = assistant.NO_PRIVATE) -> bool:
     """True when `reply` says nothing the farmer's own rows do not (app.grounding).
 
     A model asked to answer from facts mostly does, and occasionally rounds an
@@ -993,7 +994,7 @@ def grounded(kb: KB, reply: str, source: str, question: str = "") -> bool:
     Numbers are compared by value, not by spelling: "3 acres" is a fair way to
     say "3.0 acres" and "6 July" to say "06 Jul", and rejecting those would
     throw away good answers. An invented 5 acres still has no 5 to match."""
-    return assistant.grounded(kb, reply, source, question)
+    return assistant.grounded(kb, reply, source, question, private)
 
 
 def _personal(db: Session, kb: KB, user, farms: list[Farm], question: str, lang: str, screen: str | None,
@@ -1006,12 +1007,12 @@ def _personal(db: Session, kb: KB, user, farms: list[Farm], question: str, lang:
     if not sheet:
         return None
     private = sheet_private if private is None else sheet_private.joined(private)
-    asked = private.mask(question)
+    asked = private.mask(assistant.plain(question))
     said = llm.say(asked, sheet, lang)
     if said is None:
         return None
     text, steps = said
-    if not grounded(kb, " ".join([text, *steps]), sheet, asked) or private.unfilled(text, *steps):
+    if not grounded(kb, " ".join([text, *steps]), sheet, asked, private) or private.unfilled(text, *steps):
         return None
     return {"topic": PERSONAL, "score": 1.0, "text": text, "steps": steps, "go": _go([GO["home"]], lang),
             "suggestions": suggestions(screen, lang), "private": private}

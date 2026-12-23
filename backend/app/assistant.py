@@ -23,6 +23,10 @@ What it may say is fenced, because a farmer acts on it:
     are swapped for markers in everything it is sent (`Private`), and the
     server writes them back into the answer after the check. Darpan's lookups
     name farmers, villages and officers; those go out as markers too (`people`).
+  * Only a marker this request's own question or lookups held is written back,
+    and the answer is checked once more with the names in it (`refusal`): a
+    name is what somebody typed when they registered, and "Spray 50 ml
+    Monocrotophos" typed there is still not advice.
   * No model, a timeout, a malformed reply: None, and the fixed answer stands.
 """
 
@@ -66,15 +70,6 @@ class Tool:
         return {"type": "function", "function": {
             "name": self.name, "description": self.description,
             "parameters": {"type": "object", "properties": self.params, "required": self.required}}}
-
-
-def grounded(kb: KB, answer: str, evidence: str, question: str = "") -> bool:
-    """Nothing in `answer` that `evidence` does not hold (app.grounding).
-    `question` lets a number the farmer typed be repeated, never an amount."""
-    why = grounding.why_not(kb, answer, evidence, question)
-    if why:
-        log.info("assistant answer dropped: %s", why)
-    return why is None
 
 
 NEAR_NAME = 0.8
@@ -195,8 +190,8 @@ class Private:
             return marker_of[as_spelt]
 
         out: list[str] = []
-        for part in re.split(r"(<<[^<>]*>>)", text):  # a marker is left as it is
-            if part.startswith("<<"):
+        for part in re.split(f"({grounding.MARKER.pattern})", text):  # a marker is left as it is
+            if grounding.MARKER.fullmatch(part):
                 seen[0] = True
             else:
                 part = WORD.sub(swap, part)
@@ -211,6 +206,23 @@ class Private:
     def fill(self, text: str) -> str:
         return grounding.MARKER.sub(lambda m: self.values.get(m.group(0), m.group(0)), text)
 
+    def given(self, text: str, *sources: str) -> "Private":
+        """The markers in `text` whose values this request's own question and
+        lookups (`sources`) held: the marker itself, or one whose value has it
+        whole ("<<village 1>>" where the sheet gave "<<place of field 1>>",
+        which is that village and its district).
+
+        Darpan's Private holds every name in the state, and `fill` wrote back
+        whichever the model put in its answer: an officer could read the name
+        of a farmer no lookup had shown them."""
+        shown = grounding.markers(*sources) & self.values.keys()
+
+        def held(marker: str) -> bool:
+            value = re.compile(rf"(?<!\w){re.escape(self.values[marker])}(?!\w)", re.I)
+            return marker in shown or any(value.search(self.values[m]) for m in shown if self.values[marker])
+
+        return Private({m: self.values[m] for m in grounding.markers(text) & self.values.keys() if held(m)})
+
     def joined(self, other: "Private") -> "Private":
         """Both sets of markers. One answer must mask and fill with the same
         set: Krishi masked the question with the villages (`own`) and filled
@@ -219,13 +231,55 @@ class Private:
         return Private({**self.values, **other.values})
 
     def unfilled(self, *texts: str) -> bool:
-        """Whether a marker is left in `texts` once filled: one the model made
-        up, or "<<phone hidden>>" for a number nobody's to send. An answer
-        with one is refused; the farmer never reads a marker."""
-        return any(grounding.MARKER.search(self.fill(t or "")) for t in texts)
+        """Whether a marker, or anything written like one, is left in `texts`
+        once filled: one the model made up, or "<<phone hidden>>" for a number
+        nobody's to send. An answer with one is refused; the farmer never
+        reads a marker."""
+        return any("<<" in x or ">>" in x for x in (self.fill(t or "") for t in texts))
 
 
 NO_PRIVATE = Private({})
+
+CONTACT = frozenset({"<<email>>", "<<phone>>"})
+"""The markers whose values are digits and addresses, checked by a code sent to
+them when they were saved, and only ever the asker's own."""
+
+
+def plain(text: str) -> str:
+    """Text somebody typed, or a record holds, with nothing in it that reads as
+    a marker. An officer who types "who is <<person 5>>" would otherwise have
+    been told, and a village saved as "<<person 5>>" would have named them."""
+    return re.sub(r"<<+|>>+", " ", text or "")
+
+
+def refusal(kb: KB, answer: str, evidence: str, question: str = "", private: Private = NO_PRIVATE) -> str | None:
+    """Why this answer may not be shown, or None when it may. `answer`,
+    `evidence` and `question` are as the model saw them, with markers.
+
+      * Nothing in it that the evidence does not hold (app.grounding).
+        `question` lets a number the farmer typed be repeated, never an amount.
+      * No marker but those the question or the evidence held (Private.given):
+        any other is a name the model picked out of the state's whole list.
+      * Still nothing the evidence does not hold once the names are written in.
+        The evidence keeps its markers here, so a name can carry no amount,
+        pesticide or diagnosis of its own into the answer."""
+    why = grounding.why_not(kb, answer, evidence, question)
+    if why:
+        return why
+    given = private.given(answer, question, evidence)
+    if grounding.markers(answer) - given.values.keys():
+        return "a marker no lookup gave"
+    named = Private({m: v for m, v in given.values.items() if m not in CONTACT}).fill(answer)
+    why = grounding.why_not(kb, named, evidence, question) if named != answer else None
+    return f"a name with {why}" if why else None
+
+
+def grounded(kb: KB, answer: str, evidence: str, question: str = "", private: Private = NO_PRIVATE) -> bool:
+    """Whether the answer may be shown (refusal), the reason logged if not."""
+    why = refusal(kb, answer, evidence, question, private)
+    if why:
+        log.info("assistant answer dropped: %s", why)
+    return why is None
 
 
 def own(db, user, farms) -> Private:
@@ -319,8 +373,10 @@ def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str, fa
             except ValueError:
                 args = {}
             if isinstance(args, dict):
-                # A name the model passes on as its marker is looked up as the name.
-                args = {k: private.fill(v) if isinstance(v, str) else v for k, v in args.items()}
+                # A name the model passes on as its marker is looked up as the
+                # name, when the question or a lookup gave it that marker.
+                args = {k: private.given(v, question, *evidence).fill(v) if isinstance(v, str) else v
+                        for k, v in args.items()}
             if tool is None or not isinstance(args, dict):
                 result: dict = {"error": "no such lookup"}
             else:
@@ -335,7 +391,11 @@ def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str, fa
                     go.append(g)
             if tool is not None and tool.verbatim and result.get("text") and result["text"] not in verbatim:
                 verbatim.append(result["text"])
-            content = private.mask(json.dumps(result, ensure_ascii=False, default=str)[:MAX_TOOL_CHARS])
+            # Masked whole, then cut: cut first, the half of a name left at the
+            # end was no name `mask` knows and went out as it was. A marker cut
+            # in two goes with it.
+            content = private.mask(plain(json.dumps(result, ensure_ascii=False, default=str)))[:MAX_TOOL_CHARS]
+            content = re.sub(r"<<?[^<>]*>?$", "", content)
             evidence.append(content)
             messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": content})
     if not final:
@@ -352,7 +412,7 @@ def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str, fa
         points = [str(x).strip() for x in (got.get("points") or []) if str(x).strip()][:6]
         said = " ".join([text, *points])
         out = {"text": text, "steps": points}
-    if not said or not grounded(kb, said, "\n".join(evidence), question):
+    if not said or not grounded(kb, said, "\n".join(evidence), question, private):
         return None
     if verbatim and shape == "farmer":
         out["steps"] = [*verbatim, *[p for p in out["steps"] if p not in verbatim]][:7]
@@ -549,7 +609,7 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm,
     ]
     system = KRISHI_SYSTEM.format(today=clock.today().isoformat(), current=current or 1, fields=fields,
                                   language=llm.LANG_NAME.get(lang, "English"))
-    out = run(kb, system=system, question=question, tools=tools, shape="farmer",
+    out = run(kb, system=system, question=plain(question), tools=tools, shape="farmer",
               facts=f"{fields}\n{KCC_LINE}", private=private)
     if out is None or private.unfilled(out["text"], *out["steps"]):
         return None
@@ -652,7 +712,7 @@ def darpan(db, kb: KB, *, question: str, demo: bool, officer) -> dict | None:
     # The question goes out with every name and village in it as a marker,
     # misspelt or a first name alone too; the markers it adds fill the
     # lookups' arguments with the records' own spelling, and the answer.
-    asked, private = people(db).asked(" ".join(question.split())[:400], d.ordinary(kb))
+    asked, private = people(db).asked(" ".join(plain(question).split())[:400], d.ordinary(kb))
     out = run(kb, system=DARPAN_SYSTEM.format(today=clock.today().isoformat(), who=who), question=asked,
               tools=tools, shape="officer", facts=f"Today is {clock.today().isoformat()}. {who}", private=private)
     if out is None:
