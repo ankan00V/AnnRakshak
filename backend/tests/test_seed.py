@@ -133,10 +133,44 @@ def test_presenter_accounts_are_ordinary_verified_accounts(seeded):
     assert sorted(seeded.scalar(select(Farm.crop).where(Farm.user_id == u.id)) for u in farmers) \
         == ["cotton", "maize", "rice", "soybean"]
     assert not any(u.is_demo for u in users)
-    officer = next(u for u in users if u.role == "expert")
+    officer = next(u for u in users if u.email.startswith("presenter-officer"))
     profile = seeded.get(ExpertProfile, officer.id)
     assert profile.verified and profile.supervisor
     assert set(profile.districts) == {r[4] for r in seed.PRESENTER_FARMS}
+
+
+def test_the_ordinary_presenter_officer_is_offered_nobody_elses_work(seeded):
+    """Verified and not a supervisor, with only values the sign-up form
+    offers. And beside the supervisor, not in the way: every case a presenter
+    farmer sends still lands on the desk the demonstration is given from,
+    however many the supervisor already holds."""
+    from app.engine import assign
+    from app.models import Case, Problem
+    from app.routers import auth as forms
+
+    by = {u.email.split("@")[0]: u for u in
+          seeded.scalars(select(User).where(User.role == "expert", User.is_demo.is_(False)))}
+    supervisor, ordinary = by["presenter-officer"], by["presenter-assistant"]
+    profile = seeded.get(ExpertProfile, ordinary.id)
+    assert profile.verified and not profile.supervisor
+    assert profile.designation in forms.DESIGNATIONS and profile.department in forms.DEPARTMENTS
+    assert profile.qualification in forms.QUALIFICATIONS and set(profile.specialities) <= set(forms.SPECIALITIES)
+    assert profile.office_phone is None and profile.reporting_contact.endswith("@annrakshak.test")
+
+    fields = [f for f in anchors(seeded) if not f.is_demo]
+    assert len(fields) == 4
+    for farm in fields:
+        for _ in range(3):
+            problem = Problem(farm_id=farm.id, status="open")
+            seeded.add(problem)
+            seeded.flush()
+            seeded.add(Case(problem_id=problem.id, status="open", reason="BELOW_GATE", assigned_to=supervisor.id,
+                            assigned_at=farm.created_at))
+    seeded.flush()
+    for farm in fields:
+        for kind in (None, "disease", "pest", "deficiency", "disorder"):
+            desks = services.officers_for(seeded, farm.district, crop=farm.crop, kind=kind)
+            assert assign.pick(desks) == supervisor.id, (farm.crop, kind)
 
 
 def test_seeding_presenters_again_leaves_the_rehearsal_alone(seeded):

@@ -17,7 +17,8 @@ around, and it ends when the tab closes.
 
 The presenter accounts (--presenter) are ordinary accounts, verified and
 signed in with an emailed code like anyone else's: one farmer per crop, and a
-verified supervisor officer for their districts. A demonstration is given from
+verified supervisor officer for their districts, and an ordinary officer beside
+them, to show what a post does not allow. A demonstration is given from
 these, because only a real account can do what is being demonstrated: photograph
 a leaf, answer the Doubt Doctor, walk the field live, check a bottle, ask Krishi,
 confirm a case and warn the neighbours. Codes go to <name>+presenter-<crop>@...
@@ -142,6 +143,20 @@ PRESENTER_OFFICE = {
 PRESENTER_EMPLOYEE_ID = "PRESENTER-001"
 """Plainly not a service number, where a real officer's list shows it."""
 
+PRESENTER_ASSISTANT = {
+    "designation": "agri_assistant", "organisation": "Agriculture Department, Bhandara",
+    "employee_id": "PRESENTER-002", "qualification": "bsc_agri", "experience_years": 4,
+    "districts": ["Bhandara"], "crops": ["maize", "soybean"], "specialities": ["agronomy"],
+    "languages": ["mr", "hi"],
+}
+"""The ordinary officer: verified, and not a supervisor, so the console shows
+what a post does not allow (no Officers tab, no moving another desk's cases).
+
+Their district is the rice presenter's but rice is not their crop, and every
+other presenter field is in another district. Cases are ranked by district,
+then crop (app.engine.assign), so what a presenter farmer sends on stage still
+lands with the supervisor presenter, and not here."""
+
 
 # --------------------------------------------------------------------------
 # Dates
@@ -260,8 +275,8 @@ def seed_demo(db, today: date, season_day: int | None) -> list[Farm]:
 
 
 def seed_presenters(db, today: date, season_day: int | None, base_email: str | None) -> list[dict]:
-    """A farmer per crop and a supervisor for their districts: ordinary,
-    verified accounts that sign in with an emailed code like anyone's.
+    """A farmer per crop, a supervisor for their districts and an ordinary
+    officer beside them: verified accounts that sign in with an emailed code like anyone's.
 
     Idempotent: an account already there is left exactly as it is, so running
     this again on the morning of a demonstration does not undo the rehearsal."""
@@ -301,6 +316,18 @@ def seed_presenters(db, today: date, season_day: int | None, base_email: str | N
             supervisor="kvk_scientist" in SUPERVISOR_DESIGNATIONS,
             **PRESENTER_OFFICE))
         made.append({"role": "expert", "crop": "all four", "name": "Dr. Priya Deshmukh", "email": address})
+
+    address = presenter_address(base_email, "assistant")
+    if not db.scalar(select(User.id).where(User.email == address)):
+        u = User(role="expert", name="Nitin Borkar", email=address, lang="mr", email_pref="off")
+        db.add(u)
+        db.flush()
+        db.add(ExpertProfile(
+            user_id=u.id, verified=True, declared_at=datetime.now(),
+            supervisor=PRESENTER_ASSISTANT["designation"] in SUPERVISOR_DESIGNATIONS,
+            **PRESENTER_ASSISTANT, **(PRESENTER_OFFICE | {
+                "department": "state_agri", "office_address": "Taluka Agriculture Office, Sakoli"})))
+        made.append({"role": "expert", "crop": "ordinary", "name": "Nitin Borkar", "email": address})
     db.flush()
     return made
 
