@@ -24,6 +24,15 @@
     <string>--env-file</string>
     <string>/Users/ankanghosh/Developer/SIH/.env</string>
   </array>
+  <!-- The tunnel (com.annrakshak.tunnel.plist) puts this one in front of
+       anybody with the link, so here a new officer waits for a supervisor to
+       verify them. On a private laptop the app verifies them itself, which
+       hands a stranger every farmer's case. What is set here wins over .env. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ANNRAKSHAK_EXPERT_AUTO_VERIFY</key>
+    <string>off</string>
+  </dict>
   <key>WorkingDirectory</key>
   <string>/Users/ankanghosh/Developer/SIH</string>
   <key>KeepAlive</key>
