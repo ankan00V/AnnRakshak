@@ -1577,7 +1577,7 @@ def example_result(db: Session, kb: KB, farm: Farm, image_bytes: bytes, image_ur
         if gate.is_healthy(top):
             result["healthy_note"] = advisory_engine.healthy_note(lang)
         else:
-            result["advisory"] = advisory_engine.compose(kb, top, lang, farm.area_acres)
+            result["advisory"] = advisory_engine.compose(kb, top, lang, farm.area_acres, farm.state)
     elif decision.outcome == "clarify":
         cue = next(c for c in kb.cues if c["id"] == decision.cue_id)
         result["clarify"] = _clarify_view(kb, cue, decision.alternatives[0].target, lang)
@@ -1596,7 +1596,7 @@ def example_answer(kb: KB, farm: Farm, cue_id: str, answer: str, lang: str) -> d
         return {"problem_id": None, "outcome": "escalate",
                 "message": example_message("ANSWER_DID_NOT_DISCRIMINATE", lang)}
     return {"problem_id": None, "outcome": "advise", "resolved_target": resolved,
-            "advisory": advisory_engine.compose(kb, resolved, lang, farm.area_acres)}
+            "advisory": advisory_engine.compose(kb, resolved, lang, farm.area_acres, farm.state)}
 
 
 def _clarify_view(kb: KB, cue: dict, top: str, lang: str) -> dict:

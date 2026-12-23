@@ -161,6 +161,30 @@ def test_the_doubt_doctor_on_an_example_answers_and_records_nothing(demo, monkey
     assert _rows() == {k: 0 for k in _rows()}
 
 
+def test_an_example_is_dosed_at_the_fields_own_states_seed_rate(demo, monkeypatch):
+    """The example card is what a farmer there would be told. It left the state
+    out, so a Maharashtra field's seed treatment was worked out for another
+    state's seed rate."""
+    from app import services  # noqa: PLC0415
+    from app.engine import advisory  # noqa: PLC0415
+
+    states = []
+    real = advisory.compose
+    monkeypatch.setattr(services.advisory_engine, "compose",
+                        lambda *a, **k: states.append(a[4] if len(a) > 4 else k.get("state")) or real(*a, **k))
+    fid = farm_id("rice")
+    with SessionLocal() as db:
+        db.get(Farm, fid).state = "Maharashtra"
+        db.commit()
+    url = demo.get("/api/samples?crop=rice").json()[0]["url"]
+    monkeypatch.setattr(vision, "SCENARIO_ORDER", ("clear",))
+    assert demo.get(f"/api/farms/{fid}/example", params={"url": url}).json()["advisory"]
+    monkeypatch.setattr(vision, "SCENARIO_ORDER", ("torn",))
+    cue = demo.get(f"/api/farms/{fid}/example", params={"url": url}).json()["clarify"]["cue_id"]
+    assert demo.get(f"/api/farms/{fid}/example/answer", params={"cue_id": cue, "answer": "yes"}).json()["advisory"]
+    assert states == ["Maharashtra", "Maharashtra"]
+
+
 def test_an_example_that_would_go_to_an_expert_does_not_say_one_will(demo, monkeypatch):
     """An example is sent nowhere. The gate's own message for a saved case ends
     "An expert will look at your photo", which on an example is not true."""
