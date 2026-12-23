@@ -149,7 +149,39 @@ def test_no_line_through_the_server_s_handler_carries_it_whoever_wrote_it():
         root.setLevel(saved[1])
 
 
+def test_no_line_carries_a_query_string_whoever_wrote_it():
+    """Uvicorn's access line has the whole address, and the unsubscribe link in
+    every email carries its token there. httpx writes a line for each call we
+    make: the weather key and the field's position, at INFO, all day. And a
+    call that fails quotes the address again in its traceback."""
+    import httpx
+
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    owm = httpx.URL("https://api.openweathermap.org/data/2.5/weather", params={"lat": 21.17, "appid": PATH_SECRET})
+    try:
+        for fmt in ("json", "text"):
+            stream = io.StringIO()
+            logs.configure(fmt)
+            root.handlers[0].setStream(stream)
+            logging.getLogger("uvicorn.access").info(
+                '%s - "%s %s HTTP/%s" %d', "1.2.3.4:5", "GET", f"/api/email/unsubscribe?token={PATH_SECRET}", "1.1", 200)
+            logging.getLogger("httpx").info('HTTP Request: %s %s "%s %d %s"', "GET", owm, "HTTP/1.1", 200, "OK")
+            try:
+                httpx.Response(401, request=httpx.Request("GET", owm)).raise_for_status()
+            except httpx.HTTPStatusError:
+                logging.getLogger("annrakshak.weather").exception("forecast failed")
+            out = stream.getvalue()
+            assert PATH_SECRET not in out and "21.17" not in out, f"{fmt}: {out}"
+            assert "/api/email/unsubscribe?[redacted]" in out and "/data/2.5/weather?[redacted]" in out
+            assert "HTTPStatusError" in out                       # the rest of the traceback is there to read
+    finally:
+        root.handlers[:] = saved[0]
+        root.setLevel(saved[1])
+
+
 def test_redaction_leaves_every_other_path_alone():
     assert logs.redact("/api/sms/inbound") == "/api/sms/inbound"
     assert logs.redact("/api/farms/12/cases") == "/api/farms/12/cases"
     assert logs.redact(f"POST /api/sms/inbound/{PATH_SECRET} 200") == "POST /api/sms/inbound/[redacted] 200"
+    assert logs.redact("did it work? yes") == "did it work? yes"

@@ -18,10 +18,11 @@ Rotation is the container runtime's job (docker-compose.yml caps each
 container's log at 5 files of 10 MB): this process writes to stdout and never
 to a file of its own, so it cannot fill the disk by itself.
 
-Nothing secret goes in: the path is logged without its query string, which is
-where one-click unsubscribe tokens travel, no body or header is logged, and a
-secret that travels as a segment of the path (the SMS provider's callback
-secret) is replaced on every line, ours and uvicorn's alike: see redact().
+Nothing secret goes in: no body or header is logged, and every line, whoever
+writes it and its traceback included, has two things taken out of any address
+it quotes (see redact()): the query string, which is where one-click
+unsubscribe tokens travel and where the weather services want our API key,
+and a secret that is a segment of the path (the SMS provider's callback).
 """
 
 from __future__ import annotations
@@ -58,15 +59,30 @@ _SECRET_IN_PATH = (
 )
 
 
+# A query string on anything that is written like an address: a "?" with a
+# name=value behind it and no space between. Uvicorn's access line carries the
+# whole of what was asked for, an unsubscribe token included, and httpx writes
+# a line for every call we make, the weather key and a field's position in it.
+_QUERY = re.compile(r"\?(?=[^\s\"'<>]*=)[^\s\"'<>]+")
+
+
 def redact(text: str) -> str:
-    """The text with every secret path segment replaced by [redacted]."""
+    """The text with every secret path segment and query string replaced by
+    [redacted]."""
     for pattern in _SECRET_IN_PATH:
         text = pattern.sub(r"\1[redacted]", text)
-    return text
+    return _QUERY.sub("?[redacted]", text)
 
 
 def _redact_any(value):
-    return redact(value) if isinstance(value, str) else value
+    """An argument of a log call, clean. One that is not text is left as it is
+    unless its text would have shown something: httpx passes its URL as an
+    object, which used to go through untouched."""
+    if value is None or isinstance(value, (int, float)):
+        return value
+    text = str(value)
+    clean = redact(text)
+    return clean if clean != text or isinstance(value, str) else value
 
 
 class RedactSecrets(logging.Filter):
@@ -109,9 +125,10 @@ class JsonFormatter(logging.Formatter):
             out["request_id"] = rid
         for key, value in record.__dict__.items():
             if key not in _STANDARD and key not in out and not key.startswith("_"):
-                out[key] = value
+                out[key] = redact(value) if isinstance(value, str) else value
         if record.exc_info:
-            out["exc"] = self.formatException(record.exc_info)
+            # A failed call's error quotes the address it was made to.
+            out["exc"] = redact(self.formatException(record.exc_info))
         return json.dumps(out, ensure_ascii=False, default=str)
 
 
@@ -119,7 +136,7 @@ class _WithRequestId(logging.Formatter):
     """The laptop's plain line, with the request id when there is one."""
 
     def format(self, record: logging.LogRecord) -> str:
-        line = super().format(record)
+        line = redact(super().format(record))   # the traceback, which the filter never sees
         rid = request_id.get()
         return f"{line}  [{rid}]" if rid else line
 
