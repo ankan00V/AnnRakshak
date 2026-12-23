@@ -458,7 +458,9 @@ photographs every night at `BACKUP_AT`, India time, and keeps `BACKUP_KEEP_DAYS`
 nights (14 unless set). A photograph already saved the night before is linked,
 not copied again, so a month of nights costs little more than one. A volume on
 the same disk does not survive the disk: set `BACKUP_PATH` to storage that
-leaves the machine. `docker compose ps` shows the service unhealthy when no
+leaves the machine. The dumps and photographs can be read only by the account
+that wrote them (root, in the container), so whatever copies them elsewhere has
+to run as root too. `docker compose ps` shows the service unhealthy when no
 backup has succeeded for a day.
 
 Erasure reaches the backups too, on a delay: a farmer who deletes their account

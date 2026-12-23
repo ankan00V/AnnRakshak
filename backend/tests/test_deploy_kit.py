@@ -186,6 +186,24 @@ def test_a_night_saves_the_database_and_every_photograph(kit):
     assert (backups / "last-success").exists()
 
 
+def test_no_other_account_on_the_machine_can_read_a_backup(kit):
+    """Dumps and photographs were written with whatever the shell's default was,
+    0644 in 0755 folders: every farmer's phone number, readable by any login."""
+    run, photos, backups = kit
+    (photos / "2026").mkdir()
+    (photos / "2026" / "c.jpg").write_bytes(b"c")
+    for d in (backups, backups / "db", backups / "photos"):     # left open by the version before
+        d.mkdir(mode=0o755)
+        d.chmod(0o755)
+    assert run("once").returncode == 0
+    (night,) = _nights(backups)
+    for d in (backups, backups / "db", backups / "photos", night, night / "2026"):
+        assert d.stat().st_mode & 0o777 == 0o700, d
+    (dump,) = (backups / "db").glob("*.dump")
+    for f in (dump, backups / "last-success"):
+        assert f.stat().st_mode & 0o077 == 0, f
+
+
 def test_the_next_night_links_what_it_already_has_and_leaves_out_an_erased_photograph(kit):
     run, photos, backups = kit
     assert run("once").returncode == 0

@@ -27,6 +27,10 @@
 # Connection: the usual PGHOST, PGUSER, PGPASSWORD and PGDATABASE.
 
 set -eu
+# A dump is every farmer's phone number and field, and the photographs are
+# theirs too. Everything written here is for the account that runs this script
+# and nobody else who can log in to the machine.
+umask 077
 # A step that fails returns its failure explicitly (`|| return 1`) rather than
 # relying on -e, which the shell switches off inside `once || ...`: a failed
 # pg_dump must never be followed by a "last-success" stamp.
@@ -38,8 +42,17 @@ AT="${BACKUP_AT:-02:30}"
 
 say() { echo "backup: $*"; }
 
+lock_up() {
+    # The umask covers what is made from now on; this also closes folders an
+    # earlier version left open to every account on the machine, and BACKUP_DIR
+    # itself, which Docker makes. Storage that has no permissions to set (some
+    # network shares) is said out loud and still gets its backup.
+    mkdir -p "$BACKUP_DIR/db" "$BACKUP_DIR/photos" || return 1
+    chmod 700 "$BACKUP_DIR" "$BACKUP_DIR/db" "$BACKUP_DIR/photos" ||
+        say "WARNING: could not make $BACKUP_DIR private; check who can read it"
+}
+
 dump_db() {
-    mkdir -p "$BACKUP_DIR/db"
     out="$BACKUP_DIR/db/annrakshak-$(date +%Y%m%d-%H%M%S).dump"
     # Written beside its final name and moved into place, so a dump cut off
     # halfway (a full disk, a restart) is never mistaken for a good one.
@@ -88,6 +101,7 @@ prune() {
 }
 
 once() {
+    lock_up || { say "FAILED: cannot write to $BACKUP_DIR"; return 1; }
     dump_db || { say "FAILED: database dump"; return 1; }
     snapshot_photos || { say "FAILED: photographs"; return 1; }
     prune
