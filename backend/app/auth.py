@@ -713,10 +713,10 @@ def _officer_farms(db: Session, user: User):
         return None
     q = select(Farm.id).where(Farm.is_demo.is_(bool(user.is_demo)))
     if profile.supervisor:
-        with_a_case = select(Problem.farm_id).join(Case, Case.problem_id == Problem.id)
+        with_a_case = select(Problem.farm_id).join(Case, Case.problem_id == Problem.id).correlate(None)
         return q.where(or_(Farm.district.in_(list(profile.districts or [])), Farm.id.in_(with_a_case)))
     on_desk = (select(Problem.farm_id).join(Case, Case.problem_id == Problem.id)
-               .where(or_(Case.assigned_to == user.id, Case.assigned_to.is_(None))))
+               .where(or_(Case.assigned_to == user.id, Case.assigned_to.is_(None))).correlate(None))
     return q.where(Farm.id.in_(on_desk))
 
 
@@ -727,27 +727,47 @@ def openable_farms(db: Session, user: User | None):
     the texts in and out) were cut at the demo line only, so every verified
     officer read every farmer's name, village and messages, though the same
     officer is refused each of those farms one at a time. A list is one more
-    door into the farm, and it gets the same rule: a supervisor sees every
-    farm on their side of the demo line, an officer the farms behind a case
-    on their desk (or not yet placed), a farmer their own."""
+    door into the farm, so it reads the door's own rule (_officer_farms)
+    rather than a copy of it: the copy kept giving a supervisor every farmer
+    in the state after the door had been narrowed to their districts."""
     if not config.AUTH_ENFORCE:
         return true()
     if user is None:
         return false()
     if user.role == "expert":
-        profile = expert_profile(db, user)
-        if profile is None or not profile.verified:
-            return false()
-        same_side = Farm.is_demo.is_(bool(user.is_demo))
-        if profile.supervisor:
-            return same_side
-        from app.models import Case  # noqa: PLC0415  (models imports auth's siblings)
-
-        on_desk = (select(Problem.farm_id).join(Case, Case.problem_id == Problem.id)
-                   .where(or_(Case.assigned_to == user.id, Case.assigned_to.is_(None))))
-        return and_(same_side, Farm.id.in_(on_desk))
+        scope = _officer_farms(db, user)
+        return false() if scope is None else Farm.id.in_(scope.correlate(None))
     own = Farm.user_id == user.id
-    return or_(own, Farm.is_demo.is_(True)) if user.is_demo else own
+    return or_(own, and_(Farm.is_demo.is_(True), Farm.user_id.is_(None))) if user.is_demo else own
+
+
+def works_farm(user: User | None, farm: Farm, db: Session, *, live: bool = False) -> bool:
+    """Whether this field is this officer's to act on, and not only to read.
+
+    A case nobody has taken yet may be read by every verified officer in the
+    state, so that somebody takes it (_officer_farms). That is enough to judge
+    the photograph, and not enough to ring the farmer or to be handed a key
+    that writes into their field: those wait until the case is on this
+    officer's own desk, or until they are the supervisor who answers for the
+    district it is in.
+
+    `live` asks for a case that is still being worked, open or waiting on a
+    laboratory. An officer who has answered may ring the farmer back; the key
+    they gave a trap ends with the case it was given for."""
+    from app.models import Case  # noqa: PLC0415  (models imports auth's siblings)
+
+    if not config.AUTH_ENFORCE:
+        return True
+    profile = expert_profile(db, user)
+    if profile is None or not profile.verified or bool(user.is_demo) != bool(farm.is_demo):
+        return False
+    if profile.supervisor and farm.district in (profile.districts or []):
+        return True
+    held = (select(Case.id).join(Problem, Problem.id == Case.problem_id)
+            .where(Problem.farm_id == farm.id, Case.assigned_to == user.id))
+    if live:
+        held = held.where(Case.status.in_(("open", "pending_lab")))
+    return db.scalar(held.limit(1)) is not None
 
 
 def farm_ids_for(db: Session, user: User | None) -> list[int] | None:
