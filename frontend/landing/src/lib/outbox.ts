@@ -230,6 +230,12 @@ export async function clearOutbox(keep: (q: Queued) => boolean = () => false): P
   return dropped
 }
 
+/** Drop the photographs that have waited longer than KEEP_MS. */
+export async function dropExpired(): Promise<number> {
+  const now = Date.now()
+  return clearOutbox((q) => now - q.at < KEEP_MS)
+}
+
 export type Send = (q: Queued) => Promise<DiagnoseResult>
 
 const statusOf = (e: unknown) => (e as { status?: number })?.status

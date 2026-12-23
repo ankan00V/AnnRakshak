@@ -83,9 +83,37 @@ self.addEventListener('install', (event) => {
   })())
 })
 
+/* The farmer's own language table and script font are in no install list, since
+ * which ones they are depends on the farmer: they came into the old cache by
+ * being used. Deleted with it, the app opened in English the next time the
+ * farmer was in a field with no signal. So they are carried over: the newest
+ * table kept for each language (a deploy renames it), and every font. */
+const TABLE = /^\/assets\/(bn|gu|hi|kn|ml|mr|od|pa|ta|te)-[\w-]+\.js$/
+
+async function carryOver(names) {
+  const shell = await caches.open(SHELL)
+  const tables = new Map()
+  for (const name of names) {
+    const cache = await caches.open(name)
+    for (const request of await cache.keys()) {   // oldest first
+      const path = new URL(request.url).pathname
+      const lang = TABLE.exec(path)?.[1]
+      if (lang) tables.set(lang, [cache, path])
+      else if (path.startsWith('/fonts/') && !(await shell.match(path, { ignoreVary: true }))) {
+        await shell.put(path, await cache.match(request, { ignoreVary: true }))
+      }
+    }
+  }
+  for (const [cache, path] of tables.values()) {
+    if (!(await shell.match(path, { ignoreVary: true }))) await shell.put(path, await cache.match(path, { ignoreVary: true }))
+  }
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const old = (await caches.keys()).filter((k) => k.startsWith('annrakshak-') && k !== SHELL)
+    // A phone short of space keeps the app and loses this, never the reverse.
+    await carryOver(old).catch(() => undefined)
     await Promise.all(old.map((k) => caches.delete(k)))
     await self.clients.claim()
   })())

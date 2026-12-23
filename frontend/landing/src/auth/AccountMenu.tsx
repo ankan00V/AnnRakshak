@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Download, Headphones, LogOut, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import { api, ApiError } from '../api/client'
-import { useAuth } from './AuthContext'
+import { forgetAccountHere, useAuth } from './AuthContext'
 
 /** What the server takes as "yes, erase me". It is a token, not a word to
  *  read, so it is never translated: the farmer types it in their own language
@@ -206,6 +206,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
                           setEraseError(null)
                           try {
                             await api.eraseAccount(ERASE_TOKEN)
+                            await forgetAccountHere()
                             setErased(true)
                             // A moment to read it, then out — there is no
                             // account to come back to.

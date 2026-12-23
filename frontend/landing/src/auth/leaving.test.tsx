@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import type { Me } from '../api/types'
 import { clearCache, useAsync } from '../lib/hooks'
 import { inMemory, pendingPhotos, queuePhoto, setStore } from '../lib/outbox'
-import { AuthProvider, useAuth } from './AuthContext'
+import { AuthProvider, forgetAccountHere, useAuth } from './AuthContext'
 
 // What a shared phone keeps of a farmer outside the screen: the push
 // subscription on the lock screen, the photographs waiting for signal, and the
@@ -70,6 +70,17 @@ describe('logging out of a shared phone', () => {
     app()
     await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
     await waitFor(async () => expect(await pendingPhotos()).toHaveLength(0))
+  })
+})
+
+describe('an account that has just been erased', () => {
+  it('leaves nothing of itself on the phone', async () => {
+    await queuePhoto(7, photo(), 'mr')
+    localStorage.setItem('ar.farm', '7')
+    await forgetAccountHere()
+    expect(await pendingPhotos()).toHaveLength(0)
+    expect(localStorage.getItem('ar.farm')).toBeNull()
+    expect(push.forgot).toBe(1)
   })
 })
 

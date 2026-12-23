@@ -1,4 +1,4 @@
-import { LANG_KEY } from './i18n'
+import { LANG_KEY, phoneLang } from './i18n'
 import { localePreloadScript } from './localePreload'
 
 // What the build writes into index.html, run as the browser would run it.
@@ -31,5 +31,15 @@ describe('the language table starts downloading with the app', () => {
     localStorage.setItem(LANG_KEY, '{not json')
     expect(run).not.toThrow()
     expect(preloads()).toEqual([])
+  })
+
+  it('starts with the language the phone is set to until one is chosen', () => {
+    const asked = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-FR', 'mr-IN', 'en'])
+    run()
+    expect(preloads()).toEqual(['/assets/mr-abc123.js'])
+    expect(phoneLang(['fr-FR', 'mr-IN', 'en'])).toBe('mr')
+    expect(phoneLang(['en-IN', 'hi-IN'])).toBe('en')
+    expect(phoneLang(['fr'])).toBe('en')
+    asked.mockRestore()
   })
 })

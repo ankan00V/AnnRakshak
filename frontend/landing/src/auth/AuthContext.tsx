@@ -3,7 +3,7 @@ import { api, ApiError, UNAUTHORIZED } from '../api/client'
 import type { Me } from '../api/types'
 import { clearCache } from '../lib/hooks'
 import { LANG_KEY } from '../lib/i18n'
-import { clearOutbox } from '../lib/outbox'
+import { clearOutbox, dropExpired } from '../lib/outbox'
 import { forgetPush, pushEndpoint, pushFarm } from '../lib/push'
 
 interface AuthState {
@@ -58,6 +58,27 @@ function leaveOnly(farms: number[]) {
   void clearOutbox((q) => farms.includes(q.farmId)).catch(() => undefined)
 }
 
+/** What the screens kept: the answers, the name, the field that was open. */
+function forgetScreens() {
+  clearCache()
+  remember(null)
+  demoTab(false)
+  try {
+    localStorage.removeItem('ar.farm')
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Everything this phone holds of an account that has just been erased. The
+ *  same as a log-out leaves, and waited for: the farmer is told their details
+ *  are gone, and the photographs waiting for signal are on this phone alone.
+ *  They used to stay until somebody else signed in. */
+export async function forgetAccountHere(): Promise<void> {
+  forgetScreens()
+  await Promise.allSettled([clearOutbox(), forgetPush()])
+}
+
 /** Stop the lock-screen alerts unless they are for one of `farms`. A browser
  *  that turned notifications on before it remembered whose field they were
  *  for has a subscription and no farm: nobody can say it is this farmer's,
@@ -86,6 +107,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // takes the account away the moment the server says it is not signed in.
   const [me, setMe] = useState<Me | null>(recalled)
   const [loading, setLoading] = useState(() => recalled() === null)
+  // A photo past its three days goes whether or not anybody is signed in: the
+  // outbox that would drop it only runs once somebody is.
+  useEffect(() => { void dropExpired().catch(() => undefined) }, [])
   const [signedOut, setSignedOut] = useState(false)
   // Bumped by sign-in and log-out: an answer to /me asked before either is
   // about a session that no longer exists and must not overwrite the new one.
@@ -181,14 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // somebody wait for, and it must not depend on the network answering.
     epoch.current += 1
     setLoading(false)
-    clearCache()
-    remember(null)
-    demoTab(false)
-    try {
-      localStorage.removeItem('ar.farm')
-    } catch {
-      /* private mode */
-    }
+    forgetScreens()
     setSignedOut(true)
     setMe(null)
     // The push address is read on the phone and handed to the log-out itself,

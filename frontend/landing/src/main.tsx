@@ -40,14 +40,17 @@ async function boot() {
 function shareFirstLoad() {
   if (!('serviceWorker' in navigator)) return
   void navigator.serviceWorker.ready.then((reg) => {
-    const send = () => {
-      const urls = performance.getEntriesByType('resource')
-        .map((e) => e.name)
-        .filter((u) => u.startsWith(location.origin))
-      reg.active?.postMessage({ type: 'precache', urls })
-    }
+    const loaded = () => performance.getEntriesByType('resource')
+      .map((e) => e.name)
+      .filter((u) => u.startsWith(location.origin))
+    const send = () => reg.active?.postMessage({ type: 'precache', urls: loaded() })
     if (document.readyState === 'complete') send()
     else window.addEventListener('load', send, { once: true })
+    // After a deploy a new worker takes over this open page with a cache of
+    // its own: it is told too, or the language it was read in is gone from it.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      void navigator.serviceWorker.ready.then((now) => now.active?.postMessage({ type: 'precache', urls: loaded() }))
+    })
   }).catch(() => undefined)
 }
 
