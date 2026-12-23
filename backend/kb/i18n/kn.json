@@ -6,7 +6,7 @@
   "sarvam-translate:v1"
  ],
  "source": "en",
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "strings": {
   "(includes readings from the sensor in your field)": "(ನಿಮ್ಮ ಹೊಲದಲ್ಲಿ ಸಂವೇದಕದಿಂದ ಓದುವಿಕೆಗಳನ್ನು ಒಳಗೊಂಡಿದೆ)",
   ", mixed in {ml} ml of water": ", {ml} ಮಿಲಿ ನೀರಿನಲ್ಲಿ ಬೆರೆಸಲಾಗುತ್ತದೆ",
@@ -1278,6 +1278,8 @@
   "The number is how sure the AI is. The meter shows the bar it must clear: below 'ask' it won't advise and sends you to an expert; between 'ask' and 'advise' it asks you one quick field question; above 'advise' it gives advice. Hard-to-tell diseases like blast must clear a higher bar. 'What else it considered' shows the other possibilities.": "ಸಂಖ್ಯೆಯು ಕೃತಕ ಬುದ್ಧಿಮತ್ತೆ ಎಷ್ಟು ಖಚಿತವಾಗಿದೆ ಎಂಬುದು. ಮೀಟರ್ ಅದು ಸ್ಪಷ್ಟವಾಗಬೇಕಾದ ಪಟ್ಟಿಯನ್ನು ತೋರಿಸುತ್ತದೆ: ಕೆಳಗೆ'ಕೇಳಿ'ಅದು ನಿಮಗೆ ಸಲಹೆ ನೀಡುವುದಿಲ್ಲ ಮತ್ತು ತಜ್ಞರ ಬಳಿಗೆ ಕಳುಹಿಸುತ್ತದೆ;'ಕೇಳಿ'ಮತ್ತು'ಸಲಹೆ'ನಡುವೆ ಇದು ನಿಮಗೆ ಒಂದು ತ್ವರಿತ ಹೊಲ ಪ್ರಶ್ನೆಯನ್ನು ಕೇಳುತ್ತದೆ;'ಸಲಹೆ'ಮೇಲೆ ಇದು ಸಲಹೆಯನ್ನು ನೀಡುತ್ತದೆ. ಸ್ಫೋಟದಂತಹ ಹೇಳಲು ಕಷ್ಟವಾದ ರೋಗಗಳು ಹೆಚ್ಚಿನ ಪಟ್ಟಿಯನ್ನು ತೆರವುಗೊಳಿಸಬೇಕು.'ಅದು ಬೇರೆ ಏನು ಪರಿಗಣಿಸಿದೆ'ಇತರ ಸಾಧ್ಯತೆಗಳನ್ನು ತೋರಿಸುತ್ತದೆ.",
   "The older lower leaves yellow along the edge first, the yellow creeping inward while the middle and veins stay green; the edges then dry and scorch. It covers whole patches of the field, not scattered plants.": "ಹಳೆಯ ಕೆಳಗಿನ ಎಲೆಗಳು ಮೊದಲು ಅಂಚಿನಲ್ಲಿ ಹಳದಿ ಬಣ್ಣದಲ್ಲಿರುತ್ತವೆ, ಹಳದಿ ಒಳಮುಖವಾಗಿ ಹರಿದರೆ, ಮಧ್ಯ ಮತ್ತು ನರಗಳು ಹಸಿರು ಬಣ್ಣದಲ್ಲಿರುತ್ತವೆ; ನಂತರ ಅಂಚುಗಳು ಒಣಗಿ ಉರಿಯುತ್ತವೆ. ಇದು ಹೊಲದ ಸಂಪೂರ್ಣ ಪ್ರದೇಶಗಳನ್ನು ಆವರಿಸುತ್ತದೆ, ಚದುರಿದ ಸಸ್ಯಗಳಲ್ಲ.",
   "The other choice, if the spots keep spreading: do not repeat the same fungicide back to back.": "ದಾಗಗಳು ಹರಡುತ್ತಲೇ ಇದ್ದರೆ ಇನ್ನೊಂದು ಆಯ್ಕೆ: ಒಂದೇ ಶಿಲೀಂಧ್ರನಾಶಕವನ್ನು ಸತತವಾಗಿ ಮತ್ತೆ ಬಳಸಬೇಡಿ.",
+  "The plant looks healthy, but I am not sure enough to say so.": "ಸಸ್ಯವು ಆರೋಗ್ಯಕರವಾಗಿ ಕಾಣುತ್ತದೆ, ಆದರೆ ಹಾಗೆ ಹೇಳಲು ನನಗೆ ಸಾಕಷ್ಟು ಖಚಿತವಿಲ್ಲ.",
+  "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.": "ಸಸ್ಯವು ಆರೋಗ್ಯಕರವಾಗಿ ಕಾಣುತ್ತದೆ, ಆದರೆ ಹಾಗೆ ಹೇಳಲು ನನಗೆ ಖಚಿತವಿಲ್ಲ. ತಜ್ಞರೊಬ್ಬರು ನಿಮ್ಮ ಫೋಟೋವನ್ನು ಪರಿಶೀಲಿಸುತ್ತಾರೆ.",
   "The register gives it for a block of 25 hectares. It confuses the male moths so they cannot find mates, so it works when a whole area of fields uses it, not one small plot.": "ರಿಜಿಸ್ಟರ್ ಇದನ್ನು 25 ಹೆಕ್ಟೇರ್ಗಳ ಬ್ಲಾಕ್ಗೆ ನೀಡುತ್ತದೆ. ಇದು ಗಂಡು ಪತಂಗಗಳನ್ನು ಗೊಂದಲಕ್ಕೀಡುಮಾಡುತ್ತದೆ, ಆದ್ದರಿಂದ ಅವರಿಗೆ ಸಂಗಾತಿಗಳು ಸಿಗುವುದಿಲ್ಲ, ಆದ್ದರಿಂದ ಇಡೀ ಕ್ಷೇತ್ರವು ಅದನ್ನು ಬಳಸಿದಾಗ ಅದು ಕಾರ್ಯನಿರ್ವಹಿಸುತ್ತದೆ, ಒಂದು ಸಣ್ಣ ನಿವೇಶನವಲ್ಲ.",
   "The sample is with {lab}; the result has not come yet.": "ಮಾದರಿಯು {lab} ಆಗಿದೆ; ಫಲಿತಾಂಶ ಇನ್ನೂ ಬಂದಿಲ್ಲ.",
   "The satellite saw this field lose greenness too — {before} to {after} between {d1} and {d2}.": "ಈ ಹೊಲವು {d1} ಮತ್ತು {d2} ನಡುವೆ {before} ನಿಂದ {after} ವರೆಗೆ ಹಸಿರು ಬಣ್ಣವನ್ನು ಕಳೆದುಕೊಳ್ಳುವುದನ್ನು ಉಪಗ್ರಹವು ಕಂಡಿತು.",

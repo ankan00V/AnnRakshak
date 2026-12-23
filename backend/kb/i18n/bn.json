@@ -6,7 +6,7 @@
   "sarvam-translate:v1"
  ],
  "source": "en",
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "strings": {
   "(includes readings from the sensor in your field)": "(আপনার জমির সেন্সর থেকে পাঠ অন্তর্ভুক্ত)",
   ", mixed in {ml} ml of water": ", {ml} মিলি জলে মিশ্রিত",
@@ -1277,6 +1277,8 @@
   "The number is how sure the AI is. The meter shows the bar it must clear: below 'ask' it won't advise and sends you to an expert; between 'ask' and 'advise' it asks you one quick field question; above 'advise' it gives advice. Hard-to-tell diseases like blast must clear a higher bar. 'What else it considered' shows the other possibilities.": "নম্বরটি হল এআই কতটা নিশ্চিত। মিটারটি বারটি দেখায় যে এটি অবশ্যই পরিষ্কার করতে হবে: নীচের'জিজ্ঞাসা করুন'এটি আপনাকে পরামর্শ দেবে না এবং একজন বিশেষজ্ঞের কাছে পাঠাবে;'জিজ্ঞাসা করুন'এবং'পরামর্শ'এর মধ্যে এটি আপনাকে একটি দ্রুত জমির প্রশ্ন জিজ্ঞাসা করে;'পরামর্শ'এর উপরে এটি পরামর্শ দেয়। বিস্ফোরণের মতো রোগগুলি অবশ্যই একটি উচ্চতর বার পরিষ্কার করতে হবে।'এটি আর কী বিবেচনা করে'অন্যান্য সম্ভাবনাগুলি দেখায়।",
   "The older lower leaves yellow along the edge first, the yellow creeping inward while the middle and veins stay green; the edges then dry and scorch. It covers whole patches of the field, not scattered plants.": "পুরোনো নীচের পাতাগুলি প্রথমে প্রান্ত বরাবর হলুদ হয়, হলুদটি ভিতরের দিকে প্রবাহিত হয় এবং মাঝখানে এবং শিরাগুলি সবুজ থাকে; তারপরে প্রান্তগুলি শুকিয়ে যায় এবং জ্বলতে থাকে। এটি মাঠের পুরো অংশ জুড়ে থাকে, ছড়িয়ে ছিটিয়ে থাকা গাছপালা নয়।",
   "The other choice, if the spots keep spreading: do not repeat the same fungicide back to back.": "অন্য বিকল্পটি হল, যদি দাগগুলি ছড়িয়ে পড়তে থাকে: একই ছত্রাকনাশক বারবার পুনরাবৃত্তি করবেন না।",
+  "The plant looks healthy, but I am not sure enough to say so.": "উদ্ভিদটি দেখতে স্বাস্থ্যকর, তবে আমি তা বলার জন্য যথেষ্ট নিশ্চিত নই।",
+  "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.": "উদ্ভিদটি দেখতে স্বাস্থ্যকর, কিন্তু আমি তা বলার জন্য যথেষ্ট নিশ্চিত নই। একজন বিশেষজ্ঞ আপনার ছবি পরীক্ষা করবেন।",
   "The register gives it for a block of 25 hectares. It confuses the male moths so they cannot find mates, so it works when a whole area of fields uses it, not one small plot.": "রেজিস্টারটি এটি 25 হেক্টর ব্লকের জন্য দেয়। এটি পুরুষ পতঙ্গদের বিভ্রান্ত করে যাতে তারা সঙ্গী খুঁজে না পায়, তাই এটি কাজ করে যখন একটি সম্পূর্ণ ক্ষেত্র এটি ব্যবহার করে, একটি ছোট প্লট নয়।",
   "The sample is with {lab}; the result has not come yet.": "নমুনাটি {lab} সহ; ফলাফল এখনও আসেনি।",
   "The satellite saw this field lose greenness too — {before} to {after} between {d1} and {d2}.": "উপগ্রহটি দেখেছিল যে এই জমিটিও সবুজ হয়ে গেছে, {d1} এবং {d2} এর মধ্যে {before} থেকে {after}।",

@@ -102,6 +102,7 @@ MODEL_REASONS = frozenset({
     # Why engine/gate.py sends a photo to a person (and the model's own
     # out-of-scope readings, engine/vision.py)...
     "CROP_MISMATCH", "BELOW_FLOOR", "AMBIGUOUS_NO_CUE", "BELOW_GATE", "LAB_CLASS_BELOW_GATE",
+    "HEALTHY_BELOW_GATE",
     "NOT_PHOTO_DIAGNOSABLE", "NO_KB_ENTRY", "OUT_OF_SCOPE", "UNFAMILIAR_PHOTO", "NOT_A_CROP_PHOTO",
     # ...a class scored on too few test photos to answer alone (a newer model
     # may have been scored on enough), and photos no screened model read: the

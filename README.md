@@ -85,23 +85,23 @@ here, class by class. A test rebuilds this section from it
 (`backend/tests/test_docs.py`), so neither can change alone.
 
 <!-- model-measured:start (written by ml/evaluate.py --write; edit that, not this) -->
-Deployed: `icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117` (trained 2026-11-17), **46 classes: 41 diseases, pests and disorders, and the healthy plant of 4 crops**. Measured 2026-12-16 by `ml/evaluate.py`: the app's own decision — photo checks, then the gate — replayed on test photos that no training step, confidence bar or photo check ever used (bars and checks are fitted on the validation photos). 95% intervals in brackets.
+Deployed: `icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117` (trained 2026-11-17), **46 classes: 41 diseases, pests and disorders, and the healthy plant of 4 crops**. Measured 2026-12-24 by `ml/evaluate.py`: the app's own decision — photo checks, then the gate — replayed on test photos that no training step, confidence bar or photo check ever used (bars and checks are fitted on the validation photos). 95% intervals in brackets.
 
 | Test photos | n | Top-1 | Answered directly | Right when answered |
 |---|---|---|---|---|
-| rice | 2,753 | 82.8% | 54.8% | **95.6%** (94.5–96.5) of 1,509 |
-| maize | 1,017 | 96.3% | 87.9% | **98.4%** (97.4–99.1) of 894 |
-| cotton | 891 | 96.7% | 88.8% | **98.4%** (97.2–99.0) of 791 |
-| soybean | 2,048 | 93.7% | 87.4% | **97.8%** (97.0–98.4) of 1,790 |
-| **all four crops** | 6,709 | 90.0% | 74.3% | **97.3%** (96.9–97.7) of 4,984 |
-| ICAR field photos alone (rice, maize) | 126 | 88.9% | 46.8% | **96.6%** (88.5–99.1) of 59 |
+| rice | 2,753 | 82.8% | 51.9% | **95.7%** (94.5–96.7) of 1,428 |
+| maize | 1,017 | 96.3% | 86.6% | **98.5%** (97.5–99.1) of 881 |
+| cotton | 891 | 96.7% | 87.2% | **98.6%** (97.5–99.2) of 777 |
+| soybean | 2,048 | 93.7% | 86.1% | **98.3%** (97.6–98.8) of 1,763 |
+| **all four crops** | 6,709 | 90.0% | 72.3% | **97.6%** (97.2–98.0) of 4,849 |
+| ICAR field photos alone (rice, maize) | 126 | 88.9% | 45.2% | **98.2%** (90.7–99.7) of 57 |
 
 None of these test photos is yet a farmer's own phone in their own field: every row is a public dataset. As experts confirm cases, `ml/export_confirmed.py` exports them and the next training run keeps one farm in three out of training as that test (`ml/splits.py`), and it is added here as its own row.
 
 Photos that are **none of our crops** (beans, weeds, PlantVillage's other crops; the half the other-plant check was not built from): advice on **3 of 295** (1.0%), down from 73 of 295 before the check; 290 were sent back for a photo of the farmer's own crop.
 A kind of plant the check has never seen does worse — advice on beans 40 of 200, plantvillage 25 of 200, weeds 36 of 200 with that set left out of its bank — so the bank should grow with every expert-confirmed "something else".
 
-Blurred photos are sent back for a retake instead of read: of test photos blurred by 4 px, 84% are; by 6 px, 100%. Lightly blurred (2 px) photos that get through are answered right 96.5% of the time.
+Blurred photos are sent back for a retake instead of read: of test photos blurred by 4 px, 84% are; by 6 px, 100%. Lightly blurred (2 px) photos that get through are answered right 96.7% of the time.
 
 **End to end, as a farmer uses it** (`ml/live_eval.py`, 2026-12-16, this model): 2,488 test photos posted to the real diagnose endpoint were answered directly 68% of the time and right **96.5%** (95.5–97.3) of those, with 132 asked a field question, 459 sent to an expert and 195 asked for a retake. One full live video-call walk per class, 47 walks: **46 right** (3 of them also reported a second problem as seen), 1 cautious, 0 missed, 0 wrong.
 

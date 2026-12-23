@@ -1122,6 +1122,7 @@ const en = {
   offReason_LAB_CLASS_CONFIRM: 'Needs a lab-class check',
   offReason_LOOKALIKE_CONFIRM: 'Look-alike check',
   offReason_LAB_CLASS_BELOW_GATE: 'Lab-class, not confident',
+  offReason_HEALTHY_BELOW_GATE: 'Looks healthy, not sure enough',
   offReason_NOT_A_CROP_PHOTO: 'Not a crop photo',
   offReason_UNFAMILIAR_PHOTO: 'Unfamiliar photo',
   offReason_BELOW_GATE_LIVE: 'Live call: not confident',
@@ -1492,6 +1493,7 @@ const en = {
   offGate_BELOW_FLOOR: 'Too unsure to say anything',
   offGate_AMBIGUOUS_NO_CUE: 'Torn between two, no question to settle it',
   offGate_LAB_CLASS_BELOW_GATE: 'Lab-trained class, below its higher bar',
+  offGate_HEALTHY_BELOW_GATE: 'Read as healthy, below the higher bar for saying so',
   offGate_NOT_PHOTO_DIAGNOSABLE: 'Not something a photo can settle',
   offGate_FOLLOWUP_WORSE: 'The farmer said it got worse',
   offGate_LIVE_FEW_VIEWS: 'Live call: too few clear views',
@@ -1727,6 +1729,7 @@ const en = {
   offAct_reassign: 'reassigned a case',
   offAct_take: 'took a case',
   offAct_snooze: 'set a case aside',
+  offAct_wake: 'brought a case back to the queue',
   offAct_bulk_assign: 'assigned cases in bulk',
   offAct_route_backlog: 'routed the backlog',
   offAct_auto_handover: 'handed cases over automatically',
@@ -1873,16 +1876,28 @@ export const LANGS: { code: Lang; label: string; english: string; ready: boolean
  *  only ever had the old Marathi default start again in English. */
 export const LANG_KEY = 'ar.lang.v2'
 
+/** The first language the phone itself is set to that a farmer can read here,
+ *  English when there is none. The picker is one tap away, but a farmer who
+ *  cannot read the page it is on does not know that: a phone in Marathi opens
+ *  in Marathi. A phone kept in English opens in English, as it always did. */
+export function phoneLang(asked: readonly string[] = navigator.languages ?? []): Lang {
+  for (const tag of asked) {
+    const l = LANGS.find((x) => x.ready && x.code === tag.toLowerCase().split('-')[0])
+    if (l) return l.code
+  }
+  return 'en'
+}
+
 /** The language this phone last chose, as FarmerContext's usePersistent keeps
  *  it (JSON: `"hi"`). Only a language a farmer can choose today: a code left
  *  over from one switched off (Odia) would fetch a table nobody reads and hold
- *  the first paint on it. English when none, or when storage is blocked. */
+ *  the first paint on it. The phone's own when none has been chosen yet. */
 export function savedLang(): Lang {
   try {
     const raw = localStorage.getItem(LANG_KEY)
     const v: unknown = raw === null ? null : JSON.parse(raw)
-    return LANGS.find((l) => l.ready && l.code === v)?.code ?? 'en'
+    return LANGS.find((l) => l.ready && l.code === v)?.code ?? phoneLang()
   } catch {
-    return 'en'
+    return phoneLang()
   }
 }

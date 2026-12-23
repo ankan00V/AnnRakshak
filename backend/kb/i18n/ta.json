@@ -6,7 +6,7 @@
   "sarvam-translate:v1"
  ],
  "source": "en",
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "strings": {
   "(includes readings from the sensor in your field)": "(உங்கள் வயலில் உள்ள சென்சாரில் இருந்து அளவீடுகள் அடங்கும்)",
   ", mixed in {ml} ml of water": ", {ml} மில்லி தண்ணீரில் கலக்கப்படுகிறது",
@@ -1278,6 +1278,8 @@
   "The number is how sure the AI is. The meter shows the bar it must clear: below 'ask' it won't advise and sends you to an expert; between 'ask' and 'advise' it asks you one quick field question; above 'advise' it gives advice. Hard-to-tell diseases like blast must clear a higher bar. 'What else it considered' shows the other possibilities.": "AI எவ்வளவு உறுதியாக உள்ளது என்பது எண். மீட்டர் அது தெளிவுபடுத்த வேண்டிய பட்டியைக் காட்டுகிறது: 'கேளுங்கள்' என்பதற்குக் கீழே அது ஆலோசனை வழங்காது மற்றும் ஒரு நிபுணரிடம் உங்களை அனுப்பும்; 'கேளுங்கள்' மற்றும் 'ஆலோசனை' என்பதற்கு இடையில் அது உங்களிடம் ஒரு விரைவான களக் கேள்வியைக் கேட்கிறது; 'ஆலோசனை' என்பதற்கு மேலே அது ஆலோசனையை வழங்குகிறது. குண்டுவெடிப்பு போன்ற கடினமான நோய்கள் ஒரு உயர் பட்டியை அழிக்க வேண்டும். 'அது வேறு என்ன கருதியது' என்பது மற்ற சாத்தியக்கூறுகளைக் காட்டுகிறது.",
   "The older lower leaves yellow along the edge first, the yellow creeping inward while the middle and veins stay green; the edges then dry and scorch. It covers whole patches of the field, not scattered plants.": "பழைய கீழ் இலைகள் முதலில் விளிம்பில் மஞ்சள் நிறமாகவும், மஞ்சள் உட்புறமாக ஊர்ந்து செல்வதாகவும், நடுத்தர மற்றும் நரம்புகள் பச்சை நிறமாகவும் இருக்கும்; பின்னர் விளிம்புகள் உலர்ந்து எரிகின்றன. இது வயலின் முழு பகுதிகளையும் உள்ளடக்கியது, சிதறிய தாவரங்கள் அல்ல.",
   "The other choice, if the spots keep spreading: do not repeat the same fungicide back to back.": "மற்ற தேர்வு, புள்ளிகள் தொடர்ந்து பரவினால்: அதே பூஞ்சைக் கொல்லியை மீண்டும் மீண்டும் செய்ய வேண்டாம்.",
+  "The plant looks healthy, but I am not sure enough to say so.": "பயிர் ஆரோக்கியமாகத் தெரிகிறது, ஆனால் அப்படிச் சொல்ல எனக்குப் போதிய உறுதி இல்லை.",
+  "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.": "பயிர் ஆரோக்கியமாகத் தெரிகிறது, ஆனால் அப்படிச் சொல்ல எனக்குப் போதிய உறுதி இல்லை. ஒரு நிபுணர் உங்கள் புகைப்படத்தைப் பார்ப்பார்.",
   "The register gives it for a block of 25 hectares. It confuses the male moths so they cannot find mates, so it works when a whole area of fields uses it, not one small plot.": "இந்த பதிவேட்டில் இது 25 ஹெக்டேர் தொகுதிக்கு வழங்கப்படுகிறது. இது ஆண் அந்துப்பூச்சிகளை குழப்பமடையச் செய்கிறது, எனவே அவை துணைகளைக் கண்டுபிடிக்க முடியாது, எனவே வயல்களின் முழு பகுதியும் அதைப் பயன்படுத்தும் போது இது வேலை செய்கிறது, ஒரு சிறிய நிலப்பரப்பு அல்ல.",
   "The sample is with {lab}; the result has not come yet.": "மாதிரி {lab} உடன் உள்ளது; முடிவு இன்னும் வரவில்லை.",
   "The satellite saw this field lose greenness too — {before} to {after} between {d1} and {d2}.": "செயற்கைக்கோள் {d1} மற்றும் {d2} க்கு இடையில் {before} முதல் {after} வரை இந்த புலமும் பசுமையை இழந்தது.",

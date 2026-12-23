@@ -6,7 +6,7 @@
   "sarvam-translate:v1"
  ],
  "source": "en",
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "strings": {
   "(includes readings from the sensor in your field)": "(നിങ്ങളുടെ കൃഷിയിടത്തിലെ സെൻസറിൽ നിന്നുള്ള റീഡിംഗുകൾ ഉൾപ്പെടുന്നു)",
   ", mixed in {ml} ml of water": ", {ml} മില്ലി വെള്ളത്തിൽ കലർത്തി",
@@ -1278,6 +1278,8 @@
   "The number is how sure the AI is. The meter shows the bar it must clear: below 'ask' it won't advise and sends you to an expert; between 'ask' and 'advise' it asks you one quick field question; above 'advise' it gives advice. Hard-to-tell diseases like blast must clear a higher bar. 'What else it considered' shows the other possibilities.": "AI എത്രത്തോളം ഉറപ്പുള്ളതാണെന്ന് നമ്പർ സൂചിപ്പിക്കുന്നു. മീറ്റർ ബാർ കാണിക്കുന്നു, അത് വ്യക്തമാക്കണംഃ'ചോദിക്കുക'എന്നതിന് താഴെ അത് നിങ്ങളെ ഉപദേശിക്കുകയും ഒരു വിദഗ്ദ്ധന്റെ അടുത്തേക്ക് അയയ്ക്കുകയും ചെയ്യില്ല;'ചോദിക്കുക','ഉപദേശം'എന്നിവയ്ക്കിടയിൽ ഇത് നിങ്ങളോട് ഒരു പെട്ടെന്നുള്ള ഫീൽഡ് ചോദ്യം ചോദിക്കുന്നു;'ഉപദേശം'എന്നതിന് മുകളിൽ ഇത് ഉപദേശം നൽകുന്നു. സ്ഫോടനം പോലുള്ള രോഗങ്ങൾ പറയാൻ പ്രയാസമാണ്.'മറ്റെന്താണ് പരിഗണിച്ചത്'എന്നത് മറ്റ് സാധ്യതകൾ കാണിക്കുന്നു.",
   "The older lower leaves yellow along the edge first, the yellow creeping inward while the middle and veins stay green; the edges then dry and scorch. It covers whole patches of the field, not scattered plants.": "പഴയ താഴത്തെ ഇലകൾ ആദ്യം അരികിൽ മഞ്ഞ നിറത്തിലും മഞ്ഞ അകത്തേക്ക് ഇഴയുന്നപ്പോൾ മധ്യവും സിരകളും പച്ചയായി തുടരുന്നു; അരികുകൾ ഉണങ്ങുകയും പൊള്ളുകയും ചെയ്യുന്നു. ചിതറിക്കിടക്കുന്ന ചെടികളല്ല, വയലിന്റെ മുഴുവൻ ഭാഗങ്ങളും ഇത് ഉൾക്കൊള്ളുന്നു.",
   "The other choice, if the spots keep spreading: do not repeat the same fungicide back to back.": "പാടുകൾ പടരുന്നത് തുടരുകയാണെങ്കിൽ മറ്റൊരു ഓപ്ഷൻ: അതേ കുമിൾനാശിനി വീണ്ടും ആവർത്തിക്കരുത്.",
+  "The plant looks healthy, but I am not sure enough to say so.": "ചെടി ആരോഗ്യമുള്ളതായി തോന്നുന്നു, പക്ഷേ അങ്ങനെ പറയാൻ എനിക്ക് ഉറപ്പില്ല.",
+  "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.": "ചെടി ആരോഗ്യമുള്ളതായി തോന്നുന്നു, പക്ഷേ അങ്ങനെ പറയാൻ എനിക്ക് ഉറപ്പില്ല. ഒരു വിദഗ്ധൻ നിങ്ങളുടെ ഫോട്ടോ പരിശോധിക്കും.",
   "The register gives it for a block of 25 hectares. It confuses the male moths so they cannot find mates, so it works when a whole area of fields uses it, not one small plot.": "രജിസ്റ്റർ 25 ഹെക്ടർ ബ്ലോക്കിന് ഇത് നൽകുന്നു. ഇത് ആൺ ശലഭങ്ങളെ ആശയക്കുഴപ്പത്തിലാക്കുന്നു, അതിനാൽ അവർക്ക് ഇണകളെ കണ്ടെത്താൻ കഴിയില്ല, അതിനാൽ ഒരു ചെറിയ പ്ലോട്ടല്ല, വയലുകളുടെ മുഴുവൻ പ്രദേശവും ഇത് ഉപയോഗിക്കുമ്പോൾ ഇത് പ്രവർത്തിക്കുന്നു.",
   "The sample is with {lab}; the result has not come yet.": "സാമ്പിൾ {lab} ആണ്; ഫലം ഇതുവരെ വന്നിട്ടില്ല.",
   "The satellite saw this field lose greenness too — {before} to {after} between {d1} and {d2}.": "{d1} നും {d2} നും ഇടയിൽ ഈ ഫീൽഡിന് {before} മുതൽ {after} വരെ പച്ചപ്പ് നഷ്ടപ്പെടുന്നത് ഉപഗ്രഹം കണ്ടു.",

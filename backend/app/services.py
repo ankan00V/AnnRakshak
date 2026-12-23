@@ -18,7 +18,6 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
-from PIL import Image
 from sqlalchemy import case as case_when, delete as sql_delete, func, or_, select, update as sql_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -113,6 +112,11 @@ MESSAGES = {
         "en": "This may be a disease I learnt from lab photos, and I am not sure enough on a field photo. An expert will confirm.",
         "hi": "यह ऐसा रोग हो सकता है जो मैंने प्रयोगशाला की फोटो से सीखा है; खेत की फोटो पर मुझे पूरा भरोसा नहीं। विशेषज्ञ पुष्टि करेंगे।",
         "mr": "हा रोग मी प्रयोगशाळेतील फोटोंवरून शिकलो असू शकतो; शेतातील फोटोवर पुरेशी खात्री नाही. तज्ज्ञ खात्री करतील.",
+    },
+    "HEALTHY_BELOW_GATE": {
+        "en": "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.",
+        "hi": "पौधा स्वस्थ दिखता है, पर मुझे पूरा भरोसा नहीं है। विशेषज्ञ आपकी फोटो देखेंगे।",
+        "mr": "झाड निरोगी दिसते, पण मला पुरेशी खात्री नाही. तज्ज्ञ तुमचा फोटो पाहतील.",
     },
     "AMBIGUOUS_NO_CUE": {
         "en": "I see two possibilities and no simple field check separates them. An expert will look.",
@@ -230,6 +234,11 @@ EXAMPLE_WHY = {
         "en": "This may be a disease I learnt from lab photos, and I am not sure enough on a field photo.",
         "hi": "यह ऐसा रोग हो सकता है जो मैंने प्रयोगशाला की फोटो से सीखा है; खेत की फोटो पर मुझे पूरा भरोसा नहीं।",
         "mr": "हा रोग मी प्रयोगशाळेतील फोटोंवरून शिकलो असू शकतो; शेतातील फोटोवर पुरेशी खात्री नाही.",
+    },
+    "HEALTHY_BELOW_GATE": {
+        "en": "The plant looks healthy, but I am not sure enough to say so.",
+        "hi": "पौधा स्वस्थ दिखता है, पर मुझे पूरा भरोसा नहीं है।",
+        "mr": "झाड निरोगी दिसते, पण मला पुरेशी खात्री नाही.",
     },
     "AMBIGUOUS_NO_CUE": {
         "en": "I see two possibilities and no simple field check separates them.",

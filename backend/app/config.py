@@ -125,6 +125,14 @@ GROQ_MODEL = "openai/gpt-oss-20b"
 matcher managed 16, and refused all 4 off-topic questions. ~0.5 s on Groq."""
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 LLM_TIMEOUT_S = 10.0
+"""The longest one request to Groq may take."""
+LLM_CONNECT_S = 3.0
+"""The longest to wait for Groq to pick up at all. A network that swallows
+packets never says no, and ten seconds of silence is no better than three."""
+LLM_QUESTION_S = 20.0
+"""All the model's time in one question, over every call and every key. With
+the service hung, twelve keys at ten seconds each kept a farmer waiting two
+minutes for the fixed answer the app had ready all along."""
 OPENWEATHER_API_KEY = os.environ.get("OPENWEATHER_API_KEY")
 AGRO_API_KEY = os.environ.get("AGRO_API_KEY")  # AgroMonitoring: satellite NDVI and soil per field  # optional; Open-Meteo is the keyless fallback
 MOSDAC_USERNAME = os.environ.get("MOSDAC_USERNAME")
@@ -228,7 +236,7 @@ TARGET_GATE = {
 }
 """Classes the model names less reliably than the rest must clear a higher
 bar before the app advises them — in the photo gate and for a 'strong' view
-in the live walk. Chosen by ml/tune_gate.py on the validation photos (2026-12-16),
+in the live walk. Chosen by ml/tune_gate.py on the validation photos (2026-12-24),
 the lowest bar reaching 0.95 precision, or, where no bar
 reaches it, the bar that does best — those are marked (best) and want more
 field photographs rather than more arithmetic. Validation precision at the
@@ -254,7 +262,22 @@ holds up on farmers' field photos."""
 assert all(v >= GATE for v in TARGET_GATE.values())
 
 
+HEALTHY_GATE = 0.92
+"""How sure one photo must be before the farmer is told the plant is healthy.
+
+The other bars are about right answers per answer given (TARGET_PRECISION), and
+at GATE "healthy" passes that easily. But its mistakes are the costliest the
+app can make: a sick plant called healthy gets no advice, no follow-up and no
+expert while the disease spreads. So it has a bar of its own, chosen by
+ml/tune_gate.py on the validation photos (2026-12-24) as the lowest that stops
+70% of those misses: 15 sick plants called healthy at GATE, 4 at this
+bar. On the test photos, which no choice looked at, 27 became 9, and 117 of
+962 healthy plants go to an expert instead of being told so."""
+
+
 def gate_for(target: str) -> float:
+    if target.endswith("_healthy"):
+        return max(HEALTHY_GATE, TARGET_GATE.get(target, GATE))
     return TARGET_GATE.get(target, GATE)
 
 
@@ -276,7 +299,7 @@ FEW_TEST_PHOTOS: dict[str, int] = {
     "rice_white_stem_borer": 7,
 }
 """Classes the deployed model was scored on fewer than MIN_TEST_PHOTOS test
-photos of, with the count. Counted by ml/tune_gate.py on the test split (2026-12-16).
+photos of, with the count. Counted by ml/tune_gate.py on the test split (2026-12-24).
 Drop an entry once more photos (or expert confirmations) take it past the
 minimum."""
 
@@ -288,7 +311,7 @@ CONFIRM_LOOKALIKE: dict[str, str] = {
 mistakes are mostly one look-alike that a field question separates. When the
 model names one of these above its bar, the farmer is asked that question
 before the advice (LOOKALIKE_CONFIRM); the answer settles it the way it does
-for two close guesses. Measured by ml/tune_gate.py on the validation photos (2026-12-16):
+for two close guesses. Measured by ml/tune_gate.py on the validation photos (2026-12-24):
 rice blast: 12 of 206 advised were wrong, 9 of them rice brown spot."""
 
 

@@ -6,7 +6,7 @@
   "sarvam-translate:v1"
  ],
  "source": "en",
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "strings": {
   "(includes readings from the sensor in your field)": "(మీ పొలంలోని సెన్సార్ నుండి రీడింగులను కలిగి ఉంటుంది)",
   ", mixed in {ml} ml of water": ", {ml} ml నీటిలో కలపాలి",
@@ -1277,6 +1277,8 @@
   "The number is how sure the AI is. The meter shows the bar it must clear: below 'ask' it won't advise and sends you to an expert; between 'ask' and 'advise' it asks you one quick field question; above 'advise' it gives advice. Hard-to-tell diseases like blast must clear a higher bar. 'What else it considered' shows the other possibilities.": "సంఖ్య ఏమిటంటే AI ఎంత ఖచ్చితంగా ఉందో. మీటర్ బార్ను చూపిస్తుంది, అది స్పష్టంగా ఉండాలిః'అడగండి'క్రింద అది సలహా ఇవ్వదు మరియు మిమ్మల్ని నిపుణుడి వద్దకు పంపుతుంది;'అడగండి'మరియు'సలహా'మధ్య ఇది మిమ్మల్ని ఒక శీఘ్ర పొల ప్రశ్న అడుగుతుంది;'సలహా'పైన ఇది సలహా ఇస్తుంది. పేలుడు వంటి వ్యాధులు చెప్పడానికి కష్టంగా ఉన్న అధిక బార్ను తొలగించాలి.'అది పరిగణించినది'ఇతర అవకాశాలను చూపుతుంది.",
   "The older lower leaves yellow along the edge first, the yellow creeping inward while the middle and veins stay green; the edges then dry and scorch. It covers whole patches of the field, not scattered plants.": "పాత దిగువ ఆకులు మొదట అంచు వెంట పసుపు రంగులో ఉంటాయి, పసుపు లోపలికి ప్రవహిస్తుంది, మధ్యలో మరియు సిరలు ఆకుపచ్చ రంగులో ఉంటాయి; అప్పుడు అంచులు ఎండిపోయి కాలిపోతాయి. ఇది చెల్లాచెదురుగా ఉన్న మొక్కలను కాకుండా పొలంలోని మొత్తం ప్రాంతాలను కప్పి ఉంచుతుంది.",
   "The other choice, if the spots keep spreading: do not repeat the same fungicide back to back.": "మచ్చలు వ్యాప్తి చెందుతూ ఉంటే మరొక ఎంపిక: అదే శిలీంధ్రనాశకాన్ని మళ్లీ మళ్లీ చేయవద్దు.",
+  "The plant looks healthy, but I am not sure enough to say so.": "మొక్క ఆరోగ్యంగా కనిపిస్తోంది, కానీ అలా చెప్పడానికి నాకు తగినంత నమ్మకం లేదు.",
+  "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.": "మొక్క ఆరోగ్యంగా కనిపిస్తోంది, కానీ అలా చెప్పడానికి నాకు తగినంత నమ్మకం లేదు. నిపుణులు మీ ఫోటోను పరిశీలిస్తారు.",
   "The register gives it for a block of 25 hectares. It confuses the male moths so they cannot find mates, so it works when a whole area of fields uses it, not one small plot.": "రిజిస్టర్ దీనిని 25 హెక్టార్ల బ్లాక్కు ఇస్తుంది. ఇది మగ చిమ్మటను గందరగోళానికి గురిచేస్తుంది, అందువల్ల వారు సహచరులను కనుగొనలేరు, కాబట్టి పొలాలు మొత్తం దీనిని ఉపయోగించినప్పుడు ఇది పనిచేస్తుంది, ఒక చిన్న స్థలం కాదు.",
   "The sample is with {lab}; the result has not come yet.": "నమూనా {lab} తో ఉంది; ఫలితం ఇంకా రాలేదు.",
   "The satellite saw this field lose greenness too — {before} to {after} between {d1} and {d2}.": "ఈ పొలం కూడా {d1} మరియు {d2} మధ్య {before} నుండి {after} వరకు పచ్చదనాన్ని కోల్పోవడాన్ని ఉపగ్రహం చూసింది.",

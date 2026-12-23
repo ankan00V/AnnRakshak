@@ -6,7 +6,7 @@
   "sarvam-translate:v1"
  ],
  "source": "en",
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "strings": {
   "(includes readings from the sensor in your field)": "(તમારા ખેતરમાં સેન્સરના વાંચનનો સમાવેશ થાય છે)",
   ", mixed in {ml} ml of water": ", {ml} મિલી પાણીમાં મિશ્રિત",
@@ -1278,6 +1278,8 @@
   "The number is how sure the AI is. The meter shows the bar it must clear: below 'ask' it won't advise and sends you to an expert; between 'ask' and 'advise' it asks you one quick field question; above 'advise' it gives advice. Hard-to-tell diseases like blast must clear a higher bar. 'What else it considered' shows the other possibilities.": "સંખ્યા એ છે કે એ. આઈ. કેટલું નિશ્ચિત છે. મીટર બારને દર્શાવે છે કે તે સ્પષ્ટ થવો જોઈએ: નીચે'પૂછો'તે સલાહ નહીં આપે અને તમને નિષ્ણાતને મોકલે છે;'પૂછો'અને'સલાહ'વચ્ચે તે તમને એક ઝડપી ખેતર પ્રશ્ન પૂછે છે;'સલાહ'ઉપર તે સલાહ આપે છે. વિસ્ફોટ જેવા મુશ્કેલ-થી-કહી શકાય તેવા રોગોએ ઉચ્ચ બારને સાફ કરવો જ જોઇએ.'તે બીજું શું ધ્યાનમાં લે છે'તે અન્ય શક્યતાઓ દર્શાવે છે.",
   "The older lower leaves yellow along the edge first, the yellow creeping inward while the middle and veins stay green; the edges then dry and scorch. It covers whole patches of the field, not scattered plants.": "જૂના નીચલા પાંદડાઓ પહેલા ધાર પર પીળા પડે છે, પીળો અંદરની તરફ સરકી જાય છે જ્યારે મધ્ય અને નસો લીલી રહે છે; પછી ધાર સૂકાઈ જાય છે અને સળગી જાય છે. તે ખેતરના આખા ભાગોને આવરી લે છે, વેરવિખેર છોડ નહીં.",
   "The other choice, if the spots keep spreading: do not repeat the same fungicide back to back.": "બીજો વિકલ્પ, જો ફોલ્લીઓ ફેલાતી રહે તો: એ જ ફૂગનાશકનું એક પછી એક પુનરાવર્તન ન કરો.",
+  "The plant looks healthy, but I am not sure enough to say so.": "આ છોડ તંદુરસ્ત લાગે છે, પરંતુ મને એવું કહેવાની ખાતરી નથી.",
+  "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.": "આ છોડ તંદુરસ્ત લાગે છે, પણ મને એવું કહેવાની ખાતરી નથી. એક નિષ્ણાત તમારો ફોટો તપાસશે.",
   "The register gives it for a block of 25 hectares. It confuses the male moths so they cannot find mates, so it works when a whole area of fields uses it, not one small plot.": "રજિસ્ટર તેને 25 હેક્ટરના બ્લોક માટે આપે છે. તે નર શલભને મૂંઝવણમાં મૂકે છે જેથી તેઓ સાથી શોધી શકતા નથી, તેથી તે ત્યારે કામ કરે છે જ્યારે ખેતરોનો આખો વિસ્તાર તેનો ઉપયોગ કરે છે, એક નાનો પ્લોટ નહીં.",
   "The sample is with {lab}; the result has not come yet.": "નમૂના {lab} સાથે છે; પરિણામ હજુ સુધી આવ્યું નથી.",
   "The satellite saw this field lose greenness too — {before} to {after} between {d1} and {d2}.": "ઉપગ્રહએ જોયું કે આ ખેતર પણ હરિયાળી ગુમાવી રહ્યું છે, {d1} અને {d2} વચ્ચે {before} થી {after}.",

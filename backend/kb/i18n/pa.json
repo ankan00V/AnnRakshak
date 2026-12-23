@@ -6,7 +6,7 @@
   "sarvam-translate:v1"
  ],
  "source": "en",
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "strings": {
   "(includes readings from the sensor in your field)": "(ਤੁਹਾਡੇ ਖੇਤ ਵਿੱਚ ਸੈਂਸਰ ਤੋਂ ਰੀਡਿੰਗ ਸ਼ਾਮਲ ਹੈ)",
   ", mixed in {ml} ml of water": ", {ml} ਮਿ. ਲੀ. ਪਾਣੀ ਵਿੱਚ ਮਿਲਾਇਆ ਜਾਂਦਾ ਹੈ",
@@ -1277,6 +1277,8 @@
   "The number is how sure the AI is. The meter shows the bar it must clear: below 'ask' it won't advise and sends you to an expert; between 'ask' and 'advise' it asks you one quick field question; above 'advise' it gives advice. Hard-to-tell diseases like blast must clear a higher bar. 'What else it considered' shows the other possibilities.": "ਨੰਬਰ ਇਹ ਹੈ ਕਿ AI ਕਿੰਨਾ ਪੱਕਾ ਹੈ। ਮੀਟਰ ਬਾਰ ਨੂੰ ਦਰਸਾਉਂਦਾ ਹੈ ਕਿ ਇਹ ਸਪਸ਼ਟ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ: ਹੇਠਾਂ'ਪੁੱਛੋ'ਇਹ ਤੁਹਾਨੂੰ ਸਲਾਹ ਨਹੀਂ ਦੇਵੇਗਾ ਅਤੇ ਤੁਹਾਨੂੰ ਕਿਸੇ ਮਾਹਰ ਕੋਲ ਭੇਜਦਾ ਹੈ;'ਪੁੱਛੋ'ਅਤੇ'ਸਲਾਹ'ਦੇ ਵਿਚਕਾਰ ਇਹ ਤੁਹਾਨੂੰ ਇੱਕ ਤੁਰੰਤ ਫੀਲਡ ਪ੍ਰਸ਼ਨ ਪੁੱਛਦਾ ਹੈ;'ਸਲਾਹ'ਤੋਂ ਉੱਪਰ ਇਹ ਸਲਾਹ ਦਿੰਦਾ ਹੈ। ਧਮਾਕੇ ਵਰਗੀਆਂ ਬਿਮਾਰੀਆਂ ਨੂੰ ਦੱਸਣ ਵਿੱਚ ਮੁਸ਼ਕਲ ਨੂੰ ਇੱਕ ਉੱਚ ਪੱਧਰ ਨੂੰ ਖਤਮ ਕਰਨਾ ਚਾਹੀਦਾ ਹੈ।'ਇਸ ਨੇ ਹੋਰ ਕੀ ਮੰਨਿਆ'ਹੋਰ ਸੰਭਾਵਨਾਵਾਂ ਨੂੰ ਦਰਸਾਉਂਦਾ ਹੈ।",
   "The older lower leaves yellow along the edge first, the yellow creeping inward while the middle and veins stay green; the edges then dry and scorch. It covers whole patches of the field, not scattered plants.": "ਪੁਰਾਣੇ ਹੇਠਲੇ ਪੱਤੇ ਪਹਿਲਾਂ ਕਿਨਾਰੇ ਦੇ ਨਾਲ ਪੀਲੇ ਹੁੰਦੇ ਹਨ, ਪੀਲੇ ਅੰਦਰ ਵੱਲ ਵੱਧਦੇ ਹਨ ਜਦੋਂ ਕਿ ਮੱਧ ਅਤੇ ਨਾੜੀਆਂ ਹਰੇ ਰਹਿੰਦੀਆਂ ਹਨ; ਕਿਨਾਰੇ ਫਿਰ ਸੁੱਕ ਜਾਂਦੇ ਹਨ ਅਤੇ ਸੜ ਜਾਂਦੇ ਹਨ। ਇਹ ਖੇਤ ਦੇ ਸਾਰੇ ਹਿੱਸਿਆਂ ਨੂੰ ਕਵਰ ਕਰਦਾ ਹੈ, ਨਾ ਕਿ ਖਿੰਡੇ ਹੋਏ ਪੌਦਿਆਂ ਨੂੰ।",
   "The other choice, if the spots keep spreading: do not repeat the same fungicide back to back.": "ਦੂਜਾ ਵਿਕਲਪ, ਜੇ ਧੱਬੇ ਫੈਲਦੇ ਰਹਿੰਦੇ ਹਨ: ਉਸੇ ਉੱਲੀਮਾਰ ਨੂੰ ਇੱਕ ਤੋਂ ਬਾਅਦ ਇੱਕ ਨਾ ਦੁਹਰਾਓ।",
+  "The plant looks healthy, but I am not sure enough to say so.": "ਪੌਦਾ ਸਿਹਤਮੰਦ ਦਿਖਾਈ ਦਿੰਦਾ ਹੈ, ਪਰ ਮੈਨੂੰ ਅਜਿਹਾ ਕਹਿਣ ਲਈ ਕਾਫ਼ੀ ਪੱਕਾ ਯਕੀਨ ਨਹੀਂ ਹੈ।",
+  "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.": "ਪੌਦਾ ਸਿਹਤਮੰਦ ਦਿਖਾਈ ਦਿੰਦਾ ਹੈ, ਪਰ ਮੈਨੂੰ ਅਜਿਹਾ ਕਹਿਣ ਲਈ ਕਾਫ਼ੀ ਯਕੀਨ ਨਹੀਂ ਹੈ। ਇੱਕ ਮਾਹਰ ਤੁਹਾਡੀ ਫੋਟੋ ਦੀ ਜਾਂਚ ਕਰੇਗਾ।",
   "The register gives it for a block of 25 hectares. It confuses the male moths so they cannot find mates, so it works when a whole area of fields uses it, not one small plot.": "ਰਜਿਸਟਰ ਇਸ ਨੂੰ 25 ਹੈਕਟੇਅਰ ਦੇ ਬਲਾਕ ਲਈ ਦਿੰਦਾ ਹੈ। ਇਹ ਨਰ ਕੀੜਿਆਂ ਨੂੰ ਉਲਝਣ ਵਿੱਚ ਪਾਉਂਦਾ ਹੈ ਇਸ ਲਈ ਉਹ ਸਾਥੀ ਨਹੀਂ ਲੱਭ ਸਕਦੇ, ਇਸ ਲਈ ਇਹ ਉਦੋਂ ਕੰਮ ਕਰਦਾ ਹੈ ਜਦੋਂ ਖੇਤਾਂ ਦਾ ਇੱਕ ਪੂਰਾ ਖੇਤਰ ਇਸ ਦੀ ਵਰਤੋਂ ਕਰਦਾ ਹੈ, ਨਾ ਕਿ ਇੱਕ ਛੋਟਾ ਜਿਹਾ ਪਲਾਟ।",
   "The sample is with {lab}; the result has not come yet.": "ਨਮੂਨਾ {lab} ਨਾਲ ਹੈ; ਨਤੀਜਾ ਅਜੇ ਤੱਕ ਨਹੀਂ ਆਇਆ ਹੈ।",
   "The satellite saw this field lose greenness too — {before} to {after} between {d1} and {d2}.": "ਉਪਗ੍ਰਹਿ ਨੇ ਦੇਖਿਆ ਕਿ ਇਸ ਖੇਤ ਨੇ ਵੀ {d1} ਅਤੇ {d2} ਦੇ ਵਿਚਕਾਰ {before} ਤੋਂ {after} ਤੱਕ ਹਰਾਪਣ ਗੁਆ ਦਿੱਤਾ।",

@@ -218,24 +218,25 @@
  ],
  "benchmark_note": "ICAR-only comparison of approaches from an earlier two-crop run; not a score of this model",
  "measured": {
-  "date": "2026-12-16",
+  "date": "2026-12-24",
   "model_version": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117",
   "fitted_on": "validation photos (split.json val + extra_val)",
   "reported_on": "test photos (split.json test + extra_test), never used to fit anything",
   "overall": {
    "n": 6709,
-   "advise": 4984,
+   "advise": 4849,
    "clarify": 458,
-   "escalate": 880,
+   "escalate": 1015,
    "retake": 387,
-   "right": 4851,
+   "right": 4734,
    "reasons": {
     "ABOVE_GATE": 3995,
-    "HEALTHY": 989,
+    "HEALTHY": 854,
     "LOOKALIKE_CONFIRM": 333,
     "LAB_CLASS_BELOW_GATE": 302,
     "BELOW_GATE": 270,
     "NOT_A_CROP_PHOTO": 244,
+    "HEALTHY_BELOW_GATE": 135,
     "LAB_CLASS_CONFIRM": 103,
     "FEW_TEST_PHOTOS": 90,
     "BLURRY": 86,
@@ -253,25 +254,26 @@
     0.8926,
     0.9069
    ],
-   "advise_pct": 74.3,
-   "precision": 0.9733,
+   "advise_pct": 72.3,
+   "precision": 0.9763,
    "precision_ci": [
-    0.9685,
-    0.9774
+    0.9716,
+    0.9802
    ]
   },
   "icar_field": {
    "n": 126,
-   "advise": 59,
+   "advise": 57,
    "clarify": 1,
-   "escalate": 64,
+   "escalate": 66,
    "retake": 2,
-   "right": 57,
+   "right": 56,
    "reasons": {
     "FEW_TEST_PHOTOS": 47,
     "ABOVE_GATE": 46,
     "UNFAMILIAR_PHOTO": 15,
-    "HEALTHY": 13,
+    "HEALTHY": 11,
+    "HEALTHY_BELOW_GATE": 2,
     "BELOW_GATE": 2,
     "NOT_A_CROP_PHOTO": 1,
     "OTHER_PLANT": 1,
@@ -282,11 +284,11 @@
     0.8221,
     0.9327
    ],
-   "advise_pct": 46.8,
-   "precision": 0.9661,
+   "advise_pct": 45.2,
+   "precision": 0.9825,
    "precision_ci": [
-    0.8846,
-    0.9907
+    0.9071,
+    0.9969
    ]
   },
   "farmer_field": {
@@ -306,19 +308,20 @@
   "by_crop": {
    "rice": {
     "n": 2753,
-    "advise": 1509,
+    "advise": 1428,
     "clarify": 453,
-    "escalate": 515,
+    "escalate": 596,
     "retake": 276,
-    "right": 1443,
+    "right": 1367,
     "reasons": {
      "ABOVE_GATE": 1294,
      "LOOKALIKE_CONFIRM": 333,
-     "HEALTHY": 215,
      "NOT_A_CROP_PHOTO": 213,
      "BELOW_GATE": 193,
      "LAB_CLASS_BELOW_GATE": 175,
+     "HEALTHY": 134,
      "LAB_CLASS_CONFIRM": 103,
+     "HEALTHY_BELOW_GATE": 81,
      "BLURRY": 62,
      "UNFAMILIAR_PHOTO": 45,
      "AMBIGUOUS_NO_CUE": 37,
@@ -333,26 +336,27 @@
      0.8133,
      0.8415
     ],
-    "advise_pct": 54.8,
-    "precision": 0.9563,
+    "advise_pct": 51.9,
+    "precision": 0.9573,
     "precision_ci": [
-     0.9447,
-     0.9655
+     0.9455,
+     0.9666
     ]
    },
    "maize": {
     "n": 1017,
-    "advise": 894,
+    "advise": 881,
     "clarify": 5,
-    "escalate": 83,
+    "escalate": 96,
     "retake": 35,
-    "right": 880,
+    "right": 868,
     "reasons": {
      "ABOVE_GATE": 700,
-     "HEALTHY": 194,
+     "HEALTHY": 181,
      "FEW_TEST_PHOTOS": 38,
      "UNFAMILIAR_PHOTO": 20,
      "BLURRY": 16,
+     "HEALTHY_BELOW_GATE": 13,
      "BELOW_GATE": 13,
      "NOT_A_CROP_PHOTO": 13,
      "LAB_CLASS_BELOW_GATE": 10,
@@ -366,25 +370,26 @@
      0.9491,
      0.9727
     ],
-    "advise_pct": 87.9,
-    "precision": 0.9843,
+    "advise_pct": 86.6,
+    "precision": 0.9852,
     "precision_ci": [
-     0.9739,
-     0.9906
+     0.9749,
+     0.9914
     ]
    },
    "cotton": {
     "n": 891,
-    "advise": 791,
+    "advise": 777,
     "clarify": 0,
-    "escalate": 72,
+    "escalate": 86,
     "retake": 28,
-    "right": 778,
+    "right": 766,
     "reasons": {
      "ABOVE_GATE": 560,
-     "HEALTHY": 231,
+     "HEALTHY": 217,
      "NOT_PHOTO_DIAGNOSABLE": 36,
      "FEW_TEST_PHOTOS": 17,
+     "HEALTHY_BELOW_GATE": 14,
      "NOT_A_CROP_PHOTO": 13,
      "OTHER_PLANT": 13,
      "UNFAMILIAR_PHOTO": 9,
@@ -398,26 +403,27 @@
      0.9536,
      0.9772
     ],
-    "advise_pct": 88.8,
-    "precision": 0.9836,
+    "advise_pct": 87.2,
+    "precision": 0.9858,
     "precision_ci": [
-     0.9721,
-     0.9904
+     0.9748,
+     0.9921
     ]
    },
    "soybean": {
     "n": 2048,
-    "advise": 1790,
+    "advise": 1763,
     "clarify": 0,
-    "escalate": 210,
+    "escalate": 237,
     "retake": 48,
-    "right": 1750,
+    "right": 1733,
     "reasons": {
      "ABOVE_GATE": 1441,
-     "HEALTHY": 349,
+     "HEALTHY": 322,
      "LAB_CLASS_BELOW_GATE": 116,
      "BELOW_GATE": 58,
      "OTHER_PLANT": 37,
+     "HEALTHY_BELOW_GATE": 27,
      "AMBIGUOUS_NO_CUE": 23,
      "UNFAMILIAR_PHOTO": 10,
      "BLURRY": 6,
@@ -429,11 +435,11 @@
      0.9251,
      0.9463
     ],
-    "advise_pct": 87.4,
-    "precision": 0.9777,
+    "advise_pct": 86.1,
+    "precision": 0.983,
     "precision_ci": [
-     0.9697,
-     0.9835
+     0.9758,
+     0.9881
     ]
    }
   },
@@ -462,8 +468,8 @@
    "cotton_healthy": {
     "n": 239,
     "top1": 231,
-    "advised": 231,
-    "right": 225,
+    "advised": 217,
+    "right": 213,
     "learning": false
    },
    "cotton_herbicide_damage": {
@@ -553,8 +559,8 @@
    "maize_healthy": {
     "n": 219,
     "top1": 211,
-    "advised": 194,
-    "right": 193,
+    "advised": 181,
+    "right": 181,
     "learning": false
    },
    "maize_maydis_leaf_blight": {
@@ -623,8 +629,8 @@
    "rice_healthy": {
     "n": 410,
     "top1": 274,
-    "advised": 215,
-    "right": 208,
+    "advised": 134,
+    "right": 132,
     "learning": false
    },
    "rice_hispa": {
@@ -707,8 +713,8 @@
    "soybean_healthy": {
     "n": 350,
     "top1": 342,
-    "advised": 349,
-    "right": 336,
+    "advised": 322,
+    "right": 319,
     "learning": false
    },
    "soybean_potassium_deficiency": {
@@ -764,6 +770,36 @@
    "rice_skipper": 7,
    "rice_white_stem_borer": 7
   },
+  "below_target": {
+   "maize_ear_rot": {
+    "advised": 38,
+    "right": 36
+   },
+   "maize_turcicum_leaf_blight": {
+    "advised": 55,
+    "right": 52
+   },
+   "rice_bacterial_panicle_blight": {
+    "advised": 53,
+    "right": 47
+   },
+   "rice_downy_mildew": {
+    "advised": 62,
+    "right": 57
+   },
+   "rice_sheath_blight": {
+    "advised": 71,
+    "right": 61
+   },
+   "rice_tungro": {
+    "advised": 330,
+    "right": 312
+   },
+   "soybean_septoria_brown_spot": {
+    "advised": 23,
+    "right": 21
+   }
+  },
   "other_plants": {
    "n": 295,
    "advise": 3,
@@ -793,20 +829,21 @@
   "damaged": {
    "blur2": {
     "n": 1323,
-    "advise": 508,
+    "advise": 488,
     "clarify": 34,
-    "escalate": 312,
+    "escalate": 332,
     "retake": 469,
-    "right": 490,
+    "right": 472,
     "reasons": {
      "ABOVE_GATE": 407,
      "BLURRY": 351,
      "UNFAMILIAR_PHOTO": 231,
-     "HEALTHY": 101,
+     "HEALTHY": 81,
      "OTHER_PLANT": 63,
      "NOT_A_CROP_PHOTO": 55,
      "LAB_CLASS_BELOW_GATE": 39,
      "LOOKALIKE_CONFIRM": 21,
+     "HEALTHY_BELOW_GATE": 20,
      "BELOW_GATE": 19,
      "LAB_CLASS_CONFIRM": 12,
      "FEW_TEST_PHOTOS": 8,
@@ -820,11 +857,11 @@
      0.7781,
      0.8211
     ],
-    "advise_pct": 38.4,
-    "precision": 0.9646,
+    "advise_pct": 36.9,
+    "precision": 0.9672,
     "precision_ci": [
-     0.9447,
-     0.9775
+     0.9474,
+     0.9797
     ]
    },
    "blur4": {
@@ -881,20 +918,21 @@
    },
    "jpeg10": {
     "n": 1323,
-    "advise": 613,
+    "advise": 590,
     "clarify": 66,
-    "escalate": 414,
+    "escalate": 437,
     "retake": 230,
-    "right": 574,
+    "right": 554,
     "reasons": {
      "ABOVE_GATE": 505,
      "UNFAMILIAR_PHOTO": 224,
      "OTHER_PLANT": 159,
-     "HEALTHY": 108,
+     "HEALTHY": 85,
      "LAB_CLASS_BELOW_GATE": 82,
      "NOT_A_CROP_PHOTO": 62,
      "BELOW_GATE": 59,
      "LOOKALIKE_CONFIRM": 39,
+     "HEALTHY_BELOW_GATE": 23,
      "LAB_CLASS_CONFIRM": 23,
      "AMBIGUOUS_NO_CUE": 14,
      "BELOW_FLOOR": 14,
@@ -909,11 +947,11 @@
      0.7374,
      0.7833
     ],
-    "advise_pct": 46.3,
-    "precision": 0.9364,
+    "advise_pct": 44.6,
+    "precision": 0.939,
     "precision_ci": [
-     0.9142,
-     0.9531
+     0.9167,
+     0.9556
     ]
    }
   },

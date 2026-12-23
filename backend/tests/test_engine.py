@@ -12,7 +12,7 @@ from app.config import FLOOR, GATE, MARGIN, PRIOR_MAX_BIAS
 from app.engine import advisory, assign, doubt, gate, labelcheck, prior, risk, vision
 from app.engine.gate import Prediction, TopK, decide
 from app.engine.weather import Day, Window
-from app.kb import KB, get_kb, validate
+from app.kb import get_kb, validate
 
 kb = get_kb()
 _REAL_MODEL = vision._real_model
@@ -283,8 +283,11 @@ def test_an_unfamiliar_wide_photo_marks_the_part_to_photograph_up_close():
 
 
 def test_gate_healthy_is_advise_without_treatment():
-    d = run_gate(topk(("rice_healthy", 0.9), ("rice_brown_spot", 0.05)))
+    d = run_gate(topk(("rice_healthy", 0.95), ("rice_brown_spot", 0.03)))
     assert (d.outcome, d.reason) == ("advise", "HEALTHY")
+    # Sure enough for most answers is not sure enough to say nothing is wrong.
+    d = run_gate(topk(("rice_healthy", 0.9), ("rice_brown_spot", 0.05)))
+    assert (d.outcome, d.reason) == ("escalate", "HEALTHY_BELOW_GATE")
 
 
 @pytest.mark.parametrize("c1", [i / 20 for i in range(21)])
@@ -1406,7 +1409,7 @@ def test_every_pest_and_disease_gives_an_organic_route_and_a_chemical_answer():
     # chemical, field practice and natural control or an organic product. Chemical:
     # a product CIB&RC registers for that crop and pest, or a plain statement
     # that India registers none, never an empty space.
-    for target, adv in kb.advisories.items():
+    for target in kb.advisories:
         if kb.targets[target].get("kind") not in ("pest", "disease", "virus"):
             continue
         a = advisory.compose(kb, target, "en", 1.0)

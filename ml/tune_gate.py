@@ -34,7 +34,7 @@ advises it on its own.
 
     .venv/bin/python ml/scan.py                 # once per model: the readings
     .venv/bin/python ml/tune_gate.py            # measure and print the table
-    .venv/bin/python ml/tune_gate.py --write    # also rewrite TARGET_GATE,
+    .venv/bin/python ml/tune_gate.py --write    # also rewrite HEALTHY_GATE, TARGET_GATE,
                                                 # CONFIRM_LOOKALIKE, FEW_TEST_PHOTOS
 
 Nothing is written without --write, and what it writes is the dict, the date
@@ -57,6 +57,7 @@ sys.path.insert(0, str(ROOT / "ml"))
 import replay  # noqa: E402  sets up the app's environment
 from app.config import MIN_TEST_PHOTOS, TARGET_PRECISION  # noqa: E402
 from app.engine import vision  # noqa: E402
+from app.engine.gate import is_healthy  # noqa: E402
 from app.engine.model import Classifier  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
@@ -68,6 +69,11 @@ BARS = (0.70, 0.75, 0.80, 0.85, 0.90, 0.95)
 MIN_CONFIRM_ERRORS = 5
 """How many held-out mistakes one look-alike must account for before a class is
 asked about it on every photo: fewer is a stray image, not a pattern."""
+
+HEALTHY_STOPS = 0.7
+"""The share of sick plants called healthy at the global gate that the healthy
+bar must stop. "Healthy" is right often enough at 0.70 for its precision to
+pass; what it costs when it is wrong is a disease nobody looks at again."""
 
 MEANINGFUL_GAIN = 0.02
 """How much precision a higher bar must buy a class that cannot reach the
@@ -99,6 +105,21 @@ def photos_per_class(s: replay.Scan, part: str) -> dict[str, int]:
     return dict(out)
 
 
+def called_healthy(said, bar: float) -> tuple[int, int]:
+    """(sick plants, healthy plants) told "healthy" if that needs `bar`."""
+    told = [t for t, p, c in said if is_healthy(p) and c >= bar]
+    return sum(not is_healthy(t) for t in told), sum(is_healthy(t) for t in told)
+
+
+def healthy_bar(said) -> float:
+    """The lowest bar that stops HEALTHY_STOPS of the sick plants called
+    healthy at the global gate."""
+    missed, _ = called_healthy(said, BARS[0])
+    bar = next((b / 100 for b in range(70, 100) if called_healthy(said, b / 100)[0] <= missed * (1 - HEALTHY_STOPS)),
+               0.99)
+    return max(BARS[0], bar)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true",
@@ -124,11 +145,17 @@ def main() -> None:
         print(f"  {t}: {n}")
     print("\nOn the test photos, at the bars chosen on validation:")
     out_of_sample(held, needs, few)
+    healthy = healthy_bar(tune)
+    print(f"\n\"healthy\" needs {healthy:.2f}: sick plants told healthy, at {BARS[0]:.2f} -> at the bar")
+    for name, said in (("validation", tune), ("test", held)):
+        (m0, k0), (m1, k1) = called_healthy(said, BARS[0]), called_healthy(said, healthy)
+        print(f"  {name}: {m0} -> {m1}, and healthy plants told so {k0} -> {k1}")
     if args.write:
+        write_healthy(healthy, tune, held)
         write_config(needs, rows, held)
         write_confirm(confirm)
         write_few(few)
-        print("\nconfig.TARGET_GATE, CONFIRM_LOOKALIKE and FEW_TEST_PHOTOS rewritten.")
+        print("\nconfig.HEALTHY_GATE, TARGET_GATE, CONFIRM_LOOKALIKE and FEW_TEST_PHOTOS rewritten.")
 
 
 def advised_right(said, bars: dict[str, float], few: dict[str, int], default: float) -> tuple[int, int]:
@@ -236,6 +263,31 @@ def report(said: list, args) -> None:
         print(f"  {t}: {w} of {a} advised were wrong, {n} of them {partner}")
 
     return rows, needs, confirm
+
+
+def write_healthy(bar: float, tune: list, held: list) -> None:
+    from datetime import date
+
+    cfg = ROOT / "backend" / "app" / "config.py"
+    s = cfg.read_text()
+    start = s.index("HEALTHY_GATE = ")
+    end = s.index("def gate_for(")
+    (v0, _), (v1, _) = called_healthy(tune, BARS[0]), called_healthy(tune, bar)
+    (t0, h0), (t1, h1) = called_healthy(held, BARS[0]), called_healthy(held, bar)
+    cfg.write_text(s[:start] + f'''HEALTHY_GATE = {bar:.2f}
+"""How sure one photo must be before the farmer is told the plant is healthy.
+
+The other bars are about right answers per answer given (TARGET_PRECISION), and
+at GATE "healthy" passes that easily. But its mistakes are the costliest the
+app can make: a sick plant called healthy gets no advice, no follow-up and no
+expert while the disease spreads. So it has a bar of its own, chosen by
+ml/tune_gate.py on the validation photos ({date.today()}) as the lowest that stops
+{HEALTHY_STOPS:.0%} of those misses: {v0} sick plants called healthy at GATE, {v1} at this
+bar. On the test photos, which no choice looked at, {t0} became {t1}, and {h0 - h1} of
+{h0} healthy plants go to an expert instead of being told so."""
+
+
+''' + s[end:])
 
 
 def write_config(needs: dict[str, float], rows: list[dict], held: list) -> None:

@@ -17,6 +17,8 @@ Order matters:
      higher bar (config.TARGET_GATE)          the runner-up, else escalate
      a class scored on too few held-out    → clarify if a cue separates it from
      photos (config.FEW_TEST_PHOTOS)          the runner-up, else escalate
+     "healthy" has the highest bar of all   → escalate, never "all is well"
+     (config.HEALTHY_GATE)
   5. top-1 is inspection-tier             → escalate (a photo can't settle it)
   6. no advisory in the knowledge base    → escalate
   7. a class no bar makes reliable        → clarify with the cue for the class it
@@ -108,7 +110,7 @@ def threshold_of(reason: str, top_target: str | None) -> float:
         return MARGIN
     if reason in ("LAB_CLASS_CONFIRM", "LAB_CLASS_BELOW_GATE", "LOOKALIKE_CONFIRM") and top_target:
         return gate_for(top_target)
-    if reason in ("FEW_TEST_PHOTOS", "FEW_TEST_PHOTOS_CONFIRM") and top_target:
+    if reason in ("FEW_TEST_PHOTOS", "FEW_TEST_PHOTOS_CONFIRM", "HEALTHY", "HEALTHY_BELOW_GATE") and top_target:
         return gate_for(top_target)
     if reason == "CROP_NOT_SUPPORTED":
         return 0.0
@@ -187,6 +189,10 @@ def decide(
         return out("escalate", "BELOW_GATE", GATE)
 
     bar = gate_for(top1.target)
+    if is_healthy(top1.target) and c1 < bar:
+        # A sick plant called healthy is the miss nobody comes back from: an
+        # expert looks, rather than the farmer being told all is well.
+        return out("escalate", "HEALTHY_BELOW_GATE", bar)
     if c1 < bar:  # a lab-trained class, between the global gate and its own
         cue = clarify_cue("LAB_CLASS_CONFIRM", top1.target, top2.target, cue_for)
         if cue is not None:
@@ -200,7 +206,7 @@ def decide(
         return out("escalate", "FEW_TEST_PHOTOS", bar)
 
     if is_healthy(top1.target):
-        return out("advise", "HEALTHY", GATE)
+        return out("advise", "HEALTHY", bar)
 
     if tier_of(top1.target) != "diagnosable":
         return out("escalate", "NOT_PHOTO_DIAGNOSABLE", GATE)
