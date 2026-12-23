@@ -848,6 +848,10 @@ def test_a_lab_trained_class_must_clear_its_own_higher_bar():
     bar = config.gate_for("rice_blast")
     assert bar > config.GATE, "this test needs a class that carries its own bar"
     under, over = round(bar - 0.05, 2), min(round(bar + 0.02, 2), 0.99)
+    # Over its bar, blast is one no bar makes reliable: asked about first, for
+    # that reason and not for the bar's (the next test has the rest of it).
+    d = run_gate(topk(("rice_blast", over), ("rice_brown_spot", 0.01)))
+    assert (d.outcome, d.reason) == ("clarify", "LOOKALIKE_CONFIRM")
 
     d = run_gate(topk(("rice_blast", under), ("rice_brown_spot", 0.05)))
     assert (d.outcome, d.reason) == ("clarify", "LAB_CLASS_CONFIRM") and d.cue_id
@@ -858,7 +862,12 @@ def test_a_lab_trained_class_must_clear_its_own_higher_bar():
     steady = next(t for t in config.TARGET_GATE if not config.lookalike_for(t)
                   and t not in config.FEW_TEST_PHOTOS
                   and kb.targets[t]["tier"] == "diagnosable" and t in kb.advisories)
-    assert run_gate(topk((steady, 0.99), ("rice_leaf_folder", 0.005)), crop=steady.split("_")[0]).outcome == "advise"
+    # Just above and just below its own bar, not only at 0.99: a bar read as
+    # one global number, or compared the wrong way round, would pass at 0.99.
+    edge = config.gate_for(steady)
+    crop = steady.split("_")[0]
+    assert run_gate(topk((steady, edge + 0.01), (f"{crop}_healthy", 0.005)), crop=crop).outcome == "advise"
+    assert run_gate(topk((steady, edge - 0.01), (f"{crop}_healthy", 0.005)), crop=crop).outcome != "advise"
     # a class on the global gate is unaffected by any of it
     plain = next(t for t in ("rice_false_smut", "rice_leaf_folder", "rice_brown_spot")
                  if config.gate_for(t) == config.GATE and t not in config.FEW_TEST_PHOTOS)

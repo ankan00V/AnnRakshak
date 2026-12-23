@@ -297,8 +297,15 @@ def test_a_resume_token_is_good_once_and_only_for_its_own_field(client):
 def test_hanging_up_before_saying_anything_is_not_an_error(client):
     """A caller who disconnects while the server is still waiting for their
     opening message leaves none of a call's state behind to clean up."""
+    from app.routers import live as R
+    parked, answered = set(R._parked), set(R._answered)
     with client.websocket_connect("/api/live/1"):
         pass  # gone before "start"
+    assert _settles_at(0) == 0
+    assert set(R._parked) == parked and set(R._answered) == answered  # nothing held for a call that never was
+    with client.websocket_connect("/api/live/1") as ws:  # and the next caller finds the line as it was
+        ws.send_json({"type": "start", "lang": "en"})
+        assert ws.receive_json()["type"] == "ready"
 
 
 def test_a_made_up_resume_token_is_refused_without_breaking_the_call(client):

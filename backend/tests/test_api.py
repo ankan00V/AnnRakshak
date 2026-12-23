@@ -913,12 +913,24 @@ def test_risk_run_is_idempotent_and_every_alert_has_tasks(client):
         assert len(a["tasks"]) >= 2 and a["reason"]
 
 
-def test_alert_without_tasks_is_refused_by_the_database(client):
+@pytest.mark.parametrize("tasks", [{"en": []}, {}, {"mr": ["फक्त मराठी"]}])
+def test_alert_without_tasks_is_refused_by_the_database(client, tasks):
+    """By the rule written for it, and not by something else wrong with the
+    row: any error passed here once, so the rule could have gone unnoticed.
+    The same row with a task is taken, which is what proves it was the task."""
+    from sqlalchemy.exc import IntegrityError
+
+    def alert(tasks: dict) -> Alert:
+        return Alert(farm_id=1, target="rice_brown_spot", trigger="weather", level="low",
+                     reason={"en": "x"}, tasks=tasks, issued_on=date.today() - timedelta(days=400))
+
     with SessionLocal() as db:
-        db.add(Alert(farm_id=1, target="rice_brown_spot", trigger="weather", level="low",
-                     reason={"en": "x"}, tasks={"en": []}, issued_on=date.today()))
-        with pytest.raises(Exception):
+        db.add(alert(tasks))
+        with pytest.raises(IntegrityError, match="ck_alert_has_task"):
             db.commit()
+        db.rollback()
+        db.add(alert({"en": ["Look under ten leaves"]}))
+        db.commit()
 
 
 def test_followup_got_worse_escalates(client):
