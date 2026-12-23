@@ -35,7 +35,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import cached_property
@@ -72,6 +72,16 @@ class Tool:
             "parameters": {"type": "object", "properties": self.params, "required": self.required}}}
 
 
+def _one_spaced(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+def _hidden(text: str) -> str:
+    """`text` with any phone or email left over (one a lookup printed) out of
+    it: nobody's to send."""
+    return EMAIL.sub("<<email hidden>>", PHONE.sub("<<phone hidden>>", text))
+
+
 NEAR_NAME = 0.8
 """How alike a typed word and a name's word must be to be the name."""
 
@@ -102,21 +112,52 @@ class Private:
         (Python keeps only 512 compiled patterns, so each was compiled again)."""
         by_value: dict[str, str] = {}
         for marker, value in sorted(self.values.items(), key=lambda kv: -len(kv[1])):
-            if value and len(value) >= 3:
-                by_value.setdefault(value.lower(), marker)
+            # As it is saved, and as `plain` leaves it: a question has been
+            # through that before it is masked.
+            for spelt in (value or "", plain(value)):
+                if len(spelt.strip()) >= 3:
+                    by_value.setdefault(_one_spaced(spelt), marker)
         if not by_value:
             return None, by_value
         # Longest first: a village inside a longer place name is replaced as
-        # part of the longer one.
-        alts = "|".join(re.escape(v) for v in sorted(by_value, key=len, reverse=True))
+        # part of the longer one. A name saved with two spaces is the same
+        # name in a line that has one.
+        alts = "|".join(r"\s+".join(map(re.escape, v.split())) for v in sorted(by_value, key=len, reverse=True))
         return re.compile(rf"(?<!\w)(?:{alts})(?!\w)", re.I), by_value
 
-    def mask(self, text: str) -> str:
+    def _swapped(self, text: str, between: Callable[[str], str]) -> str:
+        """`text` with each value as its marker, and `between` done to the rest."""
         pattern, by_value = self._pattern
-        if pattern is not None:
-            text = pattern.sub(lambda m: by_value[m.group(0).lower()], text)
-        # Any phone or email left over (one a lookup printed): nobody's to send.
-        return EMAIL.sub("<<email hidden>>", PHONE.sub("<<phone hidden>>", text))
+        out, at = [], 0
+        for m in pattern.finditer(text) if pattern is not None else ():
+            out += [between(text[at:m.start()]), by_value.get(_one_spaced(m.group(0)), " ")]
+            at = m.end()
+        return "".join([*out, between(text[at:])])
+
+    def mask(self, text: str) -> str:
+        """The app's own text, or a question `plain` has cleaned: the markers
+        already in it stay as they are."""
+        parts = re.split(f"({grounding.MARKER.pattern})", text)
+        return _hidden("".join(part if i % 2 else self._swapped(part, str) for i, part in enumerate(parts)))
+
+    def mask_result(self, result: object) -> str:
+        """What a lookup returned, as the JSON the model is sent.
+
+        Each string is masked while it is as the records hold it, then what is
+        left of it is cleaned of anything written like a marker (`plain`), and
+        only then is the whole made into JSON. It was masked last, over the
+        JSON: a farmer saved as Sita "Tai" Patil, Ram \\ Kale or
+        Asha <<Patil>> stood in there with its quotes escaped or its brackets
+        gone, was no name `mask` knew, and went to the model as it was."""
+        def walk(x: object) -> object:
+            if isinstance(x, dict):
+                return {walk(str(k)): walk(v) for k, v in x.items()}
+            if isinstance(x, (list, tuple, set, frozenset)):
+                return [walk(v) for v in x]
+            if x is None or isinstance(x, (bool, int, float)):
+                return x
+            return self._swapped(str(x), plain)
+        return _hidden(json.dumps(walk(result), ensure_ascii=False))
 
     @cached_property
     def _words(self) -> dict[str, str]:
@@ -282,6 +323,16 @@ def grounded(kb: KB, answer: str, evidence: str, question: str = "", private: Pr
     return why is None
 
 
+def _typed_places(places: Iterable[str | None]) -> set[str]:
+    """The districts and states somebody typed, which are not on the
+    Government's list. Those on it are sent as they are, for the model has to
+    reason about them; one typed by hand was once "Spray 50 ml Monocrotophos",
+    and as part of a lookup's line that was evidence for the dose. As a marker
+    it is evidence of nothing, and is checked when it is written in (refusal)."""
+    from app import geo  # noqa: PLC0415
+    return {p for p in places if p and not geo.is_official(p)}
+
+
 def own(db, user, farms) -> Private:
     """The signed-in farmer's own name, sign-in email, phone and villages, as
     markers, for everything Krishi sends the model while answering them
@@ -292,6 +343,7 @@ def own(db, user, farms) -> Private:
     values = {"<<name>>": user.name or "", "<<email>>": user.email or "", "<<phone>>": user.phone or ""}
     prof = db.get(FarmerProfile, user.id) if db is not None else None
     villages = [prof.village if prof else None, *(f.village for f in farms or [])]
+    villages += sorted(_typed_places(p for x in [prof, *(farms or [])] if x for p in (x.district, x.state)))
     for i, v in enumerate(dict.fromkeys(v for v in villages if v), 1):
         values[f"<<village {i}>>"] = v
     names = {f.farmer_name for f in farms or [] if f.farmer_name and f.farmer_name != user.name}
@@ -317,6 +369,8 @@ def people(db) -> Private:
     names |= {n for (n,) in db.execute(select(Farm.farmer_name)).all() if n}
     villages = {v for (v,) in db.execute(select(Farm.village)).all() if v}
     villages |= {v for (v,) in db.execute(select(FarmerProfile.village)).all() if v}
+    for table in (Farm, FarmerProfile):
+        villages |= _typed_places(p for row in db.execute(select(table.district, table.state).distinct()) for p in row)
     values: dict[str, str] = {}
     for i, n in enumerate(sorted(names), 1):
         values[f"<<person {i}>>"] = n
@@ -394,7 +448,7 @@ def run(kb: KB, *, system: str, question: str, tools: list[Tool], shape: str, fa
             # Masked whole, then cut: cut first, the half of a name left at the
             # end was no name `mask` knows and went out as it was. A marker cut
             # in two goes with it.
-            content = private.mask(plain(json.dumps(result, ensure_ascii=False, default=str)))[:MAX_TOOL_CHARS]
+            content = private.mask_result(result)[:MAX_TOOL_CHARS]
             content = re.sub(r"<<?[^<>]*>?$", "", content)
             evidence.append(content)
             messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": content})
@@ -467,7 +521,7 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm,
     question was masked with, which the answer is filled from."""
     from app import cropqa, krishi as k  # noqa: PLC0415  (krishi imports this module)
     from app.engine import labelcheck  # noqa: PLC0415
-    from app import services  # noqa: PLC0415
+    from app import geo, services  # noqa: PLC0415
 
     own = list(farms) or ([farm] if farm is not None else [])
     current = next((i for i, f in enumerate(own, 1) if farm is not None and f.id == farm.id), 1 if own else 0)
@@ -576,8 +630,9 @@ def krishi(db, kb: KB, *, question: str, lang: str, user, farms: list, farm,
     if user is not None:
         fields, sheet_private = k.facts(db, kb, user, own, lang)
     else:
-        fields, sheet_private = "\n".join(f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}, {f.area_acres} "
-                                          f"acres, {f.district}" for i, f in enumerate(own, 1)), NO_PRIVATE
+        fields = "\n".join(f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}, {f.area_acres} acres"
+                           + (f", {f.district}" if geo.is_official(f.district) else "") for i, f in enumerate(own, 1))
+        sheet_private = NO_PRIVATE
     private = sheet_private if private is None else sheet_private.joined(private)
     fields = fields or "No field registered yet."
     F = {"field_no": {"type": "integer", "description": "the field number; leave out for the field on screen"}}
@@ -703,7 +758,7 @@ def darpan(db, kb: KB, *, question: str, demo: bool, officer) -> dict | None:
         Tool("rainfall", "Rain against the IMD normal.", D, [], simple(d._rainfall)),
         Tool("stock", "What bio-inputs to order, and by when.", {}, [], simple(d._inputs)),
         Tool("model", "How accurate the photo model has been in the field.", {}, [], simple(d._model)),
-        Tool("gaps", "Problems the model cannot name yet.", {}, [], simple(d._gaps)),
+        Tool("gaps", "Problems the model cannot name yet.", {}, [], simple(d.gaps_counted)),
         Tool("find_farmer", "One farmer or village by name.", {"name": {"type": "string"}}, ["name"], farm),
     ]
     me = d._me(db, officer, demo)

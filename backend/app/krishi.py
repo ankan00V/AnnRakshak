@@ -36,7 +36,7 @@ from functools import lru_cache
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import assistant, cache, cropqa, desk, llm, services, voice
+from app import assistant, cache, cropqa, desk, llm, names, services, voice
 from app.i18n import local_date
 from app.config import KB_DIR
 from app.engine import agromet, agroweather
@@ -947,8 +947,10 @@ def facts(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> tuple[str,
     for i, f in enumerate(farms, 1):
         stage, das = kb.stage_of(f, today)
         where = ", ".join(x for x in (f.village, f.taluka, f.district, f.state) if x)
-        line = (f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}"
-                f"{f' variety {f.variety}' if f.variety else ''}, {f.area_acres} acres, at "
+        # Saved before varieties were checked, one may hold a dose, and this
+        # sheet is what the answer may quote.
+        variety = f" variety {f.variety}" if names.is_variety(f.variety) else ""
+        line = (f"Field {i}: {tr(kb.crops[f.crop]['names'], 'en')}{variety}, {f.area_acres} acres, at "
                 f"{hide(f'place of field {i}', where)}. "
                 f"{'Transplanted' if f.date_basis == 'transplanted' else 'Sown'} "
                 f"{f.sowing_date.strftime('%d %b %Y')}, {das} days after sowing, now at the "

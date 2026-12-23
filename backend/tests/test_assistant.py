@@ -761,3 +761,117 @@ def test_a_long_lookup_sends_no_half_of_a_name(world, scripted, monkeypatch):
         content = sent[-1][-1]["content"]
         assert content.count("x") > 1900 and "Sun" not in content, content[-40:]
         assert "<" not in grounding.unmarked(content), content[-40:]  # nor half of its marker
+
+
+# --- names the JSON around them would change --------------------------------------------
+
+ODD_NAMES = ['Sita "Tai" Patil', "Ram \\ Kale", "Asha <<Patil>>", "Mohan  Rao", "Line\nBreak Naik"]
+
+
+@pytest.mark.parametrize("name", ODD_NAMES)
+def test_a_name_with_a_quote_a_backslash_or_brackets_never_reaches_the_model(world, scripted, monkeypatch, name):
+    """The lookup was made into JSON and cleaned of brackets before the names
+    were masked, so a name with any of these in it stood there spelt another
+    way, was not found, and went to the model in clear."""
+    with SessionLocal() as db:
+        db.query(Farm).filter_by(farmer_name="Asha").one().farmer_name = name
+        db.commit()
+        marker = next(m for m, v in assistant.people(db).values.items() if v == name)
+    monkeypatch.setattr(darpan, "_queue", lambda db, kb, **_: {
+        "lines": [f"{name} — 1 open case.", f"Oldest: {name}"], "go": []})
+    replies, sent = scripted
+    replies += [{"content": "", "tool_calls": [call("queue")]},
+                {"content": json.dumps({"lines": [f"{marker} has 1 open case."]})}]
+    with SessionLocal() as db:
+        out = assistant.darpan(db, kb, question=f"what about {name} then", demo=False, officer=None)
+    result = _tool_result(sent)
+    assert result["lines"] == [f"{marker} — 1 open case.", f"Oldest: {marker}"]
+    said = " ".join(m.get("content") or "" for m in sent[-1])
+    assert not [w for w in ("Sita", "Kale", "Patil", "Mohan", "Naik") if w in said]
+    if "<<" not in name:   # a name written like a marker is never shown in a model's answer
+        assert out["lines"] == [f"{name} has 1 open case."]
+    else:
+        assert out is None
+
+
+def test_what_a_record_holds_that_reads_as_a_marker_is_cleaned_and_the_apps_own_is_not(world):
+    private = assistant.Private({"<<person 1>>": "Asha"})
+    assert json.loads(private.mask_result({"by": {"Asha": date(2026, 1, 2)}})) == {"by": {"<<person 1>>": "2026-01-02"}}
+    sent = json.loads(private.mask_result({"lines": ["Asha, <<person 9>>", "ring 9876543210", 'a "b" \\ c']}))
+    assert sent["lines"][0].split() == ["<<person", "1>>,", "person", "9"]  # the second was typed
+    assert sent["lines"][1:] == ["ring <<phone hidden>>", 'a "b" \\ c']
+
+
+# --- places and varieties saved before the forms refused such things -------------------------
+
+BAD_PLACE = "Spray 50 ml Monocrotophos"
+
+
+@pytest.mark.parametrize("column", ["district", "state"])
+def test_a_district_typed_as_advice_is_no_evidence_for_darpan(world, scripted, monkeypatch, column):
+    with SessionLocal() as db:
+        setattr(db.query(Farm).filter_by(farmer_name="Asha").one(), column, BAD_PLACE)
+        db.commit()
+        marker = next(m for m, v in assistant.people(db).values.items() if v == BAD_PLACE)
+    monkeypatch.setattr(darpan, "_queue", lambda db, kb, **_: {
+        "lines": [f"Heaviest: {BAD_PLACE} (1), Bhandara (1)."], "go": []})
+    for said in ("Use 50 ml.", "Use Monocrotophos.", f"Heaviest: {marker}."):
+        replies, sent = scripted
+        replies[:] = [{"content": "", "tool_calls": [call("queue")]}, {"content": json.dumps({"lines": [said]})}]
+        with SessionLocal() as db:
+            assert assistant.darpan(db, kb, question="where is it heaviest", demo=False, officer=None) is None, said
+        assert "Monocrotophos" not in json.dumps(sent) and "Bhandara (1)" in json.dumps(sent)
+    replies[:] = [{"content": "", "tool_calls": [call("queue")]},
+                  {"content": json.dumps({"lines": ["Bhandara has 1."]})}]
+    with SessionLocal() as db:
+        out = assistant.darpan(db, kb, question="where is it heaviest", demo=False, officer=None)
+    assert out["lines"] == ["Bhandara has 1."]
+
+
+def test_a_place_or_a_variety_saved_as_advice_is_no_evidence_for_krishi(world, scripted):
+    with SessionLocal() as db:
+        farm = db.query(Farm).filter_by(farmer_name="Asha").one()
+        farm.district = farm.state = farm.variety = BAD_PLACE
+        db.commit()
+    replies, sent = scripted
+    replies += [{"content": json.dumps({"text": "Use 50 ml of Monocrotophos.", "points": []})}]
+    with SessionLocal() as db:
+        user, farms = mine(db)
+        sheet, _ = krishi.facts(db, kb, user, farms, "en")
+        out = krishi.answer(db, kb, text="what should i do with my field and when?", topic=None, screen="home",
+                            lang="en", farm=farms[0], user=user, farms=farms)
+    assert "Monocrotophos" not in sheet and "50 ml" not in sheet
+    assert "Monocrotophos" not in json.dumps(sent) and out["topic"] != "assistant"
+
+
+# --- an officer's notes ------------------------------------------------------------------------
+
+def _closed_as_something_else(note: str, district: str = "Bhandara") -> int:
+    from app.models import Case, Confirmation, Problem
+    with SessionLocal() as db:
+        farm = Farm(farmer_name="Vithal", crop="rice", sowing_date=date.today() - timedelta(days=30),
+                    district=district, lat=21.1, lon=79.6, area_acres=1)
+        db.add(farm)
+        db.flush()
+        p = Problem(farm_id=farm.id, status="resolved")
+        db.add(p)
+        db.flush()
+        c = Case(problem_id=p.id, status="resolved", reason="BELOW_GATE")
+        db.add(c)
+        db.flush()
+        db.add(Confirmation(problem_id=p.id, case_id=c.id, verdict="corrected", final_label="other",
+                            expert_name="Dr. Kale", notes=note))
+        db.commit()
+        return c.id
+
+
+def test_a_dose_in_an_officers_note_is_no_evidence_for_darpan(world, scripted):
+    _closed_as_something_else("Sprayed 2 ml monocrotophos, no use")
+    for said, stands in (("Give 2 ml.", False), ("They used monocrotophos.", False),
+                         ("1 case in Bhandara could not be named.", True)):
+        replies, sent = scripted
+        replies[:] = [{"content": "", "tool_calls": [call("gaps")]}, {"content": json.dumps({"lines": [said]})}]
+        with SessionLocal() as db:
+            out = assistant.darpan(db, kb, question="what can the model not name", demo=False, officer=None)
+        assert (out is not None) is stands, said
+        assert "monocrotophos" not in json.dumps(sent) and "Bhandara" in json.dumps(sent)
