@@ -86,6 +86,34 @@ def test_the_proxy_streams_alerts_and_the_live_walk_instead_of_buffering_them():
     assert "max_size 20MB" in CADDYFILE
 
 
+def _blocks(text: str) -> dict[str, list[str]]:
+    """The Caddyfile's lines by the block they are in ("site/reverse_proxy ...")."""
+    out: dict[str, list[str]] = {}
+    path: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line == "}":
+            path.pop()
+            continue
+        out.setdefault("/".join(path), []).append(line)
+        if line.endswith("{"):
+            path.append(line.removesuffix("{").strip() or "global")
+    assert path == []
+    return out
+
+
+def test_the_proxy_never_writes_down_an_address_or_a_header():
+    """Its access log held both as they came: the SMS callback's secret (in the
+    path, or in X-Annrakshak-Secret) and every unsubscribe token."""
+    blocks = _blocks(CADDYFILE)
+    assert not any(line.split()[0] == "log" for line in blocks["{$SITE_ADDRESS}"]), "an access log is back"
+    # What is left is Caddy's own errors, which quote the request.
+    assert "log {" in blocks["global"]
+    assert set(blocks["global/log/format filter/fields"]) == {"request>uri delete", "request>headers delete"}
+
+
 def test_the_map_tile_server_reaches_the_built_app():
     args = SERVICES["api"]["build"]["args"]
     assert "VITE_MAP_TILE_URL" in args and "VITE_MAP_TILE_ATTRIBUTION" in args

@@ -346,8 +346,9 @@ laptop with a locally trusted certificate.
 serves; `/ready` says the database answers too, and is what the container's
 health check and any load balancer should ask. In production every log line
 is one JSON object carrying the request it belongs to (the same id the caller
-gets back in `X-Request-ID`, and Caddy's in its own line), with one line per
-request giving its status and time. `/metrics` gives the numbers a pilot is
+gets back in `X-Request-ID`), with one line per request giving its status and
+time. No line keeps a query string or the SMS callback's secret, and Caddy
+keeps no access log at all, because its own would hold both. `/metrics` gives the numbers a pilot is
 run from, in Prometheus's format: requests and their time by route, when the
 watcher last finished a sweep, SMS, emails and notifications sent and failed,
 and whether the photo model is the stub. In production a scraper presents
