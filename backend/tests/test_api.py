@@ -36,7 +36,7 @@ def client(monkeypatch):
     monkeypatch.setattr(services, "fetch_month_rain", lambda lat, lon: None)
     # Place lookups stay offline: every district is at Bhandara's headquarters,
     # and any point reverse-geocodes to Kapurthala, Punjab.
-    monkeypatch.setattr(geo, "locate", lambda state, district, village=None: {"lat": 21.168, "lon": 79.649})
+    monkeypatch.setattr(geo, "locate", lambda state, district, village=None, **_: {"lat": 21.168, "lon": 79.649})
     monkeypatch.setattr(geo, "reverse", lambda lat, lon, **k: {"state": "Punjab", "district": "Kapurthala",
                                                               "village": "Phagwara"})
     cache._counts.clear()  # rate-limit windows are process-wide; don't bill the next test

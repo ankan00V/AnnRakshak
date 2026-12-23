@@ -642,6 +642,24 @@ def _me(db: Session, user: User) -> dict:
     return out
 
 
+def _place_on_map(db: Session, ch, state: str | None, district: str | None, village: str,
+                  lang: str) -> tuple[float, float]:
+    """Where the typed place is, asked outside only once the code has proved
+    who is asking, and counted against the number or address it proved.
+
+    It used to be asked first, so a stranger posting sign-ups with made-up
+    codes spent the whole server's lookups and farmers got none. The code is
+    saved as used before going out, so that nothing is held while a geocoder
+    is slow; when the place is not found the farmer stands in the field or
+    corrects the name, and types the same code again."""
+    db.commit()
+    at = geo.locate(state, district, village, asker=f"code:{ch.id}")
+    if at is None:
+        auth.give_back(db, ch)
+        raise HTTPException(422, _say("no_place", lang))
+    return at["lat"], at["lon"]
+
+
 @router.post("/signup/farmer", status_code=201)
 def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: Session = Depends(get_db),
                   kb: KB = Depends(get_kb)):
@@ -658,12 +676,6 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
     if place is None:
         raise HTTPException(422, _say("bad_district", body.lang))
     state, district = place
-    lat, lon = body.lat, body.lon
-    if lat is None or lon is None:  # location refused: look the place up instead
-        at = geo.locate(state, district, body.village)
-        if at is None:
-            raise HTTPException(422, _say("no_place", body.lang))
-        lat, lon = at["lat"], at["lon"]
     phone = _phone(body.phone, body.lang)
     given_email = _optional_email(body.email, body.lang)
     ch = _verified(db, request, body, "signup", "farmer")
@@ -683,6 +695,10 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
         email, pending = ch.destination, None
         proved, pending_phone = None, phone
     _unused(db, email, phone, body.lang)
+    lat, lon = body.lat, body.lon
+    if lat is None or lon is None:  # location refused: look the place up instead
+        lat, lon = _place_on_map(db, ch, state, district, body.village, body.lang)
+        _unused(db, email, phone, body.lang)   # the look-up took long enough for somebody else to finish
     name, village, taluka = body.name.strip(), body.village.strip(), (body.taluka or "").strip() or None
     user = User(role="farmer", name=name, phone=proved, pending_phone=pending_phone, email=email,
                 pending_email=pending, lang=body.lang)

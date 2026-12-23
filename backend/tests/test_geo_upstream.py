@@ -181,3 +181,37 @@ def test_the_in_process_cache_forgets_the_oldest_when_full(monkeypatch):
     assert len(cache._mem) <= 8
     assert cache.get_json("k49") == 49                  # the newest is kept
     assert cache.get_json("k0") is None                 # the oldest went
+
+
+def test_one_farmer_has_one_allowance_and_one_wait_however_many_fields(asked, monkeypatch):
+    """The lookups for moving a field were counted by the field, so an account
+    with twenty had twenty allowances, and could sleep in both of the places
+    the server keeps for a farmer waiting their turn."""
+    from app.models import Farm
+    from app.routers import farmer
+
+    homes: list[str] = []
+    monkeypatch.setattr(geo, "locate", lambda state, district, village=None, *, asker:
+                        homes.append(asker) or {"lat": 10.0, "lon": 77.0})
+    fields = [Farm(id=i, user_id=7, district="Bhandara", state="Maharashtra", is_demo=False) for i in (1, 2)]
+    for i in range(geo.NOMINATIM_PER_ASKER + 4):
+        farmer._set_spot(fields[i % 2], round(20 + i / 100, 2), 79.65, confirmed=True)
+    assert len(asked) == geo.NOMINATIM_PER_ASKER and set(homes) == {"user:7"}
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(geo, "NOMINATIM_EVERY_S", 60.0)
+    assert cache.claim("nominatim", 60.0)               # nobody's turn comes: whoever waits, waits it out
+    started, took = time.monotonic(), []
+    with ThreadPoolExecutor(2) as pool:
+        for f in [pool.submit(farmer._set_spot, field, 25.0 + field.id, 79.65, True) for field in fields]:
+            f.add_done_callback(lambda _: took.append(time.monotonic() - started))
+    assert took[0] < 1 <= geo.NOMINATIM_WAIT_S <= took[1] + 0.1     # one waited; the other was answered
+
+
+def test_every_caller_of_locate_says_who_it_is_for(monkeypatch):
+    seen = []
+    monkeypatch.setattr(geo, "search", lambda q, limit=8, *, asker=None: seen.append(asker) or [])
+    with pytest.raises(TypeError):
+        geo.locate("Maharashtra", "Bhandara")
+    geo.locate("Maharashtra", "Bhandara", "Sakoli", asker="user:7")
+    assert seen == ["user:7"] * 3

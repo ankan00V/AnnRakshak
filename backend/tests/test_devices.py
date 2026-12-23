@@ -26,7 +26,7 @@ def client(monkeypatch):
     humid = Window([Day(clock.today() - timedelta(6 - i), 92, 23, 30, 6.0) for i in range(7)], "test", None)
     monkeypatch.setattr(services, "fetch_window", lambda lat, lon: humid)
     monkeypatch.setattr(services, "fetch_month_rain", lambda lat, lon: None)
-    monkeypatch.setattr(geo, "locate", lambda state, district, village=None: {"lat": 21.168, "lon": 79.649})
+    monkeypatch.setattr(geo, "locate", lambda state, district, village=None, **_: {"lat": 21.168, "lon": 79.649})
     cache._counts.clear()  # the per-device rate limit is a process-wide window
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:

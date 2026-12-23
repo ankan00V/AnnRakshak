@@ -309,7 +309,7 @@ def test_a_farmer_anywhere_in_india_can_sign_up(client, mail, monkeypatch):
         farm = db.scalar(select(Farm).where(Farm.district == "Ludhiana"))
         assert (farm.state, farm.lat) == ("Punjab", 30.79)
 
-    monkeypatch.setattr(geo, "locate", lambda state, district, village=None:
+    monkeypatch.setattr(geo, "locate", lambda state, district, village=None, **_:
                         {"lat": 26.85, "lon": 80.95, "state": state, "district": district, "matched": village})
     r = farmer_signup(client, mail, phone="9000000022", email="two@example.com", state="Uttar Pradesh",
                       district="Lucknow", village="Malihabad", lat=None, lon=None)
@@ -322,6 +322,33 @@ def test_a_farmer_anywhere_in_india_can_sign_up(client, mail, monkeypatch):
     r = farmer_signup(client, mail, phone="9000000033", email="three@example.com", state="Bihar",
                       district="Nowhere", village="Nowhere", lat=None, lon=None, lang="en")
     assert r.status_code == 422 and "could not find" in r.json()["detail"].lower()
+
+
+def test_a_place_is_looked_up_only_for_whoever_the_code_reached(client, mail, monkeypatch):
+    """The look-up came before the code was checked, and is asked of services
+    this server may ask only so often: a stranger posting sign-ups with
+    made-up codes took every farmer's."""
+    from app import geo
+
+    asked: list[str] = []
+    monkeypatch.setattr(geo, "search", lambda q, limit=8, *, asker=None: asked.append(asker) or [])
+    r = client.post("/api/auth/otp", json={"role": "farmer", "purpose": "signup", "email": "a@example.com",
+                                           "phone": "9000000044"})
+    body = {"challenge_id": r.json()["challenge_id"], "code": "not it", "name": "Ramesh Patil",
+            "phone": "9000000044", "lang": "en", "district": "Bhandara", "village": "Mohadi", "consent": True,
+            "farms": [{"crop": "rice", "sowing_date": SOWN, "area_acres": 2, "irrigation": "canal"}]}
+    assert client.post("/api/auth/signup/farmer", json=body).status_code == 400
+    assert client.post("/api/auth/signup/farmer", json=body | {"challenge_id": "made-up"}).status_code == 400
+    assert asked == []
+    # The right code asks, as itself; a place nobody knows does not cost the
+    # farmer the code, however often they correct the name.
+    body["code"] = code_of(mail)
+    for _ in range(config.OTP_MAX_ATTEMPTS + 1):
+        assert client.post("/api/auth/signup/farmer", json=body).status_code == 422
+    assert asked and set(asked) == {asked[0]} and asked[0].startswith("code:")
+    monkeypatch.setattr(geo, "locate", lambda *a, **k: {"lat": 21.17, "lon": 79.65})
+    assert client.post("/api/auth/signup/farmer", json=body).status_code == 201
+    assert client.post("/api/auth/signup/farmer", json=body).status_code == 400       # and is then used
 
 
 def test_farmers_see_only_their_own_farms(client, mail):

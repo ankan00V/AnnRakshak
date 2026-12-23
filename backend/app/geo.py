@@ -68,13 +68,13 @@ POINT_DECIMALS = 3
 NOMINATIM_EVERY_S = 1.0
 """Nominatim's usage policy: at most one request a second, per application."""
 NOMINATIM_PER_ASKER = 6
-"""Points a minute one asker (an address, a field) may have put to Nominatim.
+"""Points a minute one asker (an address, an account) may have put to Nominatim.
 There is one turn a second for everybody, so without this one visitor in a
 loop took every turn. A farmer finding their field asks once or twice."""
 NOMINATIM_WAIT_S = 2.0
 """How long a farmer moving their own field waits for the turn (reverse, `patient`)."""
 SEARCHES_PER_ASKER = 20
-"""Village names a minute one address may have looked up outside: a form asks as
+"""Village names a minute one asker may have looked up outside: a form asks as
 the farmer types, and nobody types twenty. UPSTREAM_PER_MINUTE is everybody's,
 sign-up included, and one address used to be able to spend it alone."""
 
@@ -244,12 +244,16 @@ _patient = threading.BoundedSemaphore(2)
 never more, whatever arrives."""
 
 
-def _nominatim_turn(patient: bool) -> bool:
+def _nominatim_turn(patient: bool, asker: str | None = None) -> bool:
     """This application's one Nominatim request a second, if it is free; for a
-    `patient` caller, if it comes free within NOMINATIM_WAIT_S."""
+    `patient` caller, if it comes free within NOMINATIM_WAIT_S. One asker waits
+    once at a time: with two places to wait in, one farmer moving two fields
+    together would otherwise have both."""
     if cache.claim("nominatim", NOMINATIM_EVERY_S):
         return True
-    if not patient or not _patient.acquire(blocking=False):
+    if not patient or (asker and not cache.claim(f"geo-patient:{asker}", NOMINATIM_WAIT_S)):
+        return False
+    if not _patient.acquire(blocking=False):
         return False
     try:
         deadline = time.monotonic() + NOMINATIM_WAIT_S
@@ -295,7 +299,7 @@ def reverse(lat: float, lon: float, found: dict | None = None, *, asker: str | N
     def fetch() -> dict | None:
         # The turn first: one that is not to be had must not use up any of the
         # minute's lookups, which village search and sign-up draw on as well.
-        if not _spare("osm", asker, NOMINATIM_PER_ASKER) or not _nominatim_turn(patient):
+        if not _spare("osm", asker, NOMINATIM_PER_ASKER) or not _nominatim_turn(patient, asker):
             return None
         with _upstream() as room:
             if not room:
@@ -355,12 +359,17 @@ def search(q: str, limit: int = 8, *, asker: str | None = None) -> list[dict]:
     return _cached(f"geo:q:{q.lower()}", fetch) or []  # type: ignore[return-value]
 
 
-def locate(state: str | None, district: str | None, village: str | None = None) -> dict | None:
+def locate(state: str | None, district: str | None, village: str | None = None, *,
+           asker: str) -> dict | None:
     """Coordinates for a place the farmer typed, most specific first. None when
-    nothing answers — the app then has to ask for the location itself."""
+    nothing answers — the app then has to ask for the location itself.
+
+    `asker` is whoever this is for, an account or a proved number, and every
+    caller has to say: each place is up to three searches out of the minute's
+    UPSTREAM_PER_MINUTE, which is everybody's."""
     for q in ([f"{village}, {district}" if village and district else village,
                f"{district}, {state}" if district and state else district, state]):
-        for hit in search(q or "", limit=8):
+        for hit in search(q or "", limit=8, asker=asker):
             if state and hit["state"] and _norm(hit["state"]) != _norm(state):
                 continue
             if hit["lat"] is not None:

@@ -20,7 +20,7 @@ SOWN = date.today() - timedelta(days=60)
 
 @pytest.fixture()
 def client(monkeypatch):
-    monkeypatch.setattr(geo, "locate", lambda state, district, village=None: {"lat": 21.17, "lon": 79.65})
+    monkeypatch.setattr(geo, "locate", lambda state, district, village=None, **_: {"lat": 21.17, "lon": 79.65})
     cache._counts.clear()
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:

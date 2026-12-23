@@ -171,7 +171,7 @@ def test_krishi_no_longer_vetoes_neem_oil_on_soybean_rust():
 
 @pytest.fixture()
 def officer_world(monkeypatch):
-    monkeypatch.setattr(geo, "locate", lambda state, district, village=None: {"lat": 21.17, "lon": 79.65})
+    monkeypatch.setattr(geo, "locate", lambda state, district, village=None, **_: {"lat": 21.17, "lon": 79.65})
     Base.metadata.drop_all(bind=engine)
     with TestClient(app):
         with SessionLocal() as db:

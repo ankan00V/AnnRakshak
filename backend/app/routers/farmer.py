@@ -482,7 +482,9 @@ def _set_spot(farm: Farm, lat: float, lon: float, confirmed: bool) -> None:
     # that field, so a phone's location never moves them.
     if farm.is_demo:
         raise HTTPException(409, {"code": "demo_farm"})
-    home = geo.locate(farm.state, farm.district)
+    # Counted by the farmer, not by the field: an account may hold many.
+    asker = f"user:{farm.user_id}" if farm.user_id else f"farm:{farm.id}"
+    home = geo.locate(farm.state, farm.district, asker=asker)
     km = services.haversine_km(lat, lon, home["lat"], home["lon"]) if home else 0.0
     if km > FAR_KM:
         if not confirmed:
@@ -491,7 +493,7 @@ def _set_spot(farm: Farm, lat: float, lon: float, confirmed: bool) -> None:
         # (rain normals, officers and nearby cases are all read by district).
         # Worth a moment's wait: without the name the field would move and its
         # district stay behind.
-        where = geo.reverse(lat, lon, asker=f"farm:{farm.id}", patient=True)
+        where = geo.reverse(lat, lon, asker=asker, patient=True)
         if where and where.get("district"):
             farm.state, farm.district = where["state"] or farm.state, where["district"]
             farm.village, farm.taluka = where.get("village"), None
