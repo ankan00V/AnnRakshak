@@ -1020,8 +1020,9 @@ def office_actions(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/gaps")
 def gaps(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    """Problems officers named that the model cannot: the training backlog."""
-    return office.gaps(db, kb, demo=_demo(request, db))
+    """Problems officers named that the model cannot: the training backlog, in
+    their words for the fields this officer may open and as counts elsewhere."""
+    return office.gaps(db, kb, demo=_demo(request, db), viewer=auth.current_user(request, db))
 
 
 @router.get("/indent")

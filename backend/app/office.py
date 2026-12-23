@@ -854,8 +854,9 @@ def remove_district(db: Session, user_id: int, district: str, *, by: User) -> di
 # What the model cannot name yet
 # --------------------------------------------------------------------------
 
-def _unnamed(demo: bool):
-    return (select(Confirmation, Farm.district, Farm.crop)
+def _unnamed(demo: bool, *what):
+    return (select(*(what or (Confirmation, Farm.district, Farm.crop)))
+            .select_from(Confirmation)
             .join(Problem, Problem.id == Confirmation.problem_id)
             .join(Farm, Farm.id == Problem.farm_id)
             .where(Confirmation.final_label == "other", Farm.is_demo.is_(demo)))
@@ -865,23 +866,33 @@ def gaps_total(db: Session, *, demo: bool) -> int:
     return db.scalar(select(func.count()).select_from(_unnamed(demo).subquery())) or 0
 
 
-def gaps(db: Session, kb: KB, *, demo: bool, limit: int = 50) -> dict:
+def gaps(db: Session, kb: KB, *, demo: bool, viewer: User | None, limit: int = 50) -> dict:
     """Every case an officer closed as 'something else'. This is the training
     backlog, in the officers' own words: a problem seen in the field often
     enough here should become a class the model knows.
 
-    The newest `limit`, with the total beside them: the page's count stopped
-    at fifty while Today's, counting all of them, went on past it."""
-    from app import services  # noqa: PLC0415
+    The newest `limit` on the fields `viewer` may open, with the total beside
+    them: the page's count stopped at fifty while Today's, counting all of
+    them, went on past it. The rest of the state's are `elsewhere`, as counts
+    by district and crop. A note is what one officer wrote about one farmer's
+    field, and it was listed, with the case and the officer's name, to every
+    verified officer in the state, who would be refused that same field."""
+    from app import auth, services  # noqa: PLC0415  (both import office's siblings)
 
-    rows = db.execute(_unnamed(demo).order_by(Confirmation.id.desc()).limit(limit)).all()
+    may_open = auth.openable_farms(db, viewer)
+    counted = func.count(Confirmation.id)
+    elsewhere = db.execute(_unnamed(demo, Farm.district, Farm.crop, counted).where(~may_open)
+                           .group_by(Farm.district, Farm.crop)
+                           .order_by(counted.desc(), Farm.district, Farm.crop)).all()
+    rows = db.execute(_unnamed(demo).where(may_open).order_by(Confirmation.id.desc()).limit(limit)).all()
     labs = services.latest_referrals(db, [c.problem_id for c, _, _ in rows])
     return {"total": gaps_total(db, demo=demo), "rows": [{
         "id": c.id, "case_id": c.case_id, "on": c.created_at.date().isoformat() if c.created_at else None,
         "district": district, "crop": crop, "model_label": c.model_label,
         "expert": services.verdict_by(kb, c, labs.get(c.problem_id), "en"),
         "note": services.verdict_note(c, labs.get(c.problem_id)), "referred_to_lab": c.referred_to_lab,
-    } for c, district, crop in rows]}
+    } for c, district, crop in rows],
+        "elsewhere": [{"district": district, "crop": crop, "cases": n} for district, crop, n in elsewhere]}
 
 
 # --------------------------------------------------------------------------

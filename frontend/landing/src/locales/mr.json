@@ -1573,6 +1573,7 @@
  "offShowFewer": "कमी दाखवा",
  "offShowAll": "सर्व {n} दाखवा",
  "offNewestOf": "{total} पैकी सर्वात नवीन {n}.",
+ "offGapsElsewhere": "इतर अधिकाऱ्यांच्या शेतांत",
  "offRecordedFound": "नोंदवले: त्यांना आढळले.",
  "offRecordedNothing": "नोंदवले: काहीही आढळले नाही.",
  "offFoundIt": "आढळले",

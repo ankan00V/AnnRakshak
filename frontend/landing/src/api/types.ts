@@ -349,7 +349,10 @@ export interface RosterOfficer {
 /** A problem an officer named that the model cannot: the training backlog. */
 export interface Gaps {
   total: number
+  /** The ones on fields this officer may open, in the officers' own words. */
   rows: GapRow[]
+  /** The rest of the state's, as counts only. */
+  elsewhere: { district: string; crop: string; cases: number }[]
 }
 
 export interface GapRow {

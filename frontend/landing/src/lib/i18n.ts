@@ -1597,6 +1597,7 @@ const en = {
   offShowFewer: 'Show fewer',
   offShowAll: 'Show all {n}',
   offNewestOf: 'The newest {n} of {total}.',
+  offGapsElsewhere: 'On other officers’ fields',
   offRecordedFound: 'Recorded: they found it.',
   offRecordedNothing: 'Recorded: nothing found.',
   offFoundIt: 'found it',

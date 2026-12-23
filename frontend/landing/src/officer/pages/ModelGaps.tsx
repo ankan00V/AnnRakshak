@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { HelpCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
-import type { GapRow } from '../../api/types'
+import type { Gaps as GapsData } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { Card, Pill } from '../../ui/kit'
 import {
@@ -48,9 +48,9 @@ export default function ModelGaps() {
               aside={gaps.data && gaps.data.total > 0 ? <Pill tone="ochre" className="shrink-0">{gaps.data.total}</Pill> : undefined} />
             {gaps.error && !gaps.data ? <div className="mt-4"><OError error={gaps.error} onRetry={gaps.reload} /></div>
               : !gaps.data ? <div className="mt-4"><PanelBone rows={4} /></div>
-              : gaps.data.rows.length === 0 ? (
+              : gaps.data.total === 0 ? (
                 <p className="mt-4 text-sm text-soil-dark/70">{t('offNothingUnnamed')}</p>
-              ) : <Gaps rows={gaps.data.rows} total={gaps.data.total} />}
+              ) : <Gaps {...gaps.data} />}
           </Card>
         </div>
       </div>
@@ -72,10 +72,11 @@ export default function ModelGaps() {
 /** Newest first, five at a time. The officer's own words are the content, so
  *  they are set at reading size, and what the model guessed is underneath
  *  them rather than competing with them in a pill. */
-function Gaps({ rows, total }: { rows: GapRow[]; total: number }) {
+function Gaps({ rows, total, elsewhere }: GapsData) {
   const { t, date } = useOT()
   const [all, setAll] = useState(false)
   const shown = all ? rows : rows.slice(0, 5)
+  const here = total - elsewhere.reduce((n, e) => n + e.cases, 0)
   return (
     <>
       <ul className="mt-3 divide-y divide-soil-dark/[0.07]">
@@ -98,12 +99,27 @@ function Gaps({ rows, total }: { rows: GapRow[]; total: number }) {
           </li>
         ))}
       </ul>
-      {total > rows.length && <p className="mt-2 text-[12px] text-soil-dark/70">{t('offNewestOf', { n: rows.length, total })}</p>}
+      {here > rows.length && <p className="mt-2 text-[12px] text-soil-dark/70">{t('offNewestOf', { n: rows.length, total: here })}</p>}
       {rows.length > 5 && (
         <button type="button" onClick={() => setAll((v) => !v)}
           className="mt-2 text-[13px] font-medium text-leaf-deep hover:underline underline-offset-2">
           {all ? t('offShowFewer') : t('offShowAll', { n: rows.length })}
         </button>
+      )}
+      {/* Fields this officer cannot open: how many, where and on what, and
+          none of what was written about them. */}
+      {elsewhere.length > 0 && (
+        <div className={rows.length ? 'mt-3 border-t border-soil-dark/[0.07] pt-3' : 'mt-4'}>
+          <p className="text-[12px] text-soil-dark/70">{t('offGapsElsewhere')}</p>
+          <ul className="mt-1.5 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+            {elsewhere.map((e) => (
+              <li key={`${e.district}-${e.crop}`} className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate">{e.district} <span className="text-[12px] text-soil-dark/70">{t(`crop_${e.crop}`)}</span></span>
+                <span className="tabular-nums font-medium">{e.cases}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </>
   )

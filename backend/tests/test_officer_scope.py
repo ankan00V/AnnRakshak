@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app import cache, config, limits, office, sms
 from app.db import SessionLocal
-from app.models import Case, ExpertProfile, Farm, FollowUp, OfficerAction, Problem, User
+from app.models import Case, Confirmation, ExpertProfile, Farm, FollowUp, OfficerAction, Problem, User
 from tests.test_auth import _expert, client, farmer_signup, login, mail  # noqa: F401  (fixtures)
 from tests.test_officer_desk import _case, _officer
 
@@ -74,6 +74,40 @@ def test_the_staff_list_leaves_out_officers_of_other_districts(client, mail):
     assert client.get("/api/officials/officers/roster", params={"district": "Pune"}).json()[0]["user_id"] == beside
     _set(me, districts=[])
     assert [o["user_id"] for o in client.get("/api/officials/officers/roster").json()] == [me]
+
+
+def _unnamed_case(district: str, note: str, officer: int) -> int:
+    cid = _case(district=district, assigned_to=officer)
+    with SessionLocal() as db:
+        case = db.get(Case, cid)
+        case.status = "resolved"
+        db.add(Confirmation(problem_id=case.problem_id, case_id=cid, verdict="corrected", final_label="other",
+                            expert_name="Dr. Far Away", notes=note))
+        db.commit()
+    return cid
+
+
+def test_what_the_model_cannot_name_is_read_in_words_only_for_the_fields_an_officer_may_open(client, mail):
+    """Any verified officer read every officer's notes, names and case numbers
+    in the state here, on fields each of those is refused one at a time."""
+    from app import darpan
+    from app.kb import get_kb
+
+    me = _expert(client, mail, verified=True)
+    far = _officer("Far", "far@dao.test", districts=["Pune"])
+    here = _unnamed_case("Bhandara", "Zinc, not blast", me)
+    for _ in range(2):
+        _unnamed_case("Pune", "Ramu sprayed 2 ml monocrotophos", far)
+    r = client.get("/api/officials/gaps")
+    out = r.json()
+    assert out["total"] == 3 and [(g["case_id"], g["note"]) for g in out["rows"]] == [(here, "Zinc, not blast")]
+    assert out["elsewhere"] == [{"district": "Pune", "crop": "rice", "cases": 2}]
+    assert "monocrotophos" not in r.text
+    with SessionLocal() as db:
+        lines = darpan.gaps_counted(db, get_kb(), demo=False, args={}, officer=db.get(User, me), text="")["lines"]
+        fixed = " ".join(darpan._gaps(db, get_kb(), demo=False, args={}, officer=db.get(User, me), text="")["lines"])
+    assert lines[1:] == ["· Pune · rice: 2", "· Bhandara · rice: 1"]
+    assert "Zinc" in fixed and "monocrotophos" not in fixed and "Pune · rice: 2" in fixed
 
 
 # --------------------------------------------------------------------------

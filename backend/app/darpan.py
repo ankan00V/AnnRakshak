@@ -532,13 +532,31 @@ def _model(db, kb, *, demo, args, officer, text):
 
 
 def _gaps(db, kb, *, demo, args, officer, text):
-    found = office.gaps(db, kb, demo=demo)
+    """The fixed answer, which only the officer reads: the notes on the fields
+    they may open, in the words they were written in."""
+    found = office.gaps(db, kb, demo=demo, viewer=officer)
     rows, total = found["rows"], found["total"]
-    if not rows:
+    if not total:
         return {"lines": ["Nothing yet: every case so far fitted a problem the knowledge base knows."],
                 "go": [_link("Model and gaps", "/officer/model")]}
     lines = [f"{total} case{'s' if total != 1 else ''} closed as something the model cannot name:"]
     lines += [f"· {r['district']} · {r['crop']} — “{(r['note'] or '').strip()[:90]}”" for r in rows[:4]]
+    lines += [f"· {r['district']} · {r['crop']}: {r['cases']}" for r in found["elsewhere"][:4 - len(rows[:4])]]
+    return {"lines": lines, "go": [_link("The whole list", "/officer/model")]}
+
+
+def gaps_counted(db, kb, *, demo, args, officer, text):
+    """The same for the model that writes Darpan's longer answers: how many,
+    where and on which crop, and no note. What an officer wrote about a field
+    ("sprayed 2 ml monocrotophos, no use") would be evidence like any lookup,
+    and its dose one the answer could give."""
+    found = office.gaps(db, kb, demo=demo, viewer=officer)
+    if not found["total"]:
+        return _gaps(db, kb, demo=demo, args=args, officer=officer, text=text)
+    where = Counter({(r["district"], r["crop"]): r["cases"] for r in found["elsewhere"]})
+    where.update((r["district"], r["crop"]) for r in found["rows"])
+    lines = [f"{found['total']} case{'s' if found['total'] != 1 else ''} closed as something the model cannot name:"]
+    lines += [f"· {district} · {crop}: {n}" for (district, crop), n in where.most_common(8)]
     return {"lines": lines, "go": [_link("The whole list", "/officer/model")]}
 
 

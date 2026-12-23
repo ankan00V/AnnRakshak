@@ -1573,6 +1573,7 @@
  "offShowFewer": "कम दिखाएँ",
  "offShowAll": "सभी {n} दिखाएँ",
  "offNewestOf": "{total} में से सबसे नए {n}।",
+ "offGapsElsewhere": "दूसरे अधिकारियों के खेतों में",
  "offRecordedFound": "दर्ज किया: उन्हें मिला।",
  "offRecordedNothing": "दर्ज किया: कुछ नहीं मिला।",
  "offFoundIt": "मिला",
