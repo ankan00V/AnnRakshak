@@ -1485,6 +1485,16 @@ def test_a_pest_name_comes_from_the_glossary_not_the_machine_memory():
     assert lookup("Rice hispa", "hi") is None  # Hindi is authored in the KB, never looked up
 
 
+def test_the_services_misspelt_letters_are_put_right():
+    """Bhashini ends an Odia sentence with a vertical bar, splits the Odia
+    "what" with a quotation mark, and writes the Punjabi letter rra as two."""
+    from app.i18n import house_spelling
+
+    assert house_spelling('ଏହା କ "ଣ | ଦେଖନ୍ତୁ |', "od") == "ଏହା କଣ। ଦେଖନ୍ତୁ।"
+    assert house_spelling("ਖਡ਼੍ਹਾ", "pa") == "ਖੜ੍ਹਾ"
+    assert house_spelling("a | b", "ta") == "a | b"
+
+
 def test_a_translation_that_loops_is_refused():
     """A Malayalam line came back with "nitrogen" forty-five times."""
     from app.i18n import runaway

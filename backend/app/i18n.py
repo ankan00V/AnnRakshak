@@ -382,6 +382,10 @@ def kept_order(out: str, count: int) -> bool:
 
 SPELLING = {
     "bn": {"\u09ae\u09b0\u09b8\u09c1\u09ae": "\u09ae\u09b0\u09b6\u09c1\u09ae"},  # season: both are correct, pick one
+    "pa": {"\u0a21\u0a3c": "\u0a5c"},  # Bhashini writes the letter rra as dda with a dot, which is not a letter
+    "od": {"\u0b2f\u0b3c": "\u0b5f",  # the letter yya, written as ya with a dot
+           "\u0b15 \"\u0b23": "\u0b15\u0b23",  # "what" came back split by a quotation mark
+           " |": "\u0964"},  # the full stop, typed as a vertical bar
 }
 """One spelling per word, where a language has more than one correct one.
 
