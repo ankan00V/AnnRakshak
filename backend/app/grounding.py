@@ -15,11 +15,13 @@ chlorpyrifos back as if the app had said them.
     "1 litre") must be an amount the evidence gives: the same number with a
     unit of the same kind ("मिली" is "ml"). A bare number elsewhere in the
     evidence does not do: a field sheet says "Field 1" and "2.0 acres", and
-    "use 2 g per litre" or "spray 1 litre per acre" once passed on them.
+    "use 2 g per litre" or "spray 1 litre per acre" once passed on them. An
+    amount whose unit has no kind counts as given by nothing, never skipped.
   * Numbers. Every other number in the answer is one the evidence holds. A
     number the farmer typed may be repeated ("in the next 3 days"), never as
     an amount. The digits inside a marker ("<<person 37>>") count for neither
-    side.
+    side; a "<<...>>" the app did not make is the model's own writing, and an
+    answer with one is refused.
   * Amounts in words. "five ml per litre" has no digit to check, so any amount
     written in words is refused unless the evidence says it in the same words.
   * Pesticides, by ingredient and by trade name. Every one India has a record
@@ -29,6 +31,9 @@ chlorpyrifos back as if the app had said them.
     use), with near spellings ("chloropyriphos") caught too, and in Devanagari
     as Hindi and Marathi write them ("मोनोक्रोटोफॉस"): the model answers in
     those languages. One the evidence does not name is refused, banned or not.
+    Which spellings are one product is a list in that file (same_as), not a
+    guess from how alike they are: evidence of cypermethrin grounds no
+    permethrin.
     A trade name the KCC answers do not use, or an ingredient whose name is
     too short to tell apart from ordinary words in Devanagari ("फोरेट"), is
     not known this way: those rest on the model's instructions alone.
@@ -43,38 +48,94 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections.abc import Iterable
 from difflib import SequenceMatcher
 from functools import lru_cache
 
 from app.config import KB_DIR
 from app.kb import KB
 
-UNITS = (r"(?:ml|millilit(?:er|re)s?|mg|g|gm|gms|grams?|kg|kgs|kilos?|kilograms?|lit(?:er|re)s?|l|ltr|"
-         r"%|percent|per\s*cent|ppm|cc|मिली|मिलीलीटर|मि\.ली\.?|ग्राम|ग्रॅम|किलो|किग्रा|लीटर|लिटर|प्रतिशत|टक्के)")
-NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-_N = r"\d+(?:[.,]\d+)?"
-# An amount: a number, or a range ("1–2", "1 to 2"), with a unit after it.
-# Only the lookups may give one.
-DOSE = re.compile(rf"(?P<lo>{_N})(?:\s*(?:-|–|to|से)\s*(?P<hi>{_N}))?\s*(?P<unit>{UNITS})(?![a-z])", re.I)
-# Each unit as the one kind it measures: "5 मिली" is the same amount as "5 ml",
-# "2 gm" as "2 g". Checked by kind, so "2 acres" never stands in for "2 g".
+# Every way a unit is written, under the one kind it measures: "5 मिली" is the
+# same amount as "5 ml", "2 gm" as "2 g". Checked by kind, so "2 acres" never
+# stands in for "2 g". Krishi answers in eleven languages, and an amount
+# written with a unit missing here is checked only as a bare number, so each
+# language's own spellings are listed. A "." inside a spelling is a break that
+# may be written or not ("मि.ली", "मि. ली", "मिली"); one at its end must be there
+# ("लि." is litre, "लि" begins "लिए").
 UNIT_KINDS = {
-    "ml": ("ml", "milliliter", "millilitre", "milliliters", "millilitres", "cc", "मिली", "मिलीलीटर", "मि.ली", "मि.ली."),
-    "mg": ("mg",),
-    "g": ("g", "gm", "gms", "gram", "grams", "ग्राम", "ग्रॅम"),
-    "kg": ("kg", "kgs", "kilo", "kilos", "kilogram", "kilograms", "किलो", "किग्रा"),
-    "l": ("l", "ltr", "liter", "litre", "liters", "litres", "लीटर", "लिटर"),
-    "%": ("%", "percent", "per cent", "प्रतिशत", "टक्के"),
-    "ppm": ("ppm",),
+    "ml": ("ml mls m.l cc c.c milli.liter milli.liters milli.litre milli.litres "
+           "मि.ली मि.लि मिली.लीटर मिली.लिटर मिलि.लीटर मिलि.लिटर एम.एल মি.লি মিলি.লিটার এম.এল மி.லி மில்லி எம்.எல் "
+           "మి.లీ మి.లి మిల్లి మిల్లీ ఎం.ఎల్ ಮಿ.ಲೀ ಮಿ.ಲಿ ಎಂ.ಎಲ್ മി.ലി മില്ലി എം.എൽ મિ.લી મિ.લિ એમ.એલ "
+           "ਮਿ.ਲੀ ਮਿ.ਲਿ ਐਮ.ਐਲ ମି.ଲି ଏମ.ଏଲ"),
+    "mg": ("mg milli.gram milli.grams मि.ग्रा मि.ग्रॅ मिली.ग्राम मिलि.ग्राम मिली.ग्रॅम मिलि.ग्रॅम মি.গ্রা মিলি.গ্রাম "
+           "மி.கி மில்லி.கிராம் మి.గ్రా మిల్లి.గ్రా మిల్లీ.గ్రా ಮಿ.ಗ್ರಾಂ ಮಿಲಿ.ಗ್ರಾಂ മി.ഗ്രാം മില്ലി.ഗ്രാം "
+           "મિ.ગ્રા મિલિ.ગ્રામ મિલી.ગ્રામ ਮਿ.ਗ੍ਰਾ ਮਿਲੀ.ਗ੍ਰਾਮ ਮਿਲਿ.ਗ੍ਰਾਮ ମି.ଗ୍ରା ମିଲି.ଗ୍ରାମ"),
+    "µg": "μg mcg microgram micrograms",
+    "µl": "μl microliter microliters microlitre microlitres",
+    "g": ("g gm gms gram grams gramme grammes ग्राम ग्रॅम ग्रैम ग्रा. গ্রাম গ্রা. கிராம் గ్రా ಗ್ರಾಂ ಗ್ರಾಮ್ ഗ്രാം ഗ്രാമ "
+          "ગ્રામ ગ્રા. ਗ੍ਰਾਮ ਗ੍ਰਾ. ଗ୍ରାମ ଗ୍ରା."),
+    "kg": ("kg kgs k.g kilo kilos kilogram kilograms किलो किलो.ग्राम कि.ग्रा कि.ग्रॅ के.जी কেজি কিলো কি.গ্রা கிலோ கி.கி "
+           "కిలో కి.గ్రా కే.జీ ಕೆ.ಜಿ ಕಿಲೋ ಕಿ.ಗ್ರಾಂ കിലോ കി.ഗ്രാം કિલો કિ.ગ્રા કે.જી ਕਿਲੋ ਕਿ.ਗ੍ਰਾ ਕੇ.ਜੀ "
+           "କିଲୋ କି.ଗ୍ରା କେ.ଜି"),
+    "l": ("l lt ltr ltrs liter liters litre litres लीटर लिटर लि. ली. লিটার லிட்டர் లీటర లీటర్ ಲೀಟರ್ ಲಿಟರ್ "
+          "ലിറ്റർ ലിറ്റര ലിറ്ററ લિટર લીટર ਲੀਟਰ ਲਿਟਰ ଲିଟର"),
+    "%": ("% pct percent per.cent प्रतिशत फीसदी टक्के टक्का শতাংশ சதவீத சதவிகித శాతం శాతా ಪ್ರತಿಶತ ശതമാന ટકા "
+          "ਪ੍ਰਤੀਸ਼ਤ ਫੀਸਦੀ ପ୍ରତିଶତ"),
+    "ppm": "ppm p.p.m पी.पी.एम পি.পি.এম பி.பி.எம் పి.పి.ఎం ಪಿ.ಪಿ.ಎಂ പി.പി.എം પી.પી.એમ ਪੀ.ਪੀ.ਐਮ ପି.ପି.ଏମ",
+    "teaspoon": "tsp teaspoon teaspoons tea.spoon tea.spoons",
+    "tablespoon": "tbsp tablespoon tablespoons table.spoon table.spoons",
+    "spoon": ("spoon spoons spoonful spoonfuls चम्मच चमचा चमचे চামচ ஸ்பூன் கரண்டி స్పూన్ చెంచా ಚಮಚ സ്പൂൺ ચમચી ચમચા "
+              "ਚਮਚ ଚାମଚ"),
+    "cap": "capful capfuls ढक्कन झाकण",
+    "cup": "cup cups कप",
+    "oz": "oz ounce ounces",
+    "gallon": "gallon gallons",
+    "tonne": "ton tons tonne tonnes टन",
 }
-_KIND_OF = {u: kind for kind, units in UNIT_KINDS.items() for u in units}
+
+
+def _plain(text: str | None) -> str:
+    """Text as the amounts are read: "５ ｍｌ", "5 ㎖" and "5 ML" are all
+    "5 ml" (NFKC), and nothing invisible stands between a number and its unit."""
+    text = unicodedata.normalize("NFKC", text or "").casefold()
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
+def _unit_key(unit: str) -> str:
+    return re.sub(r"[.\s]", "", _plain(unit))
+
+
+def _unit_pattern(spelling: str) -> str:
+    """One spelling of UNIT_KINDS as a pattern (its dots are explained there)."""
+    spelling = _plain(spelling)
+    end = r"\." if spelling.endswith(".") else ""
+    return r"[.\s]{0,2}".join(re.escape(part) for part in spelling.strip(".").split(".")) + end
+
+
+_KIND_OF = {_unit_key(u): kind for kind, units in UNIT_KINDS.items() for u in units.split()}
+# Made from the table, so a unit the pattern finds always has a kind. Longest
+# first: "मिलीग्राम" is milligrams, not "मिली" with something after it.
+UNITS = "(?:" + "|".join(_unit_pattern(u) for u in sorted(
+    (u for units in UNIT_KINDS.values() for u in units.split()), key=lambda u: (-len(u), u))) + ")"
+# What may not follow a unit: more of a Latin word, or "metre", which makes
+# "मिली" and "किलो" lengths (5 mm of rain, a case 5 km away), not doses.
+_UNIT_END = r"(?![a-z])(?!मीटर|মিটার|மீட்டர்|మీటర|ಮೀಟರ್|മീറ്റ|મીટર|ਮੀਟਰ|ମିଟର)"
+# A number as it is written: "1,000" and "1,00,000" are one number each, and
+# "2,5" is a decimal.
+_N = r"(?:[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?:\.\d+)?(?!\d)|\d+(?:[.,]\d+)?)"
+NUMBER = re.compile(_N)
+_DASH = r"\-\u2010-\u2015\u2212"
+# An amount: a number, or a range ("1–2", "1 to 2"), with a unit after it.
+# Only the lookups may give one. Read from _plain text.
+DOSE = re.compile(rf"(?P<lo>{_N})(?:\s*(?:[{_DASH}~]|to|से|ते|থেকে|முதல்|నుండి|ನಿಂದ|മുതൽ|થી|ਤੋਂ|ରୁ)\s*(?P<hi>{_N}))?"
+                  rf"[\s{_DASH}]*(?P<unit>{UNITS}){_UNIT_END}")
 # Amounts in words, in English, Hindi and Marathi, as farmers and models write them.
 NUMBER_WORDS = ("one two three four five six seven eight nine ten eleven twelve fifteen twenty thirty forty fifty "
                 "hundred half quarter ek do teen char chaar paanch panch pach chhe saat aath nau das bees pachas "
                 "sau aadha ardha एक दो तीन चार पाँच पांच छह सात आठ नौ दस बीस पचास सौ आधा दोन पाच सहा नऊ दहा "
                 "वीस पन्नास शंभर अर्धा").split()
 WORDED_DOSE = re.compile(rf"(?<![\wऀ-ॿ])(?:{'|'.join(map(re.escape, NUMBER_WORDS))})"
-                         rf"(?:[\s-]+(?:{'|'.join(map(re.escape, NUMBER_WORDS))}))*\s+{UNITS}(?![a-z])", re.I)
+                         rf"(?:[\s-]+(?:{'|'.join(map(re.escape, NUMBER_WORDS))}))*\s+{UNITS}{_UNIT_END}")
 
 MIN_NAME = 5
 """Shorter names are not checked: too many are parts of ordinary words."""
@@ -98,48 +159,54 @@ def _padded(text: str) -> str:
 # Numbers
 # --------------------------------------------------------------------------
 
+def _value(n: str) -> float:
+    grouped = re.fullmatch(r"[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?:\.\d+)?", n)
+    return round(float(n.replace(",", "") if grouped else n.replace(",", ".")), 3)
+
+
 def numbers(text: str) -> set[float]:
-    out = set()
-    for n in NUMBER.findall(text or ""):
-        try:
-            out.add(round(float(n.replace(",", ".")), 3))
-        except ValueError:
-            continue
-    return out
+    return {_value(n) for n in NUMBER.findall(_plain(text))}
 
 
 # A stand-in for a name, a village or the farmer's own detail ("<<person 37>>",
 # "<<place of field 1>>"): the model is sent these instead of the values
-# (app.assistant.Private). Its digits only tell markers apart.
-MARKER = re.compile(r"<<[^<>]*>>")
+# (app.assistant.Private). Only the markers the app itself makes, spelt exactly:
+# any "<<...>>" used to count, so a model that wrote "<<spray monocrotophos
+# 2 ml per litre>>" had it taken out before the check and shown after it.
+MARKER = re.compile(r"<<(?:(?:person|village|expert|place of field|field owner|asked name) \d+"
+                    r"|name|email|phone|home|email hidden|phone hidden)>>")
+
+
+def markers(*texts: str) -> set[str]:
+    """The app's own markers in `texts`."""
+    return {m for t in texts for m in MARKER.findall(t or "")}
 
 
 def unmarked(text: str) -> str:
-    """`text` without its markers. "<<person 37>>" in a Darpan lookup once
-    made "There are 37 open cases" grounded: people() numbers every user and
-    village, so a lookup listing a few farmers made any number pass."""
+    """`text` without its markers, whose digits only tell them apart.
+    "<<person 37>>" in a Darpan lookup once made "There are 37 open cases"
+    grounded: people() numbers every user and village, so a lookup listing a
+    few farmers made any number pass."""
     return MARKER.sub(" ", text or "")
-
-
-def _value(n: str) -> float:
-    return round(float(n.replace(",", ".")), 3)
 
 
 def doses(text: str) -> set[tuple[float, str]]:
     """Every amount in `text` as (number, kind of unit): "6.3 ml" and "6.3
-    मिली" are both (6.3, "ml"); a range ("1–2 ml") is each of its ends."""
+    मिली" are both (6.3, "ml"); a range ("1–2 ml") is each of its ends.
+
+    A unit with no kind is an amount of its own unknown kind, never skipped:
+    numbers_grounded leaves amounts to this check, so one passed over here was
+    checked nowhere."""
     out = set()
-    for m in DOSE.finditer(text or ""):
-        kind = _KIND_OF.get(" ".join(m.group("unit").lower().split()))
-        if kind is None:
-            continue
-        for n in (m.group("lo"), m.group("hi")):
-            if n:
-                try:
-                    out.add((_value(n), kind))
-                except ValueError:
-                    continue
+    for m in DOSE.finditer(_plain(text)):
+        key = _unit_key(m.group("unit"))
+        kind = _KIND_OF.get(key, f"unknown: {key}")
+        out.update((_value(n), kind) for n in (m.group("lo"), m.group("hi")) if n)
     return out
+
+
+def _outside_doses(text: str) -> set[float]:
+    return numbers(DOSE.sub(" ", _plain(text)))
 
 
 def doses_grounded(answer: str, evidence: str) -> bool:
@@ -152,14 +219,13 @@ def numbers_grounded(answer: str, evidence: str, question: str = "") -> bool:
     """Every number in `answer` that is not part of an amount is in the
     evidence, or is one the farmer typed that is not an amount. A marker's
     number is neither. Amounts are checked whole (doses_grounded)."""
-    have = numbers(unmarked(evidence)) | numbers(DOSE.sub(" ", unmarked(question)))
-    return numbers(DOSE.sub(" ", unmarked(answer))) <= have
+    have = numbers(unmarked(evidence)) | _outside_doses(unmarked(question))
+    return _outside_doses(unmarked(answer)) <= have
 
 
 def worded_amounts_grounded(answer: str, evidence: str) -> bool:
-    answer, evidence = unmarked(answer), unmarked(evidence)
-    low_evidence = " ".join((evidence or "").lower().split())
-    return all(" ".join(m.group(0).lower().split()) in low_evidence for m in WORDED_DOSE.finditer(answer or ""))
+    answer, evidence = _plain(unmarked(answer)), " ".join(_plain(unmarked(evidence)).split())
+    return all(" ".join(m.group(0).split()) in evidence for m in WORDED_DOSE.finditer(answer))
 
 
 # --------------------------------------------------------------------------
@@ -167,15 +233,17 @@ def worded_amounts_grounded(answer: str, evidence: str) -> bool:
 # --------------------------------------------------------------------------
 
 @lru_cache(maxsize=1)
-def _lexicon_file() -> tuple[tuple[str, ...], tuple[tuple[str, tuple[str, ...]], ...], tuple[tuple[str, str, tuple[str, ...]], ...]]:
+def _lexicon_file() -> tuple[tuple[str, ...], tuple[tuple[str, tuple[str, ...]], ...],
+                             tuple[tuple[str, str, tuple[str, ...]], ...], tuple[tuple[str, str], ...]]:
     try:
         data = json.loads((KB_DIR / "pesticide_names.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return (), (), ()
+        return (), (), (), ()
     return (tuple(data.get("ingredients", [])),
             tuple((b["name"], tuple(b.get("spellings", []))) for b in data.get("brands", [])),
             tuple((s["name"], s.get("stands_for", s["name"]), tuple(s.get("spellings", [])))
-                  for s in data.get("short_names", [])))
+                  for s in data.get("short_names", [])),
+            tuple(data.get("same_as", {}).items()))
 
 
 @lru_cache(maxsize=4)
@@ -183,7 +251,7 @@ def _lexicon(kb_id: int) -> tuple[dict[str, str], dict[str, list[str]]]:
     """(every spelling -> the pesticide it names, first letter -> one-word
     spellings to compare near spellings against)."""
     kb = _KB_REF[kb_id]
-    ingredients, brands, short = _lexicon_file()
+    ingredients, brands, short, same_as = _lexicon_file()
     names: dict[str, str] = {}
     for n in ingredients:
         names.setdefault(_norm(n), _norm(n))
@@ -196,6 +264,11 @@ def _lexicon(kb_id: int) -> tuple[dict[str, str], dict[str, list[str]]]:
     for brand, spellings in brands:
         for s in spellings:
             names[_norm(s)] = f"brand:{brand}"
+    # The sources spell one pesticide several ways ("chlorpyriphos"). Which
+    # spellings are one is a list read by hand, never worked out from how alike
+    # they look or sound: permethrin is not cypermethrin.
+    for spelling, name in same_as:
+        names[_norm(spelling)] = names.get(_norm(name), _norm(name))
     names = {k: v for k, v in names.items() if len(k) >= MIN_NAME}
     # DDT, BHC, HCH: banned, and called by three letters. Too short for the
     # rule above, so they come from their own list, with the long name each
@@ -301,6 +374,17 @@ def _sounds(kb_id: int) -> dict[str, tuple[tuple[str, int], ...]]:
     return {s: tuple(sorted(v)) for s, v in out.items()}
 
 
+def _nearest(word: str, others: Iterable[str], longer: int) -> list[str]:
+    """The spellings nearest to `word`: at least NEAR alike, the same first
+    letter, at most `longer` letters longer or shorter. Only the closest, all
+    of them when several are: "cypermethrine" is cypermethrin misspelt, and
+    not also permethrin, which is a different insecticide a little less like it."""
+    alike = {o: SequenceMatcher(None, word, o).ratio() for o in others
+             if o[0] == word[0] and abs(len(o) - len(word)) <= longer}
+    best = max(alike.values(), default=0.0)
+    return [o for o, r in alike.items() if r == best] if best >= NEAR else []
+
+
 def _devanagari_named(kb: KB, words: list[str], near: bool) -> set[str]:
     """The lexicon's names that Devanagari words in `words` say. A run of up
     to three words is read together ("लैम्ब्डा सायहॅलोथ्रिन"), but only as a
@@ -320,10 +404,8 @@ def _devanagari_named(kb: KB, words: list[str], near: bool) -> set[str]:
                 continue
             found.update(n for n, n_words in sounds.get(s, ()) if n_words >= size)
             if near and size == 1 and len(s) >= NEAR_SOUND and s not in sounds:
-                found.update(n for other, hits in sounds.items()
-                             if other[0] == s[0] and len(other) >= NEAR_SOUND and abs(len(other) - len(s)) <= 2
-                             and SequenceMatcher(None, s, other).ratio() >= NEAR
-                             for n, _ in hits)
+                found.update(n for other in _nearest(s, (o for o in sounds if len(o) >= NEAR_SOUND), 2)
+                             for n, _ in sounds[other])
     return found
 
 
@@ -340,29 +422,18 @@ def pesticides_named(kb: KB, text: str, near: bool = True) -> set[str]:
     for w in set(padded.split()) if near else ():
         if w in names or len(w) < NEAR_MIN or not w.isascii():
             continue
-        near_names = [n for n in by_letter.get(w[0], []) if abs(len(n) - len(w)) <= 3
-                      and SequenceMatcher(None, w, n).ratio() >= NEAR]
-        found.update(near_names)
+        found.update(_nearest(w, by_letter.get(w[0], []), 3))
     return found
 
 
-def _same_pesticide(a: str, b: str, names: dict[str, str]) -> bool:
-    if a == b or names.get(a) == names.get(b):
-        return True
-    if a.isascii() and b.isascii() and len(sound := _sound(a.replace(" ", ""))) >= MIN_SOUND \
-            and sound == _sound(b.replace(" ", "")):
-        return True  # two spellings the sources use for one name ("aluminium" / "aluminum phosphide")
-    return " " not in a and " " not in b and SequenceMatcher(None, a, b).ratio() >= NEAR
-
-
 def pesticides_grounded(kb: KB, answer: str, evidence: str) -> bool:
-    """Every pesticide the answer names, the evidence names too."""
+    """Every pesticide the answer names, the evidence names too: the same one
+    in the lexicon, under whichever spelling. Two names that only look or
+    sound alike are two pesticides (permethrin is no answer to a lookup that
+    gave cypermethrin)."""
     names, _ = _lexicon(_register(kb))
-    said = pesticides_named(kb, answer)
-    if not said:
-        return True
-    have = pesticides_named(kb, evidence, near=False)
-    return all(any(_same_pesticide(s, h, names) for h in have) for s in said)
+    said = {names[n] for n in pesticides_named(kb, answer)}
+    return not said or said <= {names[n] for n in pesticides_named(kb, evidence, near=False)}
 
 
 # --------------------------------------------------------------------------
@@ -411,11 +482,23 @@ def targets_grounded(kb: KB, answer: str, evidence: str) -> bool:
 # All of it
 # --------------------------------------------------------------------------
 
+def _readable(text: str) -> str:
+    """Fullwidth letters as ordinary ones, and no invisible character inside a
+    word ("mono\u00adcrotophos"), or a name would not be read as itself. The
+    joiners stay: Devanagari spells with them."""
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text)
+                   if unicodedata.category(ch) != "Cf" or ch in "\u200c\u200d")
+
+
 def why_not(kb: KB, answer: str, evidence: str, question: str = "") -> str | None:
     """None when `answer` says nothing the evidence does not; otherwise what it
-    added, for the log. Markers are taken out of all three first: they stand
-    for names, and are filled in only after this check."""
-    answer, evidence, question = unmarked(answer), unmarked(evidence), unmarked(question)
+    added, for the log. The app's own markers are taken out of all three first:
+    they stand for names, and what they are filled with is checked where it is
+    known (assistant.refusal). Anything else in "<<...>>" is the model's own
+    writing, and is refused whatever it says."""
+    answer, evidence, question = (_readable(unmarked(t)) for t in (answer, evidence, question))
+    if "<<" in answer or ">>" in answer:
+        return "a marker the app did not make"
     if not doses_grounded(answer, evidence):
         return "an amount no lookup gave"
     if not numbers_grounded(answer, evidence, question):

@@ -175,6 +175,84 @@ SHORT_NAMES: dict[str, tuple[str, list[str]]] = {
 }
 
 
+# One pesticide under several spellings, as the sources misspell or part them
+# ("Chlorpyriphos" in the DPPQS returns, "Oxyflourfen" in a CIB&RC heading):
+# spelling -> the name it means. Read by hand, one line at a time, and never
+# worked out from how alike two names are: permethrin and cypermethrin,
+# allethrin and prallethrin, metsulfuron and mesosulfuron look as alike as any
+# misspelling here and are different products. A name whose only difference is
+# a hyphen needs no line (norm() reads both alike). "Nembicidine" is Nimbecidine,
+# the trade name pesticides.json already gives azadirachtin.
+SAME_AS: dict[str, str] = {
+    "alpha napthyl acetic acid": "alpha naphthyl acetic acid",
+    "aluminum phosphide": "aluminium phosphide",
+    "anilophos": "anilofos",
+    "azadirachin": "azadirachtin",
+    "neem oil azadirachtin": "azadirachtin",
+    "nembicidine": "azadirachtin",
+    "carbofuron": "carbofuran",
+    "chlodinafop propargyl": "clodinafop propargyl",
+    "chlorofenvinphos": "chlorfenvinphos",
+    "chlorimuron ethyle": "chlorimuron ethyl",
+    "chlorimuronethyl": "chlorimuron ethyl",
+    "chlorrophalonil": "chlorothalonil",
+    "chlorpyriphos": "chlorpyrifos",
+    "cyhalofop vutyle": "cyhalofop butyl",
+    "diclorvos": "dichlorvos",
+    "difenconazole": "difenoconazole",
+    "difenthiuron": "diafenthiuron",
+    "ediphenphos": "edifenphos",
+    "emamection benzoate": "emamectin benzoate",
+    "emazithaper": "imazethapyr",
+    "epoxyconazole": "epoxiconazole",
+    "ethepon": "ethephon",
+    "ethofenoprox": "ethofenprox",
+    "fenopropathrin": "fenpropathrin",
+    "flubendamide": "flubendiamide",
+    "fosetylaluminium": "fosetyl aluminium",
+    "giberrilic acid": "gibberellic acid",
+    "idosulfuron": "iodosulfuron",
+    "idosulfuron methyl sodium": "iodosulfuron methyl sodium",
+    "imazethatyr": "imazethapyr",
+    "imidachloprid": "imidacloprid",
+    "imidaclopride": "imidacloprid",
+    "isoprothiolan": "isoprothiolane",
+    "kitazine": "kitazin",
+    "lambdacyhalothrin": "lambda cyhalothrin",
+    "lamda-cyhalothrin": "lambda cyhalothrin",
+    "mepiquate chloride": "mepiquat chloride",
+    "metalaxy": "metalaxyl",
+    "metalaxylm": "metalaxyl-m",
+    "metsufluran methyl": "metsulfuron methyl",
+    "oxyflourfen": "oxyfluorfen",
+    "paclobutrazole": "paclobutrazol",
+    "pascilomysis lilacinus": "paecilomyces lilacinus",
+    "primiphos methyl": "pirimiphos methyl",
+    "profenophos": "profenofos",
+    "propatamphos": "propetamphos",
+    "propergite": "propargite",
+    "pyrachlostrobin": "pyraclostrobin",
+    "pyroclostrobin": "pyraclostrobin",
+    "pyrifluinazon": "pyrifluquinazon",
+    "pyriproxifen": "pyriproxyfen",
+    "pyrithioback sodium": "pyrithiobac sodium",
+    "quinalophos": "quinalphos",
+    "quizalafop ethyl": "quizalofop ethyl",
+    "simazin": "simazine",
+    "sodium paranitro phinolate": "sodium para nitrophenolate",
+    "sufosulfuron": "sulfosulfuron",
+    "sulfosulfuran": "sulfosulfuron",
+    "sulphur": "sulfur",
+    "tetracyclin hydrocloride": "tetracycline hydrochloride",
+    "thaimethoxam": "thiamethoxam",
+    "thiaocloprid": "thiacloprid",
+    "thiophanatemethyl": "thiophanate methyl",
+    "tricoderma harzianum": "trichoderma harzianum",
+    "tricoderma viride": "trichoderma viride",
+    "tryfloxystrobin": "trifloxystrobin",
+}
+
+
 def norm(text: str) -> str:
     """As app.krishi.normalise: lower case, NFC, punctuation to spaces."""
     text = unicodedata.normalize("NFC", text or "").lower()
@@ -306,6 +384,7 @@ def main() -> None:
         print("pesticide names: no CIB&RC, IPM or KCC text in data/raw; backend/kb/pesticide_names.json left as it was")
         return
     trade = brands(answers)
+    ingredients = cibrc | ppqs | ipm
     out = {
         "_source": "Ingredients: CIB&RC Major Uses of Pesticides, as on 30.09.2026 (registered products' headings, "
                    "data/raw/cibrc); DPPQS pesticide-wise consumption (backend/kb/ppqs_pesticides.json); "
@@ -316,11 +395,14 @@ def main() -> None:
         "_note": "Lower case, as the sources spell them. Used by app.grounding: a model-written answer may name "
                  "one only when a lookup returned it. Not a register: registration for a crop and pest is "
                  "registrations.json. short_names: banned or restricted pesticides called by three letters "
-                 "(DDT), with the long name each stands for.",
+                 "(DDT), with the long name each stands for. same_as: the spellings that are one pesticide, read by "
+                 "hand; two names not listed there are two pesticides, however alike they look or sound.",
         "_built": date.today().isoformat(),
-        "ingredients": sorted(cibrc | ppqs | ipm),
+        "ingredients": sorted(ingredients),
         "brands": trade,
         "short_names": short_names(answers),
+        "same_as": {spelling: name for spelling, name in SAME_AS.items()
+                    if spelling in ingredients and name in ingredients},
     }
     (KB / "pesticide_names.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"pesticide names: {len(out['ingredients'])} ingredients ({len(cibrc)} from CIB&RC, {len(ppqs)} from "

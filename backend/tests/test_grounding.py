@@ -81,3 +81,142 @@ def test_ordinary_hindi_and_marathi_names_no_pesticide(line):
     """Words whose consonants are close to a pesticide's ("खरगोन" and
     Coragen, "फसलों" and phosalone) are not read as one."""
     assert grounding.pesticides_named(kb, line) == set()
+
+
+# --- markers -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("said", [
+    "<<spray Monocrotophos 2 ml per litre>>",        # the whole advice inside a made-up marker
+    "Your field is fine. <<use 50 ml>>",
+    "<<person 5 ml>> is the dose.",
+    "<<Person 5>> has a case.",                      # not as the app spells it
+    "All is well >> today.",
+])
+def test_only_the_apps_own_markers_are_left_out_of_the_check(said):
+    """Any "<<...>>" used to be taken out before the check and shown after it."""
+    assert grounding.why_not(kb, said, SHEET + " <<person 5>>") is not None
+
+
+def test_every_marker_the_app_makes_is_one_the_check_knows():
+    """assistant.own, people, asked, mask and krishi.facts make these."""
+    made = ["<<name>>", "<<email>>", "<<phone>>", "<<home>>", "<<village 1>>", "<<field owner 2>>",
+            "<<person 37>>", "<<asked name 1>>", "<<place of field 12>>", "<<expert 3>>",
+            "<<email hidden>>", "<<phone hidden>>"]
+    assert grounding.markers(" ".join(made)) == set(made)
+
+
+# --- units ---------------------------------------------------------------------------
+
+def test_every_unit_an_amount_can_have_has_a_kind():
+    """A unit the pattern found and the table did not know was skipped by the
+    amounts' check and taken out of the numbers' check: nobody read it."""
+    for kind, units in grounding.UNIT_KINDS.items():
+        for unit in units.split():
+            written = unit if unit.endswith(".") else unit.replace(".", "")
+            for text in (f"5 {written} x", f"5{written}", f"5 {written.upper()} x", f"5-{written}"):
+                assert grounding.doses(text) == {(5.0, kind)}, (kind, text)
+            if "." in unit.strip("."):
+                assert grounding.doses(f"5 {unit}.") == {(5.0, kind)}, unit
+                assert grounding.doses(f"5 {unit.replace('.', '. ')}") == {(5.0, kind)}, unit
+
+
+def test_a_unit_with_no_kind_is_refused_and_not_passed_over(monkeypatch):
+    monkeypatch.setattr(grounding, "_KIND_OF", {k: v for k, v in grounding._KIND_OF.items() if v != "ml"})
+    assert grounding.why_not(kb, "Mix 60 ml in water.", SHEET) == "an amount no lookup gave"
+    assert grounding.doses_grounded("Mix 60 ml in water.", "Give 60 ml.")  # the same words are the same amount
+
+
+@pytest.mark.parametrize("said", [
+    "Mix ６０ ｍｌ in water.",         # fullwidth, as some keyboards and models write
+    "Mix 60 ㎖ in water.",
+    "Mix 60 m\u200bl in water.",        # an invisible character inside the unit
+    "Mix 60-ml in water.",
+    "60 மி.லி. கலக்கவும்",               # each language Krishi answers in
+    "60 మి.లీ. కలపండి",
+    "60 ಮಿ.ಲೀ. ಬೆರೆಸಿ",
+    "60 മില്ലി ചേർക്കുക",
+    "60 મિલી ભેળવો",
+    "60 ਮਿ.ਲੀ. ਮਿਲਾਓ",
+    "60 মিলি মেশান",
+    "60 ମିଲି ମିଶାନ୍ତୁ",
+    "60 चम्मच मिलाएँ",
+])
+def test_an_amount_is_an_amount_however_its_unit_is_written(said):
+    """The sheet says "60 days": as a bare number each of these passed."""
+    assert grounding.why_not(kb, said, SHEET) == "an amount no lookup gave"
+
+
+def test_milligrams_are_not_millilitres_and_a_thousand_is_not_one():
+    assert grounding.doses("5 मिलीग्राम") == {(5.0, "mg")}
+    assert not grounding.grounded(kb, "Mix 1,000 ml.", "Mix 1 ml.")
+    assert grounding.grounded(kb, "Mix 1000 ml.", "Mix 1,000 ml.")
+    assert grounding.doses("12 मिलीमीटर पानी, 5 किलोमीटर दूर") == set()  # lengths
+
+
+def test_the_amounts_in_the_machine_translated_advice_read_as_the_english_does():
+    """The units of the eight other languages, against the lines the app has:
+    a spelling missing from the table shows up here as a missing amount."""
+    import json
+
+    from app.config import KB_DIR
+
+    for lang in ("bn", "ta", "te", "kn", "ml", "gu", "pa"):
+        lines = json.loads((KB_DIR / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))["strings"]
+        differ = [en for en, there in lines.items() if grounding.doses(en) != grounding.doses(there)]
+        assert len(differ) <= 1, (lang, differ)  # Kannada writes one percentage as "ಶೇಕಡ 2"
+
+
+# --- which pesticide --------------------------------------------------------------------
+
+@pytest.mark.parametrize("gave, said", [
+    ("Cypermethrin 10% EC", "Permethrin"),
+    ("Prallethrin", "Allethrin"),
+    ("Mesosulfuron", "Metsulfuron"),
+    ("Cypermethrin 10% EC", "परमेथ्रिन"),
+])
+def test_a_different_pesticide_that_looks_or_sounds_alike_is_refused(gave, said):
+    evidence = f"Chemical, last: {gave}."
+    assert grounding.why_not(kb, f"{said} is the one.", evidence) == "a pesticide no lookup named"
+
+
+@pytest.mark.parametrize("gave, said", [
+    ("Chlorpyrifos", "Chlorpyriphos"), ("Chlorpyrifos", "chloropyriphos"), ("Cypermethrin", "Cypermethrine"),
+    ("Aluminium phosphide", "Aluminum phosphide"), ("Lambda-cyhalothrin", "Lambdacyhalothrin"),
+])
+def test_one_pesticide_under_another_spelling_still_passes(gave, said):
+    assert grounding.grounded(kb, f"{said} is the one.", f"Chemical, last: {gave}.")
+
+
+def test_no_two_pesticides_in_the_lexicon_share_a_sound():
+    """A name in Devanagari is read by its sound, so two products with one
+    sound would each ground the other. A new pair here is either one product
+    under two spellings (data/pesticide_names.py, SAME_AS) or must be told
+    apart some other way."""
+    names, _ = grounding._lexicon(grounding._register(kb))
+    for sound, hits in grounding._sounds(grounding._register(kb)).items():
+        assert len({names[n] for n, _ in hits}) == 1, (sound, hits)
+
+
+def test_every_spelling_said_to_be_one_pesticide_is_in_the_lexicon():
+    import json
+
+    from app.config import KB_DIR
+
+    data = json.loads((KB_DIR / "pesticide_names.json").read_text(encoding="utf-8"))
+    known, same = set(data["ingredients"]), data["same_as"]
+    assert same and set(same) <= known and set(same.values()) <= known
+    assert not set(same) & set(same.values())  # each points at a name, never at another spelling
+
+
+def test_two_products_with_one_sound_do_not_ground_each_other(monkeypatch):
+    """Sound alone once made two names one, whatever they were."""
+    monkeypatch.setattr(grounding, "_lexicon_file", lambda: (("fenvotrimol", "fanvitromal"), (), (), ()))
+    grounding._lexicon.cache_clear()
+    grounding._sounds.cache_clear()
+    try:
+        assert grounding._sound("fenvotrimol") == grounding._sound("fanvitromal")
+        assert not grounding.pesticides_grounded(kb, "Use fanvitromal.", "Fenvotrimol 5% EC")
+        assert grounding.pesticides_grounded(kb, "Use fenvotrimol.", "Fenvotrimol 5% EC")
+    finally:
+        grounding._lexicon.cache_clear()
+        grounding._sounds.cache_clear()
