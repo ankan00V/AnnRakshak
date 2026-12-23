@@ -67,6 +67,14 @@ def ask(text, demo=True):
         return darpan.answer(db, get_kb(), text=text, demo=demo, officer=_officer())
 
 
+def test_the_rain_answer_does_not_say_the_risk_rules_read_the_normal(client):
+    """They read each field's weather; the IMD normal is a yardstick shown
+    beside it. Darpan told officers the opposite."""
+    with SessionLocal() as db:
+        said = " ".join(darpan._rainfall(db, get_kb(), demo=False, args={}, officer=None, text="")["lines"])
+    assert "1901–2015 monsoon normal" in said and "read the weather at each field, not this" in said
+
+
 def test_it_answers_the_queue_from_the_real_rows(client):
     _case(hours_old=2)
     _case(hours_old=40)

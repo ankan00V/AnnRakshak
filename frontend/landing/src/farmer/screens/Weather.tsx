@@ -15,6 +15,7 @@ import { PANEL, RISK, wmoKey } from '../tokens'
 import SprayTimes from '../components/SprayTimes'
 import { WeatherAge } from '../components/WeatherSource'
 import { sourceParts } from '../weatherSource'
+import { useHome } from '../useHome'
 
 type T = ReturnType<typeof useFarmer>['t']
 
@@ -317,7 +318,22 @@ function DaysPanel({ days }: { days: WeatherDay[] }) {
           )
         })}
       </ul>
+      <MonthRain />
     </section>
+  )
+}
+
+/** This month's rain beside the normal for the farmer's part of the state:
+ *  whether the season is running dry, in one sentence. The server has always
+ *  sent it with the home screen, and no screen showed it. */
+function MonthRain() {
+  const text = useHome().data?.rain_context?.text
+  if (!text) return null
+  return (
+    <p className="mt-2 flex items-start gap-2.5 border-t border-soil-dark/[0.07] pt-4 text-[15px] leading-snug text-soil-dark/85 text-pretty">
+      <CloudRain className="h-5 w-5 shrink-0 text-sky-700" aria-hidden />
+      <span>{text} <span className="whitespace-nowrap text-[13px] text-soil-dark/70">IMD 1901–2015</span></span>
+    </p>
   )
 }
 

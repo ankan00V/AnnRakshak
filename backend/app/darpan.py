@@ -10,9 +10,12 @@ building, who is carrying what, what an advisory achieved — and every answer
 carries the link that takes the officer to the screen those numbers came from.
 A question it cannot answer is answered with what it can, never with a guess.
 
-A language model is used for one job, as in Krishi: reading what was typed and
-naming one of the intents below. The reply is checked against that closed list
-before it is used, so the worst a misread can do is open the wrong screen.
+A language model, when there is one, does two jobs. It reads what was typed
+and names one of the intents below, checked against that closed list. And it
+phrases an answer from the same lookups (assistant.darpan): one that names a
+number, a pesticide or a problem no lookup returned is thrown away for the
+fixed sentence written here (app.grounding). With no model Darpan answers all
+the same, from keywords and these sentences.
 """
 
 from __future__ import annotations
@@ -594,7 +597,8 @@ def _rainfall(db, kb, *, demo, args, officer, text):
                 "go": []}
     lines = [f"· {sub.title()}: {normals['subdivisions'][sub]['mean'].get('jjas', '—')} mm is the "
              "1901–2015 monsoon normal." for sub in (subs or list(normals.get("subdivisions", {}))[:4])]
-    return {"lines": ["Rain against the IMD normal, which is what the risk rules read:"] + lines,
+    return {"lines": ["The IMD monsoon normal for your districts, June to September. "
+                      "Risk alerts read the weather at each field, not this:"] + lines,
             "go": []}
 
 
