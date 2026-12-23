@@ -23,11 +23,12 @@ Two checks, both learned the hard way (app/i18n.py):
   * a sentence that stands a placeholder next to a unit must come back with
     the markers in the order they went out. Reordering is usually the
     translator doing its job, but here it strands the pairing: "{crop}
-    kilometres away", "{water} litres" where the dose should be. Five such
-    sentences shuffle in every phrasing we have tried, in both engines, so in
-    the seven machine languages they stay English on purpose. A farmer reading
-    an English dose is a farmer who can still ask; a farmer reading the wrong
-    one is not.
+    kilometres away", "{water} litres" where the dose should be. A
+    sentence that shuffles in both engines is left out and shows in English
+    here: a farmer reading an English dose can still ask, one reading the wrong
+    dose cannot. The few that always shuffle were translated with stand-in
+    numbers in place of the placeholders, and kept only where every number
+    came back beside its own unit; they are in the memory now.
 """
 
 from __future__ import annotations

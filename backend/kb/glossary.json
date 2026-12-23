@@ -1,5 +1,5 @@
 {
- "_note": "Pest, disease and farming terms in the machine-translated languages, written by hand because the translators read them as everyday words: 'Rice blast' came back as a rice explosion, 'Aphids' in Malayalam as rabbits, 'Rice hispa' as papaya, pumpkin, gram flour and swan, 'False smut' as a lie, 'Wilt' as silence and as mischief, 'Ear rot' as rot of a person's ear. Where the state agricultural university's extension leaflets have a settled local name it is used (TNAU, ANGRAU, UAS, KAU, AAU/GAU, PAU, BCKV); where not, the English name is written in the script with a plain word for what it is (disease, beetle, caterpillar), so it can never mean something else. 'Rice' is the crop (paddy), not the grain. 'terms' are put into every sentence that names them; 'names_only' are too common as plain words to swap inside a sentence ('wilt' is also a verb, 'brown spot' also a description) and are used where the text is the name itself. Field words are here too, after a sentence-by-sentence check found '10 hills' (rice clumps) translated as ten mountains, 'at heading' as 'in the title', 'dead hearts' as dead human hearts and 'cowpea' as cow-dung pulse. Pending review by a native speaker.",
+ "_note": "Pest, disease and farming terms in the machine-translated languages, written by hand because the translators read them as everyday words: 'Rice blast' came back as a rice explosion, 'Aphids' in Malayalam as rabbits, 'Rice hispa' as papaya, pumpkin, gram flour and swan, 'False smut' as a lie, 'Wilt' as silence and as mischief, 'Ear rot' as rot of a person's ear. Where the state agricultural university's extension leaflets have a settled local name it is used (TNAU, ANGRAU, UAS, KAU, AAU/GAU, PAU, BCKV); where not, the English name is written in the script with a plain word for what it is (disease, beetle, caterpillar), so it can never mean something else. 'Rice' is the crop (paddy), not the grain. 'terms' are put into every sentence that names them; 'names_only' are too common as plain words to swap inside a sentence ('wilt' is also a verb, 'brown spot' also a description) and are used where the text is the name itself. Field words are here too, after a sentence-by-sentence check found '10 hills' (rice clumps) translated as ten mountains, 'at heading' as 'in the title', 'dead hearts' as dead human hearts, 'cowpea' as cow-dung pulse and 'gall midge' as 'bile middle'. Pending review by a native speaker.",
  "terms": {
   "fall armyworm": {
    "bn": "ফল আর্মিওয়ার্ম",
@@ -206,7 +206,8 @@
    "kn": "ಬಿಳಿ ನೊಣ",
    "ml": "വെള്ളീച്ച",
    "gu": "સફેદ માખી",
-   "pa": "ਚਿੱਟੀ ਮੱਖੀ"
+   "pa": "ਚਿੱਟੀ ਮੱਖੀ",
+   "od": "ଧଳା ମାଛି"
   },
   "jassid (leafhopper)": {
    "bn": "জ্যাসিড (পাতা ফড়িং)",
@@ -314,7 +315,8 @@
    "kn": "ಗಿಡಹೇನುಗಳು",
    "ml": "മുഞ്ഞ",
    "gu": "મોલો",
-   "pa": "ਚੇਪਾ"
+   "pa": "ਚੇਪਾ",
+   "od": "ଜଉପୋକ"
   },
   "frogeye leaf spot": {
    "bn": "ফ্রগআই পাতার দাগ রোগ",
@@ -404,7 +406,8 @@
    "kn": "ಸುಳಿ ಒಣಗುವಿಕೆ",
    "ml": "നടുനാമ്പ് വാട്ടം",
    "gu": "સુકાયેલી ડૂંખ (ડેડ હાર્ટ)",
-   "pa": "ਸੁੱਕੀਆਂ ਗੋਭਾਂ"
+   "pa": "ਸੁੱਕੀਆਂ ਗੋਭਾਂ",
+   "od": "ମଲା ଗଜା (ଡେଡ୍ ହାର୍ଟ)"
   },
   "dead hearts": {
    "bn": "মরা ডিগ (ডেড হার্ট)",
@@ -413,7 +416,8 @@
    "kn": "ಸುಳಿ ಒಣಗುವಿಕೆ",
    "ml": "നടുനാമ്പ് വാട്ടം",
    "gu": "સુકાયેલી ડૂંખ (ડેડ હાર્ટ)",
-   "pa": "ਸੁੱਕੀਆਂ ਗੋਭਾਂ"
+   "pa": "ਸੁੱਕੀਆਂ ਗੋਭਾਂ",
+   "od": "ମଲା ଗଜା (ଡେଡ୍ ହାର୍ଟ)"
   },
   "dead-heart": {
    "bn": "মরা ডিগ (ডেড হার্ট)",
@@ -422,7 +426,8 @@
    "kn": "ಸುಳಿ ಒಣಗುವಿಕೆ",
    "ml": "നടുനാമ്പ് വാട്ടം",
    "gu": "સુકાયેલી ડૂંખ (ડેડ હાર્ટ)",
-   "pa": "ਸੁੱਕੀਆਂ ਗੋਭਾਂ"
+   "pa": "ਸੁੱਕੀਆਂ ਗੋਭਾਂ",
+   "od": "ମଲା ଗଜା (ଡେଡ୍ ହାର୍ଟ)"
   },
   "white empty panicles": {
    "bn": "সাদা শীষ",
@@ -467,7 +472,8 @@
    "kn": "ತೆನೆ ಹೊರಬರುವುದು",
    "ml": "കതിര് വരൽ",
    "gu": "કંટી નીકળવી",
-   "pa": "ਮੁੰਜਰਾਂ ਨਿਕਲਣਾ"
+   "pa": "ਮੁੰਜਰਾਂ ਨਿਕਲਣਾ",
+   "od": "ଶିଷା ବାହାରିବା"
   },
   "panicle": {
    "bn": "শীষ",
@@ -476,7 +482,8 @@
    "kn": "ತೆನೆ",
    "ml": "കതിർ",
    "gu": "કંટી",
-   "pa": "ਮੁੰਜਰ"
+   "pa": "ਮੁੰਜਰ",
+   "od": "ଶିଷା"
   },
   "panicles": {
    "bn": "শীষ",
@@ -485,7 +492,8 @@
    "kn": "ತೆನೆಗಳು",
    "ml": "കതിരുകൾ",
    "gu": "કંટીઓ",
-   "pa": "ਮੁੰਜਰਾਂ"
+   "pa": "ਮੁੰਜਰਾਂ",
+   "od": "ଶିଷା"
   },
   "panicle initiation": {
    "bn": "শিষ গঠনের শুরু",
@@ -503,7 +511,8 @@
    "kn": "ಅಲಸಂದೆ",
    "ml": "വൻപയർ",
    "gu": "ચોળા",
-   "pa": "ਰਵਾਂਹ"
+   "pa": "ਰਵਾਂਹ",
+   "od": "ଝୁଡ଼ଙ୍ଗ"
   },
   "borer": {
    "bn": "ছিদ্রকারী পোকা",
@@ -530,7 +539,8 @@
    "kn": "ಕಾಯಿ",
    "ml": "പരുത്തിക്കായ",
    "gu": "જીંડવું",
-   "pa": "ਟੀਂਡਾ"
+   "pa": "ਟੀਂਡਾ",
+   "od": "କପା ଫଳ"
   },
   "bolls": {
    "bn": "গুটি",
@@ -539,7 +549,8 @@
    "kn": "ಕಾಯಿಗಳು",
    "ml": "പരുത്തിക്കായകൾ",
    "gu": "જીંડવાં",
-   "pa": "ਟੀਂਡੇ"
+   "pa": "ਟੀਂਡੇ",
+   "od": "କପା ଫଳ"
   },
   "boll development": {
    "bn": "গুটির বৃদ্ধি",
@@ -575,7 +586,8 @@
    "kn": "ಸುಳಿ",
    "ml": "നാമ്പ്",
    "gu": "ભૂંગળી",
-   "pa": "ਗੋਭ"
+   "pa": "ਗੋਭ",
+   "od": "ଗଜା ପତ୍ର ମୋଡ଼ା"
   },
   "whorl (knee-high)": {
    "bn": "পাতার কুণ্ডলী (হাঁটু সমান উঁচু)",
@@ -602,7 +614,8 @@
    "kn": "ಸ್ಪ್ರೇ ಚೆಕ್",
    "ml": "സ്പ്രേ ചെക്ക്",
    "gu": "સ્પ્રે ચેક",
-   "pa": "ਸਪਰੇਅ ਚੈੱਕ"
+   "pa": "ਸਪਰੇਅ ਚੈੱਕ",
+   "od": "ସ୍ପ୍ରେ ଚେକ୍"
   },
   "neem seed kernel extract": {
    "bn": "নিমবীজের শাঁসের নির্যাস",
@@ -612,6 +625,176 @@
    "ml": "വേപ്പിൻകുരു സത്ത്",
    "gu": "લીંબોળીના મીંજનો અર્ક",
    "pa": "ਨਿੰਮ ਦੇ ਬੀਜਾਂ ਦਾ ਅਰਕ"
+  },
+  "rice gall midge": {
+   "bn": "ধানের গলমাছি",
+   "ta": "நெல் ஆனைக்கொம்பன் ஈ",
+   "te": "వరి ఉల్లికోడు",
+   "kn": "ಭತ್ತದ ಕಣೆ ನೊಣ",
+   "ml": "നെല്ലിലെ ഗാളീച്ച",
+   "gu": "ડાંગરની ગોલ મીજ માખી",
+   "pa": "ਝੋਨੇ ਦੀ ਗਾਲ ਮਿੱਜ ਮੱਖੀ",
+   "od": "ଧାନର ଗଲ୍ ମିଜ୍ ମାଛି"
+  },
+  "gall midge": {
+   "bn": "গলমাছি",
+   "ta": "ஆனைக்கொம்பன் ஈ",
+   "te": "ఉల్లికోడు",
+   "kn": "ಕಣೆ ನೊಣ",
+   "ml": "ഗാളീച്ച",
+   "gu": "ગોલ મીજ માખી",
+   "pa": "ਗਾਲ ਮਿੱਜ ਮੱਖੀ",
+   "od": "ଗଲ୍ ମିଜ୍ ମାଛି"
+  },
+  "midge": {
+   "bn": "গলমাছি",
+   "ta": "ஆனைக்கொம்பன் ஈ",
+   "te": "ఉల్లికోడు",
+   "kn": "ಕಣೆ ನೊಣ",
+   "ml": "ഗാളീച്ച",
+   "gu": "ગોલ મીજ માખી",
+   "pa": "ਗਾਲ ਮਿੱਜ ਮੱਖੀ",
+   "od": "ଗଲ୍ ମିଜ୍ ମାଛି"
+  },
+  "cotton mealybug": {
+   "bn": "তুলার মিলিবাগ পোকা",
+   "ta": "பருத்தி மாவுப்பூச்சி",
+   "te": "పత్తి పిండినల్లి",
+   "kn": "ಹತ್ತಿ ಹಿಟ್ಟು ತಿಗಣೆ",
+   "ml": "പരുത്തിയിലെ മീലിമൂട്ട",
+   "gu": "કપાસની મીલીબગ",
+   "pa": "ਕਪਾਹ ਦਾ ਮਿਲੀ ਬੱਗ",
+   "od": "କପା ମିଲିବଗ୍"
+  },
+  "mealybug": {
+   "bn": "মিলিবাগ পোকা",
+   "ta": "மாவுப்பூச்சி",
+   "te": "పిండినల్లి",
+   "kn": "ಹಿಟ್ಟು ತಿಗಣೆ",
+   "ml": "മീലിമൂട്ട",
+   "gu": "મીલીબગ",
+   "pa": "ਮਿਲੀ ਬੱਗ",
+   "od": "ମିଲିବଗ୍"
+  },
+  "mealybugs": {
+   "bn": "মিলিবাগ পোকা",
+   "ta": "மாவுப்பூச்சிகள்",
+   "te": "పిండినల్లి పురుగులు",
+   "kn": "ಹಿಟ್ಟು ತಿಗಣೆಗಳು",
+   "ml": "മീലിമൂട്ടകൾ",
+   "gu": "મીલીબગ",
+   "pa": "ਮਿਲੀ ਬੱਗ",
+   "od": "ମିଲିବଗ୍"
+  },
+  "cotton thrips": {
+   "bn": "তুলার থ্রিপস পোকা",
+   "ta": "பருத்தி இலைப்பேன்",
+   "te": "పత్తి తామర పురుగులు",
+   "kn": "ಹತ್ತಿ ಥ್ರಿಪ್ಸ್ ನುಸಿ",
+   "ml": "പരുത്തിയിലെ ഇലപ്പേൻ",
+   "gu": "કપાસની થ્રિપ્સ",
+   "pa": "ਕਪਾਹ ਦੀ ਥਰਿੱਪ (ਭੂਰੀ ਜੂੰ)",
+   "od": "କପା ଥ୍ରିପ୍ସ ପୋକ"
+  },
+  "thrips": {
+   "bn": "থ্রিপস পোকা",
+   "ta": "இலைப்பேன்",
+   "te": "తామర పురుగులు",
+   "kn": "ಥ್ರಿಪ್ಸ್ ನುಸಿ",
+   "ml": "ഇലപ്പേൻ",
+   "gu": "થ્રિપ્સ",
+   "pa": "ਥਰਿੱਪ (ਭੂਰੀ ਜੂੰ)",
+   "od": "ଥ୍ରିପ୍ସ ପୋକ"
+  },
+  "soybean stem fly": {
+   "bn": "সয়াবিনের কাণ্ডের মাছি",
+   "ta": "சோயாபீன் தண்டு ஈ",
+   "te": "సోయాబీన్ కాండం ఈగ",
+   "kn": "ಸೋಯಾಬೀನ್ ಕಾಂಡ ನೊಣ",
+   "ml": "സോയാബീൻ തണ്ടീച്ച",
+   "gu": "સોયાબીનની થડ માખી",
+   "pa": "ਸੋਇਆਬੀਨ ਦੇ ਤਣੇ ਦੀ ਮੱਖੀ",
+   "od": "ସୋୟାବିନର କାଣ୍ଡ ମାଛି"
+  },
+  "stem fly": {
+   "bn": "কাণ্ডের মাছি",
+   "ta": "தண்டு ஈ",
+   "te": "కాండం ఈగ",
+   "kn": "ಕಾಂಡ ನೊಣ",
+   "ml": "തണ്ടീച്ച",
+   "gu": "થડ માખી",
+   "pa": "ਤਣੇ ਦੀ ਮੱਖੀ",
+   "od": "କାଣ୍ଡ ମାଛି"
+  },
+  "charcoal rot": {
+   "bn": "চারকোল রট রোগ",
+   "ta": "கரிக்கோல் அழுகல் நோய்",
+   "te": "బొగ్గు కుళ్ళు తెగులు",
+   "kn": "ಇದ್ದಿಲು ಕೊಳೆ ರೋಗ",
+   "ml": "ചാർക്കോൾ റോട്ട് രോഗം",
+   "gu": "ચારકોલ રોટ રોગ",
+   "pa": "ਚਾਰਕੋਲ ਰੌਟ ਰੋਗ",
+   "od": "ଚାରକୋଲ ରଟ୍ ରୋଗ"
+  },
+  "grey mildew": {
+   "bn": "গ্রে মিলডিউ রোগ",
+   "ta": "சாம்பல் பூஞ்சண நோய்",
+   "te": "బూడిద తెగులు",
+   "kn": "ಬೂದಿ ರೋಗ",
+   "ml": "ഗ്രേ മിൽഡ്യൂ രോഗം",
+   "gu": "ગ્રે મિલ્ડ્યુ રોગ",
+   "pa": "ਗ੍ਰੇ ਮਿਲਡਿਊ ਰੋਗ",
+   "od": "ଗ୍ରେ ମିଲଡ୍ୟୁ ରୋଗ"
+  },
+  "anthracnose and pod blight": {
+   "bn": "অ্যানথ্রাকনোজ ও শুঁটি ঝলসা রোগ",
+   "ta": "ஆந்த்ராக்னோஸ் மற்றும் காய் கருகல் நோய்",
+   "te": "ఆంత్రాక్నోస్ మరియు కాయ ఎండు తెగులు",
+   "kn": "ಆಂಥ್ರಾಕ್ನೋಸ್ ಮತ್ತು ಕಾಯಿ ಅಂಗಮಾರಿ ರೋಗ",
+   "ml": "ആന്ത്രാക്നോസും കായ് കരിച്ചിലും",
+   "gu": "એન્થ્રેક્નોઝ અને શીંગનો સુકારો",
+   "pa": "ਐਂਥ੍ਰੈਕਨੋਜ਼ ਅਤੇ ਫਲੀਆਂ ਦਾ ਝੁਲਸ ਰੋਗ",
+   "od": "ଆନ୍ଥ୍ରାକ୍ନୋଜ ଓ ଛୁଇଁ ଝଲସା ରୋଗ"
+  },
+  "stubble": {
+   "bn": "নাড়া",
+   "ta": "அடிக்கட்டைகள்",
+   "te": "కొయ్యకాళ్ళు",
+   "kn": "ಕೂಳೆ",
+   "ml": "കൊയ്ത്തുകുറ്റികൾ",
+   "gu": "જડિયાં",
+   "pa": "ਮੁੱਢ",
+   "od": "ନଡ଼ା"
+  },
+  "silver shoot": {
+   "bn": "রুপালি কুশি (সিলভার শুট)",
+   "ta": "வெள்ளிக்குருத்து",
+   "te": "వెండి గొట్టం (సిల్వర్ షూట్)",
+   "kn": "ಬೆಳ್ಳಿ ಕಣೆ (ಸಿಲ್ವರ್ ಶೂಟ್)",
+   "ml": "വെള്ളിക്കൂമ്പ്",
+   "gu": "ચાંદી જેવી ભૂંગળી (સિલ્વર શૂટ)",
+   "pa": "ਚਾਂਦੀ ਰੰਗੀ ਨਾਲੀ (ਸਿਲਵਰ ਸ਼ੂਟ)",
+   "od": "ରୂପେଲି ନଳୀ (ସିଲଭର ଶୁଟ୍)"
+  },
+  "silver shoots": {
+   "bn": "রুপালি কুশি (সিলভার শুট)",
+   "ta": "வெள்ளிக்குருத்துகள்",
+   "te": "వెండి గొట్టాలు (సిల్వర్ షూట్లు)",
+   "kn": "ಬೆಳ್ಳಿ ಕಣೆಗಳು (ಸಿಲ್ವರ್ ಶೂಟ್)",
+   "ml": "വെള്ളിക്കൂമ്പുകൾ",
+   "gu": "ચાંદી જેવી ભૂંગળીઓ (સિલ્વર શૂટ)",
+   "pa": "ਚਾਂਦੀ ਰੰਗੀਆਂ ਨਾਲੀਆਂ (ਸਿਲਵਰ ਸ਼ੂਟ)",
+   "od": "ରୂପେଲି ନଳୀ (ସିଲଭର ଶୁଟ୍)"
+  },
+  "bunds": {
+   "bn": "আইল",
+   "ta": "வரப்புகள்",
+   "te": "గట్లు",
+   "kn": "ಬದುಗಳು",
+   "ml": "വരമ്പുകൾ",
+   "gu": "શેઢા",
+   "pa": "ਵੱਟਾਂ",
+   "od": "ହିଡ଼"
   }
  },
  "names_only": {
