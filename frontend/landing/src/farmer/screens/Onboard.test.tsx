@@ -14,13 +14,15 @@ import Onboard from './Onboard'
 // day that has not come, and a form opened by mistake can be closed.
 const t = makeT('en')
 
+const account = vi.hoisted(() => ({ demo: false }))
+
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
   return {
     ...real,
     api: {
       ...real.api,
-      me: async () => ({ id: 1, role: 'farmer', name: 'Asha', lang: 'en', is_demo: false, profile: {} } as Me),
+      me: async () => ({ id: 1, role: 'farmer', name: 'Asha', lang: 'en', is_demo: account.demo, profile: {} } as Me),
       farms: async () => [],
       places: async () => ({ states: [] }),
       crops: async () => [{ id: 'maize', name: 'Maize', photo_diagnosis: true, nursery_days: 0, stages: [] }],
@@ -36,7 +38,7 @@ function open() {
   )
 }
 
-beforeEach(() => clearCache())
+beforeEach(() => { clearCache(); account.demo = false; sessionStorage.clear() })
 
 describe('adding a field', () => {
   it('leaves the sowing date empty, refuses tomorrow, and can be cancelled', async () => {
@@ -52,5 +54,13 @@ describe('adding a field', () => {
     await userEvent.click(screen.getByRole('button', { name: t('cancel') }))
     expect(screen.queryByLabelText(t('sowingDateOnly'), { selector: 'input' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: t('registerFarm') })).toBeInTheDocument()
+  })
+
+  it('offers the shared demo account a sign-up, not a field the server refuses', async () => {
+    account.demo = true
+    sessionStorage.setItem('ar.demo-tab', '1')
+    open()
+    expect(await screen.findByRole('link', { name: t('demoCta') })).toHaveAttribute('href', '/signup/farmer')
+    expect(screen.queryByRole('button', { name: t('registerFarm') })).not.toBeInTheDocument()
   })
 })

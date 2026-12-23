@@ -43,7 +43,7 @@ from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import auth, config, erasure, geo, mailer, notify, report, services, sms, turnstile
+from app import auth, cache, config, erasure, geo, mailer, notify, report, services, sms, turnstile
 from app.db import SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
@@ -788,6 +788,27 @@ all of this now and the officer's own record screen shows it, so a demo that
 answers none of it is a page of blanks in front of a judge."""
 
 
+def _drop_visitors_fields(db: Session, user: User) -> None:
+    """Take off the shared demo farmer the fields visitors added while they could.
+
+    A demo account may not add one now (routers/farmer.create_farm). One left
+    from before is on the shared account itself, so every later visitor was
+    shown it as theirs. The seeded demo fields belong to nobody and are never
+    on it. Held, because two visitors pressing the button together would both
+    set out to delete the same rows."""
+    left = select(Farm).where(Farm.user_id == user.id)
+    if db.scalar(left.limit(1)) is None:
+        return
+    token = cache.hold("demo:visitors-fields", 60)
+    if token is None:
+        return
+    try:
+        for farm in db.scalars(left).all():
+            services.delete_farm(db, farm)
+    finally:
+        cache.let_go("demo:visitors-fields", token)
+
+
 def _restore_demo(db: Session, kb: KB, user: User) -> None:
     """Put the shared demo account back the way it was made.
 
@@ -799,6 +820,7 @@ def _restore_demo(db: Session, kb: KB, user: User) -> None:
     user.name = "Demo farmer" if user.role == "farmer" else "Demo expert"
     user.pending_email = None
     if user.role == "farmer":
+        _drop_visitors_fields(db, user)
         p = db.get(FarmerProfile, user.id)
         if p is not None:
             p.district, p.village, p.taluka, p.total_land_acres = "Bhandara", "Demo", None, None

@@ -682,9 +682,8 @@ def can_open_farm(user: User | None, farm: Farm, db: Session) -> bool:
     if user.role == "expert":
         scope = _officer_farms(db, user)
         return scope is not None and db.scalar(scope.where(Farm.id == farm.id).limit(1)) is not None
-    # A demo visitor reads the shared demo fields and their own, not every field
-    # on the demo line: the line also holds the shared fields' neighbours, and
-    # the fields other visitors registered, which are theirs.
+    # A demo visitor reads the shared demo fields, not every field on the demo
+    # line: the line also holds the shared fields' neighbours.
     return farm.user_id == user.id or (user.is_demo and is_shared_demo(farm))
 
 
@@ -767,10 +766,9 @@ def farm_ids_for(db: Session, user: User | None) -> list[int] | None:
         return [] if scope is None else list(db.scalars(scope.order_by(Farm.id)).all())
     q = select(Farm.id).where(Farm.user_id == user.id)
     if user.is_demo:
-        # The shared fields (they belong to nobody) and the visitor's own. Not
-        # every is_demo field: the seeded neighbours that a confirmed demo case
-        # warns are somebody else's fields, and so is what another visitor
-        # registered.
+        # The shared fields, which belong to nobody. Not every is_demo field:
+        # the seeded neighbours that a confirmed demo case warns are somebody
+        # else's.
         q = select(Farm.id).where((Farm.user_id == user.id)
                                   | (Farm.is_demo.is_(True) & Farm.user_id.is_(None)))
     return list(db.scalars(q).all())
@@ -780,8 +778,9 @@ def is_shared_demo(farm: Farm) -> bool:
     """A showcase field that belongs to nobody.
 
     The seeded demo fields carry no owner, which is exactly what makes them
-    shared: every visitor is shown the same four. A field a demo visitor
-    registers themselves has their id on it and is theirs to work.
+    shared: every visitor is shown the same four. A demo account adds none of
+    its own (routers/farmer.create_farm): it is one account for every visitor,
+    so a field on it would be everybody's.
     """
     return bool(farm.is_demo and farm.user_id is None)
 
@@ -799,8 +798,7 @@ def may_change_farm(user: User | None, farm: Farm, *, destructive: bool = False)
     visitor who presses "try the demo" is handed the same four, so one of them
     harvesting a field, answering its warning or correcting its address edits
     what the next visitor — and a judge — walks into. They are there to be read.
-    A demo visitor who registers a field of their own owns that one and may do
-    anything with it; that is where the app is tried for real.
+    A visitor who wants to work a field registers, and works their own.
 
     `destructive` marks the changes that cannot be undone, for the fields that
     do have an owner.

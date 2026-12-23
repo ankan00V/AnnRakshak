@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowRight, Languages, Plus, Tractor } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { AlertTriangle, ArrowRight, Languages, Plus, Sprout, Tractor } from 'lucide-react'
 import { api, ApiError } from '../../api/client'
 import type { CropInfo, Farm } from '../../api/types'
 import WherePicker, { type Where } from '../../auth/WherePicker'
@@ -120,6 +120,9 @@ function FieldTile({ f, onOpen }: { f: Farm; onOpen: () => void }) {
   )
 }
 
+/** The tile that leads to a new field, drawn as the space one would fill. */
+const ADD_TILE = 'flex h-full min-h-[64px] w-full items-center justify-center gap-2 rounded-[24px] border-2 border-dashed border-[#4b8b3b]/40 bg-white/60 text-[16px] font-semibold text-leaf-deep hover:bg-[#eef3e6] lg:min-h-[140px] lg:rounded-[28px]'
+
 export default function Onboard() {
   const { lang, t, setFarmId, setLang } = useFarmer()
   const { me } = useAuth()
@@ -196,12 +199,21 @@ export default function Onboard() {
                 Offering to add one there promises something it cannot keep:
                 whatever a visitor registers stays on the account for the next
                 one, and it is not their field anyway. Signing up is where a
-                real field goes. */}
-            {!adding && !(me?.is_demo && (farms.data?.length ?? 0) > 0) && (
+                real field goes, so with no demo fields to show, that is the
+                door offered. */}
+            {me?.is_demo && farms.data.length === 0 && (
+              <li className="lg:h-full">
+                <Link to="/signup/farmer" className={ADD_TILE}>
+                  <Sprout className="h-5 w-5" />
+                  {t('demoCta')}
+                </Link>
+              </li>
+            )}
+            {!adding && !me?.is_demo && (
               <li className="lg:h-full">
                 <button
                   onClick={() => setAdding(true)}
-                  className="flex h-full min-h-[64px] w-full items-center justify-center gap-2 rounded-[24px] border-2 border-dashed border-[#4b8b3b]/40 bg-white/60 text-[16px] font-semibold text-leaf-deep hover:bg-[#eef3e6] lg:min-h-[140px] lg:rounded-[28px]"
+                  className={ADD_TILE}
                 >
                   <Plus className="h-5 w-5" />
                   {(farms.data?.length ?? 0) > 0 ? t('authAddField') : t('registerFarm')}

@@ -1360,25 +1360,42 @@ def test_spent_codes_and_finished_sessions_are_forgotten(client, mail):
         assert (db.query(OtpChallenge).count(), db.query(UserSession).count()) == before
 
 
-def test_a_field_added_from_the_demo_stays_on_the_demo_side(client):
-    """Everything an officer sees is split on Farm.is_demo — the queue, the
-    hotspots, the summary, the indent. A farm created while signed in as the
-    demo farmer took the column's default, which is False, so a judge pressing
-    "Add another field" put a made-up farm into a real district office's
-    workload."""
-    assert client.post("/api/auth/demo", json={"role": "farmer"}).status_code == 200
-    r = client.post("/api/farms", json={"farmer_name": "Judge Test", "crop": "rice",
-                                        "sowing_date": SOWN, "district": "Bhandara",
-                                        "lat": 21.17, "lon": 79.65, "area_acres": 1, "lang": "en"})
-    assert r.status_code == 201, r.text
+DEMO_FIELD = {"farmer_name": "Judge Test", "crop": "rice", "sowing_date": SOWN, "district": "Bhandara",
+              "lat": 21.17, "lon": 79.65, "area_acres": 1, "lang": "en"}
+
+
+def test_no_demo_visitor_can_add_a_field_for_the_others_to_find(client):
+    """Every visitor is the one demo account, so a field one of them added was
+    listed to all the rest as theirs, and twenty of them filled the account:
+    after that nobody could add one until tomorrow. The demo is read-only, for
+    adding as for changing, and says which it is so the app can offer sign-up."""
+    with TestClient(app) as other:
+        for visitor in (client, other):                         # two sessions of the one account
+            assert visitor.post("/api/auth/demo", json={"role": "farmer"}).status_code == 200
+        before = [f["id"] for f in other.get("/api/farms").json()]
+        for _ in range(config.MAX_FARMS_PER_ACCOUNT + 1):       # and no ceiling to fill
+            r = client.post("/api/farms", json=DEMO_FIELD)
+            assert r.status_code == 403 and r.json()["detail"]["code"] == "demo_read_only"
+        assert [f["id"] for f in other.get("/api/farms").json()] == before
+
+
+def test_a_field_a_visitor_added_before_is_gone_for_the_next(client):
+    """What the shared account collected while it could still add fields."""
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    shared = {f["id"] for f in client.get("/api/farms").json()}
     with SessionLocal() as db:
-        farm = db.get(Farm, r.json()["id"])
-        assert farm.is_demo is True, "a demo account's farm is a demo farm"
+        demo = db.scalar(select(User).where(User.email == "demo-farmer@annrakshak.local"))
+        db.add(Farm(farmer_name="Judge Test", crop="rice", sowing_date=date.today(), district="Bhandara",
+                    lat=21.17, lon=79.65, area_acres=1, is_demo=True, user_id=demo.id))
+        db.commit()
+    assert len(client.get("/api/farms").json()) == len(shared) + 1
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    assert {f["id"] for f in client.get("/api/farms").json()} == shared
 
 
 def test_a_real_farmers_field_is_a_real_one(client, mail):
-    """The other half of the same rule: a farmer who signed up adds fields that
-    an officer is meant to see."""
+    """Everything an officer sees is split on Farm.is_demo, and a field added by
+    a farmer who signed up is one an officer is meant to see."""
     farmer_signup(client, mail)
     r = client.post("/api/farms", json={"farmer_name": "Ramesh Patil", "crop": "cotton",
                                         "sowing_date": SOWN, "district": "Yavatmal",
@@ -1417,19 +1434,6 @@ def test_the_shared_demo_fields_are_nobodys_to_change(client):
     # Reading it is the whole point, and still works.
     assert client.get(f"/api/farms/{fid}").status_code == 200
     assert client.get(f"/api/farms/{fid}/alerts").status_code == 200
-
-
-def test_a_demo_visitor_may_work_a_field_of_their_own(client):
-    """The demo is read-only, not useless. A visitor who registers their own
-    field owns it, and that is where the app is tried for real."""
-    client.post("/api/auth/demo", json={"role": "farmer"})
-    mine = client.post("/api/farms", json={
-        "farmer_name": "Demo farmer", "crop": "rice", "sowing_date": date.today().isoformat(),
-        "district": "Bhandara", "lat": 21.17, "lon": 79.65, "area_acres": 1.0,
-    }).json()["id"]
-
-    assert client.post(f"/api/farms/{mine}/harvest", json={}).status_code == 200
-    assert client.delete(f"/api/farms/{mine}").status_code == 204
 
 
 def test_correcting_your_village_corrects_the_fields_that_inherited_it(client, mail):

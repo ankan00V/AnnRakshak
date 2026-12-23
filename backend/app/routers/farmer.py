@@ -399,6 +399,12 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
     user = auth.signed_in(request, db)
     if user is not None and user.role != "farmer":
         raise HTTPException(403, "only farmers add farms")
+    if user is not None and user.is_demo:
+        # One account that every visitor shares: a field one of them added was
+        # listed to all the others as their own, theirs to harvest or delete,
+        # and counted against a ceiling and a day's allowance they all share.
+        # The screen offers no such button on the demo; the door agrees.
+        raise HTTPException(403, {"code": "demo_read_only"})
     if body.crop not in kb.crops:
         raise HTTPException(422, f"unsupported crop {body.crop}")
     # The district is free text that reaches the office's CSVs and every screen
@@ -413,11 +419,6 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
     if user is not None:  # the account's proved contact details reach this field's alerts too
         farm.phone = user.phone
         farm.email = user.email
-        # Everything an officer sees is split on this flag — the queue, the
-        # hotspots, the summary, the indent. A field added from the shared
-        # demo account took the column's default and landed on the real side,
-        # which put a made-up farm into a district office's actual workload.
-        farm.is_demo = user.is_demo
     db.add(farm)
     db.commit()
     return services.farm_view(kb, farm, body.lang)
