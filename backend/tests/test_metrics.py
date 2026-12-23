@@ -53,6 +53,46 @@ def test_a_secret_in_a_path_never_becomes_a_label(client):
     assert 'route="/api/sms/inbound/{secret}"' in text
 
 
+def test_a_made_up_method_or_status_never_starts_a_series(client):
+    """The method is whatever word the caller wrote. Each new one was a series
+    of its own, kept until the process ended: a loop could fill the memory."""
+    client.get("/metrics")
+    before = len(metrics.REQUESTS.values)
+    for i in range(50):
+        client.request(f"ZZTOP{i}", "/api/health-check-nobody-has")
+        metrics.request_done("GET", "unmatched", 700 + i, 0.01)
+    text = client.get("/metrics").text
+    assert "ZZTOP" not in text and 'status="7' not in text
+    assert 'method="other"' in text and _value(text, "annrakshak_http_requests_total", method="GET",
+                                               route="unmatched", status="other") >= 50
+    assert len(metrics.REQUESTS.values) <= before + 3
+    # The ones we do know keep their names, a WebSocket and one that never answered included.
+    metrics.request_done("WS", "/api/live/{token}", 101, 1)
+    metrics.request_done("GET", "/x", None, 1)
+    assert 'method="WS",route="/api/live/{token}",status="101"' in metrics.render()
+    assert 'route="/x",status="none"' in metrics.render()
+
+
+def test_a_family_stops_growing_when_it_is_full(monkeypatch):
+    monkeypatch.setattr(metrics, "MAX_SERIES", 5)
+    fams = [metrics.Counter("annrakshak_test_total", "test only"), metrics.Gauge("annrakshak_test_now", "test only"),
+            metrics.Histogram("annrakshak_test_full_seconds", "test only")]
+    try:
+        for i in range(40):
+            fams[0].inc(route=f"/{i}", status=200)
+            fams[1].set(i, route=f"/{i}")
+            fams[2].observe(0.1, route=f"/{i}")
+        fams[0].inc(route="/0", status=200)             # one already kept goes on being counted
+        assert [len(f.values) for f in fams[:2]] == [6, 6] and len(fams[2].buckets) == len(fams[2].sums) == 6
+        text = metrics.render()
+        assert _value(text, "annrakshak_test_total", route="other", status="other") == 35
+        assert _value(text, "annrakshak_test_total", route="/0", status=200) == 2
+        assert _value(text, "annrakshak_test_full_seconds_count", route="other") == 35
+    finally:
+        for f in fams:
+            metrics._REGISTRY.remove(f)
+
+
 def test_the_histogram_is_cumulative_and_its_count_is_its_last_bucket():
     h = metrics.Histogram("annrakshak_test_seconds", "test only")
     try:

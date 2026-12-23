@@ -18,7 +18,11 @@ scraper asks the API container directly on the compose network.
 
 Labels are kept to what has few values: a route is its template
 (/api/farms/{farm_id}), never the address as called, so a farm id or a secret
-in a path never becomes a label (or a series of its own).
+in a path never becomes a label (or a series of its own). What the caller chooses
+freely, the method, is counted under its name only when it is one we know. And
+a family that has MAX_SERIES of them counts every new one as "other": each
+series is kept for the life of the process, so a label nobody thought about
+must cost a wrong number and not the server's memory.
 """
 
 from __future__ import annotations
@@ -27,12 +31,22 @@ import functools
 import threading
 import time
 from collections.abc import Callable
+from http import HTTPStatus
 
 _lock = threading.Lock()
 
 # Seconds. A photograph's diagnosis is the slow request (one to a few seconds
 # on CPU); a page of the app is milliseconds. Thirty is where a phone gives up.
 BUCKETS = (0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
+
+MAX_SERIES = 3000
+"""The most label combinations one family keeps. Every route answered with
+every status the app gives is under a thousand."""
+
+METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS"})
+"""The methods counted by name; WS is a WebSocket (logs.RequestLog)."""
+
+STATUSES = frozenset(int(s) for s in HTTPStatus)
 
 _Labels = tuple[tuple[str, str], ...]
 
@@ -47,6 +61,14 @@ class _Family:
     def _key(labels: dict[str, object]) -> _Labels:
         return tuple(sorted((k, str(v)) for k, v in labels.items()))
 
+    @staticmethod
+    def _admit(key: _Labels, kept: dict) -> _Labels:
+        """The series this sample goes to: its own, or the one for the rest
+        once the family is full. Called with the lock held."""
+        if key in kept or len(kept) < MAX_SERIES:
+            return key
+        return tuple((k, "other") for k, _ in key)
+
     def lines(self) -> list[str]:
         return [f"{self.name}{_fmt(k)} {_num(v)}" for k, v in sorted(self.values.items())]
 
@@ -58,6 +80,7 @@ class Counter(_Family):
     def inc(self, amount: float = 1, **labels) -> None:
         key = self._key(labels)
         with _lock:
+            key = self._admit(key, self.values)
             self.values[key] = self.values.get(key, 0) + amount
 
 
@@ -67,7 +90,7 @@ class Gauge(_Family):
 
     def set(self, value: float, **labels) -> None:
         with _lock:
-            self.values[self._key(labels)] = value
+            self.values[self._admit(self._key(labels), self.values)] = value
 
 
 class Histogram(_Family):
@@ -79,6 +102,7 @@ class Histogram(_Family):
     def observe(self, seconds: float, **labels) -> None:
         key = self._key(labels)
         with _lock:
+            key = self._admit(key, self.buckets)
             counts = self.buckets.setdefault(key, [0] * (len(BUCKETS) + 1))
             for i, edge in enumerate(BUCKETS):
                 if seconds <= edge:
@@ -150,7 +174,10 @@ def route_of(scope: dict) -> str:
 
 
 def request_done(method: str, route: str, status: int | None, seconds: float) -> None:
-    REQUESTS.inc(method=method, route=route, status=status if status is not None else "none")
+    """Count one request. A caller may write any word as its method, and every
+    new one used to start a series that was never dropped."""
+    REQUESTS.inc(method=method if method in METHODS else "other", route=route,
+                 status="none" if status is None else status if status in STATUSES else "other")
     LATENCY.observe(seconds, route=route)
 
 
