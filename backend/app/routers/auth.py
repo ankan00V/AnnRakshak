@@ -372,11 +372,14 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
     held = auth.pending_otp(db, dest=dest, purpose=purpose, role=role, holder=holder)
     if held is not None:
         return held
-    limit(f"otp:dest:{dest}", 5, 900)
+    known = request.cookies.get(auth.KNOWN_DEVICE_COOKIE)
+    # Five codes a quarter hour for one number, whoever asks -- so a stranger
+    # asking five times left its owner without one for the rest of it. A
+    # browser the owner has signed in on before has five of its own.
+    limit(f"otp:dest:{dest}{':known' if auth.known_device(db, dest, known) else ''}", 5, 900)
     holder = auth.new_holder(holder)
     ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, holder=holder,
-                              ip=place(request), lang=lang,
-                              known=request.cookies.get(auth.KNOWN_DEVICE_COOKIE))
+                              ip=place(request), lang=lang, known=known)
     auth.hold_otp(response, holder)
     if channel == "sms":
         sms_lang = sms.template_lang("otp", lang)
@@ -1135,7 +1138,7 @@ def verify_phone(body: EmailCodeIn, request: Request, db: Session = Depends(get_
     if user is None:
         raise HTTPException(401, "not signed in")
     lang = body.lang if body.lang in LANGS else "en"
-    ch = auth.check_otp(db, body.challenge_id, body.code, purpose="phone", lang=lang)
+    ch = _check(db, request, body, "phone", lang)
     if ch.destination != user.pending_phone:
         raise HTTPException(400, _say("phone_code_other", lang))
     if _by(db, User.phone, ch.destination) is not None:   # proved by someone else meanwhile
@@ -1204,6 +1207,7 @@ def erase_me(body: EraseIn, request: Request, response: Response, db: Session = 
         raise HTTPException(409, {"code": "officer_record", "message": _say("officer_erase", lang)})
     removed = erasure.erase_account(db, me)
     response.delete_cookie(auth.COOKIE, path="/")
+    response.delete_cookie(auth.KNOWN_DEVICE_COOKIE, path="/api/auth")   # its row went with the account
     return {"erased": True, **removed}
 
 
@@ -1229,6 +1233,7 @@ def logout(request: Request, response: Response, body: LogoutIn | None = None,
         farm = db.get(Farm, sub.farm_id) if sub is not None else None
         if farm is not None and auth.can_open_farm(me, farm, db):
             db.delete(sub)
+    auth.forget_device(db, me, request.cookies.get(auth.KNOWN_DEVICE_COOKIE), response)
     auth.end_session(db, request.cookies.get(auth.COOKIE), response)
     db.commit()
     return {"signed_out": True}

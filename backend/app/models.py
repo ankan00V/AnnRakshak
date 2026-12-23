@@ -210,6 +210,10 @@ class OtpChallenge(Base):
     # Hash of the address that asked: wrong codes are counted per device, and a
     # device that clears its cookies is still asking from the same place.
     asked_from: Mapped[str | None] = mapped_column(String(64))
+    # KnownDevice.token_hash of the browser that asked, when the account had
+    # signed in on it before. Such a browser is not counted by its address, so
+    # without this its wrong codes were forgotten with its holder cookie.
+    known_hash: Mapped[str | None] = mapped_column(String(64))
 
 
 class UserSession(Base):

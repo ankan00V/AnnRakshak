@@ -206,6 +206,29 @@ def test_a_number_typed_at_an_email_sign_up_gets_no_sms_until_a_text_to_it_comes
         assert s.scalar(select(Farm).where(Farm.user_id == me["id"])).phone == E164
 
 
+def test_a_number_is_proved_on_the_farmers_own_phone_while_others_guess_at_it(client, phone, mail, monkeypatch):
+    """This code was checked without saying which browser typed it, so while a
+    number was being guessed at from many places the farmer's own right code,
+    on the phone that asked for it, was refused as if a stranger had it."""
+    from app import auth
+
+    monkeypatch.setattr(config, "SMS_BACKEND", "off")
+    sent, _ = signup(client, phone, email="sunita@example.in")
+    code = re.search(r"\b(\d{6})\b", mail[-1]["subject"]).group(1)
+    assert finish_signup(client, sent["challenge_id"], code, email="sunita@example.in").status_code == 201
+    monkeypatch.setattr(config, "SMS_BACKEND", "outbox")
+    r = client.post("/api/auth/me/phone", json={"lang": "en"})
+    with SessionLocal() as s:
+        for i in range(-(-config.OTP_WRONG_PER_DAY // config.OTP_MAX_ATTEMPTS)):
+            s.add(OtpChallenge(public_id=f"guess-{i}", channel="sms", destination=E164, purpose="login",
+                               role="farmer", code_hash="x" * 64, salt="s", attempts=config.OTP_MAX_ATTEMPTS,
+                               created_at=auth.now(), expires_at=auth.now() + timedelta(minutes=5)))
+        s.commit()
+    ok = client.post("/api/auth/me/phone/verify", json={"challenge_id": r.json()["challenge_id"],
+                                                        "code": phone.code()})
+    assert ok.status_code == 200, ok.text
+
+
 def test_a_number_proved_by_sms_wins_over_one_only_typed(client, phone, mail, monkeypatch):
     """Someone typed Sunita's number at an email sign-up. Sunita, signing up
     with a text to that number, gets it; the other account's claim goes."""

@@ -427,14 +427,16 @@ OTP_WRONG_PER_DEVICE = 10
 """Wrong codes one device may type for one number or email in a day before it
 is made to wait. A device is the browser that asked for the code (its holder
 cookie) or the address it asked from, so clearing cookies does not start a
-new count.
+new count; a browser the owner has signed in on before is its own mark
+instead of the address, which a whole village may share (auth._device).
 
 Five tries a code and five codes a quarter hour was 2,400 guesses a day at one
 officer's account, every day. Past this many the device waits OTP_BACKOFF_MINUTES
 after every wrong code, twice as long for every OTP_BACKOFF_STEP more, up to
-OTP_BACKOFF_MAX_HOURS, and the wait holds when a code is checked as well as
-when one is asked for -- codes collected beforehand are no way around it: about
-thirty guesses a day from one place instead of thousands.
+OTP_BACKOFF_MAX_HOURS. The wait stops new codes, and codes collected beforehand
+are no way around it: one address may hold only as many live ones as this
+allowance covers, so a wait buys it five guesses at the most (auth._hoarding_wait).
+That is some tens of guesses a day from one place instead of thousands.
 
 It is the guesser who waits, not the number. A pause on the number itself
 was a way to lock a farmer out of their own account for a day: anyone who
@@ -478,7 +480,9 @@ rows."""
 KNOWN_DEVICE_DAYS = int(os.environ.get("ANNRAKSHAK_KNOWN_DEVICE_DAYS") or 180)
 """How long a browser stays known to an account after it last signed in there
 (models.KnownDevice): a season and more, since a farmer may sign in once a
-sowing."""
+sowing. Logging out forgets it at once (auth.forget_device), and the mark opens
+nothing: the code is still needed, and the browser waits out its own wrong
+codes like any other."""
 DEAD_SESSION_DAYS = int(os.environ.get("ANNRAKSHAK_DEAD_SESSION_DAYS") or 30)
 """How long a finished session is kept after it expired or was revoked — long
 enough to answer "was this account signed in last week", not forever."""
