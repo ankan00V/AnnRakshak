@@ -12,7 +12,7 @@ from sqlalchemy import select
 from app import office, services
 from app.db import SessionLocal
 from app.kb import get_kb
-from app.models import (Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, LabelPrior,
+from app.models import (Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, FollowUp, LabelPrior,
                         OfficerAction, Problem, User)
 from tests.test_auth import _expert, client, mail  # noqa: F401  (fixtures)
 
@@ -295,6 +295,49 @@ def test_no_verdict_but_a_disease_is_drawn_as_a_confirmed_outbreak(client, mail,
     assert [p for p in points if p["status"] == "confirmed"] == []
     # Only "something else" is a problem on the ground, so only it is a pin at all.
     assert [p["status"] for p in points] == (["other"] if verdict == services.OTHER_VERDICT else [])
+
+
+def _advised(cid: int, *, answered: bool = False) -> int:
+    """The case's problem as the model leaves it once it has advised: a question
+    now due on the treatment and, when asked, an earlier one already answered.
+    Returns the farm."""
+    with SessionLocal() as db:
+        p = db.get(Problem, db.get(Case, cid).problem_id)
+        if answered:
+            db.add(FollowUp(problem_id=p.id, due_on=date.today() - timedelta(days=5), response="no_change"))
+        db.add(FollowUp(problem_id=p.id, due_on=date.today()))
+        db.commit()
+        return p.farm_id
+
+
+@pytest.mark.parametrize("verdict", services.SPECIAL_VERDICTS)
+def test_a_verdict_that_withdraws_the_advice_withdraws_the_question_about_it(client, mail, verdict):
+    """An audit answered "healthy" left the model's follow-up behind, and four
+    days on Home asked how the treatment of "Crop is healthy" had gone."""
+    _expert(client, mail, verified=True, supervisor=True)
+    cid = _case(reason=services.AI_AUDIT)
+    farm = _advised(cid, answered=True)
+    assert len(client.get(f"/api/farms/{farm}/home").json()["followups_due"]) == 1
+    assert _resolve(client, cid, label=verdict, notes="Not what the model said.").status_code == 200
+    assert client.get(f"/api/farms/{farm}/home").json()["followups_due"] == []
+    with SessionLocal() as db:
+        assert db.scalars(select(FollowUp.response)).all() == ["no_change"]   # what the farmer said stays
+
+
+@pytest.mark.parametrize("verdict", services.SPECIAL_VERDICTS)
+def test_amending_a_verdict_to_no_disease_withdraws_the_question_too(client, mail, verdict):
+    _expert(client, mail, verified=True, supervisor=True)
+    cid = _case()
+    assert _resolve(client, cid).json()["followup"] is not None
+    with SessionLocal() as db:
+        db.scalar(select(FollowUp)).due_on = date.today()
+        farm = db.scalar(select(Farm.id).where(Farm.farmer_name == "Real farmer"))
+        db.commit()
+    assert len(client.get(f"/api/farms/{farm}/home").json()["followups_due"]) == 1
+    r = client.post(f"/api/cases/{cid}/amend", json={
+        "final_label": verdict, "notes": "Looked again.", "reason": "seen in the field"})
+    assert r.status_code == 200, r.text
+    assert client.get(f"/api/farms/{farm}/home").json()["followups_due"] == []
 
 
 def test_the_map_narrows_to_a_crop_a_problem_and_a_period(client, mail):

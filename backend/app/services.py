@@ -2272,6 +2272,16 @@ def _check_label(kb: KB, farm: Farm, final_label: str, notes: str | None) -> Non
         raise ValueError("say what it is: a note naming the problem is required")
 
 
+def _stop_asking(db: Session, problem: Problem) -> None:
+    """Take back the question that has not been answered yet.
+
+    The verdict withdrew the advice, so nothing is being treated and there is
+    nothing to ask after. Left in place, the question came due on Home, by push
+    and by SMS four days later, asking how the treatment of "Crop is healthy"
+    had gone. An answer the farmer already gave is part of the record and stays."""
+    db.execute(sql_delete(FollowUp).where(FollowUp.problem_id == problem.id, FollowUp.response.is_(None)))
+
+
 def _settle_problem(db: Session, kb: KB, problem: Problem, farm: Farm, final_label: str,
                     case_id: int, today: date | None, *, waiting: bool = False,
                     warn: bool = True) -> tuple[dict, int]:
@@ -2282,7 +2292,8 @@ def _settle_problem(db: Session, kb: KB, problem: Problem, farm: Farm, final_lab
     finished problem: "something else" is precisely what the clinic is being
     asked. `warn` is False when the neighbours have heard this verdict."""
     if final_label in SPECIAL_VERDICTS:
-        problem.target = None  # neither sentinel is a label the rest of the app can act on
+        problem.target = None  # no sentinel is a label the rest of the app can act on
+        _stop_asking(db, problem)
         if not waiting:
             problem.status = "resolved"
             problem.resolved_at = clock.now()
@@ -2712,8 +2723,7 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
         if not still_open:
             problem.status = "resolved"
             problem.resolved_at = clock.now()
-        # Nothing is being treated any more, so there is nothing to ask after.
-        db.execute(sql_delete(FollowUp).where(FollowUp.problem_id == problem.id, FollowUp.response.is_(None)))
+        _stop_asking(db, problem)
     elif changed or problem.target != result_label:
         advice = _advise(db, kb, problem, result_label, "expert", farm.lang, farm)
         spread = propagate(db, kb, farm, result_label, referral.case_id, today)
