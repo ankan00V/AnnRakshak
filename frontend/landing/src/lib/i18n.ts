@@ -828,11 +828,11 @@ const en = {
   landAboutCrops: 'Four crops',
   landAboutCropsLine: 'Rice, maize, cotton and soybean — each diagnosed from one photo.',
   landAboutLangs: '{n} languages',
-  landAboutLangsLine: 'Every alert and answer read aloud, for those who do not read.',
+  landAboutLangsVoice: 'Alerts and answers can be heard, not only read.',
   landAboutPerson: 'A person behind it',
   landAboutPersonLine: 'When the app is not sure, a KVK expert or an officer answers.',
-  landEmailTeam: 'Email the team',
-  landRepo: 'Project repository',
+  landAskTeam: 'Ask the team, or report a problem',
+  landCode: 'The project\'s code',
   landHeroTitle: 'Crop and Pest Detection for Every Farmer',
   landHeroEmph: 'Farmer',
   landHeroSub: 'We help farmers catch crop disease and pest damage early and protect every harvest before it\'s too late.',
@@ -840,13 +840,13 @@ const en = {
   landWatchDemo: 'Watch Demo',
   landHeroAlt: 'The AnnRakshak Scan screen on a phone: photograph a sick plant, open the camera',
   landFScan: 'Scan Crops',
-  landFScanSub: 'Detect diseases instantly',
+  landFScanLine: 'The disease, from a photo',
   landFSpray: 'Spray Check',
   landFSprayStops: 'Stops a wrong spray',
   landFWeather: 'Check Weather',
-  landFWeatherSub: 'Plan better, grow smarter',
+  landFWeatherLine: 'When to spray, when to water',
   landFAlerts: 'Get Alerts',
-  landFAlertsSub: 'Stay informed',
+  landFAlertsLine: 'Where to look today',
   landVideoLabel: 'AnnRakshak demo video',
   landCloseVideo: 'Close video',
   landHowTitleRight: 'From a photo to the right treatment.',
@@ -879,7 +879,7 @@ const en = {
   landCaseConfirm: 'Confirm',
   landCaseCorrect: 'Correct it',
   landFieldTitle: 'By the time you can see it, it has already spread.',
-  landFieldSub: 'A leaf disease spreads for 3–7 days before anyone notices. So AnnRakshak watches each field from the day it is sown.',
+  landFieldWatch: 'A disease is already spreading before its first spot shows. So AnnRakshak watches each field from the day it is sown.',
   landDay: 'Day {n}',
   landSowing: 'Sowing',
   landSowingLine: 'The day it goes in, the count starts.',
@@ -889,20 +889,21 @@ const en = {
   landHarvestLine: 'A harvest date worked out, not guessed.',
   landAfterHarvest: 'After harvest',
   landAfterHarvestLine: 'The season closes, and is kept.',
-  landSmart: 'Smart Farming. Better Tomorrow.',
+  landHelpsKicker: 'From one leaf to the whole district',
   landHelpsTitle: 'How AnnRakshak Helps You',
-  landHelpsSub: 'From disease detection to expert guidance, AnnRakshak is your complete farming companion.',
+  landHelpsLine: 'Photograph a sick plant and get advice you can use, one question, or a KVK expert. Never a guess.',
   landExplore: 'Explore Features',
   landCardIdentify: 'Identify Crop Diseases',
   landCardExpert: 'Get Expert Advice',
   landCardProtect: 'Protect Your Harvest',
-  landImpact: 'Our Impact',
-  landImpactLine: 'Building a healthier and more prosperous farming community.',
-  landGreener: 'For a Greener',
-  landIndia: 'India',
+  landMeasured: 'Measured, not promised',
+  landMeasuredRight: 'right when it answers by itself, on {n} test photos',
+  landMeasuredWalks: 'test walks on live video found the right problem',
+  landMeasuredCalls: 'Kisan Call Centre calls our pest calendar is checked against',
+  landMeasuredNote: 'Public test photos so far. Farmers\' own come next, checked by experts.',
   landDistrictKicker: 'All season · the district office',
   landDistrictTitle: 'Every field, as the officer sees it.',
-  landDistrictSub: 'A case an expert confirms sends an inspection task to every registered field within 5 km, the same evening. The officer\'s map is built from those confirmed cases — not from rumours, and not from the model\'s word.',
+  landDistrictSpread: 'The moment an expert confirms a case, every registered field of that crop within 5 km is asked to inspect. A case only the AI suspects is on the officer\'s map too, in its own colour, and warns nobody.',
   landDistrictNote: 'Only expert-confirmed cases draw a ring.',
   landDistrictAlt: 'Plots running in rows to a village',
   landMapLabel: 'District map: three expert-confirmed cases with 5 km rings; the fourteen fields inside them told to inspect, the fields outside left alone',
@@ -1810,9 +1811,10 @@ const en = {
 type Key = keyof typeof en
 
 // English, Hindi and Marathi are authored by hand: English here, Hindi and
-// Marathi in src/locales/hi.json and mr.json. The other eight are machine
-// translated from English (backend/translate_i18n.py -> src/locales/<lang>.json,
-// pending native review). Every language but English is its own chunk, loaded
+// Marathi in src/locales/hi.json and mr.json. The other seven in the
+// menu are machine translated from English (backend/translate_i18n.py ->
+// src/locales/<lang>.json, pending native review), and so is Odia, which is not
+// in the menu. Every language but English is its own chunk, loaded
 // on demand: a Hindi farmer no longer downloads Marathi with the app, and the
 // other way round. English stays in the bundle as the fallback for any key.
 const TABLES: Partial<Record<Lang, Partial<Record<Key, string>>>> = { en }

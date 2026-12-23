@@ -1,4 +1,4 @@
-import { Globe, Mail } from 'lucide-react'
+import { FolderGit2, MessageCircleQuestion } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import BrandMark from '../ui/BrandMark'
 import Reveal from '../ui/Reveal'
@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthContext'
 import { homeOf } from '../auth/helpers'
 import { useFarmer } from '../farmer/FarmerContext'
 import { LANGS } from '../lib/i18n'
+import { ISSUES_URL, REPO_URL } from '../lib/project'
 
 const LANGUAGES = LANGS.filter((l) => l.ready).length
 
@@ -15,7 +16,7 @@ const LANGUAGES = LANGS.filter((l) => l.ready).length
 const ABOUT = [
   { name: 'Anna + rakshak', line: 'landAboutName' },
   { name: 'landAboutCrops', line: 'landAboutCropsLine' },
-  { name: 'landAboutLangs', line: 'landAboutLangsLine' },
+  { name: 'landAboutLangs', line: 'landAboutLangsVoice' },
   { name: 'landAboutPerson', line: 'landAboutPersonLine' },
 ]
 
@@ -103,13 +104,13 @@ export default function FinalCta() {
             <span className="rounded-full bg-white p-[2px]"><BrandMark size={28} /></span>AnnRakshak
           </span>
           <div className="flex items-center gap-2">
-            <a href="mailto:team@annrakshak.in" aria-label={t('landEmailTeam')}
+            <a href={ISSUES_URL} target="_blank" rel="noreferrer" aria-label={t('landAskTeam')}
               className="grid h-11 w-11 place-items-center rounded-full text-cream/75 transition-colors hover:bg-white/10 hover:text-cream">
-              <Mail className="h-[18px] w-[18px]" />
+              <MessageCircleQuestion className="h-[18px] w-[18px]" />
             </a>
-            <a href="https://github.com/annrakshak" aria-label={t('landRepo')}
+            <a href={REPO_URL} target="_blank" rel="noreferrer" aria-label={t('landCode')}
               className="grid h-11 w-11 place-items-center rounded-full text-cream/75 transition-colors hover:bg-white/10 hover:text-cream">
-              <Globe className="h-[18px] w-[18px]" />
+              <FolderGit2 className="h-[18px] w-[18px]" />
             </a>
           </div>
         </footer>

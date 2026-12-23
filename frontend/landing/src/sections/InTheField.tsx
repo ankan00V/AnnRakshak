@@ -26,7 +26,7 @@ export default function InTheField() {
             {t('landFieldTitle')}
           </h2>
           <p className="mt-4 text-[15px] leading-relaxed text-[#3d4a40] text-pretty lg:mt-[1.2vw] lg:text-[clamp(13px,0.95vw,17px)]">
-            {t('landFieldSub')}
+            {t('landFieldWatch')}
           </p>
         </Reveal>
 
