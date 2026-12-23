@@ -24,8 +24,8 @@ https://github.com/user-attachments/assets/5f8567ad-7b39-4b0e-b462-34a522b31956
 
 | | Who | What it is |
 |---|---|---|
-| `/app` | Farmer | A PWA in ten languages: diagnose from a photo, walk the field on a live call, hourly weather and spray windows, alerts with tasks, history, their own record to correct. **Krishi** sits in the corner — 55 help topics plus seven answers read from their own field. |
-| `/officer` | KVK scientist, agriculture officer, agronomist | One console for the district: today's work, the case queue (review a bundle, confirm / correct / refer to a lab), a hotspot map, advisories to issue, the input indent, model gaps, staff, their own record. **Darpan** answers 15 kinds of question about the district from its own rows — never from the model's imagination. |
+| `/app` | Farmer | A PWA with ten languages in the menu: diagnose from a photo, walk the field on a live call, hourly weather and spray windows, alerts with tasks, history, their own record to correct. **Krishi** sits in the corner: 55 help topics, seven answers read from their own field, and pest and crop questions answered from the advisories. |
+| `/officer` | KVK scientist, agriculture officer, agronomist | One console for the district: today's work, the case queue (review a bundle, confirm / correct / refer to a lab), a hotspot map, advisories to issue, the input indent, model gaps, staff, their own record. **Darpan** answers 16 kinds of question about the district from its own rows — never from the model's imagination. |
 
 There used to be two consoles — a case queue at `/expert` and a dashboard at
 `/officer` — and an officer could reach one without ever finding the other.
@@ -41,25 +41,25 @@ offer only what the signed-in desk can actually do.
 
 | PS asks for | Where it lives |
 |---|---|
-| Image-based symptom identification | `ml/train.py` → EfficientNetV2-S, **46 classes over 45 advisory targets, all four crops** (rice, maize, cotton, soybean); `/api/farms/{id}/diagnose` |
+| Image-based symptom identification | `ml/train.py` → EfficientNetV2-S, **46 classes: 41 diseases, pests and disorders, and the healthy plant, of rice, maize, cotton and soybean**; `/api/farms/{id}/diagnose` |
 | Real-time field scouting | **Live field check** (`/app/live`), one route per device. On a phone, a video call with the AI over a WebSocket: it tells the farmer where to point the camera (field, plant, leaf top and underside, base, a second spot) and coaches bad frames — spoken, in all ten languages. On a laptop, where there is no camera to carry down a row, the same engine reads an uploaded clip instead: frames straight through, no steps indoors that nobody can follow, and when a clip yields nothing it names the wall it hit (not a crop, one spot only, too dark, blurry, too far) rather than reporting a clean field. Either way it reports only problems seen in two or more separate close-ups — a video gets no easier bar than a walk — and the result keeps how the looking went: a timeline of the video with the seconds each problem was seen at, how many frames were readable, which views a walk skipped, and a plain sentence when the footage was a different crop from the field's. A dropped line does not cost the walk or the read: the session is held, the phone or the browser dials back in and carries on, and an answer lost on its way back is given again rather than saved twice. On a slow link the phone sends smaller frames (measured: 40% fewer bytes, same answer on 158 of 160 photos). The result also carries weather now, soil pH (sensor → Soil Health Card → SoilGrids), modelled soil moisture, and forecast risks. Nothing is recorded except evidence photos of a problem. |
 | Pest-trap or sensor inputs | Trap counts vs ICAR-CICR action levels; field-sensor readings override the district forecast for that farm and day. A trap counter or probe posts unattended with its own per-farm token — revocable, write-only, rate-limited per device (`POST /api/device/traps`, `/api/device/sensor`; `docs/INTEGRATIONS.md`) — and `scripts/simulate_device.py` is a device that speaks it. Leaf wetness, the one reading no forecast carries, raises a disease alert a level where a rule names a sourced infection period |
-| Weather-based risk forecasting | `engine/risk.py` — Open-Meteo window + crop stage + farm history + IMD rainfall normals |
+| Weather-based risk forecasting | `engine/risk.py` — the Open-Meteo window (past rain replaced by what INSAT-3DS measured, where MOSDAC is connected; any day replaced by the field's own sensor), the crop's stage, this season's own history of the problem, trap counts and leaf wetness. A satellite greenness drop raises a level. The month's rain against the IMD normal (1901–2015) is shown alongside, on the farmer's weather screen, and Darpan quotes the normal; neither enters the score |
 | When the crop will actually be ready | `engine/phenology.py` — growing-degree-days from this field's own temperatures, not a flat "rice is 160 days". Observed (the satellite saw the canopy go) beats thermal beats calendar, and a thermal guess is clamped to the crop calendar's range |
 | Geospatial hotspot mapping | Officials' map: confirmed / awaiting-expert / AI-advised cases, 5 km spread radius, active risk alerts |
 | Expert validation | `/officer/queue`: pre-packed case bundles with Grad-CAM and the farm's history, confirm / correct / refer to a lab, a three-minute timer. Cases route by district, speciality and current load, and the farmer is told what the expert said — in the app the same second and as a phone notification, in their own language, whatever the hour — instead of having to reopen the app and find History themselves |
 | Multilingual advisories | Ten languages, following the farmer's saved choice: Marathi, Hindi, English (hand-authored) + Bengali, Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi (machine translated once with AI4Bharat IndicTrans2 / Sarvam-Translate, placeholders checked, pending native review). The spray check's warnings are never machine translated into the seven: there they show in English, labelled as such, until a named native speaker approves each line (`review_translations.py --import --reviewer NAME --native-speaker-approved`); an AI's check of a back-translation, or a sheet imported under a translation engine's name, unlocks nothing. The live call's camera guidance and its coaching hints are in the same ten, not English-for-seven. Voice in each: Bhashini (MeitY), Sarvam as fallback |
 | Weather-based alerts in real time | Hour-by-hour weather and **15 weather→action rules** (lightning, heavy rain, gusts, frost, heat at flowering, fungal weather, spray window, irrigation by FAO-56 water balance — a rainfed field is never told to irrigate…) — in the app instantly, as phone notifications, by email, and **by SMS for a basic phone**. An outbreak an expert confirms nearby and an officer's advisory go out the moment they are made, not at the next half-hourly sweep |
 | Crop health from space | Satellite greenness (NDVI, Sentinel-2/Landsat 8) and soil moisture per field; a greenness drop becomes an alert, and a canopy collapse ends the season |
-| Farmer demand signal | 262,778 Kisan Call Centre plant-protection calls from Maharashtra, 2010–2025 (cotton 182,376 · soybean 54,675 · maize 17,748 · rice 7,979), 135,342 of them matched to a pest group — when and where farmers actually ask about each one |
+| Farmer demand signal | 262,778 Kisan Call Centre plant-protection calls from Maharashtra, 2010–2025 (cotton 182,376 · soybean 54,675 · maize 17,748 · rice 7,979), 135,192 of them matched to a pest group — when and where farmers actually ask about each one |
 | IPM + safe input usage | Advice ladder is cultural → biological → chemical, enforced at load and at composition; veto-only spray check |
 | Referral to extension / labs | Escalation queue with the time an officer must answer by (the farmer is told "by 6 pm today", never a made-up number of minutes) and the Kisan Call Centre one tap away. The officer is emailed and pushed when a case lands on their desk, warned an hour before it moves on, and the clock runs in working hours only. A sample is referred to a **named plant clinic** from a 35-entry directory of Maharashtra KVKs, state agricultural universities and ICAR-CICR (each entry sourced; no invented telephone numbers). The case waits in `pending_lab` rather than closing, the farmer gets the address and the sampling steps in their language, and the officer records the result — which amends the verdict, the advice and the district's counts when the clinic disagrees |
 | Follow-up monitoring | Day-4 check-in, and the question is actually asked: on the day it falls due the farmer is reminded once, outside quiet hours, in the app, on their phone and by SMS (reply 1, 2 or 3). "Got worse", or "the same" twice in a row, re-escalates automatically. Officers see better / same / worse by problem, and the fields that never answered, on Today and from Darpan |
-| Learns from field confirmations | Capped per-district prior + confirmed-vs-corrected field accuracy (not retraining — stated as such) |
-| Dashboards for officials | `/officer`: seven tabs plus Darpan — Today, Queue, Map, Advisories, Inputs, Model & gaps, and Officers (supervisors only). KPIs, gate breakdown, risk outlook, district table, IMD rainfall vs normal, MoSPI pesticide baseline, input indent, model card |
-| Linking a diagnosis to the wider world | 43 of 48 knowledge-base targets carry their **EPPO code** — the identifier that survives a scientific name changing, and what links a verdict to pesticide registrations. The five without one have no single organism to name |
+| Learns from field confirmations | Two loops, kept apart. At once: a capped per-district prior and a record of where experts confirmed or corrected the model, by problem. For the next model: `ml/export_confirmed.py` exports every expert-labelled photo from a real field (never the demo's, never a repeat, never a test photo), `ml/train.py --with-confirmed` trains on them with one farm in three kept out as the field test, and the result goes live only if it is no worse on every class. Nothing retrains by itself; Model & gaps shows how many labelled field photos are waiting |
+| Dashboards for officials | `/officer`: seven tabs plus Darpan — Today, Queue, Map, Advisories, Inputs, Model & gaps, and Officers (supervisors only). KPIs, gate breakdown, risk outlook, district table, MoSPI pesticide baseline, input indent, model card |
+| Linking a diagnosis to the wider world | 50 of 55 knowledge-base targets carry their **EPPO code** — the identifier that survives a scientific name changing, and what links a verdict to pesticide registrations. The five without one have no single organism to name |
 | Reaching farmers without a smartphone | **SMS** (`app/sms.py`): sign-in codes, weather warnings, high-risk and outbreak alerts, the expert's answer with its first step (a short form written for each problem in `kb/advisories.json`, so it fits the DLT template's slot on MSG91 too) and the Kisan Call Centre number, and the day-4 question — answered by texting back 1, 2 or 3 (`/api/sms/inbound`). Built and tested; MSG91 sending needs the DLT templates in `sms.DLT` registered. For a demo, `SMS_BACKEND=outbox` writes each message on the server and the officer's Today page shows every text in and out |
-| Help inside the app | **Krishi** for farmers (55 authored topics, 7 live answers from their own field, pest and disease questions answered from the advisories, understands English/Hindi/Marathi/Hinglish, speaks and listens) and **Darpan** for officers (15 intents, answered only from the district's own rows). Both work with no language model at all. With one (Groq), it reads messy questions and phrases the app's own lookups — **grounded generation**: an answer naming a number, an amount (checked with its unit: "2 g" is not the field's "2 acres"), a pesticide (any ingredient India's register, consumption returns or banned list records, DDT included, in Latin letters or in Devanagari) or one of the trade names the Kisan Call Centre's answers use, or a pest or disease that no lookup returned is thrown away for the fixed answer; a chemical comes only from the advisory's CIB&RC-checked ladder, last; and the farmer's name, phone, email and village never leave the server: everything the model is sent, the question as typed included, carries a marker in their place (Darpan's, every name and village in the records, and in the officer's question a misspelt one or a first name alone too), and the server writes them back after the check |
+| Help inside the app | **Krishi** for farmers (55 authored topics, 7 answers read from their own field, pest and disease questions answered from the advisories; reads and answers eleven languages, the ten in the menu and typed Odia, in their own script or, for Hindi and Marathi, in English letters; speaks and listens in the ten) and **Darpan** for officers (16 kinds of question, answered only from the district's own rows). Both work with no language model at all. With one (Groq), it reads messy questions and phrases the app's own lookups — **grounded generation**: an answer naming a number, an amount (checked with its unit: "2 g" is not the field's "2 acres"), a pesticide (any ingredient India's register, consumption returns or banned list records, DDT included, in Latin letters or in Devanagari) or one of the trade names the Kisan Call Centre's answers use, or a pest or disease that no lookup returned is thrown away for the fixed answer; a chemical comes only from the advisory's CIB&RC-checked ladder, last; and the farmer's name, phone, email and village never leave the server: everything the model is sent, the question as typed included, carries a marker in their place (Darpan's, every name and village in the records, and in the officer's question a misspelt one or a first name alone too), and the server writes them back after the check |
 | Two roles, signed in | Farmers and experts sign up with different questions — a farmer's village, GPS field location, crop, sowing date, area, water source and Soil Health Card pH set up their advice; an expert's designation, organisation, staff ID, qualification, experience, districts, crops, specialities and languages decide which cases reach them, and their post decides their authority. One-time codes by email (hashed), HttpOnly sessions, every call checks who is asking (`app/auth.py`) |
 
 ## Principles that are enforced in code
@@ -78,12 +78,14 @@ offer only what the signed-in desk can actually do.
 ## The model, measured
 
 Everything in this section is written by `ml/evaluate.py --write` from
-`ml/artifacts/meta.json` — the same record the officer's model card reads — so
-the two cannot disagree. The full training report (`ml/reports/MODEL_REPORT.md`)
-is kept on the machine that made it, like every other `.md` outside this file.
+`ml/artifacts/meta.json`, the same record the officer's model card reads. That
+file travels with the weights, so its published part is committed beside the
+code as [`ml/measured.json`](ml/measured.json): every count behind every figure
+here, class by class. A test rebuilds this section from it
+(`backend/tests/test_docs.py`), so neither can change alone.
 
 <!-- model-measured:start (written by ml/evaluate.py --write; edit that, not this) -->
-Deployed: `icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117` (trained 2026-11-17), **46 classes over 45 advisory targets across all four crops**. Measured 2026-12-16 by `ml/evaluate.py`: the app's own decision — photo checks, then the gate — replayed on test photos that no training step, confidence bar or photo check ever used (bars and checks are fitted on the validation photos). 95% intervals in brackets.
+Deployed: `icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117` (trained 2026-11-17), **46 classes: 41 diseases, pests and disorders, and the healthy plant of 4 crops**. Measured 2026-12-16 by `ml/evaluate.py`: the app's own decision — photo checks, then the gate — replayed on test photos that no training step, confidence bar or photo check ever used (bars and checks are fitted on the validation photos). 95% intervals in brackets.
 
 | Test photos | n | Top-1 | Answered directly | Right when answered |
 |---|---|---|---|---|
@@ -136,28 +138,42 @@ from expert verdicts.
 
 ```
 backend/            FastAPI app (port 8010)
+  app/routers/      auth, farmer, expert, officials, krishi, darpan, live, weather, geo,
+                    device (traps and probes), sms (replies by text), client_errors
   app/engine/       gate, doubt doctor, advisory, risk, phenology, weather, agromet,
                     satellite, livescan, assign, prior, vision, model, label check
-  app/routers/      auth, farmer, expert, officials, krishi, darpan, live, weather, geo
-  app/              erasure (the farmer's half of consent), redecide (re-read the queue
-                    when a model ships), notify, watch, office, mosdac, turnstile
-  kb/               48 targets with EPPO codes, 48 advisories, 25 cues, 30 pesticides,
-                    risk rules, IMD rainfall normals, MoSPI pesticide baseline,
-                    ICAR technologies, KCC signals, Krishi's 55 topics
-  tests/            620 tests for the guarantees above (7 skip off Postgres)
-  seed.py           demo districts, farms and officers
+  app/              the farmer's side: services, krishi, cropqa (pest questions), report (the
+                    PDF of their data), erasure (the other half of consent)
+                    the office's: office, desk, darpan, redecide (re-read the queue when a
+                    model ships), admin (the first supervisor)
+                    the language model and its fence: assistant, llm, grounding
+                    languages and voice: i18n, voice, bhashini
+                    reaching people: watch, notify, mailer, sms
+                    the outside world: mosdac, geo, turnstile, devices
+                    running it: config, clock, limits, bodylimit, headers, logs, metrics
+  kb/               55 targets (50 with EPPO codes), 55 advisories, 26 cues,
+                    61 pesticides, 56 registered products (CIB&RC), risk and weather rules,
+                    35 plant clinics, home-made preparations, IMD rainfall normals, MoSPI
+                    and DPPQS pesticide use, ICAR technologies, KCC signals, Krishi's
+                    topics, the glossary and the translation memory (i18n/)
+  tests/            the guarantees above, one file per area
+  seed.py           demo fields and officer, and the presenter accounts
   demo_story.py     plays a history through the real API on held-out ICAR photos
-frontend/landing/   React 19 + Vite: landing (/), farmer PWA (/app),
-                    district office and case queue (/officer)
+frontend/landing/   React 19 + Vite: landing (/), farmer PWA (/app), district office and case
+                    queue (/officer); its own README is the map
 ml/                 train.py, then for a deployed model: build_familiarity.py, scan.py,
-                    fit_photo_checks.py, tune_gate.py, evaluate.py (the numbers above),
-                    model_release.py (the checksummed weights; model_release.json pins
-                    them), deploy_checks.py, splits.py, composite.py, reports/
-data/               ingest_*.py per source (raw data, and the dataset write-ups
-                    themselves, are gitignored)
-docs/               INTEGRATIONS.md (the device and lab-referral contract) is
-                    committed; the rest — demo script, semester report — stays on
-                    the machine that made it (.gitignore)
+                    fit_photo_checks.py, tune_gate.py, evaluate.py (the numbers above, in
+                    measured.json), live_eval.py (end to end), model_release.py (the
+                    checksummed weights; model_release.json pins them), deploy_checks.py,
+                    splits.py, composite.py, export_confirmed.py (experts' labels)
+data/               ingest_*.py and fetchers per source; DATASETS.md records where every
+                    photo and table came from (the raw data itself is gitignored)
+deploy/             Caddyfile and backup.sh, used by docker-compose.yml
+scripts/            docs_stats.py (the counts in this file, from the code), simulate_device.py
+                    (a trap counter or probe), image_smoke.py (CI's check of the image)
+docs/               INTEGRATIONS.md: the device and lab-referral contract, and every outside
+                    service. The demo script and the semester report stay on the machine that
+                    made them (.gitignore)
 ```
 
 ## Run it
@@ -166,7 +182,7 @@ docs/               INTEGRATIONS.md (the device and lab-referral contract) is
 python3.12 -m venv .venv
 .venv/bin/pip install -r ml/requirements.txt   # API + training/ingest deps (API alone: backend/requirements.txt)
 cp .env.example .env              # add SARVAM_API_KEY for voice
-.venv/bin/python data/ingest.py   # needs the datasets in data/raw — see data/DATASETS.md (local)
+.venv/bin/python data/ingest.py   # needs the datasets in data/raw — see data/DATASETS.md
 # The deployed weights and photo checks, checked byte for byte against ml/model_release.json.
 # fetch downloads them once the archive has been published (model_release.py pack --url); until
 # then give it the archive packed on another machine or checkout: fetch --url <path to its .tar>
@@ -199,7 +215,8 @@ running the real flows.
 every visitor is handed, where a sample photo opens as an unsaved example and
 Krishi and Darpan send the visitor to register. Do not present from it. A live
 demonstration is given from presenter accounts instead — ordinary, verified
-accounts (one farmer per crop, and a supervisor officer for their districts)
+accounts (one farmer per crop, a supervisor officer for their districts, and an ordinary officer
+beside them, to show what a post does not allow)
 that sign in with an emailed code like anyone's.
 
 Give the demonstration a database of its own. The seed below resets the
@@ -251,8 +268,19 @@ that advises, one that asks a question and one that goes to an expert
 (`ml/artifacts/sample_outcomes.json` says which). A webcam pointed at a leaf on
 the laptop is not a route: there is no camera walk there.
 
-Tests: `cd backend && ../.venv/bin/python -m pytest -q` — always on the
-deterministic stub, never the paid voice API.
+Tests: `cd backend && ../.venv/bin/python -m pytest -q` and
+`cd frontend/landing && npx vitest run`. On 24 December 2026 that was
+2,389 backend tests passing on a laptop, with 25 skipped, and 358 in the
+frontend. Each skipped one says why: 19 need Postgres or a Redis (CI has both),
+two the trained weights, two raw source files that are not in the repository,
+and two have nothing to check in today's knowledge base. The suites run on the
+deterministic stub and never call a paid or outside service.
+
+The numbers in this file are counted, not remembered:
+`.venv/bin/python scripts/docs_stats.py --check` prints them from the code, the
+knowledge base and `ml/measured.json` and names any sentence that says
+otherwise (`--tests` adds both suites' counts), and `backend/tests/test_docs.py`
+fails the build on one.
 
 The suite also runs against a real Postgres, which CI does on every push:
 
@@ -380,7 +408,7 @@ each). On a laptop the same list is printed as warnings and ignored.
 at start-up what it costs: a farmer with no smartphone and no email gets no
 warning, no expert answer and no follow-up question.
 
-The last one is the quiet one, and the reason the list is worth reading
+The Turnstile row is the quiet one, and the reason the list is worth reading
 rather than trusting: every other failure here looks like a failure. A test
 Turnstile key looks exactly like success — a real widget, a real round trip,
 a real tick — while the answer was settled before the request arrived.
@@ -525,11 +553,13 @@ ICAR crop disease & insect-pest images (rice, maize), a second wave of 10,174
 de-duplicated cotton, soybean, maize and rice field photos, and further sources
 folded in per crop (`data/ingest_*.py`); IMD rainfall (subdivision monthly
 1901–2017, normals, monsoon departures); MoSPI ENVSTATS pesticide consumption;
+CIB&RC's register of pesticide uses; DPPQS consumption by pesticide;
 ICAR technology repository (24 technologies, 7 institutes) linked to our pests;
 262,778 Kisan Call Centre plant-protection calls (2010–2025);
 live Open-Meteo weather; and INSAT-3DS Hydro-Estimator rainfall from MOSDAC.
-Provenance, hashes and caveats are recorded per image in `data/DATASETS.md`, which
-stays with the data rather than in the repository.
+Where each came from, its hash and what it cannot be used for are in
+[`data/DATASETS.md`](data/DATASETS.md); the raw files themselves stay out of the
+repository.
 
 **Acknowledgement:** satellite rainfall data courtesy of MOSDAC (Meteorological
 & Oceanographic Satellite Data Archival Centre), Space Applications Centre,

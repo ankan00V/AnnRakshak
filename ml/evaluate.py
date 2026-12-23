@@ -58,7 +58,7 @@ from holdout import target_of  # noqa: E402
 from splits import NEAR_DUPLICATE_BITS, dataset_description, near_duplicate_share, with_dhash  # noqa: E402
 
 from app.config import FEW_TEST_PHOTOS, MIN_TEST_PHOTOS, TARGET_PRECISION  # noqa: E402
-from app.engine.gate import crop_of, short_of_target  # noqa: E402
+from app.engine.gate import crop_of, is_healthy, short_of_target  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
 README = ROOT / "README.md"
@@ -245,10 +245,14 @@ def readme_block(meta: dict) -> str:
     m = meta["measured"]
     t = meta.get("test") or {}
     trained = (meta.get("trained_at") or "")[:10]
-    targets = len(set(meta.get("model_targets") or meta.get("class_to_target", {}).values()))
+    # The healthy plant of each crop is a class and not a problem: "45 advisory
+    # targets" used to count all four of them.
+    named = set(meta.get("model_targets") or meta.get("class_to_target", {}).values())
+    healthy = sum(is_healthy(t) for t in named)
     lines = [
-        f"Deployed: `{meta['model_version']}` (trained {trained}), **{len(meta['classes'])} classes over "
-        f"{targets} advisory targets across all four crops**. Measured {m['date']} by `ml/evaluate.py`: the "
+        f"Deployed: `{meta['model_version']}` (trained {trained}), **{len(meta['classes'])} classes: "
+        f"{len(named) - healthy} diseases, pests and disorders, and the healthy plant of {healthy} crops**. "
+        f"Measured {m['date']} by `ml/evaluate.py`: the "
         "app's own decision — photo checks, then the gate — replayed on test photos that no training step, "
         "confidence bar or photo check ever used (bars and checks are fitted on the validation photos). "
         "95% intervals in brackets.",
