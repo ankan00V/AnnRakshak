@@ -248,6 +248,22 @@ class KnownDevice(Base):
     last_used_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+ERASED_NAME = "(erased)"
+"""Farm.farmer_name once the farmer has erased their account (erasure.py)."""
+
+
+class PolygonToDelete(Base):
+    """A field polygon that no field uses any more and that is still at the
+    satellite provider (app.polygons). About no one: whose it was is not kept."""
+
+    __tablename__ = "polygon_to_delete"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    polygon_id: Mapped[str] = mapped_column(String(40))
+    tries: Mapped[int] = mapped_column(default=0)
+    next_try: Mapped[datetime] = mapped_column(DateTime, default=clock.now, index=True)
+
+
 class Farm(Base):
     __tablename__ = "farm"
 

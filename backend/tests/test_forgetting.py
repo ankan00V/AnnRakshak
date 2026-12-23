@@ -10,15 +10,31 @@ or a person, then look at what is left."""
 import uuid
 from datetime import date, datetime, timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, func, select, text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, String, func, select, text
 
-from app import clock, devices, erasure, services
+from app import clock, devices, erasure, polygons, services, watch
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
+from app.engine import satellite
+from app.kb import get_kb
 from app.main import app
-from app.models import Alert, Case, Diagnosis, Farm, FarmDevice, LabReferral, Problem, User
+from app.models import (
+    Alert,
+    Case,
+    Confirmation,
+    Diagnosis,
+    Farm,
+    FarmDevice,
+    LabReferral,
+    OfficerAction,
+    PolygonToDelete,
+    Problem,
+    User,
+)
+from app.routers import farmer as farmer_routes
 
 TABLES = Base.metadata.tables
 ALLOWED = {"farm_device.kind": "trap", "alert.tasks": {"en": ["look"]}, "notice.severity": "info",
@@ -221,3 +237,233 @@ def test_erasing_a_farmer_ends_the_wait_on_a_sample_and_keeps_the_finding_withou
             ("cancelled", None, None), ("result_recorded", "rice_blast", None)]
         assert db.get(Case, case).status == "resolved"
         assert db.get(Alert, world["theirs"]["alert"]) is not None and db.get(Problem, problem) is not None
+
+
+# --------------------------------------------------------------------------
+# What a kept row still says
+# --------------------------------------------------------------------------
+
+MARK = "\u00a7\u00a7"
+"""Two characters, which fit the narrowest column (a language)."""
+FIXED = {"confirmation.verdict", "lab_referral.status"}
+"""A check constraint allows these a few values and no other."""
+WORDS_IN_JSON = {"note": MARK, "notes": MARK, "reason": MARK, "before": {"notes": MARK}, "en": [MARK]}
+
+
+def _wordy(table) -> list:
+    return [c for c in table.columns if isinstance(c.type, (String, JSON)) and f"{table.name}.{c.name}" not in FIXED]
+
+
+def test_erasing_a_farmer_leaves_no_words_of_theirs_in_the_rows_that_stay(world):
+    """The test above counts rows. The kept ones went on holding the officer's
+    note in every language it was translated into, the heat map of the leaf, the
+    variety and the soil card: a mark written into every column of words shows
+    whatever is left, in the columns there are and in the ones added next."""
+    with SessionLocal() as db:
+        for name in erasure.KEPT_ON_ERASURE:
+            t = TABLES[name]
+            key = world["farm"] if name == "farm" else world["rows"][name]
+            db.execute(t.update().where(t.c.id == key).values(
+                {c.name: WORDS_IN_JSON if isinstance(c.type, JSON) else MARK for c in _wordy(t)}))
+        about = {"farm": world["farm"], **{n: world["rows"][n] for n in ("problem", "case", "alert")}}
+        for subject, key in about.items():
+            db.add(OfficerAction(actor_id=world["rows"].get("officer"), actor_name=MARK, action=MARK, subject=subject,
+                                 subject_id=key, detail=WORDS_IN_JSON | {"en": None, "outcome": "found"}))
+        db.get(Farm, world["farm"]).soil_ph = 6.8
+        db.commit()
+        erasure.erase_account(db, db.get(User, world["farmer"]))
+        left = set()
+        for name in [*erasure.KEPT_ON_ERASURE, "officer_action"]:
+            t = TABLES[name]
+            for row in db.execute(select(t)).mappings():
+                left |= {f"{name}.{c.name}" for c in _wordy(t) if MARK in str(row[c.name])}
+        assert left <= set(erasure.KEPT_WORDS), f"still said after erasure: {sorted(left - set(erasure.KEPT_WORDS))}"
+        farm = db.get(Farm, world["farm"])
+        assert (farm.variety, farm.soil, farm.soil_ph, farm.soil_ph_on, farm.irrigation) == (None,) * 5
+        assert {a.detail["outcome"] for a in db.scalars(select(OfficerAction).where(
+            OfficerAction.subject.in_(about)))} == {"found"}, "what was done stays"
+        # SQL's NULL, not the JSON word: "is there a translation" is asked of the column.
+        assert db.execute(text("SELECT count(*) FROM confirmation WHERE notes_i18n IS NOT NULL "
+                               "OR notes IS NOT NULL OR notes_lang IS NOT NULL")).scalar() == 0
+        assert db.execute(text("SELECT count(*) FROM diagnosis WHERE heatmap IS NOT NULL")).scalar() == 0
+
+
+def test_every_reason_for_keeping_a_column_is_about_one_that_is_there():
+    columns = {f"{name}.{c.name}" for name in [*erasure.KEPT_ON_ERASURE, "officer_action"] for c in TABLES[name].columns}
+    assert set(erasure.KEPT_WORDS) <= columns
+
+
+@pytest.mark.parametrize("how", ["erase", "delete"])
+def test_the_offices_log_keeps_what_was_done_and_not_what_was_written_of_the_field(world, how, monkeypatch):
+    """The four places an officer types a sentence that goes into the log, each
+    through its own door."""
+    from app import auth, config
+
+    said = "Sunita sprayed twice"
+    case_id, alert_id = world["rows"]["case"], world["rows"]["alert"]
+    monkeypatch.setattr(config, "AUTH_ENFORCE", False)
+    with SessionLocal() as db:
+        boss = db.scalar(select(User).where(User.role == "expert"))
+        monkeypatch.setattr(auth, "current_user", lambda request, db: db.get(User, boss.id))
+        db.get(Alert, alert_id).target = "rice_blast"
+        db.get(Alert, alert_id).outcome = None
+        case = db.get(Case, case_id)
+        case.status, case.reason = "open", "BELOW_GATE"
+        referral = db.get(LabReferral, world["rows"]["lab_referral"])
+        referral.status, referral.lab_id = "pending", "kvk_sakoli"
+        db.commit()
+    with TestClient(app) as c:
+        assert c.post(f"/api/officials/alerts/{alert_id}/outcome",
+                      json={"outcome": "nothing_found", "note": said}).status_code == 200
+        assert c.post(f"/api/cases/{case_id}/snooze", json={"hours": 5, "note": said}).status_code == 200
+        r = c.post(f"/api/cases/{case_id}/referral/withdraw", json={"note": said})
+        assert r.status_code == 200, r.text
+        with SessionLocal() as db:
+            conf = db.get(Confirmation, world["rows"]["confirmation"])
+            conf.notes, conf.final_label, conf.case_id = said, "rice_blast", case_id
+            db.get(Case, case_id).status = "resolved"
+            db.commit()
+            services.amend_case(db, get_kb(), db.get(Case, case_id), final_label="rice_brown_spot", notes=f"{said}, again",
+                                referred_to_lab=False, reason=said, by=db.scalar(select(User).where(User.role == "expert")))
+            wanted = {"record_inspection", "snooze", "lab_withdrawn", "amend_verdict"}
+            log = select(OfficerAction).where(OfficerAction.action.in_(wanted))
+            assert {a.action for a in db.scalars(log) if said in str(a.detail)} == wanted
+            # Another field's line, which is nobody's to clear.
+            db.add(OfficerAction(actor_name="Dr. Kale", action="snooze", subject="case", subject_id=99999,
+                                 detail={"note": "elsewhere"}))
+            db.commit()
+            if how == "erase":
+                erasure.erase_account(db, db.get(User, world["farmer"]))
+            else:
+                services.delete_farm(db, db.get(Farm, world["farm"]))
+            db.expire_all()
+            lines = {a.action: a for a in db.scalars(log.where(OfficerAction.subject_id != 99999))}
+            assert set(lines) == wanted and not [a for a in lines.values() if said in str(a.detail)]
+            assert all(a.actor_name == "Dr. Kale" and a.at for a in lines.values())
+            assert lines["amend_verdict"].detail["before"]["final_label"] == "rice_blast"
+            assert lines["amend_verdict"].detail["after"]["final_label"] == "rice_brown_spot"
+            assert lines["snooze"].detail == {"hours": 5} and lines["record_inspection"].detail["outcome"] == "nothing_found"
+            assert db.scalar(select(OfficerAction.detail).where(OfficerAction.subject_id == 99999)) == {"note": "elsewhere"}
+
+
+# --------------------------------------------------------------------------
+# The square around the field, at the satellite provider
+# --------------------------------------------------------------------------
+
+@pytest.fixture()
+def provider(monkeypatch, tmp_path):
+    """AgroMonitoring as this app sees it: the polygons it holds, and whether
+    it is answering. The app's own client code runs, over a fake wire."""
+    held: dict[str, dict] = {}
+    state = {"up": True, "asked": 0}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        state["asked"] += 1
+        if not state["up"]:
+            raise httpx.ConnectError("no route")
+        if request.method == "POST":
+            polyid = f"poly{len(held) + 1}"
+            held[polyid] = {}
+            return httpx.Response(201, json={"id": polyid})
+        if request.method == "DELETE":
+            polyid = request.url.path.rsplit("/", 1)[-1]
+            return httpx.Response(204 if held.pop(polyid, None) is not None else 404)
+        return httpx.Response(200, json=[])
+
+    real = httpx.Client
+    monkeypatch.setattr(satellite.httpx, "Client",
+                        lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    monkeypatch.setattr(satellite, "AGRO_API_KEY", "test-key")
+    monkeypatch.setattr(satellite, "_FILE_CACHE", tmp_path)
+    return held, state
+
+
+def _field_with_a_polygon(world, held, tmp_path) -> None:
+    with SessionLocal() as db:
+        farm = db.get(Farm, world["farm"])
+        farm.agro_polygon_id = None
+        assert polygons.ensure(db, farm) == "poly1" and set(held) == {"poly1"}
+        assert polygons.ensure(db, farm) == "poly1" and set(held) == {"poly1"}   # drawn once
+    satellite.ndvi_series("poly1")
+    assert list(tmp_path.glob("sat_ndvi_poly1_*"))
+    (tmp_path / "sat_soil_poly1.json").write_text("{}")
+    (tmp_path / "sat_soil_poly2.json").write_text("{}")
+
+
+def _take_away(db, world, how: str) -> None:
+    if how == "erase":
+        erasure.erase_account(db, db.get(User, world["farmer"]))
+    elif how == "delete":
+        services.delete_farm(db, db.get(Farm, world["farm"]))
+    else:
+        farm = db.get(Farm, world["farm"])
+        farmer_routes._set_spot(db, farm, 21.171, 79.651, False)
+        db.commit()
+        polygons.after_commit(db)
+
+
+@pytest.mark.parametrize("how", ["erase", "delete", "move"])
+def test_the_square_around_a_field_is_deleted_at_the_provider_too(world, provider, tmp_path, monkeypatch, how):
+    monkeypatch.setattr(farmer_routes.geo, "locate", lambda *a, **k: {"lat": 21.17, "lon": 79.65})
+    held, state = provider
+    _field_with_a_polygon(world, held, tmp_path)
+    with SessionLocal() as db:
+        _take_away(db, world, how)
+        assert held == {} and db.scalar(select(func.count(PolygonToDelete.id))) == 0
+        assert [f.name for f in tmp_path.iterdir()] == ["sat_soil_poly2.json"]
+        farm = db.get(Farm, world["farm"])
+        if how == "delete":
+            return
+        assert farm.agro_polygon_id is None
+        # A field whose farmer has gone gets no new square; one that moved does.
+        assert polygons.ensure(db, farm) == ("poly1" if how == "move" else None)
+
+
+@pytest.mark.parametrize("how", ["erase", "delete", "move"])
+def test_a_provider_that_is_down_is_asked_again_until_the_square_is_gone(world, provider, tmp_path, monkeypatch, how):
+    monkeypatch.setattr(farmer_routes.geo, "locate", lambda *a, **k: {"lat": 21.17, "lon": 79.65})
+    held, state = provider
+    _field_with_a_polygon(world, held, tmp_path)
+    state["up"] = False
+    with SessionLocal() as db:
+        _take_away(db, world, how)   # the farmer's own request does not fail with it
+        row = db.scalars(select(PolygonToDelete)).one()
+        assert (row.polygon_id, row.tries) == ("poly1", 1) and row.next_try > clock.now()
+        state["up"], asked = True, state["asked"]
+        assert polygons.delete_due(db) == 0 and state["asked"] == asked, "not before its turn"
+        row.next_try = clock.now()
+        db.commit()
+        assert watch.cycle(db, get_kb(), fetch=lambda lat, lon: None)["polygons_deleted"] == 1
+        assert "poly1" not in held and db.scalar(select(func.count(PolygonToDelete.id))) == 0
+
+
+def test_a_square_drawn_while_the_farmer_was_leaving_is_let_go(world, provider, tmp_path, monkeypatch):
+    held, _ = provider
+    real = satellite.create_polygon
+
+    def slow(*a, **kw):
+        out = real(*a, **kw)
+        with SessionLocal() as other:
+            erasure.erase_account(other, other.get(User, world["farmer"]))
+        return out
+
+    monkeypatch.setattr(satellite, "create_polygon", slow)
+    with SessionLocal() as db:
+        farm = db.get(Farm, world["farm"])
+        farm.agro_polygon_id = None
+        db.commit()
+        assert polygons.ensure(db, farm) is None
+        assert polygons.delete_due(db) == 1 and held == {}
+    with SessionLocal() as db:
+        assert db.get(Farm, world["farm"]).agro_polygon_id is None
+
+
+def test_a_farmer_erased_before_squares_were_deleted_has_theirs_deleted_now(world, provider, tmp_path):
+    held, _ = provider
+    _field_with_a_polygon(world, held, tmp_path)
+    with SessionLocal() as db:
+        erasure.erase_account(db, db.get(User, world["farmer"]))
+        db.get(Farm, world["farm"]).agro_polygon_id, held["poly1"] = "poly1", {}
+        db.commit()
+        assert polygons.delete_due(db) == 1 and held == {}
+        assert db.get(Farm, world["farm"]).agro_polygon_id is None

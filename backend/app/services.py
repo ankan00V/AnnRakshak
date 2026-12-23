@@ -685,11 +685,15 @@ def delete_farm(db: Session, farm: Farm) -> None:
     it — the farmer has withdrawn the field, so there is nothing left to
     confirm.
     """
+    from app import office, polygons  # noqa: PLC0415  (both read this module's siblings)
+
     pids = list(db.scalars(select(Problem.id).where(Problem.farm_id == farm.id)))
     cids = list(db.scalars(select(Case.id).where(Case.problem_id.in_(pids)))) if pids else []
     # Read before the rows go: once they have, nothing names these files, and
     # a later erasure of the account could not find them either.
     photos = erasure.photos_of(db, pids)
+    office.forget_words(db, farm_ids=[farm.id], problem_ids=pids)
+    polygons.let_go(db, farm)
 
     # A referral points at a case, a problem and a confirmation, so it goes
     # before all three.
@@ -728,6 +732,7 @@ def delete_farm(db: Session, farm: Farm) -> None:
     db.delete(farm)
     db.commit()
     erasure.forget_photos(photos)   # the photographs too, not only their rows
+    polygons.after_commit(db)       # and the square around it at the satellite provider
 
 
 def alert_view(kb: KB, a: Alert, lang: str) -> dict:

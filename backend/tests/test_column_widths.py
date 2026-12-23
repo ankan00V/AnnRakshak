@@ -166,9 +166,9 @@ def test_a_farmers_own_words_fit_the_column_that_keeps_them():
 def test_a_satellite_providers_polygon_id_is_bounded_by_its_column():
     """The other id this app stores on someone else's say-so. Theirs are
     24-character ObjectIds, but the response is not a contract."""
-    from app.watch import POLYGON_ID_MAX
+    from app.polygons import POLYGON_ID_MAX
 
-    assert POLYGON_ID_MAX == width("farm", "agro_polygon_id")
+    assert POLYGON_ID_MAX == width("farm", "agro_polygon_id") == width("polygon_to_delete", "polygon_id")
 
 
 def test_columns_sized_exactly_to_their_contents_are_ones_that_cannot_grow():

@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 from datetime import UTC, date, datetime, timedelta
+from urllib.parse import quote
 
 import httpx
 
@@ -103,6 +105,39 @@ def create_polygon(name: str, lat: float, lon: float, area_ha: float, client: ht
     finally:
         if own:
             client.close()
+
+
+def delete_polygon(polyid: str, client: httpx.Client | None = None) -> None:
+    """Take a field polygon off the provider's server. One that is not there
+    any more is as good as deleted. A short wait, for a farmer may be at the
+    other end of it; what fails is tried again (app.polygons)."""
+    if not AGRO_API_KEY:
+        raise SatelliteUnavailable("AGRO_API_KEY is not set")
+    own = client is None
+    client = client or httpx.Client(timeout=5)
+    try:
+        r = client.delete(f"{BASE}/polygons/{quote(polyid, safe='')}", params={"appid": AGRO_API_KEY})
+        if r.status_code not in (200, 202, 204, 404):
+            raise SatelliteUnavailable(f"polygon delete: HTTP {r.status_code}")
+    except httpx.HTTPError as e:
+        raise SatelliteUnavailable(f"polygon delete: {type(e).__name__}") from e
+    finally:
+        if own:
+            client.close()
+
+
+def forget(polyid: str) -> None:
+    """Drop what is cached about one polygon: the files, and the shared cache's
+    copy of today's (older days' keys have run out by themselves)."""
+    stem = re.sub(r"[^\w-]", "", polyid)
+    if stem != polyid:
+        return   # no id of the provider's, so nothing was ever saved under it
+    for name in (f"sat_ndvi_{stem}_*.json", f"sat_soil_{stem}.json"):
+        for f in _FILE_CACHE.glob(name):
+            f.unlink(missing_ok=True)
+    today = clock.today()
+    for key in (f"sat:soil:{polyid}", *(f"sat:ndvi:{polyid}:{today - timedelta(days=n)}" for n in (0, 1))):
+        cache.set_json(key, None, 1)
 
 
 def _cached(key: str, ttl: int, fetch):

@@ -32,11 +32,12 @@ import csv
 import re
 from collections.abc import Iterable
 
-from sqlalchemy import or_, select
+from sqlalchemy import null, or_, select
 from sqlalchemy.orm import Session
 
-from app import config, services
+from app import config, office, polygons, services
 from app.models import (
+    ERASED_NAME,
     Advisory,
     Alert,
     Case,
@@ -175,9 +176,9 @@ NOT_EXPORTED = {
 
 
 KEPT_ON_ERASURE = {
-    "farm": "emptied of its owner, contacts and village, its position rounded to about 11 km",
+    "farm": "emptied of its owner, contacts, village, variety and soil, its position rounded to about 11 km",
     "problem": "what was found, in which district and season",
-    "diagnosis": "the outcome alone: the photograph and the model's reading of it are cleared",
+    "diagnosis": "the outcome alone: the photograph, the heat map and the model's reading of it are cleared",
     "case": "that a person was asked, and when",
     "confirmation": "the expert's verdict, without their notes on this field",
     "lab_referral": "the laboratory's finding, without its notes",
@@ -186,6 +187,53 @@ KEPT_ON_ERASURE = {
 """What erase_account leaves of a farmer's fields: the district's disease
 record, with nobody in it. tests/test_forgetting.py fills every table that
 points at a field and fails on one that is still there and not named here."""
+
+KEPT_WORDS = {
+    "farm.farmer_name": "(erased), in place of the name",
+    "farm.lang": "one of the app's languages",
+    "farm.crop": "the crop, which a district's figures are counted by",
+    "farm.date_basis": "sown or transplanted",
+    "farm.state": "what a hotspot is counted in",
+    "farm.district": "what a hotspot is counted in",
+    "farm.email_pref": "off",
+    "farm.sms_pref": "off",
+    "farm.location_source": "gps or district",
+    "farm.status": "growing, dormant or fallow",
+    "problem.target": "what was found: an id of the knowledge base",
+    "problem.status": "one of a few states",
+    "problem.severity": "low, medium or high",
+    "diagnosis.gate_outcome": "what the photo check decided",
+    "diagnosis.gate_reason": "the code of why",
+    "diagnosis.model_version": "which model",
+    "case.status": "one of a few states",
+    "case.reason": "the code of why a person was asked",
+    "case.passed_over": "ids of officers",
+    "case.model_note": "a later model's reading: codes, labels and versions",
+    "confirmation.verdict": "confirmed or corrected",
+    "confirmation.model_label": "an id of the knowledge base",
+    "confirmation.final_label": "an id of the knowledge base",
+    "confirmation.officer_label": "an id of the knowledge base",
+    "confirmation.expert_name": "the officer who answered",
+    "lab_referral.lab_id": "which clinic",
+    "lab_referral.status": "one of a few states",
+    "lab_referral.referred_by": "the officer who sent it",
+    "lab_referral.result_label": "an id of the knowledge base",
+    "lab_referral.result_by": "the officer who recorded it",
+    "alert.target": "an id of the knowledge base",
+    "alert.trigger": "what kind of warning",
+    "alert.level": "low, medium or high",
+    "alert.reason": "the app's own sentence, from the weather or a case nearby",
+    "alert.tasks": "the knowledge base's own list of what to look at",
+    "alert.outcome": "one of a few answers",
+    "officer_action.actor_name": "the officer who did it",
+    "officer_action.action": "what was done",
+    "officer_action.subject": "what kind of thing it was done to",
+}
+"""Every column of words left on a kept row, and why it says nothing about the
+farmer. tests/test_forgetting.py writes a mark into each one, erases the
+farmer, and fails on a mark left anywhere else: keeping a row (KEPT_ON_ERASURE)
+is not leave to keep all that is written in it. officer_action.detail is not
+here: it is kept without its sentences (office.forget_words)."""
 
 OFFICERS_ONLY = {
     "expert_profile.user_id": "an officer's own record",
@@ -376,12 +424,17 @@ def erase_account(db: Session, user: User) -> dict:
         for d in db.scalars(select(Diagnosis).where(Diagnosis.problem_id.in_(problem_ids))).all():
             d.image_path = None
             d.topk = []       # the model's ranked guesses about this field
+            d.heatmap = null()   # and where on their leaf it looked
         for p in db.scalars(select(Problem).where(Problem.id.in_(problem_ids))).all():
             p.client_ref = None   # the phone's own name for the photo
         # The verdict is the district's record; what the expert wrote about
         # this farmer's field, in their own words, is not.
         for c in db.scalars(select(Confirmation).where(Confirmation.problem_id.in_(problem_ids))).all():
-            c.notes = None
+            c.notes = c.notes_lang = None
+            # Nor is its copy in each language it was translated into. SQL's
+            # NULL: a plain None is saved as the JSON word "null".
+            c.notes_i18n = null()
+    office.forget_words(db, farm_ids=farm_ids, problem_ids=problem_ids)
 
     # Everything that is about the person or their doorstep rather than about a
     # disease in a district.
@@ -427,8 +480,13 @@ def erase_account(db: Session, user: User) -> dict:
     # what a hotspot is counted in; the corner of the village does not.
     for farm in farms:
         farm.user_id = None
-        farm.farmer_name = "(erased)"
+        farm.farmer_name = ERASED_NAME
         farm.phone = farm.email = farm.email_token = None
+        farm.email_pref = farm.sms_pref = "off"   # nobody is left to write to
+        # What they told us about this one plot: a variety and a soil card
+        # reading point at a family in a village as well as a name does.
+        farm.variety = farm.soil = farm.soil_ph = farm.soil_ph_on = farm.irrigation = None
+        polygons.let_go(db, farm)
         farm.village = farm.taluka = None
         farm.lat, farm.lon = round(farm.lat, 1), round(farm.lon, 1)   # ~11 km: a district, not a doorstep
 
@@ -444,7 +502,7 @@ def erase_account(db: Session, user: User) -> dict:
         # laboratory's words about this farmer's field go, like the expert's.
         services.withdraw_referrals(db, problem_ids)
         for r in db.scalars(select(LabReferral).where(LabReferral.problem_id.in_(problem_ids))).all():
-            r.result_notes = None
+            r.result_notes = r.notes_lang = None
 
     # The keys on this farmer's own fields went above. One they made on a field
     # that is somebody else's now goes on counting; only who set it up goes.
@@ -457,4 +515,5 @@ def erase_account(db: Session, user: User) -> dict:
     db.delete(user)
     db.commit()
     gone = forget_photos(photos)   # the files, not only the rows
+    polygons.after_commit(db)      # the exact square around each field, at the satellite provider
     return {"farms": len(farms), "problems": len(problem_ids), "photographs": gone}

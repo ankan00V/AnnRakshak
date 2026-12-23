@@ -850,6 +850,43 @@ def remove_district(db: Session, user_id: int, district: str, *, by: User) -> di
             "verified": profile.verified, "released": released}
 
 
+FREE_TEXT = frozenset({"note", "notes", "reason"})
+"""The keys of OfficerAction.detail that hold what somebody typed: why a verdict
+was changed and what it said before (amend_verdict), why a case was set aside or
+a sample given up on, what an inspection found."""
+
+
+def _without_words(detail: object) -> object:
+    if isinstance(detail, dict):
+        return {k: _without_words(v) for k, v in detail.items() if k not in FREE_TEXT}
+    return [_without_words(v) for v in detail] if isinstance(detail, list) else detail
+
+
+def forget_words(db: Session, *, farm_ids: list[int], problem_ids: list[int]) -> None:
+    """Take what officers wrote about these fields out of the office's log.
+
+    The log is the office's own: who did what, on which case, when, and to
+    which label stays, for a district has to answer for it. The sentences in
+    it are about a farmer's field ("Sunita sprayed twice, no use"), and used to
+    outlive both the field and the account. Part of the caller's transaction,
+    and before the cases and alerts go: they are how the lines are found."""
+    if not farm_ids:
+        return
+    about = {
+        "farm": farm_ids,
+        "problem": problem_ids,
+        "case": list(db.scalars(select(Case.id).where(Case.problem_id.in_(problem_ids)))) if problem_ids else [],
+        "alert": list(db.scalars(select(Alert.id).where(Alert.farm_id.in_(farm_ids)))),
+    }
+    for subject, ids in about.items():
+        if not ids:
+            continue
+        for row in db.scalars(select(OfficerAction).where(OfficerAction.subject == subject,
+                                                          OfficerAction.subject_id.in_(ids))):
+            if row.detail and (kept := _without_words(row.detail)) != row.detail:
+                row.detail = kept
+
+
 # --------------------------------------------------------------------------
 # What the model cannot name yet
 # --------------------------------------------------------------------------

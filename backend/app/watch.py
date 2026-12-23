@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth, cache, metrics, notify, services
+from app import auth, cache, metrics, notify, polygons, services
 from app.config import WATCH_MINUTES
 from app.db import SessionLocal
 from app.engine import agromet, agroweather, satellite
@@ -38,9 +38,6 @@ log = logging.getLogger("annrakshak.watch")
 
 WENT = ("sent", "outbox")
 """Send statuses that count as delivered; a 'failed' is tried again later."""
-
-POLYGON_ID_MAX = 40
-"""The width of farm.agro_polygon_id, pinned by test_column_widths."""
 
 
 def issue_notices(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: datetime,
@@ -80,28 +77,9 @@ def issue_notices(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: dat
     return new
 
 
-def ensure_polygon(db: Session, farm: Farm) -> str | None:
-    """Create the farm's field polygon at the satellite provider once."""
-    if farm.agro_polygon_id or not satellite.configured():
-        return farm.agro_polygon_id
-    ha = farm.area_acres * 0.4047
-    p = satellite.create_polygon(f"annrakshak-farm-{farm.id}", farm.lat, farm.lon, ha)
-    polygon_id = str(p.get("id") or "")
-    # The provider's id, straight from their response, into a 40-wide column.
-    # Theirs are 24-character ObjectIds today, but nothing here guarantees
-    # that, and a longer one would fail the write for every farm at once. An
-    # id we cannot store is the same as no polygon: the satellite panel says
-    # it is unavailable and the rest of the watcher carries on.
-    if not polygon_id or len(polygon_id) > POLYGON_ID_MAX:
-        return None
-    farm.agro_polygon_id = polygon_id
-    db.flush()
-    return farm.agro_polygon_id
-
-
 def satellite_summary(db: Session, kb: KB, farm: Farm, now: datetime) -> dict:
     stage, _ = kb.stage_of(farm, now.date())
-    polyid = ensure_polygon(db, farm)
+    polyid = polygons.ensure(db, farm)
     if not polyid:
         return {"available": False, "reason": "not configured"}
     return satellite.summarize(satellite.ndvi_series(polyid, now.date()), farm.crop, stage, now.date())
@@ -203,6 +181,15 @@ def cycle(db: Session | None = None, kb: KB | None = None, now: datetime | None 
             db.rollback()
             stats["errors"] += 1
             log.exception("watch: retention sweep failed")
+
+        # The squares at the satellite provider that no field uses any more and
+        # that it did not delete when it was first asked.
+        try:
+            stats["polygons_deleted"] += polygons.delete_due(db)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            stats["errors"] += 1
+            log.exception("watch: field polygons not deleted")
     finally:
         if own:
             db.close()

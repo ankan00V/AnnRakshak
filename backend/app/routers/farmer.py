@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth, bodylimit, cache, clock, config, devices, geo, llm, names, services, voice
+from app import auth, bodylimit, cache, clock, config, devices, geo, llm, names, polygons, services, voice
 from app.db import get_db
 from app.limits import client_ip, limit
 from app.engine import labelcheck, vision
@@ -483,12 +483,13 @@ def update_farm(farm_id: int, body: FarmPrefs, request: Request, db: Session = D
     if body.lang:
         farm.lang = body.lang
     if body.lat is not None and body.lon is not None:
-        _set_spot(farm, body.lat, body.lon, body.confirm_far)
+        _set_spot(db, farm, body.lat, body.lon, body.confirm_far)
     db.commit()
+    polygons.after_commit(db)
     return services.farm_view(kb, farm, body.lang or farm.lang)
 
 
-def _set_spot(farm: Farm, lat: float, lon: float, confirmed: bool) -> None:
+def _set_spot(db: Session, farm: Farm, lat: float, lon: float, confirmed: bool) -> None:
     # Demo farms are shared showcase data: whoever opens one is not standing in
     # that field, so a phone's location never moves them.
     if farm.is_demo:
@@ -509,7 +510,7 @@ def _set_spot(farm: Farm, lat: float, lon: float, confirmed: bool) -> None:
             farm.state, farm.district = where["state"] or farm.state, where["district"]
             farm.village, farm.taluka = where.get("village"), None
     farm.lat, farm.lon, farm.location_source = lat, lon, "gps"
-    farm.agro_polygon_id = None  # the satellite field polygon is redrawn around the new spot
+    polygons.let_go(db, farm)  # the satellite field polygon is redrawn around the new spot
 
 
 @router.get("/farms/{farm_id}")
