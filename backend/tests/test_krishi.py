@@ -397,3 +397,50 @@ def test_a_key_that_is_limited_or_down_steps_aside_and_the_next_is_tried(monkeyp
     monkeypatch.setattr(httpx, "post", lambda *a, **k: (calls.append(1), _Status(code))[1])
     assert llm._chat([{"role": "user", "content": "q"}], max_tokens=5, temperature=0) is None
     assert len(calls) == 2 and len(llm._benched) == 2
+
+
+def test_a_hung_model_service_is_given_up_for_everybody(monkeypatch):
+    """Silence from two keys is the service and not a key: the other ten are
+    not each waited out, and the next question does not ask at all."""
+    import httpx
+    from app import llm
+    monkeypatch.setattr(llm, "GROQ_API_KEYS", [f"k{i}" for i in range(12)])
+    monkeypatch.setattr(llm, "_benched", {})
+    monkeypatch.setattr(llm, "_down_until", 0.0)
+    calls: list[int] = []
+
+    def hang(*a, **k):
+        calls.append(1)
+        raise httpx.ConnectTimeout("silence")
+    monkeypatch.setattr(httpx, "post", hang)
+    ask = [{"role": "user", "content": "q"}]
+    assert llm._chat(ask, max_tokens=5, temperature=0) is None
+    assert len(calls) == llm.SILENT_KEYS and not llm.enabled() and llm.configured()
+    assert llm._chat(ask, max_tokens=5, temperature=0) is None
+    assert len(calls) == llm.SILENT_KEYS
+
+
+def test_every_call_in_a_question_shares_one_allowance_of_time(monkeypatch):
+    from app import llm
+    monkeypatch.setattr(llm, "GROQ_API_KEYS", ["k1"])
+    monkeypatch.setattr(llm, "_benched", {})
+    monkeypatch.setattr(llm, "_down_until", 0.0)
+    given: list[float] = []
+    monkeypatch.setattr(llm, "_groq", lambda m, *, timeout, **k: given.append(timeout) or "ok")
+    with llm.one_question(3):
+        assert llm._chat([], max_tokens=5, temperature=0) == "ok"
+        with llm.one_question(60):          # opened again inside: the first one's time still runs
+            assert llm._chat([], max_tokens=5, temperature=0) == "ok"
+    assert all(t <= 3 for t in given)
+    with llm.one_question(0.1):
+        assert llm._chat([], max_tokens=5, temperature=0) is None
+
+
+def test_no_database_connection_is_held_while_the_model_is_asked():
+    from sqlalchemy import text
+    from app.db import SessionLocal, lending, let_go
+    with SessionLocal() as db, lending(db):
+        db.execute(text("select 1"))
+        assert db.in_transaction()
+        let_go()
+        assert not db.in_transaction()

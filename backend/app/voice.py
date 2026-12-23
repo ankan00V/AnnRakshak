@@ -41,6 +41,7 @@ from app.config import (
     SARVAM_TRANSLATE_MODEL,
     SARVAM_TTS_MODEL,
 )
+from app.db import let_go
 
 TTS_CACHE = DATA_DIR / "tts"
 MAX_TTS_CHARS = 2400  # REST limit is 2,500
@@ -239,6 +240,7 @@ def translate(text: str, source: str, target: str, accept=None) -> str:
     error, and Sarvam, which keeps it, was never reached."""
     if source == target or not text.strip():
         return text
+    let_go()
     makers = {"bhashini": lambda: bhashini.translate(text[:1900], source, target),
               "sarvam": lambda: _sarvam_translate(text, source, target)}
 

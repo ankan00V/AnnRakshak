@@ -28,6 +28,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import assistant, auth, cropqa, llm, office, services
+from app.db import lending
 from app.kb import KB, tr
 from app.models import Alert, Case, Confirmation, ExpertProfile, Farm, Problem, User
 from app import clock
@@ -329,6 +330,11 @@ def _link(label: str, to: str) -> dict:
 
 def answer(db: Session, kb: KB, *, text: str, demo: bool, officer: User | None) -> dict:
     """One answer: lines an officer can read out, and the links behind them."""
+    with llm.one_question(), lending(db):
+        return _answer(db, kb, text=text, demo=demo, officer=officer)
+
+
+def _answer(db: Session, kb: KB, *, text: str, demo: bool, officer: User | None) -> dict:
     intent, args = route(text, db, kb)
     # A question with two parts, or one no intent matches, goes to the
     # assistant, which looks up as many of these as it needs and is checked

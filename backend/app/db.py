@@ -4,6 +4,7 @@ import hashlib
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 from sqlalchemy import Connection, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -56,6 +57,34 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+_lent: ContextVar[Session | None] = ContextVar("lent", default=None)
+
+
+@contextmanager
+def lending(db: Session) -> Iterator[None]:
+    """While open, let_go() hands this session's connection back to the pool.
+
+    For a request that reads, asks an outside service for seconds, and reads
+    again (Krishi, Darpan). The pool holds fifteen connections; fifteen farmers
+    waiting on a slow model held all of them, and the photo diagnosis, the
+    officer's queue and the home screen stopped with it."""
+    token = _lent.set(db)
+    try:
+        yield
+    finally:
+        _lent.reset(token)
+
+
+def let_go() -> None:
+    """About to wait on the network: give the connection back meanwhile. The
+    session takes one again at its next query, and what it has read stays
+    usable (expire_on_commit is off). Not with something unwritten in it: that
+    is for whoever is writing to commit."""
+    db = _lent.get()
+    if db is not None and not (db.new or db.dirty or db.deleted):
+        db.commit()
 
 
 def one_at_a_time(db: Session, what: str) -> None:

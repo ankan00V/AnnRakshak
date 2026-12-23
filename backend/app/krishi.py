@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 from app import assistant, cache, cropqa, desk, llm, names, services, voice
 from app.i18n import local_date
 from app.config import KB_DIR
+from app.db import lending
 from app.engine import agromet, agroweather
 from app.i18n import LANGS
 from app.kb import KB, tr, trl
@@ -511,7 +512,7 @@ def answer(db: Session, kb: KB, *, text: str | None, topic: str | None, screen: 
     whole answer (`withheld`): what the question is masked with is what the
     answer is filled from."""
     private = withheld(db, kb, user, farms or [], lang)
-    with llm.withholding(private.mask):
+    with llm.withholding(private.mask), llm.one_question(), lending(db):
         return _answer_in_their_words(db, kb, text=text, topic=topic, screen=screen, lang=lang, farm=farm,
                                       user=user, farms=farms, prev_text=prev_text, prev_topic=prev_topic,
                                       private=private)
@@ -522,7 +523,7 @@ def withheld(db: Session, kb: KB, user, farms: list[Farm], lang: str) -> assista
     answering them, as markers: their name, phone, email and villages
     (assistant.own) and what the field sheet holds back (facts). With no
     model nothing is sent, and the sheet is not read for nothing."""
-    if user is None or not llm.enabled():
+    if user is None or not llm.configured():
         return assistant.own(db, user, farms)
     return facts(db, kb, user, farms, lang)[1]
 
