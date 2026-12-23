@@ -556,3 +556,17 @@ def test_a_verdict_says_the_spread_radius_the_server_used(client, mail):
     r = _resolve(client, _case())
     assert r.status_code == 200, r.text
     assert r.json()["radius_km"] == services.SPREAD_RADIUS_KM
+
+
+def test_a_case_is_set_aside_for_days_and_not_a_month(client, mail):
+    me = _expert(client, mail, verified=True)
+    cid = _case(assigned_to=me)
+    assert client.post(f"/api/cases/{cid}/snooze", json={"hours": 24 * 30}).status_code == 403
+    assert client.post(f"/api/cases/{cid}/snooze", json={"hours": 72}).status_code == 200
+    for _ in range(2):      # brought back once, and written down once
+        assert client.post(f"/api/cases/{cid}/wake").status_code == 200
+    with SessionLocal() as db:
+        said = [a.action for a in db.scalars(select(OfficerAction).where(OfficerAction.subject_id == cid))]
+    assert said.count("wake") == 1 and said.count("snooze") == 1
+    assert _resolve(client, cid).status_code == 200
+    assert client.post(f"/api/cases/{cid}/wake").status_code == 409

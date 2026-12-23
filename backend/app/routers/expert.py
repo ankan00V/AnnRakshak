@@ -324,6 +324,13 @@ def bulk_assign(body: BulkIn, request: Request, db: Session = Depends(get_db),
     return {"moved": moved, "skipped": skipped}
 
 
+SNOOZE_MAX_HOURS = 72
+"""How long an officer may set a case aside on their own word. Set aside, a
+case leaves the queue and the watch on overdue cases, so a month of it was the
+24-hour promise to a farmer switched off by one person. A supervisor may give
+it longer; a sample at a laboratory waits as "pending_lab", not as this."""
+
+
 class SnoozeIn(BaseModel):
     hours: int = Field(default=24, ge=1, le=24 * 30)
     note: str | None = Field(default=None, max_length=200)
@@ -337,6 +344,10 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
     if case.status != "open":
         raise HTTPException(409, "this case is with a laboratory" if case.status == "pending_lab"
                             else "case is already resolved")
+    me = auth.current_user(request, db)
+    if body.hours > SNOOZE_MAX_HOURS and me is not None and not services.is_supervisor(db, me):
+        raise HTTPException(403, f"a case can be set aside for {SNOOZE_MAX_HOURS} hours; "
+                                 "longer needs a supervisor")
     case.snoozed_until = services.office_now() + timedelta(hours=body.hours)
     office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
                   action="snooze", subject="case",
@@ -349,7 +360,12 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
 def wake(case_id: int, request: Request, db: Session = Depends(get_db)):
     """Back into the queue now."""
     case = _case_for(request, db, case_id)
-    case.snoozed_until = None
+    if case.status == "resolved":
+        raise HTTPException(409, "case is already resolved")
+    if case.snoozed_until is not None:
+        case.snoozed_until = None
+        office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
+                      action="wake", subject="case", subject_id=case.id, detail={})
     db.commit()
     return services.case_brief(db, case)
 
