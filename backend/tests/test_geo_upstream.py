@@ -195,7 +195,7 @@ def test_one_farmer_has_one_allowance_and_one_wait_however_many_fields(asked, mo
                         homes.append(asker) or {"lat": 10.0, "lon": 77.0})
     fields = [Farm(id=i, user_id=7, district="Bhandara", state="Maharashtra", is_demo=False) for i in (1, 2)]
     for i in range(geo.NOMINATIM_PER_ASKER + 4):
-        farmer._set_spot(fields[i % 2], round(20 + i / 100, 2), 79.65, confirmed=True)
+        farmer._set_spot(None, fields[i % 2], round(20 + i / 100, 2), 79.65, confirmed=True)
     assert len(asked) == geo.NOMINATIM_PER_ASKER and set(homes) == {"user:7"}
 
     monkeypatch.setattr(cache, "_counts", {})
@@ -203,7 +203,7 @@ def test_one_farmer_has_one_allowance_and_one_wait_however_many_fields(asked, mo
     assert cache.claim("nominatim", 60.0)               # nobody's turn comes: whoever waits, waits it out
     started, took = time.monotonic(), []
     with ThreadPoolExecutor(2) as pool:
-        for f in [pool.submit(farmer._set_spot, field, 25.0 + field.id, 79.65, True) for field in fields]:
+        for f in [pool.submit(farmer._set_spot, None, field, 25.0 + field.id, 79.65, True) for field in fields]:
             f.add_done_callback(lambda _: took.append(time.monotonic() - started))
     assert took[0] < 1 <= geo.NOMINATIM_WAIT_S <= took[1] + 0.1     # one waited; the other was answered
 
