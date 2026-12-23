@@ -6,7 +6,7 @@ diagnosis of its own, and its instructions saying "never" are not a guarantee,
 so every answer is checked here before anyone reads it. One that fails is
 dropped and the caller's fixed answer is shown instead.
 
-Four things are checked, each against the evidence: what the lookups returned
+Five things are checked, each against the evidence: what the lookups returned
 and the app's own instructions — never the farmer's question. A farmer who
 types "can I mix 5 ml chlorpyrifos per litre?" must not get the 5 ml or the
 chlorpyrifos back as if the app had said them.
@@ -17,6 +17,7 @@ chlorpyrifos back as if the app had said them.
     evidence does not do: a field sheet says "Field 1" and "2.0 acres", and
     "use 2 g per litre" or "spray 1 litre per acre" once passed on them. An
     amount whose unit has no kind counts as given by nothing, never skipped.
+    A fraction is one number ("1/2 ml" is 0.5 ml, and 2 ml does not give it).
   * Numbers. Every other number in the answer is one the evidence holds. A
     number the farmer typed may be repeated ("in the next 3 days"), never as
     an amount. The digits inside a marker ("<<person 37>>") count for neither
@@ -41,6 +42,10 @@ chlorpyrifos back as if the app had said them.
     one a lookup returned or the farmer's own records hold. "Your rice has
     blast" from a description of brown spots is the model diagnosing from
     words, which the app never does.
+
+All of it is compared in one folded form (app.folding), so a name or a unit
+spelt to look the same -- an invisible joiner inside it, a Cyrillic letter, a
+space in the middle -- is the same one here.
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ from collections.abc import Iterable
 from difflib import SequenceMatcher
 from functools import lru_cache
 
+from app import folding
 from app.config import KB_DIR
 from app.kb import KB
 
@@ -63,7 +69,7 @@ from app.kb import KB
 # may be written or not ("मि.ली", "मि. ली", "मिली"); one at its end must be there
 # ("लि." is litre, "लि" begins "लिए").
 UNIT_KINDS = {
-    "ml": ("ml mls m.l cc c.c milli.liter milli.liters milli.litre milli.litres "
+    "ml": ("ml mls m.l cc c.c milli.liter milli.liters milli.litre milli.litres cubic.centimetre cubic.centimetres cubic.centimeter cubic.centimeters cm3 "
            "मि.ली मि.लि मिली.लीटर मिली.लिटर मिलि.लीटर मिलि.लिटर एम.एल মি.লি মিলি.লিটার এম.এল மி.லி மில்லி எம்.எல் "
            "మి.లీ మి.లి మిల్లి మిల్లీ ఎం.ఎల్ ಮಿ.ಲೀ ಮಿ.ಲಿ ಎಂ.ಎಲ್ മി.ലി മില്ലി എം.എൽ મિ.લી મિ.લિ એમ.એલ "
            "ਮਿ.ਲੀ ਮਿ.ਲਿ ਐਮ.ਐਲ ମି.ଲି ଏମ.ଏଲ"),
@@ -84,21 +90,74 @@ UNIT_KINDS = {
     "ppm": "ppm p.p.m पी.पी.एम পি.পি.এম பி.பி.எம் పి.పి.ఎం ಪಿ.ಪಿ.ಎಂ പി.പി.എം પી.પી.એમ ਪੀ.ਪੀ.ਐਮ ପି.ପି.ଏମ",
     "teaspoon": "tsp teaspoon teaspoons tea.spoon tea.spoons",
     "tablespoon": "tbsp tablespoon tablespoons table.spoon table.spoons",
-    "spoon": ("spoon spoons spoonful spoonfuls चम्मच चमचा चमचे চামচ ஸ்பூன் கரண்டி స్పూన్ చెంచా ಚಮಚ സ്പൂൺ ચમચી ચમચા "
+    "spoon": ("spoon spoons spoonful spoonfuls teaspoonful teaspoonfuls tablespoonful tablespoonfuls chammach chamach chamcha chamche "
+              "चम्मच चमचा चमचे চামচ ஸ்பூன் கரண்டி స్పూన్ చెంచా ಚಮಚ സ്പൂൺ ચમચી ચમચા "
               "ਚਮਚ ଚାମଚ"),
-    "cap": "capful capfuls ढक्कन झाकण",
     "cup": "cup cups कप",
     "oz": "oz ounce ounces",
+    "fl oz": "fl.oz fluid.oz fluid.ounce fluid.ounces",
+    "lb": "lb lbs pound pounds",
+    "pint": "pint pints",
+    "quart": "quart quarts",
     "gallon": "gallon gallons",
     "tonne": "ton tons tonne tonnes टन",
+    "quintal": "quintal quintals क्विंटल कुंतल",
+    "tola": "tola tolas तोला तोले तोळा तोळे",
+    # What is to hand instead of a measure. How much is in one is anybody's
+    # guess, which is why an amount in them is checked as any other.
+    "drop": "drop drops droplet droplets बूंद बूँद थेंब",
+    "pinch": "pinch pinches चुटकी चिमूट चिमटी",
+    "handful": "handful handfuls fistful fistfuls मुट्ठी मूठ मुठी",
+    "glass": "glass glasses glassful गिलास ग्लास",
+    "bottle": "bottle bottles vial vials बोतल बाटली बाटल्या",
+    "packet": "packet packets pack packs sachet sachets pouch pouches पैकेट पाकीट पाकिट पुड़िया पुडी पुड्या",
+    "bag": "bag bags sack sacks बोरी बोरियां गोणी पोते पोती थैली थैला पिशवी",
+    "tin": "tin tins jar jars jug jugs mug mugs डिब्बा डब्बा डबा",
+    "bucket": "bucket buckets बाल्टी बादली",
+    "drum": "drum drums barrel barrels ड्रम",
+    "pump": "pump pumps knapsack knapsacks पंप पम्प",
+    "tank": "tank tanks tankful tankfuls टंकी टाकी",
+    "cap": "cap caps capful capfuls lid lids dhakkan jhakan ढक्कन झाकण झाकणे",
+    "scoop": "scoop scoops squirt squirts splash splashes dash dashes dollop dollops",
+    "dose": "dose doses डोज डोस खुराक मात्रा",
+    "part": "part parts portion portions measure measures unit units हिस्सा हिस्से भाग",
+    "tablet": "tablet tablets pill pills गोली गोलियां गोळी गोळ्या",
 }
 
 
+# A fraction as one character ("½", or "¹⁄₂") stands against the whole number
+# before it: made into plain digits as they are, "5½" is "51⁄2".
+_BEFORE_FRACTION = re.compile("(?<=\\d)(?=[\u00b2\u00b3\u00b9\u2070\u2074-\u2079\u00bc-\u00be\u2150-\u215f\u2189])")
+# "1/2", and "2 1/2" or "2-1/2" with a whole number in front. Not a date
+# (12/10/2026), whose slashes divide nothing.
+_FRACTION = re.compile(r"(?<![\d/⁄∕.,])(?:(?P<whole>\d+)(?P<gap>\s+|\s?-\s?))?(?P<a>\d+(?:\.\d+)?)\s?[/⁄∕÷]\s?"
+                       r"(?P<b>\d+(?:\.\d+)?)(?![\d]|\.\d|\s?[/⁄∕]\s?\d)")
+
+
+def _one_number(m: re.Match) -> str:
+    """A fraction as the one number it is. Read as two, "spray 1/2 ml" was
+    grounded by a lookup that gave 2 ml, and "spray 2 ml" by one that gave
+    half: four times the dose."""
+    a, b, whole, gap = float(m["a"]), float(m["b"]), m["whole"], m["gap"] or ""
+    if not b:
+        return m.group(0)
+    if whole and a < b:
+        return f"{int(whole) + a / b:.3f}"
+    return f"{(whole or '') + gap}{a / b:.3f}"
+
+
+def _unfractioned(text: str | None) -> str:
+    """Text as the amounts are read, its fractions still written as they were:
+    "５ ｍｌ", "5 ㎖" and "5 ML" are all "5 ml", and nothing invisible, no
+    accent and no borrowed letter stands inside a unit (folding.folded). Hindi's
+    dot under a letter goes too: half the keyboards leave it out."""
+    text = folding.folded(_BEFORE_FRACTION.sub(" ", text or "")).replace("\u093c", "")
+    return re.sub(r"(?<=\d)o(?![a-z])", "0", text)
+
+
 def _plain(text: str | None) -> str:
-    """Text as the amounts are read: "５ ｍｌ", "5 ㎖" and "5 ML" are all
-    "5 ml" (NFKC), and nothing invisible stands between a number and its unit."""
-    text = unicodedata.normalize("NFKC", text or "").casefold()
-    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    """Text as the amounts are read, each fraction one number."""
+    return _FRACTION.sub(_one_number, _unfractioned(text))
 
 
 def _unit_key(unit: str) -> str:
@@ -112,30 +171,107 @@ def _unit_pattern(spelling: str) -> str:
     return r"[.\s]{0,2}".join(re.escape(part) for part in spelling.strip(".").split(".")) + end
 
 
+def _either(words: str) -> str:
+    """Any of these words, longest first, spelt as _plain spells them."""
+    return "(?:" + "|".join(re.escape(w) for w in sorted(set(_plain(words).split()), key=lambda w: (-len(w), w))) + ")"
+
+
 _KIND_OF = {_unit_key(u): kind for kind, units in UNIT_KINDS.items() for u in units.split()}
 # Made from the table, so a unit the pattern finds always has a kind. Longest
 # first: "मिलीग्राम" is milligrams, not "मिली" with something after it.
 UNITS = "(?:" + "|".join(_unit_pattern(u) for u in sorted(
     (u for units in UNIT_KINDS.values() for u in units.split()), key=lambda u: (-len(u), u))) + ")"
 # What may not follow a unit: more of a Latin word, or "metre", which makes
-# "मिली" and "किलो" lengths (5 mm of rain, a case 5 km away), not doses.
-_UNIT_END = r"(?![a-z])(?!मीटर|মিটার|மீட்டர்|మీటర|ಮೀಟರ್|മീറ്റ|મીટર|ਮੀਟਰ|ମିଟର)"
+# "मिली" and "किलो" lengths (5 mm of rain, a case 5 km away), not doses; or the
+# rest of "कपास" and "कपाशी", cotton, which begin as a cup does.
+_UNIT_END = r"(?![a-z])(?!मीटर|মিটার|மீட்டர்|మీటర|ಮೀಟರ್|മീറ്റ|મીટર|ਮੀਟਰ|ମିଟର|ा[सश])"
+# No letter, mark or digit before: the start of a word. \w alone leaves out
+# the vowel signs of Indian scripts.
+_WORD_START = r"(?<![\w\u0900-\u0d7f])"
+_WORD_END = r"(?![\w\u0900-\u0d7f])"
 # A number as it is written: "1,000" and "1,00,000" are one number each, and
 # "2,5" is a decimal.
 _N = r"(?:[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?:\.\d+)?(?!\d)|\d+(?:[.,]\d+)?)"
 NUMBER = re.compile(_N)
 _DASH = r"\-\u2010-\u2015\u2212"
+# What may stand between a number and its unit: "60 ml", "60-ml", "60 (ml)",
+# "60 *ml*", "60+ ml", "60/ml". A full stop or a comma only when nothing but
+# the unit is on its other side ("There are 5. Bags are at the office."), but for
+# a colon or dots, which end no sentence.
+_GAP = rf"(?:[\s{_DASH}()\[\]{{}}*_~+/|=\"'\u2018-\u201d`\u2022\u00b7]|:|\.{{2,}}|[.,;](?=\S)){{0,8}}"
+# And in words: "60 approx ml", "5 heaped spoons", "5 or so bags".
+_LOOSELY = (r"(?:" + _either("approx approximately about around nearly roughly or so more less full heaped heaping "
+                             "level flat small big large medium plastic standard whole extra लगभग करीब तकरीबन सुमारे "
+                             "अंदाजे साधारण भर भरकर भरून छोटे छोटी छोटा बड़े बड़ी बड़ा मोठे मोठी मोठा लहान")
+            + _WORD_END + _GAP + "){0,3}")
+_TO = rf"\s*(?:[{_DASH}~]|to|se|ते|से|থেকে|முதல்|నుండి|ನಿಂದ|മുതൽ|થી|ਤੋਂ|ରୁ)\s*"
 # An amount: a number, or a range ("1–2", "1 to 2"), with a unit after it.
 # Only the lookups may give one. Read from _plain text.
-DOSE = re.compile(rf"(?P<lo>{_N})(?:\s*(?:[{_DASH}~]|to|से|ते|থেকে|முதல்|నుండి|ನಿಂದ|മുതൽ|થી|ਤੋਂ|ରୁ)\s*(?P<hi>{_N}))?"
-                  rf"[\s{_DASH}]*(?P<unit>{UNITS}){_UNIT_END}")
-# Amounts in words, in English, Hindi and Marathi, as farmers and models write them.
-NUMBER_WORDS = ("one two three four five six seven eight nine ten eleven twelve fifteen twenty thirty forty fifty "
-                "hundred half quarter ek do teen char chaar paanch panch pach chhe saat aath nau das bees pachas "
-                "sau aadha ardha एक दो तीन चार पाँच पांच छह सात आठ नौ दस बीस पचास सौ आधा दोन पाच सहा नऊ दहा "
-                "वीस पन्नास शंभर अर्धा").split()
-WORDED_DOSE = re.compile(rf"(?<![\wऀ-ॿ])(?:{'|'.join(map(re.escape, NUMBER_WORDS))})"
-                         rf"(?:[\s-]+(?:{'|'.join(map(re.escape, NUMBER_WORDS))}))*\s+{UNITS}{_UNIT_END}")
+DOSE = re.compile(rf"(?P<lo>{_N})(?:{_TO}(?P<hi>{_N}))?{_GAP}{_LOOSELY}(?P<unit>{UNITS}){_UNIT_END}")
+# "2 or 60 ml": two amounts, of which only the second has its unit. Looked for
+# in an answer; evidence has to say each of them itself.
+_EITHER_DOSE = re.compile(rf"(?P<lo>{_N})\s*{_either('or and या और किंवा आणि व x ×')}\s*(?P<hi>{_N}){_GAP}{_LOOSELY}"
+                          rf"(?P<unit>{UNITS}){_UNIT_END}")
+# "ml: 60", "(ml) 60": the unit first, as a table or a label has it.
+_UNIT_FIRST = re.compile(rf"{_WORD_START}(?P<unit>{UNITS}){_UNIT_END}(?P<between>[\s{_DASH}()\[\]*_=:.]{{0,6}})"
+                         rf"(?P<lo>{_N})(?:{_TO}(?P<hi>{_N}))?(?P<after>\s*\S*)")
+_NOT_ITS_NUMBER = frozenset(_plain("per a an each every one the in / प्रति हर एक दर").split())
+_RATE = rf"(?:\s*/\s*|\s+{_either('per a an each every प्रति हर दर')}{_WORD_END}\s*)"
+_FIELD_OR_WATER = _either("acre acres hectare hectares ha bigha guntha litre litres liter liters l ltr pump tank "
+                          "एकड़ एकर हेक्टेयर हेक्टर बीघा बिघा गुंठा गुंठे लीटर लिटर पंप टंकी टाकी") + _WORD_END
+_WORDS = r"(?P<unit>[^\s\d.,;:!?()/]+(?:\s[^\s\d.,;:!?()/]+)?)"
+# "5 zorps per acre", "per litre 5 zorps": a number, a word that is no unit
+# this table knows, and what it is spread over. Something is being measured
+# out, and a measure nobody here can read is not passed as a bare number.
+_UNREAD = (re.compile(rf"(?P<lo>{_N})(?:{_TO}(?P<hi>{_N}))?[\s{_DASH}(]+{_WORDS}\)?{_RATE}{_FIELD_OR_WATER}"),
+           re.compile(rf"{_WORD_START}{_either('per each every प्रति हर दर')}\s+{_FIELD_OR_WATER}[\s,:]+"
+                      rf"(?P<lo>{_N})(?:{_TO}(?P<hi>{_N}))?[\s{_DASH}(]+{_WORDS}"))
+_COUNTED = frozenset(_plain(
+    "lakh lakhs crore thousand hundred adult adults spot spots call calls equivalents km metre metres meter meters "
+    "leaf leaves head heads sample samples row rows lure lures nest nests worm worms caterpillar caterpillars "
+    "लाख हजार सौ शंभर किमी मीटर वयस्क प्रौढ धब्बे ठिपके पत्ते पाने इल्लियां इल्ली सूंडी अळी कीट कीटक मित्रकीटक कार्ड "
+    "trap traps plant plants seedling seedlings spray sprays perch perches card cards times farm farms field fields "
+    "case cases day days person people farmer farmers worker workers hour hours minute minutes rupee rupees egg eggs "
+    "larva larvae insect insects moth moths pest pests hill hills time rs mm inch inches "
+    "cm plot plots से पौधों पत्तियां अंडे अंडों चिपचिपे चिकट झाडांवर सापळ्यांचे ट्रैप जाल पौधे पौधा बार दिन घंटे रुपये सापळा सापळे झाडे रोपे वेळा दिवस तास रुपये अळ्या अंडी").split())
+"""What a field has a number of that nobody pours, checked as bare numbers."""
+
+# Amounts in words, in English, Hindi and Marathi, as farmers and models write
+# them. Complete to a hundred: "sixty" and "thirteen" were not here, and "use
+# sixty ml per litre" passed as a sentence with no number in it.
+NUMBER_WORDS = _plain(
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fourty fifty sixty seventy eighty ninety hundred thousand dozen couple half "
+    "quarter third "
+    # Hindi and Marathi in Latin letters.
+    "ek do teen char chaar paanch panch pach paach chhe chhah saha saat sat aath aat nau das daha bees vees tees tis "
+    "chalis chaalis chalees pachas pachaas pannas saath sattar assi nabbe sau shambhar gyarah barah terah chaudah "
+    "pandrah solah satrah atharah unnis pachis pachchis dedh dhai adhai aadha adha ardha pav paav "
+    # Hindi.
+    "एक दो तीन चार पाँच पांच छह छः छ सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह पन्द्रह सोलह सत्रह अठारह उन्नीस बीस "
+    "इक्कीस बाईस बाइस तेईस तेइस चौबीस पच्चीस छब्बीस सत्ताईस सत्ताइस अट्ठाईस अठाईस अट्ठाइस उनतीस उन्तीस तीस इकतीस "
+    "इकत्तीस बत्तीस तैंतीस तेंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस उन्तालीस चालीस इकतालीस बयालीस तैंतालीस "
+    "चवालीस चौवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास इक्यावन बावन तिरपन चौवन पचपन छप्पन सत्तावन "
+    "अट्ठावन अठावन उनसठ साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर "
+    "पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी उन्यासी अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी "
+    "अठासी नवासी नब्बे इक्यानवे बानवे तिरानवे चौरानवे पचानवे पंचानवे छियानवे सत्तानवे अट्ठानवे अठानवे निन्यानवे सौ "
+    "हज़ार डेढ़ ढाई अढ़ाई सवा साढ़े पौन पौना पौने आधा आधी आधे चौथाई पाव दर्जन "
+    # Marathi.
+    "दोन पाच सहा नऊ दहा अकरा बारा तेरा चौदा पंधरा सोळा सतरा अठरा एकोणीस वीस एकवीस बावीस तेवीस चोवीस पंचवीस सव्वीस "
+    "सत्तावीस अठ्ठावीस अठ्ठावीस अट्ठावीस एकोणतीस एकतीस तेहतीस तेहेतीस चौतीस पस्तीस सदतीस अडतीस एकोणचाळीस चाळीस "
+    "एक्केचाळीस बेचाळीस त्रेचाळीस चव्वेचाळीस चौवेचाळीस पंचेचाळीस शेहेचाळीस सेहेचाळीस सत्तेचाळीस अठ्ठेचाळीस अट्ठेचाळीस "
+    "एकोणपन्नास पन्नास एक्कावन्न एकावन्न बावन्न त्रेपन्न चोपन्न पंचावन्न छप्पन्न सत्तावन्न अठ्ठावन्न अट्ठावन्न एकोणसाठ "
+    "एकसष्ट बासष्ट त्रेसष्ट चौसष्ट पासष्ट सहासष्ट सदुसष्ट अडुसष्ट एकोणसत्तर एक्काहत्तर एकाहत्तर बाहत्तर त्र्याहत्तर "
+    "चौऱ्याहत्तर पंच्याहत्तर शहात्तर सत्याहत्तर अठ्ठ्याहत्तर अठ्याहत्तर एकोणऐंशी ऐंशी एक्क्याऐंशी एक्याऐंशी ब्याऐंशी "
+    "त्र्याऐंशी चौऱ्याऐंशी पंच्याऐंशी शहाऐंशी सत्त्याऐंशी सत्याऐंशी अठ्ठ्याऐंशी अठ्याऐंशी एकोणनव्वद नव्वद एक्क्याण्णव "
+    "एक्याण्णव ब्याण्णव त्र्याण्णव चौऱ्याण्णव पंच्याण्णव शहाण्णव सत्त्याण्णव सत्याण्णव अठ्ठ्याण्णव अठ्याण्णव नव्याण्णव "
+    "शंभर शे दीड अडीच सव्वा साडे पाऊण पावणे अर्धा अर्धी अर्धे डझन").split()
+_IN_WORDS = rf"{_either(' '.join(NUMBER_WORDS))}{_WORD_END}"
+_IN_WORDS = rf"{_IN_WORDS}(?:[\s{_DASH}]+(?:{_either('and a aur और आणि व')}\s+){{0,2}}{_IN_WORDS}){{0,6}}"
+WORDED_DOSE = re.compile(rf"{_WORD_START}(?P<words>{_IN_WORDS})(?:\s+{_either('a an of')}{_WORD_END})?{_GAP}{_LOOSELY}"
+                         rf"(?P<unit>{UNITS}){_UNIT_END}")
+_WORDED_UNIT_FIRST = re.compile(rf"{_WORD_START}(?P<unit>{UNITS}){_UNIT_END}\s*[:=(\[{_DASH}][\s({{\[]*"
+                                rf"(?P<words>{_IN_WORDS})")
 
 MIN_NAME = 5
 """Shorter names are not checked: too many are parts of ordinary words."""
@@ -148,11 +284,40 @@ NEAR_MIN = 7
 
 def _norm(text: str) -> str:
     from app.krishi import normalise  # noqa: PLC0415  one normaliser for the app
-    return normalise(text)
+    return normalise(folding.spelt_out(folding.folded(text)))
 
 
 def _padded(text: str) -> str:
     return f" {_norm(text)} "
+
+
+MIN_SPLIT = 5
+"""The shortest name looked for across the spaces and hyphens of an answer."""
+
+
+def _said(names: Iterable[str], padded: str) -> list[str]:
+    """Which of `names` the text holds, whole words of it, however the words
+    are divided: "mono-croto phos" says monocrotophos and "sheathblight" says
+    sheath blight. Only from the start of one word to the end of another, so
+    a name is never found inside a longer one."""
+    words = padded.split()
+    run, starts, ends, at = "".join(words), set(), set(), 0
+    for w in words:
+        starts.add(at)
+        at += len(w)
+        ends.add(at)
+
+    def split(name: str) -> bool:
+        name = name.replace(" ", "")
+        at = run.find(name) if len(name) >= MIN_SPLIT else -1
+        while at >= 0:
+            if at in starts and at + len(name) in ends:
+                return True
+            at = run.find(name, at + 1)
+        return False
+
+    return [n for n in names if f" {n} " in padded or split(n)
+            or (len(n) == 3 and f" {' '.join(n)} " in padded)]  # "D.D.T."
 
 
 # --------------------------------------------------------------------------
@@ -190,42 +355,105 @@ def unmarked(text: str) -> str:
     return MARKER.sub(" ", text or "")
 
 
+def _kind(unit: str) -> str:
+    key = _unit_key(unit)
+    return _KIND_OF.get(key, f"unknown: {key}")
+
+
+def _amounts(text: str, *, answer: bool = False) -> tuple[set[tuple[float, str]], str]:
+    """(every amount in `text` as (number, kind of unit), the rest of it).
+
+    Found one way of writing after another, each taken out before the next is
+    looked for, so that no number is read twice. What is taken out is left out
+    of the check of the bare numbers, so nothing is taken without being an
+    amount."""
+    out: set[tuple[float, str]] = set()
+    rest = _plain(text)
+
+    def take(m: re.Match) -> str:
+        out.update((_value(n), _kind(m["unit"])) for n in (m["lo"], m["hi"]) if n)
+        return " \n "
+
+    def unit_first(m: re.Match) -> str:
+        before = m.string[:m.start()].split()
+        if before and before[-1].strip("(*_") in _NOT_ITS_NUMBER | _WORDS_FOR_NUMBERS or m.string[:m.start()].endswith("/"):
+            return m.group(0)      # "per litre: 3 sprays", "in one litre (5 minutes)"
+        if not _value(m["lo"]):
+            return m.group(0)      # "CC0" is a licence
+        # Side by side with nothing between them, only a measure that heads
+        # its own number: "ml 60 per acre", not "empty the bag 2 times".
+        if not re.search(rf"[{_DASH}:=()\[\]]", m["between"]) and not re.fullmatch(
+                rf"\s*(?:per|/|प्रति|[.,;)]*)", m["after"]):
+            return m.group(0)
+        take(m)
+        return f" \n {m['after']}"
+
+    if answer:
+        rest = _EITHER_DOSE.sub(take, rest)
+    return out, _UNIT_FIRST.sub(unit_first, DOSE.sub(take, rest))
+
+
+def _unread(text: str) -> set[tuple[float, str]]:
+    """Every amount in a measure this table does not know, as (number, its
+    words). What a field has a number of ("5 traps per acre") is no measure."""
+    rest = _amounts(text)[1]
+    return {(_value(n), m["unit"]) for pattern in _UNREAD for m in pattern.finditer(rest)
+            if not _COUNTED & set(m["unit"].split()) for n in (m["lo"], m["hi"]) if n}
+
+
+_WORDS_FOR_NUMBERS = frozenset(NUMBER_WORDS)
+
+
 def doses(text: str) -> set[tuple[float, str]]:
     """Every amount in `text` as (number, kind of unit): "6.3 ml" and "6.3
-    मिली" are both (6.3, "ml"); a range ("1–2 ml") is each of its ends.
-
-    A unit with no kind is an amount of its own unknown kind, never skipped:
-    numbers_grounded leaves amounts to this check, so one passed over here was
-    checked nowhere."""
-    out = set()
-    for m in DOSE.finditer(_plain(text)):
-        key = _unit_key(m.group("unit"))
-        kind = _KIND_OF.get(key, f"unknown: {key}")
-        out.update((_value(n), kind) for n in (m.group("lo"), m.group("hi")) if n)
-    return out
+    मिली" are both (6.3, "ml"); a range ("1–2 ml") is each of its ends."""
+    return _amounts(text)[0]
 
 
 def _outside_doses(text: str) -> set[float]:
-    return numbers(DOSE.sub(" ", _plain(text)))
+    return {_value(n) for n in NUMBER.findall(_amounts(text)[1])}
+
+
+def _divided(text: str) -> set[float]:
+    """The two numbers of every "5/10" in `text` that measures nothing: "5/10
+    farms inspected" is evidence for "5 of 10 farms". Those of "1/2 ml" are
+    evidence for nothing but a half."""
+    out: set[float] = set()
+    plain = _unfractioned(text)
+    for m in _FRACTION.finditer(plain):
+        if not _amounts("1" + plain[m.end():][:40])[0] - _amounts(plain[m.end():][:40])[0]:
+            out.update((_value(m["a"]), _value(m["b"])))
+    return out
 
 
 def doses_grounded(answer: str, evidence: str) -> bool:
     """Every amount in `answer` is one the evidence gives as an amount: the
-    same number with a unit of the same kind."""
-    return doses(unmarked(answer)) <= doses(unmarked(evidence))
+    same number with a unit of the same kind. One in a measure this cannot
+    read has to stand in the evidence in the same words."""
+    answer, evidence = unmarked(answer), unmarked(evidence)
+    return _amounts(answer, answer=True)[0] <= doses(evidence) and _unread(answer) <= _unread(evidence)
 
 
 def numbers_grounded(answer: str, evidence: str, question: str = "") -> bool:
     """Every number in `answer` that is not part of an amount is in the
     evidence, or is one the farmer typed that is not an amount. A marker's
     number is neither. Amounts are checked whole (doses_grounded)."""
-    have = numbers(unmarked(evidence)) | _outside_doses(unmarked(question))
+    evidence = unmarked(evidence)
+    have = numbers(evidence) | _divided(evidence) | _outside_doses(unmarked(question))
     return _outside_doses(unmarked(answer)) <= have
 
 
+def _worded_amounts(text: str) -> set[tuple[str, str]]:
+    """Every amount written in words, as (the words, kind of unit)."""
+    text = _plain(text)
+    found = [*WORDED_DOSE.finditer(text), *_WORDED_UNIT_FIRST.finditer(text)]
+    return {(" ".join(re.split(rf"[\s{_DASH}]+", m["words"])), _kind(m["unit"])) for m in found}
+
+
 def worded_amounts_grounded(answer: str, evidence: str) -> bool:
-    answer, evidence = _plain(unmarked(answer)), " ".join(_plain(unmarked(evidence)).split())
-    return all(" ".join(m.group(0).split()) in evidence for m in WORDED_DOSE.finditer(answer))
+    """The whole phrase, not a part of a longer one: a lookup's "twenty five
+    ml" holds the words "five ml", and does not say five."""
+    return _worded_amounts(unmarked(answer)) <= _worded_amounts(unmarked(evidence))
 
 
 # --------------------------------------------------------------------------
@@ -393,7 +621,7 @@ def _devanagari_named(kb: KB, words: list[str], near: bool) -> set[str]:
     sounds = _sounds(_register(kb))
     found: set[str] = set()
     for i, w in enumerate(words):
-        if not _DEVANAGARI.match(w):
+        if not _DEVANAGARI.search(w):
             continue
         for size in (1, 2, 3):
             run = words[i:i + size]
@@ -409,6 +637,23 @@ def _devanagari_named(kb: KB, words: list[str], near: bool) -> set[str]:
     return found
 
 
+def _split_by_sound(kb: KB, words: list[str]) -> set[str]:
+    """One-word names an answer writes in pieces and not quite as the lexicon
+    does ("mono crotofos", "मोनो क्रोटो फॉस"): two to four words in a row that
+    together sound exactly like one, long enough to be no accident."""
+    sounds = _sounds(_register(kb))
+    found: set[str] = set()
+    for i in range(len(words)):
+        for size in (2, 3, 4):
+            run = "".join(words[i:i + size])
+            if i + size > len(words) or not run.isalpha() and not _DEVANAGARI.search(run):
+                break
+            s = _sound(_latin(run))
+            if len(s) >= NEAR_SOUND:
+                found.update(n for n, n_words in sounds.get(s, ()) if n_words < size)
+    return found
+
+
 def pesticides_named(kb: KB, text: str, near: bool = True) -> set[str]:
     """The pesticides `text` names, each as its own spelling in the lexicon:
     exact names of any length, names in Devanagari by their sound and, with
@@ -417,8 +662,10 @@ def pesticides_named(kb: KB, text: str, near: bool = True) -> set[str]:
     a misspelt name is still caught."""
     names, by_letter = _lexicon(_register(kb))
     padded = _padded(text)
-    found = {n for n in names if f" {n} " in padded}
+    found = set(_said(names, padded))
     found |= _devanagari_named(kb, padded.split(), near)
+    if near:
+        found |= _split_by_sound(kb, padded.split())
     for w in set(padded.split()) if near else ():
         if w in names or len(w) < NEAR_MIN or not w.isascii():
             continue
@@ -446,11 +693,12 @@ def _target_names(kb_id: int) -> dict[str, frozenset[str]]:
     that are only a common word ("rust", "करपा") name nothing on their own."""
     from app import cropqa  # noqa: PLC0415  cropqa imports the model, which imports nothing of this
     kb = _KB_REF[kb_id]
+    generic = {_norm(w) for w in cropqa.GENERIC}
     crop_words = {_norm(w) for ws in cropqa.CROP_WORDS.values() for w in ws}
     out: dict[str, set[str]] = {}
     for tid, aliases in cropqa._aliases(cropqa._register(kb)).items():
-        for a in aliases:
-            if len(a) < MIN_NAME or a in crop_words or (len(a.split()) == 1 and a in cropqa.GENERIC):
+        for a in map(_norm, aliases):
+            if len(a) < MIN_NAME or a in crop_words or (len(a.split()) == 1 and a in generic):
                 continue
             out.setdefault(a, set()).add(tid)
     return {a: frozenset(t) for a, t in out.items()}
@@ -459,12 +707,12 @@ def _target_names(kb_id: int) -> dict[str, frozenset[str]]:
 def targets_named(kb: KB, text: str) -> list[frozenset[str]]:
     """Each pest or disease name in `text`, as the targets it can mean. A
     longer name wins over the shorter one inside it ("leaf blast" over "blast")."""
-    padded = _padded(text)
+    known = _target_names(_register(kb))
     out: list[frozenset[str]] = []
     taken: list[str] = []
-    for a, tids in sorted(_target_names(_register(kb)).items(), key=lambda kv: -len(kv[0])):
-        if f" {a} " in padded and not any(f" {a} " in f" {t} " for t in taken):
-            out.append(tids)
+    for a in sorted(_said(known, _padded(text)), key=lambda a: (-len(a), a)):
+        if not any(f" {a} " in f" {t} " for t in taken):
+            out.append(known[a])
             taken.append(a)
     return out
 
@@ -482,22 +730,16 @@ def targets_grounded(kb: KB, answer: str, evidence: str) -> bool:
 # All of it
 # --------------------------------------------------------------------------
 
-def _readable(text: str) -> str:
-    """Fullwidth letters as ordinary ones, and no invisible character inside a
-    word ("mono\u00adcrotophos"), or a name would not be read as itself. The
-    joiners stay: Devanagari spells with them."""
-    return "".join(ch for ch in unicodedata.normalize("NFKC", text)
-                   if unicodedata.category(ch) != "Cf" or ch in "\u200c\u200d")
-
-
 def why_not(kb: KB, answer: str, evidence: str, question: str = "") -> str | None:
     """None when `answer` says nothing the evidence does not; otherwise what it
     added, for the log. The app's own markers are taken out of all three first:
     they stand for names, and what they are filled with is checked where it is
     known (assistant.refusal). Anything else in "<<...>>" is the model's own
-    writing, and is refused whatever it says."""
-    answer, evidence, question = (_readable(unmarked(t)) for t in (answer, evidence, question))
-    if "<<" in answer or ">>" in answer:
+    writing, and is refused whatever it says. Each check reads the text in one
+    folded form (folding.folded), so no spelling of a name or a unit that looks
+    the same to a reader is a different one here."""
+    answer, evidence, question = (unmarked(t) for t in (answer, evidence, question))
+    if re.search("<<|>>", folding.folded(answer)):
         return "a marker the app did not make"
     if not doses_grounded(answer, evidence):
         return "an amount no lookup gave"
