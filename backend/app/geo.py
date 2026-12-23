@@ -140,42 +140,49 @@ def match_district(state: str | None, district: str | None) -> tuple[str | None,
     return state_hit, hit or (district or None)
 
 
-PLACE_PUNCTUATION = frozenset(" .-'()&\u200c\u200d")
-"""What a place name may hold besides letters and digits: "North 24 Parganas",
-"Sri Potti Sriramulu Nellore (Nellore)", and the zero-width joiners Kannada,
-Malayalam and Devanagari spellings use ("ಬೀದರ್\u200c")."""
+@lru_cache(maxsize=1)
+def _official() -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+    """(normalised state -> its name, normalised district -> (state, name))."""
+    return ({_norm(s): s for s in places()},
+            {_norm(d["name"]): (s, d["name"]) for s, v in places().items() for d in v["districts"]})
 
 
-def is_place_name(name: str | None) -> bool:
-    """Whether a district typed by hand reads as the name of a place.
+def _names_in(state: str) -> set[str]:
+    return {d["name"] for d in places()[state]["districts"]}
 
-    A typed district is allowed on purpose -- one created since the
-    Government's list was published is still a real place -- but it is free
-    text that ends up in an officer's weekly CSV and on every screen that names
-    the field, so it has to look like a name: it starts with a letter, in any
-    script, and holds only letters, their vowel signs, digits and the few marks
-    names use. That rules out a spreadsheet formula, a web address or a
-    sentence; every district on the Government's list passes, in English and
-    in its own script."""
-    name = (name or "").strip()
-    if not 2 <= len(name) <= PLACE_LIMITS["district"]:
-        return False
-    if not unicodedata.category(name[0]).startswith("L"):
-        return False
-    return all(unicodedata.category(ch)[0] in "LMN" or ch in PLACE_PUNCTUATION for ch in name)
+
+def is_official(name: str | None) -> bool:
+    """Whether this is a state or a district exactly as the Government's list
+    has it. Any other name was typed by somebody (assistant.people)."""
+    states, districts = _official()
+    return name is not None and (states.get(_norm(name)) == name or districts.get(_norm(name), ("", ""))[1] == name)
 
 
 def checked_district(state: str | None, district: str | None) -> tuple[str | None, str | None] | None:
-    """match_district, or None when the district is neither on the Government's
-    list (backend/kb/india_districts.json) nor a plausible name for a place."""
-    state, district = match_district(state, district)
-    official = {_norm(d["name"]): (s, d["name"]) for s, v in places().items() for d in v["districts"]}
-    hit = official.get(_norm(district))
+    """match_district, or None when the district or the state is neither on the
+    Government's list (backend/kb/india_districts.json) nor a plausible name
+    for a place.
+
+    A typed district is allowed on purpose -- one created since the list was
+    published is still a real place -- but it is free text that ends up in an
+    officer's weekly CSV, on every screen that names the field and in what
+    Darpan is told, so it follows the same rule as a village (names.is_village):
+    letters only, short, and no pesticide or amount. "Spray 50 ml
+    Monocrotophos" was once a district."""
+    state, district = match_district((state or "").strip() or None, (district or "").strip() or None)
+    states, districts = _official()
+    hit = districts.get(_norm(district))
     if hit is not None:
-        # The Government's spelling, and its state when none was given: a
-        # field added without a state still files under the right district.
-        return (state or hit[0]), (district if _norm(state) == _norm(hit[0]) else hit[1])
-    return (state, district) if is_place_name(district) else None
+        # The Government's spelling, and its state when the one given is none
+        # the list has: a field added without a state, or with one mistyped,
+        # still files under the right district.
+        return (state, district) if state in places() and district in _names_in(state) \
+            else (states.get(_norm(state)) or hit[0], hit[1])
+    if not names.is_village(district) or len(district or "") > PLACE_LIMITS["district"]:
+        return None
+    if state is not None and state not in places() and not names.is_village(state):
+        return None
+    return state, district
 
 
 def in_india(lat: float, lon: float) -> bool:

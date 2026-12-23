@@ -314,7 +314,7 @@ class FarmIn(BaseModel):
     # anybody's.
     lang: Lang = "en"
     crop: str
-    variety: str | None = None
+    variety: str | None = Field(default=None, max_length=names.MAX_VARIETY)
     sowing_date: Annotated[date, AfterValidator(services.sowing_not_in_future)]
     date_basis: Literal["sown", "transplanted"] = "sown"
     """What sowing_date means. Rice is transplanted about three weeks after the
@@ -325,11 +325,11 @@ class FarmIn(BaseModel):
     always sent it; without the field here it was dropped and every field
     added after sign-up had no state."""
     district: str
-    village: str | None = None
+    village: str | None = Field(default=None, max_length=80)
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     area_acres: float = Field(gt=0, le=1000)
-    soil: str | None = None
+    soil: str | None = Field(default=None, max_length=40)
     soil_ph: float | None = Field(default=None, ge=3, le=11)  # from the Soil Health Card, if the farmer has one
     soil_ph_on: date | None = None
     irrigation: Literal["rainfed", "canal", "borewell", "open_well", "farm_pond", "drip", "sprinkler"] | None = None
@@ -369,6 +369,7 @@ REFUSALS = {
         "mr": "कृपया यादीतून तुमचा जिल्हा निवडा, किंवा त्याचे नाव अक्षरांत लिहा."},
     "bad_name": names.BAD_NAME,
     "bad_village": names.BAD_VILLAGE,
+    "bad_variety": names.BAD_VARIETY,
 }
 """What a farmer adding a field is told when it is refused. The add-field
 screen shows a sentence the server wrote as it is (Onboard.tsx, refusal), so
@@ -392,6 +393,14 @@ def _check_names(db: Session, user, body: FarmIn) -> None:
         raise _refuse(422, "bad_name", body.lang)
     if village and village not in held and not names.is_village(village):
         raise _refuse(422, "bad_village", body.lang)
+
+
+def _variety(text: str | None, lang: str) -> str | None:
+    """The variety as it is saved: a variety's name (app.names) or nothing."""
+    text = (text or "").strip()
+    if text and not names.is_variety(text):
+        raise _refuse(422, "bad_variety", lang)
+    return text or None
 
 
 def _room_for_another_field(db: Session, user, lang: str) -> None:
@@ -424,16 +433,18 @@ def create_farm(body: FarmIn, request: Request, db: Session = Depends(get_db), k
         raise HTTPException(403, {"code": "demo_read_only"})
     if body.crop not in kb.crops:
         raise HTTPException(422, f"unsupported crop {body.crop}")
-    # The district is free text that reaches the office's CSVs and every screen
-    # naming this field: the Government's spelling when it is one, else a name.
-    # Checked before the day's allowance, so a mistyped district costs none of it.
-    place = geo.checked_district(None, body.district)
+    # The district and the state are free text that reaches the office's CSVs
+    # and every screen naming this field: the Government's spelling when they
+    # are on its list, else a name. Checked before the day's allowance, so a
+    # mistyped district costs none of it.
+    place = geo.checked_district(body.state, body.district)
     if place is None:
         raise _refuse(422, "bad_district", body.lang)
     _check_names(db, user, body)
+    checked = {"state": place[0], "district": place[1], "variety": _variety(body.variety, body.lang)}
     if user is not None:
         _room_for_another_field(db, user, body.lang)
-    farm = Farm(**(body.model_dump() | {"district": place[1]}), user_id=user.id if user else None)
+    farm = Farm(**(body.model_dump() | checked), user_id=user.id if user else None)
     if user is not None:  # the account's proved contact details reach this field's alerts too
         farm.phone = user.phone
         farm.email = user.email
@@ -777,9 +788,10 @@ def sow(farm_id: int, body: SowIn, request: Request, db: Session = Depends(get_d
     rice again in June presses this, rather than registering the same plot a
     second time and watching their list fill up with copies of it."""
     farm = _own_farm(db, farm_id, request)
+    variety = _variety(body.variety, lang)
     try:
         services.sow_again(db, kb, farm, crop=body.crop, sowing_date=body.sowing_date,
-                           date_basis=body.date_basis, variety=body.variety)
+                           date_basis=body.date_basis, variety=variety)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     return services.farm_view(kb, farm, lang)

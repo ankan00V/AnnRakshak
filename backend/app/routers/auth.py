@@ -178,6 +178,7 @@ MESSAGES = {
                      "mr": "कृपया यादीतून तुमचा जिल्हा निवडा, किंवा त्याचे नाव अक्षरांत लिहा."},
     "bad_name": names.BAD_NAME,
     "bad_village": names.BAD_VILLAGE,
+    "bad_variety": names.BAD_VARIETY,
     "no_place": {"en": "We could not find that place. Allow location while you are in the field, or check the "
                        "district and village spelling.",
                  "hi": "यह जगह नहीं मिली। खेत में रहते हुए स्थान की अनुमति दें, या ज़िला और गाँव की वर्तनी जाँचें।",
@@ -200,6 +201,11 @@ def _check_place(lang: str, *places: str | None) -> None:
     """The village and the taluka, each only when there is one."""
     if any(p and p.strip() and not names.is_village(p) for p in places):
         raise HTTPException(422, _say("bad_village", lang))
+
+
+def _check_variety(lang: str, *varieties: str | None) -> None:
+    if any(v and v.strip() and not names.is_variety(v) for v in varieties):
+        raise HTTPException(422, _say("bad_variety", lang))
 
 
 def _districts() -> list[str]:
@@ -672,6 +678,7 @@ def signup_farmer(body: FarmerSignup, request: Request, response: Response, db: 
         raise HTTPException(422, _say("pick_lists", body.lang, items=", ".join(bad)))
     _check_name(body.name, body.lang)
     _check_place(body.lang, body.village, body.taluka)
+    _check_variety(body.lang, *(f.variety for f in body.farms))
     place = geo.checked_district(body.state, body.district)
     if place is None:
         raise HTTPException(422, _say("bad_district", body.lang))
@@ -1022,7 +1029,7 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
         # What the fields were inheriting before this edit, so a correction can
         # follow through to them instead of changing one row nobody looks at.
         before = {f: getattr(p, f, None) for f in services.PLACE_FIELDS}
-        if sent.get("district") or sent.get("state"):
+        if any(sent.get(f) and sent[f].strip() != getattr(p, f) for f in ("district", "state")):
             place = geo.checked_district(sent.get("state") or p.state, sent.get("district") or p.district)
             if place is None:
                 raise HTTPException(422, _say("bad_district", user.lang))

@@ -286,7 +286,7 @@ export default function SignupFarmer() {
           </Field>
           <MoreDetails open={more} onToggle={() => setMore((m) => !m)}>
             <Field label={t('authVariety')} optional>
-              <Input value={f.variety} onChange={(e) => set('variety', e.target.value)} placeholder="Jaya, MTU 1010…" />
+              <Input value={f.variety} maxLength={80} onChange={(e) => set('variety', e.target.value)} placeholder="Jaya, MTU 1010…" />
             </Field>
             <Field label={t('soilPhCard')} hint={t('soilPhCardHint')} say="helpSoilPh"
               error={show('ph') && t('authFixField')}>

@@ -683,6 +683,27 @@ def pesticides_grounded(kb: KB, answer: str, evidence: str) -> bool:
     return not said or said <= {names[n] for n in pesticides_named(kb, evidence, near=False)}
 
 
+_ALSO_NAMES = frozenset({"brand:Karate", "brand:Solomon", "brand:Alika", "brand:Tata Manik", "brand:Matador"})
+"""Trade names that people are called too: Karate is a Marathi surname. An
+answer with one in it is still checked once the name is written in."""
+_SPRAYING = re.compile(rf"{_WORD_START}(?:spray|chhidak|chidak|favar|phavar|छिड़क|छिडक|फवार)")
+_POURED = frozenset({"ml", "l", "mg", "kg", "%", "spoon", "drop"})
+"""Kinds of unit a name is never made of. "Gram" is left out: it is how many a
+village's name ends ("Das Gram")."""
+
+
+def reads_as_advice(text: str) -> bool:
+    """Whether a typed name is really advice: a pesticide, an amount, or the
+    order to spray. For names.py, which every form that takes a name asks."""
+    from app.kb import get_kb  # noqa: PLC0415
+    kb = get_kb()
+    names, _ = _lexicon(_register(kb))
+    if {names[n] for n in pesticides_named(kb, text, near=False)} - _ALSO_NAMES:
+        return True
+    return bool(_SPRAYING.search(_plain(text)) or doses(text) or _unread(text)
+                or {kind for _, kind in _worded_amounts(text)} & _POURED)
+
+
 # --------------------------------------------------------------------------
 # Pests and diseases
 # --------------------------------------------------------------------------

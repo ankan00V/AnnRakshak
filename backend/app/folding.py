@@ -63,3 +63,8 @@ def script(ch: str) -> str | None:
     if unicodedata.category(ch)[0] not in "LM" or _LOOSE_MARKS.match(ch):
         return None
     return unicodedata.name(ch, "?").split()[0]
+
+
+JOINING_SCRIPTS = frozenset({"DEVANAGARI", "BENGALI", "GURMUKHI", "GUJARATI", "ORIYA", "TAMIL", "TELUGU", "KANNADA",
+                             "MALAYALAM", "SINHALA", "ARABIC"})
+"""The scripts whose spelling uses the zero-width joiners ("ಬೀದರ್\u200c", "र्\u200dया")."""

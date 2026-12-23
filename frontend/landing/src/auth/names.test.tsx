@@ -31,6 +31,17 @@ describe('a name is letters, in any script', () => {
     expect(nameOk(v)).toBe(false)
     expect(placeOk(v)).toBe(false)
   })
+  // The same words as backend/tests/test_names.py: the two rules are one.
+  it.each(['Mon\u043ecrotophos', 'mono\u200ccrotophos', 'Mono\u034fcrotophos', 'Ra\u200dmesh', '\u200cRam', 'Sunita\u0940'])(
+    'refuses a word that only looks like one: %j', (v) => {
+      expect(nameOk(v)).toBe(false)
+      expect(placeOk(v)).toBe(false)
+    })
+  it.each(['ಬೀದರ್\u200c', 'श्री\u200dमान', 'र्\u200dयाम', 'അവന്\u200d', 'José', 'सौ. Sunita पाटील', 'O’Neil', 'ਗੁਰਪ੍ਰੀਤ ਸਿੰਘ', 'ଓଡ଼ିଶା'])(
+    'takes %s, joiners and all', (v) => {
+      expect(nameOk(v)).toBe(true)
+      expect(placeOk(v)).toBe(true)
+    })
   it('takes the brackets the Government writes in a village, not in a person', () => {
     expect(placeOk('Wadgaon (Bk.)')).toBe(true)
     expect(nameOk('Sunita (50 ml)')).toBe(false)

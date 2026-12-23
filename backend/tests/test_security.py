@@ -1267,13 +1267,13 @@ def test_a_district_must_be_a_place(client, mail):
 
 
 def test_every_government_district_passes_as_a_place():
-    from app import geo
+    from app import geo, names
 
     for state, v in geo.places().items():
         for d in v["districts"]:
             assert geo.checked_district(state, d["name"]) is not None, d["name"]
             if d.get("local"):
-                assert geo.is_place_name(d["local"]), d["local"]
+                assert names.is_village(d["local"]), d["local"]
 
 
 # --------------------------------------------------------------------------

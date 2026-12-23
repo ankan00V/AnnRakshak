@@ -7,13 +7,27 @@ export const emailOk = (v: string) => EMAIL_RE.test(v.trim())
 
 /** A person's or a village's name is letters, in any script, with the few marks
  *  names use: "Dr. S. Kale", "Wadgaon (Bk.)". The server holds the same rule
- *  (backend/app/names.py) and says so too; here it is said beside the box,
- *  before the farmer has gone on to the next step. */
+ *  (backend/app/names.py), and also refuses a pesticide or an amount in a name;
+ *  here the letters are checked beside the box, before the farmer has gone on
+ *  to the next step. */
 const NAME_RE = /^\p{L}[\p{L}\p{M} .'\u2019\u2010\u2011\u200c\u200d-]*$/u
-const PLACE_RE = /^\p{L}[\p{L}\p{M} .'\u2019\u2010\u2011\u200c\u200d()-]*$/u
+const PLACE_RE = /^\p{L}[\p{L}\p{M} .'\u2019\u2010\u2011\u200c\u200d()&-]*$/u
+/** One word, one script: "Monocrotophos" with a Cyrillic "o" is not a name but
+ *  reads as one. The zero-width joiners are part of spelling only in the
+ *  scripts that use them ("ಬೀದರ್\u200c"), after a letter or its sign. */
+const PLAIN = ['Latin', 'Ol_Chiki', 'Meetei_Mayek', 'Tibetan', 'Greek', 'Cyrillic']
+const JOINING = ['Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam',
+  'Sinhala', 'Arabic']
+const ONE_SCRIPT = [
+  ...PLAIN.map((s) => new RegExp(`^\\p{Script=${s}}+$`, 'u')),
+  ...JOINING.map((s) => new RegExp(`^(?:\\p{Script=${s}}[\\u200c\\u200d]*|(?<!^)\\p{Script=Inherited})+$`, 'u')),
+]
+const spelt = (v: string) => v.normalize('NFC').split(/[\s.\-'\u2019\u2010\u2011()&]+/).filter(Boolean)
+  .every((word) => ONE_SCRIPT.some((re) => re.test(word)))
 const short = (v: string) => [...v].length <= 60 && v.split(/\s+/).length <= 6
-export const nameOk = (v: string) => NAME_RE.test(v.trim()) && short(v.trim())
-export const placeOk = (v: string) => PLACE_RE.test(v.trim()) && short(v.trim())
+const named = (re: RegExp) => (v: string) => re.test(v.trim()) && short(v.trim()) && spelt(v.trim())
+export const nameOk = named(NAME_RE)
+export const placeOk = named(PLACE_RE)
 
 /** Whether this server sends a farmer's sign-in code by SMS (`otp.sms` on
  *  /api/auth/options). When it does, a mobile number is all a farmer needs and
