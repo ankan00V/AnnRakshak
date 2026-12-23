@@ -41,6 +41,7 @@ Redis this dict is the cache for everything -- weather, translations, place
 lookups anyone can ask for -- and it was never emptied, so a stream of made-up
 questions grew it for as long as the process lived."""
 _counts: dict[str, tuple[float, int]] = {}
+_count_lock = threading.Lock()
 _locks: dict[str, tuple[float, str]] = {}
 INSTANCE = f"{os.getpid()}-{time.time_ns()}"
 
@@ -120,9 +121,19 @@ def _trim() -> None:
 # Rate limits and leadership
 # --------------------------------------------------------------------------
 
+def _bucket(key: str, window_s: int) -> str:
+    return f"{NS}rl:{key}:{int(time.time() // window_s)}"
+
+
 def hit(key: str, window_s: int) -> int:
     """Count one event in the current fixed window; returns the count so far."""
-    bucket = f"{NS}rl:{key}:{int(time.time() // window_s)}"
+    return hit_bucket(_bucket(key, window_s), window_s)
+
+
+def hit_bucket(bucket: str, window_s: int) -> int:
+    """Count one event in a window already named (_bucket), so that a caller
+    who may have to take it back (unhit) takes it back from the same window
+    even when the hour has turned in between."""
     r = client()
     if r is not None:
         try:
@@ -132,11 +143,31 @@ def hit(key: str, window_s: int) -> int:
             return int(pipe.execute()[0])
         except Exception as e:  # noqa: BLE001
             _down(e)
-    exp, n = _counts.get(bucket, (time.time() + window_s, 0))
-    _counts[bucket] = (exp, n + 1)
-    for k in [k for k, (e, _) in _counts.items() if e < time.time()]:
-        _counts.pop(k, None)
+    # Requests run in threads: reading the count and writing it back has to be
+    # one step, or two of them together are counted as one.
+    with _count_lock:
+        exp, n = _counts.get(bucket, (time.time() + window_s, 0))
+        _counts[bucket] = (exp, n + 1)
+        for k in [k for k, (e, _) in _counts.items() if e < time.time()]:
+            _counts.pop(k, None)
     return n + 1
+
+
+def unhit(bucket: str) -> None:
+    """Take back one event counted with hit_bucket. A window that has already
+    ended is left alone: a count below zero would be a free turn later."""
+    r = client()
+    if r is not None:
+        try:
+            if r.exists(bucket):
+                r.decr(bucket)
+            return
+        except Exception as e:  # noqa: BLE001
+            _down(e)
+    with _count_lock:
+        exp, n = _counts.get(bucket, (0.0, 0))
+        if n > 0:
+            _counts[bucket] = (exp, n - 1)
 
 
 def coordinated() -> bool:

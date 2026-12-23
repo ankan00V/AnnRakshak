@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from app import auth, cache, config, geo, notify, office, redecide, services
-from app.limits import limit, room, spend
+from app.limits import limit, refund, reserve
 from app.db import get_db
 from app.engine import vision
 from app.engine.gate import short_of_target
@@ -789,10 +789,11 @@ def issue_advisory(body: AdvisoryIn, request: Request, background: BackgroundTas
         raise HTTPException(403, {"code": "demo_read_only"})
     # An advisory is a message to thousands of people; a slip of the hand, or a
     # script, should not be able to send twenty of them in a minute. Only what
-    # actually went out is counted: a send refused for a bad field, or one that
-    # reached nobody, used to spend the allowance too.
-    key = f"advisory:{me.id}"
-    room(key, config.MAX_ADVISORIES_PER_OFFICER_PER_HOUR, 3600)
+    # actually went out is counted: the turn is taken before the send, so that
+    # sends made together cannot all pass, and given back when one is refused
+    # for a bad field or reaches nobody.
+    turn = reserve(f"advisory:{me.id}", config.MAX_ADVISORIES_PER_OFFICER_PER_HOUR, 3600)
+    sent = 0
     try:
         # The preview is gated the same way, so the count an officer is shown
         # before sending is the count that is actually sent.
@@ -801,10 +802,12 @@ def issue_advisory(body: AdvisoryIn, request: Request, background: BackgroundTas
                            kind=body.kind, level=body.level, note=body.note, officer=me,
                            demo=me.is_demo, audience=body.audience,
                            note_lang=_note_hint(db, me, body.note_lang))
+        sent = out["sent"]
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    if out["sent"]:
-        spend(key, 3600)
+    finally:
+        if not sent:
+            refund(turn)
     ids = out.pop("alert_ids")
     if ids:
         background.add_task(notify.deliver_in_background, ids)

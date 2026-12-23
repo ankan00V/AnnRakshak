@@ -18,20 +18,28 @@ def limit(key: str, max_hits: int, window_s: int) -> None:
                             headers={"Retry-After": str(window_s)})
 
 
-def room(key: str, max_hits: int, window_s: int) -> None:
-    """Refuse when the window is already full, without using any of it.
+def reserve(key: str, max_hits: int, window_s: int) -> str:
+    """Take one turn before doing the thing, and refuse when none is left.
+    Returns what `refund` needs to give the turn back.
 
     For a limit that should count only what succeeded: an advisory that
-    failed validation, or reached nobody, used to spend one of the officer's
-    allowance, so a few mistakes locked them out of the one that mattered.
-    Count it with `spend` once it has gone."""
-    if cache.peek(key, window_s) >= max_hits:
+    failed validation, or reached nobody, must not use one of the officer's
+    allowance. It used to be a look first and a count afterwards, and requests
+    sent together all looked before any of them had counted, so a script could
+    send as many at once as it liked. Counting first leaves nothing between
+    the look and the count; whoever sent nothing refunds the turn. A refused
+    caller gives its own back too, or the refusals would fill the window."""
+    bucket = cache._bucket(key, window_s)
+    if cache.hit_bucket(bucket, window_s) > max_hits:
+        cache.unhit(bucket)
         raise HTTPException(429, "too many requests — please wait a moment and try again",
                             headers={"Retry-After": str(window_s)})
+    return bucket
 
 
-def spend(key: str, window_s: int) -> None:
-    cache.hit(key, window_s)
+def refund(turn: str) -> None:
+    """Give back a turn taken with `reserve`: nothing came of it."""
+    cache.unhit(turn)
 
 
 def client_ip(request: Request) -> str:
