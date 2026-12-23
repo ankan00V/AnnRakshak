@@ -335,6 +335,13 @@ def closer_region(model, img: Image.Image) -> list[float] | None:
     return None
 
 
+def photo_labels() -> frozenset[str] | None:
+    """The problems the serving model has a class for, healthy crops included;
+    None when no real model is loaded and so nothing can be said."""
+    m = _real_model()
+    return frozenset(m.class_to_target.values()) if m else None
+
+
 def model_status() -> dict:
     """Which model answers, and whether its photo screens are loaded. A model
     that failed to load is reported as no model: nothing answers in its name."""

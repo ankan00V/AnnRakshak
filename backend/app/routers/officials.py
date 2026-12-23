@@ -1022,7 +1022,10 @@ def office_actions(request: Request, db: Session = Depends(get_db)):
 def gaps(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """Problems officers named that the model cannot: the training backlog, in
     their words for the fields this officer may open and as counts elsewhere."""
-    return office.gaps(db, kb, demo=_demo(request, db), viewer=auth.current_user(request, db))
+    demo = _demo(request, db)
+    return {**office.gaps(db, kb, demo=demo, viewer=auth.current_user(request, db)),
+            # Nothing decided in the demo office is ever trained on, so it has no count to show.
+            "for_training": None if demo else office.photos_for_training(db, vision.photo_labels())}
 
 
 @router.get("/indent")

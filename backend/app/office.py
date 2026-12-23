@@ -40,6 +40,7 @@ from app.models import (
     Alert,
     Case,
     Confirmation,
+    Diagnosis,
     ExpertProfile,
     Farm,
     FarmDevice,
@@ -901,6 +902,21 @@ def _unnamed(demo: bool, *what):
 
 def gaps_total(db: Session, *, demo: bool) -> int:
     return db.scalar(select(func.count()).select_from(_unnamed(demo).subquery())) or 0
+
+
+def photos_for_training(db: Session, labels: frozenset[str] | None) -> int:
+    """How many farmers' photos carry an expert's label the model has a class
+    for: what ml/export_confirmed.py takes from, by the same rule (its
+    trainable()), so a walkthrough on the demo fields is never in it.
+
+    A count of what is held, not of what a run will use: the export also drops
+    a photo that repeats another, and one the model is tested on."""
+    q = (select(func.count(Diagnosis.id))
+         .join(Confirmation, Confirmation.problem_id == Diagnosis.problem_id)
+         .join(Problem, Problem.id == Confirmation.problem_id)
+         .join(Farm, Farm.id == Problem.farm_id)
+         .where(Farm.is_demo.is_(False), Diagnosis.image_path.is_not(None), Confirmation.final_label != "other"))
+    return db.scalar(q if labels is None else q.where(Confirmation.final_label.in_(labels))) or 0
 
 
 def gaps(db: Session, kb: KB, *, demo: bool, viewer: User | None, limit: int = 50) -> dict:

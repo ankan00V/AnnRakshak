@@ -102,6 +102,7 @@ def test_what_the_model_cannot_name_is_read_in_words_only_for_the_fields_an_offi
     out = r.json()
     assert out["total"] == 3 and [(g["case_id"], g["note"]) for g in out["rows"]] == [(here, "Zinc, not blast")]
     assert out["elsewhere"] == [{"district": "Pune", "crop": "rice", "cases": 2}]
+    assert out["for_training"] == 0   # "something else" is no class to train
     assert "monocrotophos" not in r.text
     with SessionLocal() as db:
         lines = darpan.gaps_counted(db, get_kb(), demo=False, args={}, officer=db.get(User, me), text="")["lines"]

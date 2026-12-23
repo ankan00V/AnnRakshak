@@ -353,6 +353,9 @@ export interface Gaps {
   rows: GapRow[]
   /** The rest of the state's, as counts only. */
   elsewhere: { district: string; crop: string; cases: number }[]
+  /** Farmers' photos with an expert's label the next training run can learn
+   *  from; null in the demo office, whose verdicts are never trained on. */
+  for_training: number | null
 }
 
 export interface GapRow {

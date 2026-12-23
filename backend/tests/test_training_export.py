@@ -11,7 +11,8 @@ import pytest
 
 from app.config import BACKEND_DIR
 from app.db import Base, SessionLocal, engine
-from app.models import Case, Confirmation, Farm, Problem
+from app import office
+from app.models import Case, Confirmation, Diagnosis, Farm, Problem
 
 
 def _export_module():
@@ -53,3 +54,28 @@ def test_demo_verdicts_are_not_training_labels(db):
     _verdict(db, demo=True, label="rice_false_smut")
 
     assert [c.id for c in _export_module().trainable(db)] == [real]
+
+
+def _photo(db, confirmation_id: int, path: str | None = "a.jpg") -> None:
+    conf = db.get(Confirmation, confirmation_id)
+    problem = db.get(Problem, conf.problem_id)
+    db.add(Diagnosis(problem_id=problem.id, image_path=path, topk=[], gate_outcome="escalate",
+                     gate_reason="BELOW_GATE", confidence=0.5, model_version="stub-0"))
+    db.commit()
+
+
+def test_the_office_counts_the_photos_the_export_would_take(db):
+    """The number on the officers' model page is the export's own rule: real
+    farms, photos and not photoless answers, and only problems the model has a
+    class for ("something else" never is one)."""
+    blast = _verdict(db, demo=False, label="rice_blast")
+    _photo(db, blast)
+    _photo(db, blast, "b.jpg")
+    _photo(db, blast, None)
+    _photo(db, _verdict(db, demo=False, label="rice_brown_planthopper"))
+    _photo(db, _verdict(db, demo=False, label="other"))
+    _photo(db, _verdict(db, demo=True, label="rice_blast"))
+
+    assert office.photos_for_training(db, frozenset({"rice_blast"})) == 2
+    assert office.photos_for_training(db, None) == 3   # no model loaded: every problem that has a name
+    assert office.photos_for_training(db, frozenset()) == 0

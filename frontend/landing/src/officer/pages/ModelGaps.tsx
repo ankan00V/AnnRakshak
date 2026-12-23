@@ -38,7 +38,7 @@ export default function ModelGaps() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
-        <div className="lg:col-span-7"><Panel q={summary} rows={8}>{(s) => <AccuracyPanel s={s} />}</Panel></div>
+        <div className="lg:col-span-7"><Panel q={summary} rows={8}>{(s) => <AccuracyPanel s={s} forTraining={gaps.data?.for_training} />}</Panel></div>
         <div className="lg:col-span-5">
           <Card className="p-5 lg:p-6">
             {/* The count is the whole backlog, the same number Today shows;

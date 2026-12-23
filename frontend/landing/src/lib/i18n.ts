@@ -1590,6 +1590,8 @@ const en = {
   offOrderNowArrives: 'Order now: arrives about {date}',
   offOrderNowIfAbove: 'Over {n} cards: order now, arrives about {date}',
   offModelGapsPurpose: 'What the model gets right, what it could not name, and where it still needs photographs.',
+  offTrainPhotos: 'Field photos with an expert’s label: {n}',
+  offTrainPhotosSub: 'The next model learns from them, and goes live only if it is no worse than this one.',
   offCouldNotName: 'What it could not name',
   offCouldNotNameSub: 'Cases an officer closed as “something else”, in their own words. A problem that keeps turning up here is the next class worth training — and the reason the app never guessed at it.',
   offNothingUnnamed: 'Nothing yet. Every case so far fitted a problem the knowledge base knows.',

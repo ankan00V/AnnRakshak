@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import {
-  Activity, BrainCircuit, CalendarRange, FlaskConical, Gauge, Megaphone, PhoneCall, Loader2, RefreshCw, ShieldCheck, Stethoscope, Target, TriangleAlert, Users,
+  Activity, BrainCircuit, CalendarRange, FlaskConical, Gauge, GraduationCap, Megaphone, PhoneCall, Loader2, RefreshCw, ShieldCheck, Stethoscope, Target, TriangleAlert, Users,
 } from 'lucide-react'
 import { api } from '../api/client'
 import type { KccPanel as KccData, ModelCard, OutlookRow, PesticideBaseline, Summary } from '../api/types'
@@ -916,7 +916,7 @@ export function DistrictTable({ s }: { s: Summary }) {
  *  It was a stack of full-width bars, one per label, in the order the database
  *  returned them, so "maize_healthy" (a raw id) sat between two diseases with
  *  a thick red bar and no way to tell that it rested on a single case. */
-export function AccuracyPanel({ s }: { s: Summary }) {
+export function AccuracyPanel({ s, forTraining }: { s: Summary; forTraining?: number | null }) {
   const { t } = useOT()
   const rows = s.accuracy_by_label
     .map((a) => ({ ...a, n: a.confirmed + a.corrected }))
@@ -976,6 +976,17 @@ export function AccuracyPanel({ s }: { s: Summary }) {
           <p className="mt-2 text-[12px] text-soil-dark/70 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-ember" /> {t('offAtLeastOneConfirmed')}
           </p>
+        </div>
+      )}
+      {/* Where these verdicts go next. Said here because "learns from the
+          field" is otherwise only a script on the training machine. */}
+      {forTraining != null && (
+        <div className="mt-5 pt-4 border-t border-soil-dark/10 flex items-start gap-3">
+          <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-leaf-deep" aria-hidden />
+          <div>
+            <p className="text-sm font-semibold text-soil-dark/85">{t('offTrainPhotos', { n: forTraining })}</p>
+            <p className="mt-0.5 text-[12px] text-soil-dark/70">{t('offTrainPhotosSub')}</p>
+          </div>
         </div>
       )}
     </Card>
