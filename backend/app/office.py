@@ -527,9 +527,22 @@ def case_is_demo(db: Session, case: Case) -> bool:
 def roster(db: Session, *, demo: bool, viewer: User | None = None,
            district: str | None = None) -> list[dict]:
     """The officers the office has let in, for the supervisor who answers for
-    them: who holds the rank, and who may be taken off or promoted. Only those
-    the viewer covers, the same line verifying takes."""
+    them: who holds the rank, and who may be taken off or promoted.
+
+    Only the ones who share a district with the viewer, and the viewer. Every
+    row carries a personal phone number and email, and the list used to be the
+    whole state's: `may_change` said which rows had buttons, not which rows
+    were sent. Sharing one district is enough to be listed, because this
+    supervisor works beside that officer; changing them still needs every
+    district they hold (_within)."""
     mine = districts_of(db, viewer)
+
+    def listed(u: User, p: ExpertProfile) -> bool:
+        held = set(p.districts or [])
+        if district and district not in held:
+            return False
+        return mine is None or u.id == viewer.id or bool(held & mine)
+
     rows = db.execute(
         select(User, ExpertProfile)
         .join(ExpertProfile, ExpertProfile.user_id == User.id)
@@ -542,7 +555,7 @@ def roster(db: Session, *, demo: bool, viewer: User | None = None,
         "districts": p.districts or [], "crops": p.crops or [], "specialities": p.specialities or [],
         "supervisor": bool(p.supervisor), "is_me": viewer is not None and u.id == viewer.id,
         "may_change": viewer is None or (u.id != viewer.id and _within(p, mine)),
-    } for u, p in rows if (not district or district in (p.districts or []))]
+    } for u, p in rows if listed(u, p)]
 
 
 def decline(db: Session, user_id: int, *, by: User | None, reason: str | None = None) -> dict:
