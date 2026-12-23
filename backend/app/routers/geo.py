@@ -13,7 +13,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Request
 
 from app import geo
-from app.limits import client_ip, limit
+from app.limits import client_ip, limit, place
 
 router = APIRouter(prefix="/api/geo", tags=["geo"])
 
@@ -40,10 +40,10 @@ def reverse(request: Request, lat: float = Query(ge=SOUTH, le=NORTH), lon: float
     standing with the services it asks."""
     limit(f"geo:{client_ip(request)}", 60, 300)
     found = {"state": state, "district": district, "village": village}
-    return geo.reverse(lat, lon, found) or {"state": None, "district": None, "village": None, "source": None}
+    return geo.reverse(lat, lon, found, asker=place(request)) or {"state": None, "district": None, "village": None, "source": None}
 
 
 @router.get("/search")
 def search(request: Request, q: str = Query(min_length=2, max_length=80)):
     limit(f"geo:{client_ip(request)}", 60, 300)
-    return {"results": geo.search(q)}
+    return {"results": geo.search(q, asker=place(request))}

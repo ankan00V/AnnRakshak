@@ -471,7 +471,9 @@ def _set_spot(farm: Farm, lat: float, lon: float, confirmed: bool) -> None:
             raise HTTPException(409, {"code": "far_from_district", "km": round(km), "district": farm.district})
         # Confirmed: the field really is here, so the district follows the spot
         # (rain normals, officers and nearby cases are all read by district).
-        where = geo.reverse(lat, lon)
+        # Worth a moment's wait: without the name the field would move and its
+        # district stay behind.
+        where = geo.reverse(lat, lon, asker=f"farm:{farm.id}", patient=True)
         if where and where.get("district"):
             farm.state, farm.district = where["state"] or farm.state, where["district"]
             farm.village, farm.taluka = where.get("village"), None

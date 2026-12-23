@@ -108,12 +108,11 @@ def test_what_a_browser_says_is_never_cached_for_everyone_else(monkeypatch, _fre
 
 
 def test_one_request_a_second_for_the_whole_application(monkeypatch):
-    """A second lookup inside the same second, for another point, waits for its
-    turn and goes without when the turn does not come: the farmer types the
-    village instead of the server breaking Nominatim's policy."""
+    """A second lookup inside the same second, for another point, goes without:
+    the farmer types the village instead of the server breaking Nominatim's
+    policy."""
     sent: list = []
     monkeypatch.setattr(httpx, "Client", _osm(sent))
-    monkeypatch.setattr(geo, "NOMINATIM_WAIT_S", 0.2)
     assert geo.reverse(21.17, 79.65) is not None
     assert geo.reverse(19.99, 73.79) is None
     assert len(sent) == 1

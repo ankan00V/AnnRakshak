@@ -67,10 +67,16 @@ POINT_DECIMALS = 3
 """How much of a point leaves the server: three decimals is about 110 m."""
 NOMINATIM_EVERY_S = 1.0
 """Nominatim's usage policy: at most one request a second, per application."""
+NOMINATIM_PER_ASKER = 6
+"""Points a minute one asker (an address, a field) may have put to Nominatim.
+There is one turn a second for everybody, so without this one visitor in a
+loop took every turn. A farmer finding their field asks once or twice."""
 NOMINATIM_WAIT_S = 2.0
-"""How long a farmer's lookup waits for Nominatim's turn before going without.
-The form is still there to fill by hand; a request held longer holds a server
-worker that other farmers are waiting on."""
+"""How long a farmer moving their own field waits for the turn (reverse, `patient`)."""
+SEARCHES_PER_ASKER = 20
+"""Village names a minute one address may have looked up outside: a form asks as
+the farmer types, and nobody types twenty. UPSTREAM_PER_MINUTE is everybody's,
+sign-up included, and one address used to be able to spend it alone."""
 
 PLACE_LIMITS = {"state": 60, "district": 60, "taluka": 80, "village": 80}
 """How long a place name may be before this app cannot keep it.
@@ -184,10 +190,12 @@ def _upstream():
 
     The routes that ask are open to anyone, and each lookup used to hold a
     worker thread for up to sixteen seconds; enough of them at once and
-    sign-in, diagnosis and every other request waited behind a geocoder. A
-    lookup that finds no room is not made -- the farmer types the place -- and
-    is not remembered as a miss, so it is asked properly next time."""
-    if not _slots.acquire(timeout=0.5):
+    sign-in, diagnosis and every other request waited behind a geocoder. So no
+    lookup waits for room, not even briefly: a burst of them waiting half a
+    second each was still every worker, for half a second. One that finds no
+    room is not made -- the farmer types the place -- and is not remembered as
+    a miss, so it is asked properly next time."""
+    if not _slots.acquire(blocking=False):
         yield False
         return
     try:
@@ -220,7 +228,38 @@ def _snapped(out: dict, source: str) -> dict:
             "village": _fits("village", out.get("village")), "source": source}
 
 
-def reverse(lat: float, lon: float, found: dict | None = None) -> dict | None:
+def _spare(kind: str, asker: str | None, per_minute: int) -> bool:
+    """Whether this asker still has lookups of this kind left this minute.
+    None is nobody in particular: an address that is only the proxy's or the
+    tunnel's (limits.place) would be one allowance for every visitor."""
+    return asker is None or cache.hit(f"geo:{kind}:{asker}", 60) <= per_minute
+
+
+_patient = threading.BoundedSemaphore(2)
+"""Who may sleep through somebody else's turn: two of the server's workers,
+never more, whatever arrives."""
+
+
+def _nominatim_turn(patient: bool) -> bool:
+    """This application's one Nominatim request a second, if it is free; for a
+    `patient` caller, if it comes free within NOMINATIM_WAIT_S."""
+    if cache.claim("nominatim", NOMINATIM_EVERY_S):
+        return True
+    if not patient or not _patient.acquire(blocking=False):
+        return False
+    try:
+        deadline = time.monotonic() + NOMINATIM_WAIT_S
+        while time.monotonic() < deadline:
+            time.sleep(0.1)
+            if cache.claim("nominatim", NOMINATIM_EVERY_S):
+                return True
+        return False
+    finally:
+        _patient.release()
+
+
+def reverse(lat: float, lon: float, found: dict | None = None, *, asker: str | None = None,
+            patient: bool = False) -> dict | None:
     """{'state', 'district', 'village', 'source'} at a point, or None if no
     service answers.
 
@@ -234,10 +273,15 @@ def reverse(lat: float, lon: float, found: dict | None = None) -> dict | None:
 
     Otherwise the point is rounded to a village (coarse) before it is asked,
     which is also what keeps every jiggle of a phone's GPS from being a fresh
-    upstream call. The lookup waits for room among this process's lookups
-    (_upstream) and for Nominatim's one turn a second (_nominatim_turn); going
-    without either is not remembered, so it is asked properly next time. A
-    point nobody knows is remembered briefly as a miss (MISS_CACHE_S)."""
+    upstream call. The lookup needs Nominatim's one turn a second and room among
+    this process's lookups (_upstream), and `asker` some of their own
+    allowance; without any of them it is answered at once with nothing, and not
+    remembered, so it is asked properly next time. It used to wait up to two
+    seconds for the turn, asleep in one of the workers every other request
+    needs, and a burst of forty made-up points stopped the server for that
+    long. `patient` still waits, for the one signed-in caller with no form to
+    fall back on, and for two of them at a time at most (_patient). A point
+    nobody knows is remembered briefly as a miss (MISS_CACHE_S)."""
     if not in_india(lat, lon):
         return None
     if found and any((found.get(k) or "").strip() for k in ("state", "district", "village")):
@@ -245,24 +289,18 @@ def reverse(lat: float, lon: float, found: dict | None = None) -> dict | None:
     lat, lon = coarse(lat, lon)
 
     def fetch() -> dict | None:
+        # The turn first: one that is not to be had must not use up any of the
+        # minute's lookups, which village search and sign-up draw on as well.
+        if not _spare("osm", asker, NOMINATIM_PER_ASKER) or not _nominatim_turn(patient):
+            return None
         with _upstream() as room:
-            if not room or not _nominatim_turn():
+            if not room:
                 return None
             with httpx.Client(timeout=TIMEOUT_S, headers={"User-Agent": UA}) as c:
                 out = _nominatim(c, lat, lon)
         return _snapped(out, "osm") if out else {}
 
     return _cached(f"geo:rev:{lat},{lon}", fetch) or None  # type: ignore[return-value]
-
-
-def _nominatim_turn() -> bool:
-    """Wait, briefly, for this application's one Nominatim request a second."""
-    deadline = time.monotonic() + NOMINATIM_WAIT_S
-    while not cache.claim("nominatim", NOMINATIM_EVERY_S):
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(0.1)
-    return True
 
 
 def _nominatim(c: httpx.Client, lat: float, lon: float) -> dict | None:
@@ -278,7 +316,7 @@ def _nominatim(c: httpx.Client, lat: float, lon: float) -> dict | None:
             "village": a.get("village") or a.get("town") or a.get("city") or a.get("suburb")}
 
 
-def search(q: str, limit: int = 8) -> list[dict]:
+def search(q: str, limit: int = 8, *, asker: str | None = None) -> list[dict]:
     """Villages and towns in India matching what the farmer typed:
     [{'name', 'taluka', 'district', 'state', 'lat', 'lon'}]."""
     q = " ".join((q or "").split())
@@ -286,6 +324,8 @@ def search(q: str, limit: int = 8) -> list[dict]:
         return []
 
     def fetch() -> list[dict] | None:
+        if not _spare("search", asker, SEARCHES_PER_ASKER):
+            return None
         with _upstream() as room:
             if not room:
                 return None

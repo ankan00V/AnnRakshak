@@ -8,10 +8,14 @@ with free services spent on somebody else -- and enough of them at once held
 every worker thread that sign-in and diagnosis also run on.
 """
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app import cache, geo
+from app import cache, config, geo
 from app.main import app
 
 
@@ -87,6 +91,77 @@ def test_no_lookup_is_made_while_the_process_has_its_fill_in_flight(asked):
     assert asked == []
     geo.reverse(21.17, 79.65)       # and a lookup turned away was not remembered as a miss
     assert len(asked) == 1
+
+
+def test_a_burst_of_lookups_does_not_hold_the_server_up(asked, monkeypatch):
+    """Each one slept in a worker for up to two seconds waiting for the one
+    turn a second, and half a second for room: forty at once and nobody else's
+    request was answered until they gave up. More of them than there are
+    workers, with every place in the queue taken, and /health still answers."""
+    monkeypatch.setattr(geo, "NOMINATIM_EVERY_S", 60.0)
+    assert cache.claim("nominatim", 60.0)               # the turn is somebody else's
+    done = threading.Barrier(101, timeout=30)
+
+    def lookup(i):
+        c.get("/api/geo/reverse", params={"lat": round(10 + i * 0.01, 3), "lon": 77.0})
+        done.wait()
+
+    with TestClient(app) as c, ThreadPoolExecutor(100) as pool:
+        started = time.monotonic()
+        for i in range(100):
+            pool.submit(lookup, i)
+        assert c.get("/health").status_code == 200
+        done.wait()
+        # One after another in forty workers, two seconds each was over four.
+        assert time.monotonic() - started < 1.9
+    assert asked == []
+
+
+def test_a_farmer_moving_their_field_waits_for_the_turn_and_only_two_at_a_time(asked, monkeypatch):
+    """The spot is saved whether or not the place is named, so a turn missed by
+    a moment left the field in its old district."""
+    monkeypatch.setattr(geo, "NOMINATIM_EVERY_S", 0.3)
+    assert cache.claim("nominatim", 0.3)
+    geo.reverse(21.17, 79.65, patient=True)
+    assert asked == [(21.17, 79.65)]
+    monkeypatch.setattr(geo, "NOMINATIM_EVERY_S", 60.0)
+    cache.claim("nominatim", 60.0)
+    assert geo._patient.acquire(blocking=False) and geo._patient.acquire(blocking=False)
+    try:
+        started = time.monotonic()
+        assert geo.reverse(22.17, 79.65, patient=True) is None
+        assert time.monotonic() - started < 1
+    finally:
+        geo._patient.release()
+        geo._patient.release()
+
+
+def test_a_lookup_refused_its_turn_spends_none_of_the_minutes_lookups(asked, monkeypatch):
+    monkeypatch.setattr(geo, "NOMINATIM_EVERY_S", 60.0)
+    assert cache.claim("nominatim", 60.0)
+    for i in range(5):
+        assert geo.reverse(21.0 + i / 10, 79.65) is None
+    assert cache.peek("geo:upstream", 60) == 0          # left for village search and sign-up
+
+
+def test_one_address_cannot_take_every_turn(asked, monkeypatch):
+    monkeypatch.setattr(config, "TRUST_PROXY", 1)
+    with TestClient(app) as c:
+        def ask(ip, i):
+            c.get("/api/geo/reverse", params={"lat": round(20 + i / 100, 2), "lon": 79.65},
+                  headers={"x-forwarded-for": ip})
+        for i in range(geo.NOMINATIM_PER_ASKER + 5):
+            ask("203.0.113.9", i)
+        assert len(asked) == geo.NOMINATIM_PER_ASKER
+        ask("198.51.100.7", 90)
+        assert len(asked) == geo.NOMINATIM_PER_ASKER + 1    # the next farmer still gets theirs
+
+
+def test_one_address_cannot_spend_everybodys_village_searches(monkeypatch):
+    monkeypatch.setattr(geo.httpx, "Client", lambda **k: (_ for _ in ()).throw(geo.httpx.ConnectError("offline")))
+    for i in range(geo.SEARCHES_PER_ASKER + 10):
+        assert geo.search(f"village {i}", asker="203.0.113.9") == []
+    assert cache.peek("geo:upstream", 60) == geo.SEARCHES_PER_ASKER < geo.UPSTREAM_PER_MINUTE
 
 
 def test_no_lookup_is_made_past_the_minutes_allowance(asked, monkeypatch):
