@@ -37,7 +37,8 @@ def client(monkeypatch):
     # Place lookups stay offline: every district is at Bhandara's headquarters,
     # and any point reverse-geocodes to Kapurthala, Punjab.
     monkeypatch.setattr(geo, "locate", lambda state, district, village=None: {"lat": 21.168, "lon": 79.649})
-    monkeypatch.setattr(geo, "reverse", lambda lat, lon: {"state": "Punjab", "district": "Kapurthala", "village": "Phagwara"})
+    monkeypatch.setattr(geo, "reverse", lambda lat, lon, **k: {"state": "Punjab", "district": "Kapurthala",
+                                                              "village": "Phagwara"})
     cache._counts.clear()  # rate-limit windows are process-wide; don't bill the next test
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:
@@ -1700,19 +1701,20 @@ def test_a_harvested_field_leaves_the_officers_work(client):
         db.commit()
     client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
                 data={"demo_scenario": "unsure"})          # opens a case for an officer
-    client.post("/api/auth/demo", json={"role": "expert"})
+    # The officer in their own browser: a second demo farmer sign-in would clear
+    # this field off the shared account, which is not what is being tested.
+    office = TestClient(app)
+    office.post("/api/auth/demo", json={"role": "expert"})
 
-    before = client.get("/api/officials/summary").json()["totals"]
-    hot = client.get("/api/officials/hotspots").json()
+    before = office.get("/api/officials/summary").json()["totals"]
+    hot = office.get("/api/officials/hotspots").json()
     assert before["farms"] >= 1 and hot["active_alerts"], "fixture: nothing live to lose"
     open_before = before["open_cases"]
 
-    client.post("/api/auth/demo", json={"role": "farmer"})
-    client.post("/api/farms/1/harvest", json={})
-    client.post("/api/auth/demo", json={"role": "expert"})
+    assert client.post("/api/farms/1/harvest", json={}).status_code == 200
 
-    after = client.get("/api/officials/summary").json()["totals"]
-    hot = client.get("/api/officials/hotspots").json()
+    after = office.get("/api/officials/summary").json()["totals"]
+    hot = office.get("/api/officials/hotspots").json()
     assert after["farms"] == before["farms"] - 1, "a harvested field was still counted as watched"
     assert after["farms_registered"] == before["farms_registered"], "the field itself was lost"
     assert all(a["district"] != "Bhandara" or a["target"] != "rice_blast"
