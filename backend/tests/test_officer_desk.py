@@ -6,6 +6,7 @@ counts."""
 import time
 from datetime import date, datetime, timedelta
 
+import pytest
 from sqlalchemy import select
 
 from app import office, services
@@ -280,6 +281,20 @@ def test_a_healthy_verdict_is_never_drawn_as_an_outbreak(client, mail):
     assert by_id[pid[sick]]["status"] == "confirmed"
     # An audit of the model's own advice is not a farmer waiting on an expert.
     assert pid[audit] not in by_id or by_id[pid[audit]]["status"] != "awaiting_expert"
+
+
+@pytest.mark.parametrize("verdict", services.SPECIAL_VERDICTS)
+def test_no_verdict_but_a_disease_is_drawn_as_a_confirmed_outbreak(client, mail, verdict):
+    """Every "confirmed" pin draws a 5 km spread ring. Asking a farmer for a
+    clearer photo drew one, as "healthy" had before it: each new sentinel was
+    a confirmed disease until somebody remembered the map."""
+    _expert(client, mail, verified=True, supervisor=True)
+    cid = _case()
+    assert _resolve(client, cid, label=verdict, notes="Too dark to say, or something new.").status_code == 200
+    points = client.get("/api/officials/hotspots").json()["points"]
+    assert [p for p in points if p["status"] == "confirmed"] == []
+    # Only "something else" is a problem on the ground, so only it is a pin at all.
+    assert [p["status"] for p in points] == (["other"] if verdict == services.OTHER_VERDICT else [])
 
 
 def test_the_map_narrows_to_a_crop_a_problem_and_a_period(client, mail):

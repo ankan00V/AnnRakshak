@@ -217,8 +217,10 @@ def hotspots(request: Request, days: int = Query(45, ge=1, le=365), lang: str = 
     that draw a spread ring), waiting for an expert, and advised by the model
     with nobody having looked. A field an expert called healthy is not a pin at
     all — it was drawn as a confirmed outbreak, ring and all, on the exact spot
-    a person had said was fine — and "something else" is its own kind, with no
-    ring: nobody knows what it is, so nobody knows how it spreads."""
+    a person had said was fine — nor is one an expert asked for a clearer photo
+    of, because nobody could tell from that photo what it has. "Something else"
+    is its own kind, with no ring: nobody knows what it is, so nobody knows how
+    it spreads."""
     # A pin carries a farmer's name and the coordinates of their field. The
     # demo line decides whose: a demo viewer sees the seeded farms, never a
     # real farmer, and a district officer is never shown a demo pin as a case.
@@ -254,9 +256,12 @@ def hotspots(request: Request, days: int = Query(45, ge=1, le=365), lang: str = 
         f = p.farm
         if p.id in confs:
             label = confs[p.id].final_label
-            if label == services.HEALTHY_VERDICT:
-                continue
-            status, pin = ("other", None) if label == services.OTHER_VERDICT else ("confirmed", label)
+            if label == services.OTHER_VERDICT:
+                status, pin = "other", None
+            elif label in services.SPECIAL_VERDICTS:
+                continue   # healthy, or a clearer photo asked for: never "confirmed"
+            else:
+                status, pin = "confirmed", label
         elif p.id in open_case:
             status, pin = "awaiting_expert", p.target
         elif p.id in advised:
