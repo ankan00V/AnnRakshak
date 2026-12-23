@@ -1,5 +1,5 @@
 import type { DiagnoseResult } from '../api/types'
-import { BACKOFF_MAX_MS, BACKOFF_MS, EVENT, KEEP_MS, LEASE_MS, backoffMs, flush, inMemory, keepAfter, pendingPhotos, queuePhoto, setStore, startOutbox, type OutboxChange, type Queued } from './outbox'
+import { BACKOFF_MAX_MS, BACKOFF_MS, EVENT, KEEP_MS, LEASE_MS, backoffMs, clearOutbox, flush, inMemory, keepAfter, pendingPhotos, queuePhoto, setStore, startOutbox, type OutboxChange, type Queued } from './outbox'
 
 // A photograph taken where the signal gives out must survive until there is
 // signal again, be sent exactly once, and stop being kept when the server has
@@ -41,8 +41,51 @@ describe('photos waiting for signal', () => {
     await queuePhoto(7, photo(), 'en', 'busy')
     await flush(async (q) => { throw refused(q.id === 'gone' ? 404 : 503) })
     expect((await pendingPhotos()).map((q) => q.id)).toEqual(['busy'])
-    expect([0, 408, 429, 500, 503].every((s) => keepAfter({ status: s }))).toBe(true)
-    expect([400, 401, 403, 404, 413, 422].some((s) => keepAfter({ status: s }))).toBe(false)
+    expect([0, 401, 408, 429, 500, 503].every((s) => keepAfter({ status: s }))).toBe(true)
+    expect([400, 403, 404, 413, 422].some((s) => keepAfter({ status: s }))).toBe(false)
+  })
+
+  it('keeps every photo when the session has run out, and sends them after the next sign-in', async () => {
+    // A session lasts a day and a photo is kept for three: a farmer offline
+    // for longer than a day lost the photo at the first reconnection, before
+    // there was any chance to sign in.
+    await queuePhoto(7, photo(), 'mr', 'a')
+    await queuePhoto(7, photo(), 'mr', 'b')
+    const dropped: OutboxChange[] = []
+    const on = (e: Event) => {
+      const change = (e as CustomEvent<OutboxChange>).detail
+      if (change.dropped) dropped.push(change)
+    }
+    window.addEventListener(EVENT, on)
+    try {
+      const expired = vi.fn(async () => { throw refused(401) })
+      expect(await flush(expired)).toEqual([])
+      expect(expired).toHaveBeenCalledTimes(1)      // the second would be answered the same
+      // Lease given back, and not counted as a bad link: nothing to wait out.
+      expect((await pendingPhotos()).map((q) => [q.id, q.tries, q.lease, q.lastTry]))
+        .toEqual([['a', 0, 0, undefined], ['b', 0, 0, undefined]])
+      expect(dropped).toEqual([])
+
+      const send = vi.fn(async (q: Queued) => answer(q.farmId))
+      const stop = startOutbox(send)                // the app, opened by the sign-in
+      try {
+        await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+        await vi.waitFor(async () => expect(await pendingPhotos()).toEqual([]))
+      } finally {
+        stop()
+      }
+    } finally {
+      window.removeEventListener(EVENT, on)
+    }
+  })
+
+  it('does not bring back a photo the log-out cleared while it was being sent', async () => {
+    await queuePhoto(7, photo(), 'mr', 'left')
+    await flush(async () => {
+      await clearOutbox()                           // the farmer logs out mid-upload
+      throw refused(401)
+    })
+    expect(await pendingPhotos()).toEqual([])
   })
 
   it('never sends the same photo twice when two senders run at once', async () => {

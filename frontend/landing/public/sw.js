@@ -286,6 +286,20 @@ async function outboxClaim(id) {
   return q
 }
 
+/* Put a claimed photo back after a send that failed, unless it has gone
+ * meanwhile: a log-out clears the queue while a slow send is on its way, and
+ * writing it back would leave one farmer's field on a shared phone
+ * (src/lib/outbox.ts giveBack). `failed` counts the try against the link. */
+async function outboxGiveBack(q, failed) {
+  q.lease = 0
+  if (failed) {
+    q.tries = (q.tries || 0) + 1
+    q.lastTry = Date.now()
+  }
+  const s = await outboxStore('readwrite')
+  if (await outboxReq(s.get(q.id))) await outboxReq(s.put(q))
+}
+
 async function outboxSend() {
   const all = await outboxReq((await outboxStore('readonly')).getAll())
   all.sort((a, b) => a.at - b.at)
@@ -305,10 +319,7 @@ async function outboxSend() {
       res = await fetch(`/api/farms/${q.farmId}/diagnose`, { method: 'POST', body: fd, credentials: 'include' })
     } catch (e) {
       // Still no connection: give the lease back and let the browser try again.
-      q.lease = 0
-      q.tries = (q.tries || 0) + 1
-      q.lastTry = Date.now()
-      await outboxReq((await outboxStore('readwrite')).put(q))
+      await outboxGiveBack(q, true)
       throw e
     }
     if (res.ok) {
@@ -323,14 +334,19 @@ async function outboxSend() {
           data: { url: `/app/history/${result.problem_id}` },
         })
       }
+    } else if (res.status === 401) {
+      // The session ran out while there was no signal. The photo is still its
+      // farmer's: put it back as it was, not counted as a failed link, and
+      // stop, since the rest would be answered the same. Not thrown either: a
+      // retry of this sync cannot sign anybody in. The app sends it after the
+      // next sign-in, which drops it instead if it is somebody else's.
+      await outboxGiveBack(q, false)
+      return
     } else if (res.status === 408 || res.status === 429 || res.status >= 500) {
-      q.lease = 0
-      q.tries = (q.tries || 0) + 1
-      q.lastTry = Date.now()
-      await outboxReq((await outboxStore('readwrite')).put(q))
+      await outboxGiveBack(q, true)
       throw new Error(`server ${res.status}`)   // the browser retries the sync later
     } else {
-      // Refused for good (signed out, field deleted): sending again changes nothing.
+      // Refused for good (field deleted, photo unreadable): sending again changes nothing.
       await outboxReq((await outboxStore('readwrite')).delete(q.id))
     }
   }

@@ -58,6 +58,11 @@ export interface Store {
   del(id: string): Promise<void>
   /** Take the lease on `id` if nobody holds it; false if someone does. */
   claim(id: string, now: number): Promise<boolean>
+  /** Put a claimed photo back after a send that failed — unless it has gone
+   *  meanwhile. A log-out clears the queue while a slow send is still on its
+   *  way; writing the photo back when that send fails would leave one farmer's
+   *  field on a shared phone after they had left it. */
+  giveBack(q: Queued): Promise<void>
 }
 
 function memoryStore(): Store {
@@ -72,6 +77,7 @@ function memoryStore(): Store {
       items.set(id, { ...q, lease: now + LEASE_MS })
       return true
     },
+    giveBack: async (q) => { if (items.has(q.id)) items.set(q.id, { ...q }) },
   }
 }
 
@@ -150,6 +156,10 @@ function indexedStore(): Store {
       await idb(s.put({ ...q, lease: now + LEASE_MS }))
       return true
     },
+    giveBack: async (q) => {
+      const s = await tx('readwrite')
+      if (await idb(s.get(q.id))) await idb(s.put(q))
+    },
   }
 }
 
@@ -222,13 +232,23 @@ export async function clearOutbox(keep: (q: Queued) => boolean = () => false): P
 
 export type Send = (q: Queued) => Promise<DiagnoseResult>
 
+const statusOf = (e: unknown) => (e as { status?: number })?.status
+
+/** Nobody is signed in: the session ran out while the phone had no signal.
+ *  A session lasts a day and a photo is kept for three, so this is the
+ *  ordinary end of a long time offline, and says nothing about the photo. */
+const signedOut = (e: unknown) => statusOf(e) === 401
+
 /** Why a send failed, which decides whether the photo is kept. */
 export function keepAfter(e: unknown): boolean {
-  const status = (e as { status?: number })?.status
+  const status = statusOf(e)
+  // Waiting for its farmer to sign in again. If somebody else signs in
+  // instead, their sign-in drops it (auth/AuthContext.tsx, leaveOnly).
+  if (signedOut(e)) return true
   // No connection, a timeout, the server busy or failing: try again later.
   if (status == null || status === 0 || status === 408 || status === 429 || status >= 500) return true
-  // Refused for good (the field was deleted, the account signed out): sending
-  // it again will not change the answer.
+  // Refused for good (the field was deleted, the photo cannot be read):
+  // sending it again will not change the answer.
   return false
 }
 
@@ -253,7 +273,8 @@ export function due(q: Queued, now: number): boolean {
 let flushing: Promise<Sent[]> | null = null
 
 /** Send what is waiting, oldest first. One flush at a time; stops at the first
- *  sign that there is still no connection rather than failing every photo.
+ *  sign that there is still no connection, or nobody signed in, rather than
+ *  failing every photo.
  *  `now`: the connection has just come back, so a photo still in its wait
  *  after earlier failures goes anyway. */
 export function flush(send: Send, opts: { now?: boolean } = {}): Promise<Sent[]> {
@@ -282,9 +303,16 @@ async function run(send: Send, ignoreWait: boolean): Promise<Sent[]> {
       sent.push(done)
       announce({ sent: done })
     } catch (e) {
+      if (signedOut(e)) {
+        // Put back exactly as it was. The link was not at fault, so this is
+        // not a try to wait longer after: the photo goes the moment its
+        // farmer is signed in, when the app starts the outbox again.
+        await s.giveBack({ ...q, lease: 0 })
+        break
+      }
       if (keepAfter(e)) {
-        await s.put({ ...q, tries: q.tries + 1, lease: 0, lastTry: Date.now() })
-        if ((e as { status?: number })?.status === 0) break   // still offline: the rest would fail too
+        await s.giveBack({ ...q, tries: q.tries + 1, lease: 0, lastTry: Date.now() })
+        if (statusOf(e) === 0) break   // still offline: the rest would fail too
       } else {
         await s.del(q.id)
         announce({ dropped: q })
