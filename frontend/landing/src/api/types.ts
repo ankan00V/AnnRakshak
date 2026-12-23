@@ -342,6 +342,8 @@ export interface RosterOfficer {
   /** Whether this viewer may take the badge back or change the rank: every
    *  district of the officer's is one the viewer covers, and not themselves. */
   may_change: boolean
+  /** Of several districts, the ones the viewer covers and may take them off. */
+  may_remove: string[]
 }
 
 /** A problem an officer named that the model cannot: the training backlog. */

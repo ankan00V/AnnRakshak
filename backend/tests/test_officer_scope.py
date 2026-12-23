@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app import cache, config, limits, office, sms
 from app.db import SessionLocal
-from app.models import Case, ExpertProfile, Farm, FollowUp, OfficerAction, Problem
+from app.models import Case, ExpertProfile, Farm, FollowUp, OfficerAction, Problem, User
 from tests.test_auth import _expert, client, farmer_signup, login, mail  # noqa: F401  (fixtures)
 from tests.test_officer_desk import _case, _officer
 
@@ -336,3 +336,94 @@ def test_the_farmer_sees_who_added_a_device_and_stops_any_and_an_officer_only_th
     assert client.post(f"/api/farms/{farm_id}/devices/{own['id']}/revoke").status_code == 200
     assert [(a.actor_id, a.detail["stopped_by"]) for a in _record_of("stop_device")] == [
         (me, "officer"), (None, "farmer")]
+
+
+# --------------------------------------------------------------------------
+# Ending an officer's work in one district
+# --------------------------------------------------------------------------
+
+def _remove(client, uid: int, district: str):
+    return client.post(f"/api/officials/officers/{uid}/districts/remove", json={"district": district})
+
+
+def test_a_supervisor_ends_an_officers_work_in_their_district_after_another_was_added(client, mail):
+    """Taking the badge back needs every district the officer holds, so a
+    second supervisor adding one of theirs left the first with nobody's
+    permission to stop a bad officer but the server's shell."""
+    officer = _expert(client, mail, verified=True)
+    here, there = _case(assigned_to=officer), _case(assigned_to=officer, district="Pune")
+    token = _add(client, _farm_of(here)).json()["token"]
+    kept = _add(client, _farm_of(there)).json()["token"]
+    # Supervisor B, in Pune, puts the officer there too.
+    other = _expert(client, mail, verified=True, supervisor=True, email="b@dao.test", phone="9000000002")
+    _set(other, districts=["Pune"])
+    assert client.post("/api/officials/officers/districts",
+                       json={"email": "new.officer@kvk.org.in", "districts": ["Pune"]}).status_code == 200
+    # Supervisor A, in Bhandara.
+    me = _expert(client, mail, verified=True, supervisor=True, email="a@dao.test", phone="9000000003")
+    row = next(o for o in client.get("/api/officials/officers/roster").json() if o["user_id"] == officer)
+    assert (row["may_change"], row["may_remove"]) == (False, ["Bhandara"])
+    assert client.post(f"/api/officials/officers/{officer}/verify", json={"verified": False}).status_code == 403
+
+    assert _remove(client, officer, "Pune").status_code == 403          # not A's to decide
+    r = _remove(client, officer, "Bhandara")
+    assert r.status_code == 200, r.text
+    assert (r.json()["districts"], r.json()["verified"], r.json()["released"]) == (["Pune"], True, 1)
+    with SessionLocal() as db:
+        assert db.get(ExpertProfile, officer).districts == ["Pune"]
+        assert db.get(Case, here).assigned_to is None and db.get(Case, there).assigned_to == officer
+    assert _hello(client, token) == 401 and _hello(client, kept) == 200
+    (line,) = _record_of("remove_district")
+    assert (line.actor_id, line.subject_id, line.detail) == (
+        me, officer, {"name": "New Officer", "districts": ["Bhandara"], "released": 1})
+    assert _record_of("device_ended")                                   # said when it happened, not at next use
+    assert officer not in [o["user_id"] for o in client.get("/api/officials/officers/roster").json()]
+    assert _remove(client, officer, "Bhandara").status_code == 404      # already done
+
+
+def test_an_officers_last_district_takes_the_badge_and_the_rank(client, mail):
+    me = _expert(client, mail, verified=True, supervisor=True)
+    last = _officer("Last", "last@dao.test", supervisor=True)
+    cid = _case(assigned_to=last)
+    assert _remove(client, me, "Bhandara").status_code == 403           # nobody decides about themselves
+    r = _remove(client, last, "Bhandara")
+    assert r.status_code == 200 and (r.json()["districts"], r.json()["verified"]) == ([], False)
+    with SessionLocal() as db:
+        p = db.get(ExpertProfile, last)
+        assert (p.verified, p.supervisor) == (False, False)
+        assert db.get(Case, cid).assigned_to is None
+    assert _record_of("unverify_officer") and _record_of("remove_district")
+    # Back among the sign-ups this supervisor decides on, so a mistake can be put right.
+    assert last in [o["user_id"] for o in client.get("/api/officials/officers/pending").json()]
+
+
+def test_only_a_real_supervisor_takes_a_district_away(client, mail):
+    officer = _officer("Two", "two@dao.test", districts=["Bhandara", "Pune"])
+    _expert(client, mail, verified=True)
+    assert _remove(client, officer, "Bhandara").status_code == 403
+    client.post("/api/auth/demo", json={"role": "expert"})
+    assert _remove(client, officer, "Bhandara").json()["detail"]["code"] == "demo_read_only"
+    with SessionLocal() as db:
+        assert db.get(ExpertProfile, officer).districts == ["Bhandara", "Pune"]
+
+
+def test_a_district_taken_away_does_not_come_back_with_one_added_at_the_same_moment(client, mail, monkeypatch):
+    """The districts are one value on the record: read, changed and written by
+    two supervisors together, the later write put the first one's back."""
+    officer = _officer("Two", "two@dao.test", districts=["Bhandara", "Nagpur"])
+    a, b = _officer("A", "a@dao.test", supervisor=True), _officer("B", "b@dao.test", districts=["Pune"], supervisor=True)
+    real = office.record
+    monkeypatch.setattr(office, "record", lambda *x, **k: (time.sleep(0.05), real(*x, **k)))
+
+    def remove():
+        with SessionLocal() as db:
+            office.remove_district(db, officer, "Bhandara", by=db.get(User, a))
+
+    def add():
+        with SessionLocal() as db:
+            office.grant_districts(db, "two@dao.test", ["Pune"], by=db.get(User, b))
+
+    jobs = iter([remove, add])
+    _at_once(2, lambda: next(jobs)())
+    with SessionLocal() as db:
+        assert db.get(ExpertProfile, officer).districts == ["Nagpur", "Pune"]

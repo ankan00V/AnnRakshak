@@ -898,6 +898,27 @@ def grant_districts(body: GrantIn, request: Request, db: Session = Depends(get_d
         raise HTTPException(404, str(exc)) from exc
 
 
+class RemoveDistrictIn(BaseModel):
+    district: str = Field(min_length=2, max_length=60)
+
+
+@router.post("/officers/{user_id}/districts/remove", dependencies=[Depends(auth.require_supervisor)])
+def remove_district(user_id: int, body: RemoveDistrictIn, request: Request, db: Session = Depends(get_db)):
+    """A supervisor ends an officer's work in one district the supervisor
+    covers, whatever other districts the officer holds."""
+    me = _me(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in")
+    if me.is_demo:
+        raise HTTPException(403, {"code": "demo_read_only"})
+    try:
+        return office.remove_district(db, user_id, body.district, by=me)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.get("/farms/{farm_id}")
 def farm_dossier(farm_id: int, request: Request, lang: str = "en",
                  db: Session = Depends(get_db), kb: KB = Depends(get_kb)):

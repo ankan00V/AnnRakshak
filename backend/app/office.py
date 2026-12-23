@@ -32,6 +32,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.db import one_at_a_time
 from app.engine import labelcheck
 from app.kb import KB, SEED_USES, tr, trl
 from app.models import (
@@ -41,6 +42,7 @@ from app.models import (
     Confirmation,
     ExpertProfile,
     Farm,
+    FarmDevice,
     FollowUp,
     OfficerAction,
     OfficerAdvisory,
@@ -533,8 +535,9 @@ def roster(db: Session, *, demo: bool, viewer: User | None = None,
     row carries a personal phone number and email, and the list used to be the
     whole state's: `may_change` said which rows had buttons, not which rows
     were sent. Sharing one district is enough to be listed, because this
-    supervisor works beside that officer; changing them still needs every
-    district they hold (_within)."""
+    supervisor works beside that officer; changing their badge or rank still
+    needs every district they hold (_within), and `may_remove` is the ones of
+    several that this viewer covers and may take them off (remove_district)."""
     mine = districts_of(db, viewer)
 
     def listed(u: User, p: ExpertProfile) -> bool:
@@ -555,6 +558,8 @@ def roster(db: Session, *, demo: bool, viewer: User | None = None,
         "districts": p.districts or [], "crops": p.crops or [], "specialities": p.specialities or [],
         "supervisor": bool(p.supervisor), "is_me": viewer is not None and u.id == viewer.id,
         "may_change": viewer is None or (u.id != viewer.id and _within(p, mine)),
+        "may_remove": (sorted(set(p.districts) & mine)
+                       if viewer is not None and u.id != viewer.id and len(p.districts or []) > 1 else []),
     } for u, p in rows if listed(u, p)]
 
 
@@ -657,6 +662,36 @@ def actions(db: Session, *, demo: bool, limit: int = 60) -> list[dict]:
              "at": a.at.isoformat() if a.at else None} for a in rows]
 
 
+def _release_cases(db: Session, user_id: int, district: str | None = None) -> int:
+    """Put the cases on this officer's desk back in the open queue, all of
+    them or one district's, and say how many.
+
+    An officer who has left reviews nothing, so a farmer's photograph waiting
+    on their desk would wait until the clock ran out. A case waiting on a
+    laboratory goes too: its result has to be written down by somebody who is
+    still here."""
+    held = select(Case).where(Case.assigned_to == user_id, Case.status.in_(("open", "pending_lab")))
+    if district is not None:
+        held = (held.join(Problem, Problem.id == Case.problem_id).join(Farm, Farm.id == Problem.farm_id)
+                .where(Farm.district == district))
+    cases = db.scalars(held).all()
+    for case in cases:
+        case.assigned_to = None
+        case.assigned_at = None
+    return len(cases)
+
+
+def _end_keys(db: Session, user_id: int) -> None:
+    """Stop this officer's trap and probe keys on fields that are no longer
+    their work. Each would stop the next time it was used (devices.end_if_lapsed);
+    now, the farmer and the office see it ended when the work did."""
+    from app import devices  # noqa: PLC0415  (devices reads this module)
+
+    for device in db.scalars(select(FarmDevice).where(FarmDevice.created_by == user_id,
+                                                      FarmDevice.revoked_at.is_(None))).all():
+        devices.end_if_lapsed(db, device)
+
+
 def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool | None = None,
                  by: User | None = None) -> dict:
     """Let an officer in, or take the badge back — and say what rank they hold.
@@ -706,16 +741,7 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
     released = 0
     if not verified:
         profile.supervisor = False   # the badge goes, and the rank with it
-        # And the cases they were holding go back to the open queue: an
-        # officer who has left reviews nothing, so a farmer's photograph
-        # waiting on their desk would wait until the clock ran out.
-        # A case waiting on a laboratory goes too: its result has to be written
-        # down by somebody who is still here.
-        for case in db.scalars(select(Case).where(Case.assigned_to == user_id,
-                                                  Case.status.in_(("open", "pending_lab")))):
-            case.assigned_to = None
-            case.assigned_at = None
-            released += 1
+        released = _release_cases(db, user_id)
     elif supervisor is not None:
         profile.supervisor = supervisor
     # Saying which act it was, so the record reads as what happened: letting
@@ -733,6 +759,8 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
            detail={"name": subject.name if subject else None, "supervisor": profile.supervisor,
                    **({"released": released} if released else {})})
     db.commit()
+    if not verified:
+        _end_keys(db, user_id)
     return {"user_id": user_id, "verified": verified, "supervisor": profile.supervisor,
             "released": released}
 
@@ -761,7 +789,7 @@ def grant_districts(db: Session, email: str, districts: list[str], *, by: User) 
     outside = sorted(set(districts) - (districts_of(db, by) or set()))
     if outside:
         raise PermissionError("you do not cover: " + ", ".join(outside))
-    had = set(profile.districts or [])
+    had = _held_now(db, profile)
     added = sorted(set(districts) - had)
     if added:
         profile.districts = sorted(had | set(added))
@@ -769,6 +797,57 @@ def grant_districts(db: Session, email: str, districts: list[str], *, by: User) 
                detail={"name": subject.name, "districts": added})
         db.commit()
     return {"user_id": subject.id, "name": subject.name, "districts": profile.districts, "added": added}
+
+
+def _held_now(db: Session, profile: ExpertProfile) -> set[str]:
+    """The districts on this officer's record, read with nobody else changing
+    them: the list is one value, so a district taken off by one supervisor
+    would come back with one another was adding at the same moment."""
+    one_at_a_time(db, f"officer-districts:{profile.user_id}")
+    db.refresh(profile)
+    return set(profile.districts or [])
+
+
+def remove_district(db: Session, user_id: int, district: str, *, by: User) -> dict:
+    """End an officer's work in one district the supervisor doing it covers.
+
+    Taking the badge back needs every district the officer holds, so once a
+    supervisor elsewhere had added one of theirs, nobody who answered for the
+    officer could stop them. This needs only the one: the supervisor who
+    covers a district decides who works in it, whoever else the officer works
+    for. The officer's open cases there go back to the queue and their trap
+    and probe keys there stop.
+
+    An officer's last district takes the badge and the rank with it: verified
+    for nowhere is not verified. It stays written on their record as what they
+    signed up for, as it does when a badge is taken back, or no supervisor
+    would ever see them to let them in again."""
+    subject, profile = db.get(User, user_id), db.get(ExpertProfile, user_id)
+    if subject is None or profile is None or not profile.verified or subject.is_demo != by.is_demo:
+        raise ValueError("not a verified officer")
+    if subject.id == by.id:
+        raise PermissionError("an officer cannot change their own districts here")
+    if district not in (districts_of(db, by) or set()):
+        raise PermissionError(f"you do not cover: {district}")
+    held = _held_now(db, profile)
+    if district not in held:
+        raise ValueError("this officer does not work that district")
+    left = sorted(held - {district})
+    if left:
+        profile.districts = left
+        released = _release_cases(db, user_id, district)
+    else:
+        profile.verified = profile.supervisor = False
+        released = _release_cases(db, user_id)
+    detail = {"name": subject.name, "districts": [district], **({"released": released} if released else {})}
+    record(db, actor=by, action="remove_district", subject="officer", subject_id=user_id, detail=detail)
+    if not left:
+        record(db, actor=by, action="unverify_officer", subject="officer", subject_id=user_id,
+               detail={"name": subject.name, "supervisor": False})
+    db.commit()
+    _end_keys(db, user_id)
+    return {"user_id": user_id, "name": subject.name, "districts": left, "removed": district,
+            "verified": profile.verified, "released": released}
 
 
 # --------------------------------------------------------------------------

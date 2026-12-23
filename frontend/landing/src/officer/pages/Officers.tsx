@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { BadgeCheck, ClipboardList, Crown, Loader2, MapPinned, ShieldOff, UserPlus, Users, UserX } from 'lucide-react'
+import { BadgeCheck, ClipboardList, Crown, Loader2, MapPinned, ShieldOff, UserPlus, Users, UserX, X } from 'lucide-react'
 import { api, ApiError } from '../../api/client'
 import type { PendingOfficer, RosterOfficer } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
@@ -164,8 +164,9 @@ function Pending({ o, onDone }: { o: PendingOfficer; onDone: () => void }) {
   )
 }
 
-/** The officers already let in: who holds the rank, and the two decisions a
- *  supervisor can take about each — the rank, and the badge itself. */
+/** The officers already let in: who holds the rank, and the decisions a
+ *  supervisor can take about each — the rank, the badge itself, and, for one
+ *  who works other districts too, their place in this supervisor's own. */
 function Roster({ rows, error, reload }: { rows: RosterOfficer[] | null; error: Error | null; reload: () => void }) {
   const { t } = useOT()
   const { say, complain } = useToast()
@@ -178,6 +179,20 @@ function Roster({ rows, error, reload }: { rows: RosterOfficer[] | null; error: 
       if (what === 'revoke') await api.verifyOfficer(o.user_id, false)
       else await api.verifyOfficer(o.user_id, true, !o.supervisor)
       say(t(what === 'revoke' ? 'offRevokedToast' : o.supervisor ? 'offRankRemovedToast' : 'offRankGrantedToast', { name: o.name }))
+      reload()
+    } catch (e) {
+      complain((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const takeOff = async (o: RosterOfficer, district: string) => {
+    if (!window.confirm(t('offRemoveDistrictConfirm', { name: o.name, district }))) return
+    setBusy(o.user_id)
+    try {
+      await api.removeDistrict(o.user_id, district)
+      say(t('offRemovedDistrictToast', { name: o.name, district }))
       reload()
     } catch (e) {
       complain((e as Error).message)
@@ -206,6 +221,18 @@ function Roster({ rows, error, reload }: { rows: RosterOfficer[] | null; error: 
                     {o.designation.replace(/_/g, ' ')}{o.organisation ? ` · ${o.organisation}` : ''}
                     {o.districts.length > 0 ? ` · ${o.districts.slice(0, 3).join(', ')}${o.districts.length > 3 ? ` +${o.districts.length - 3}` : ''}` : ''}
                   </span>
+                  {o.may_remove.length > 0 && (
+                    <span className="mt-1.5 flex flex-wrap gap-2">
+                      {o.may_remove.map((d) => (
+                        <button key={d} onClick={() => void takeOff(o, d)} disabled={busy === o.user_id}
+                          aria-label={t('offRemoveDistrict', { name: o.name, district: d })}
+                          title={t('offRemoveDistrict', { name: o.name, district: d })}
+                          className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-medium text-[#9a2f17] ring-1 ring-[#b5381c]/30 hover:bg-[#fdf0ed] disabled:opacity-60">
+                          {d} <X className="w-3.5 h-3.5" />
+                        </button>
+                      ))}
+                    </span>
+                  )}
                 </span>
                 {o.may_change ? (
                   <span className="flex flex-wrap gap-2">

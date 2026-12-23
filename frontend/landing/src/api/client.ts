@@ -372,6 +372,10 @@ export const api = {
   grantDistricts: (email: string, districts: string[]) =>
     req<{ user_id: number; name: string; districts: string[]; added: string[] }>('/api/officials/officers/districts',
       json({ email, districts })),
+  /** End an officer's work in one district this supervisor covers. */
+  removeDistrict: (userId: number, district: string) =>
+    req<{ user_id: number; name: string; districts: string[]; removed: string; verified: boolean; released: number }>(
+      `/api/officials/officers/${userId}/districts/remove`, json({ district })),
   declineOfficer: (userId: number, reason?: string) =>
     req<{ user_id: number; declined: boolean }>(`/api/officials/officers/${userId}/decline`,
       json({ reason: reason || null })),
