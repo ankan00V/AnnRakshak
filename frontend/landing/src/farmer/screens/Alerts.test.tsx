@@ -70,7 +70,7 @@ describe('recording a trap count', () => {
 // put it in front of them once, say so, and never pretend it can be read back.
 const device = (over: Partial<FarmDevice> = {}): FarmDevice => ({
   id: 1, farm_id: 7, label: 'Canopy probe', kind: 'sensor', token_prefix: 'ark_abc1234',
-  created_at: null, last_seen_at: null, quiet: true, readings: 0, revoked: false, ...over,
+  created_at: null, last_seen_at: null, quiet: true, readings: 0, revoked: false, may_stop: true, ...over,
 })
 
 describe('the devices posting to a field', () => {
@@ -108,6 +108,16 @@ describe('the devices posting to a field', () => {
     screenUnderTest()
     await screen.findByText('Old trap')
     expect(screen.queryByText(/check the battery/i)).not.toBeInTheDocument()
+  })
+
+  it('says which officer hung a device the farmer did not add', async () => {
+    deviceRows = [
+      device({ added_by: 'Dr. Kale', by_officer: true }),
+      device({ id: 2, label: 'My trap', added_by: 'Asha', by_officer: false, yours: true }),
+    ]
+    screenUnderTest()
+    expect(await screen.findByText('Added by Dr. Kale')).toBeInTheDocument()
+    expect(screen.queryByText(/added by asha/i)).not.toBeInTheDocument()
   })
 
   it('offers no way to stop a device that is already stopped', async () => {

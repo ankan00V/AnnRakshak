@@ -29,8 +29,10 @@ there is no farm id in any request body, because the credential *is* the field.
 
 ### Making one
 
-Signed in as the farmer who owns the field, or as a verified officer who may
-open it (the officer is often the one who hangs the trap):
+Signed in as the farmer who owns the field, or as the officer whose work it is
+(the officer is often the one who hangs the trap): the field has an open case on
+their desk, or they supervise its district. Being able to read a case nobody has
+taken yet is not enough.
 
 ```http
 POST /api/farms/{farm_id}/devices
@@ -56,6 +58,13 @@ when a trap counter is carried off out of a field.
 |---|---|
 | `GET /api/farms/{id}/devices` | what is posting to this field, and what has gone quiet (`quiet`: nothing for 48 hours, `DEVICE_QUIET_HOURS`) |
 | `POST /api/farms/{id}/devices/{device_id}/revoke` | stop it. Readings it already wrote stay: they are the field's record, not the device's |
+
+A farmer's key lasts until the farmer stops it. An officer's stops on its own
+when the case is closed or moves to another desk, or when their badge or the
+district is taken back; the next post answers `401`. For a trap that stays in
+the field, the farmer adds it in their own app. The farmer sees who added each
+device and may stop any of them; an officer may stop only their own. Every key
+an officer makes, and its end, is a line in the office's record.
 
 The shared demo fields take no devices: they belong to nobody and change for
 nobody.

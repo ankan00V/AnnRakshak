@@ -172,6 +172,9 @@ function DevicePanel() {
                       ? `${t('deviceReadings').replace('{n}', String(d.readings))} · ${t('deviceLastSeen').replace('{when}', new Date(d.last_seen_at).toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' }))}`
                       : t('deviceQuiet')}
                 </span>
+                {d.by_officer && d.added_by && (
+                  <span className="block text-[13px] text-soil-dark/70">{t('deviceAddedBy').replace('{name}', d.added_by)}</span>
+                )}
               </span>
               {!d.revoked && (
                 <button onClick={() => stop(d.id)}

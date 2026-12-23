@@ -13,6 +13,15 @@ Only the SHA-256 of a token is stored, exactly as for a session (auth.py). The
 token is shown once, when the device is made, and cannot be recovered — a lost
 one is revoked and a new one issued, which is also what you want when a trap
 counter is stolen out of a field.
+
+A farmer's key lasts until they stop it. An officer's lasts as long as the
+work it was made for: while the case on that field is on their desk, or while
+they supervise the district the field is in (auth.works_farm). An officer
+often hangs the trap, so they may make a key; but what it writes raises this
+farmer's warnings, and a key that outlived the case, a reassignment and the
+officer's own badge was a way into the field with nobody answering for it. It
+is checked whenever the key is used or listed, rather than in each of the
+places a case can close or move, so a new way of closing one cannot be missed.
 """
 
 from __future__ import annotations
@@ -21,11 +30,11 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import clock, config
-from app.models import Farm, FarmDevice
+from app import auth, clock, config
+from app.models import Farm, FarmDevice, User
 
 TOKEN_PREFIX = "ark_"
 """Every token starts with this, so one found in a log or a config file is
@@ -42,28 +51,86 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def mint(db: Session, farm: Farm, *, label: str, kind: str, created_by: int | None) -> tuple[FarmDevice, str]:
+def may_add(user: User | None, farm: Farm, db: Session) -> bool:
+    """Who may give this field a device: the farmer, or the officer whose work
+    it is just now. Not every officer who may read it: a case nobody has taken
+    is open to the whole state."""
+    if auth.may_change_farm(user, farm):
+        return True
+    return (user is not None and user.role == "expert" and not user.is_demo
+            and not auth.is_shared_demo(farm) and auth.works_farm(user, farm, db, live=True))
+
+
+def may_stop(user: User | None, device: FarmDevice, farm: Farm) -> bool:
+    """The farmer stops any device in their field; an officer only one they
+    added. A colleague's, or the farmer's own, is not theirs to switch off."""
+    return auth.may_change_farm(user, farm) or (user is not None and device.created_by == user.id)
+
+
+def _maker(db: Session, device: FarmDevice) -> User | None:
+    return db.get(User, device.created_by) if device.created_by else None
+
+
+def _by_an_officer(db: Session, device: FarmDevice) -> bool:
+    maker = _maker(db, device)
+    return maker is not None and maker.role == "expert"
+
+
+def _office_line(db: Session, device: FarmDevice, farm: Farm, action: str, *, by: User | None,
+                 **detail) -> None:
+    """An officer's key is the office's business, so its making and its end go
+    in the office's record. A farmer's own devices are not."""
+    from app import office  # noqa: PLC0415  (office reads this module for the farm page)
+
+    actor = by if by is not None and by.role == "expert" else None
+    office.record(db, actor=actor, demo=None if actor else bool(farm.is_demo), action=action, subject="farm",
+                  subject_id=farm.id, detail={"device_id": device.id, "kind": device.kind, **detail})
+
+
+def end_if_lapsed(db: Session, device: FarmDevice) -> FarmDevice:
+    """Stop an officer's device whose officer no longer works this field.
+
+    Stopped for good rather than refused for now: if the case came back to the
+    same desk later, a key everybody had been shown as ended would otherwise
+    start writing again with nobody having asked for it."""
+    if device.revoked_at is not None or not _by_an_officer(db, device):
+        return device
+    farm = db.get(Farm, device.farm_id)
+    maker = _maker(db, device)
+    if farm is not None and not auth.works_farm(maker, farm, db, live=True):
+        device.revoked_at = clock.now()
+        _office_line(db, device, farm, "device_ended", by=None, added_by=maker.name)
+        db.commit()
+    return device
+
+
+def mint(db: Session, farm: Farm, *, label: str, kind: str, by: User | None) -> tuple[FarmDevice, str]:
     """Make a device credential for this farm and return it with its one and
     only sight of the token."""
     if kind not in KINDS:
         raise DeviceError(f"a device is a trap, a sensor or both — not {kind}")
-    live = db.scalar(select(func.count(FarmDevice.id)).where(
-        FarmDevice.farm_id == farm.id, FarmDevice.revoked_at.is_(None))) or 0
+    live = sum(1 for d in list_for_farm(db, farm.id) if d.revoked_at is None)
     if live >= config.MAX_DEVICES_PER_FARM:
         raise DeviceError(f"this field already has {live} devices; revoke one first")
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     device = FarmDevice(farm_id=farm.id, label=label.strip()[:60], kind=kind,
-                        token_hash=_hash(token), token_prefix=token[:12], created_by=created_by)
+                        token_hash=_hash(token), token_prefix=token[:12], created_by=by.id if by else None)
     db.add(device)
+    db.flush()
+    if _by_an_officer(db, device):
+        _office_line(db, device, farm, "add_device", by=by)
     db.commit()
     return device, token
 
 
-def revoke(db: Session, device: FarmDevice) -> FarmDevice:
+def revoke(db: Session, device: FarmDevice, farm: Farm, *, by: User | None) -> FarmDevice:
     """Stop it posting. The readings it has already written stay: they are the
     field's record, not the device's property."""
     if device.revoked_at is None:
         device.revoked_at = clock.now()
+        if _by_an_officer(db, device):
+            _office_line(db, device, farm, "stop_device", by=by,
+                         stopped_by="officer" if by is not None and by.role == "expert" else "farmer")
         db.commit()
     return device
 
@@ -73,7 +140,7 @@ def device_from_token(db: Session, token: str | None) -> FarmDevice | None:
     if not token or not token.startswith(TOKEN_PREFIX):
         return None
     device = db.scalar(select(FarmDevice).where(FarmDevice.token_hash == _hash(token)))
-    if device is None or device.revoked_at is not None:
+    if device is None or end_if_lapsed(db, device).revoked_at is not None:
         return None
     return device
 
@@ -118,6 +185,23 @@ def device_view(device: FarmDevice, *, token: str | None = None) -> dict:
     }
 
 
+def owner_view(db: Session, device: FarmDevice, farm: Farm, viewer: User | None, *,
+               token: str | None = None) -> dict:
+    """One device for whoever manages the field: who added it, and whether
+    this viewer may stop it. The farmer never typed in a key an officer hung,
+    so the list has to say whose it is."""
+    maker = _maker(db, device)
+    return device_view(device, token=token) | {
+        "added_by": maker.name if maker else None,
+        "by_officer": maker is not None and maker.role == "expert",
+        "yours": viewer is not None and device.created_by == viewer.id,
+        "may_stop": may_stop(viewer, device, farm),
+    }
+
+
 def list_for_farm(db: Session, farm_id: int) -> list[FarmDevice]:
-    return list(db.scalars(select(FarmDevice).where(FarmDevice.farm_id == farm_id)
-                           .order_by(FarmDevice.revoked_at.is_not(None), FarmDevice.id)).all())
+    """Live ones first. An officer's key that has run out is stopped here too:
+    a trap that never posts again must not be listed as working."""
+    rows = [end_if_lapsed(db, d) for d in db.scalars(
+        select(FarmDevice).where(FarmDevice.farm_id == farm_id).order_by(FarmDevice.id)).all()]
+    return sorted(rows, key=lambda d: (d.revoked_at is not None, d.id))

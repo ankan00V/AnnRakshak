@@ -892,13 +892,10 @@ class DeviceIn(BaseModel):
 
 
 def _device_farm(db: Session, farm_id: int, request: Request) -> Farm:
-    """A field whose devices this caller may manage.
-
-    The farmer whose field it is, or a verified officer who may open it — an
-    officer is often the one who hangs the pheromone trap and flashes the
-    counter, and asking the farmer to read a token over the phone is how tokens
-    end up in a WhatsApp group. The shared demo fields take no devices at all,
-    like every other write to them."""
+    """A field whose devices this caller may see: the farmer's own, or one a
+    verified officer may open. Adding one and stopping one ask for more
+    (devices.may_add, devices.may_stop). The shared demo fields take no
+    devices at all, like every other write to them."""
     farm = _farm(db, farm_id)
     me = auth.signed_in(request, db) if config.AUTH_ENFORCE else None
     if auth.is_shared_demo(farm):
@@ -916,7 +913,8 @@ def _device_farm(db: Session, farm_id: int, request: Request) -> Farm:
 def list_devices(farm_id: int, request: Request, db: Session = Depends(get_db)):
     """The traps and probes posting to this field, and which have gone quiet."""
     farm = _device_farm(db, farm_id, request)
-    return [devices.device_view(d) for d in devices.list_for_farm(db, farm.id)]
+    me = auth.signed_in(request, db) if config.AUTH_ENFORCE else None
+    return [devices.owner_view(db, d, farm, me) for d in devices.list_for_farm(db, farm.id)]
 
 
 @router.post("/farms/{farm_id}/devices", status_code=201)
@@ -924,15 +922,22 @@ def add_device(farm_id: int, body: DeviceIn, request: Request, db: Session = Dep
     """Make a credential for a device in this field.
 
     The token comes back once, in this answer, and is never stored or shown
-    again — only its hash is kept. A lost token is revoked and replaced."""
+    again — only its hash is kept. A lost token is revoked and replaced.
+
+    An officer is often the one who hangs the pheromone trap and flashes the
+    counter, and asking the farmer to read a token over the phone is how tokens
+    end up in a WhatsApp group. So an officer may make one too, for a field
+    whose case is on their desk or whose district they supervise, and it lasts
+    as long as that does (app/devices.py)."""
     farm = _device_farm(db, farm_id, request)
     me = auth.signed_in(request, db) if config.AUTH_ENFORCE else None
+    if not devices.may_add(me, farm, db):
+        raise HTTPException(403, "take the case on this field first, then add its device")
     try:
-        device, token = devices.mint(db, farm, label=body.label, kind=body.kind,
-                                     created_by=me.id if me else None)
+        device, token = devices.mint(db, farm, label=body.label, kind=body.kind, by=me)
     except devices.DeviceError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return devices.device_view(device, token=token)
+    return devices.owner_view(db, device, farm, me, token=token)
 
 
 @router.post("/farms/{farm_id}/devices/{device_id}/revoke")
@@ -943,7 +948,10 @@ def revoke_device(farm_id: int, device_id: int, request: Request, db: Session = 
     device = db.get(FarmDevice, device_id)
     if device is None or device.farm_id != farm.id:
         raise HTTPException(404, "device not found")
-    return devices.device_view(devices.revoke(db, device))
+    me = auth.signed_in(request, db) if config.AUTH_ENFORCE else None
+    if not devices.may_stop(me, device, farm):
+        raise HTTPException(403, "only the farmer, or the officer who added this device, can stop it")
+    return devices.owner_view(db, devices.revoke(db, device, farm, by=me), farm, me)
 
 
 class LabelCheckIn(BaseModel):
