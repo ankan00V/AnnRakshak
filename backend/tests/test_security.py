@@ -7,6 +7,8 @@ farmer they are breaking, in that promise's own words.
 
 from __future__ import annotations
 
+import threading
+import time
 from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
@@ -420,29 +422,160 @@ def test_dropping_a_cookie_does_not_give_a_known_browser_a_fresh_count(client, m
         assert login(owner, mail, who, role="expert").status_code == 200
 
 
+def _together(calls: list) -> list:
+    """Every call started at the same moment, each on a thread of its own."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    start = threading.Barrier(len(calls), timeout=30)
+
+    def run(call):
+        start.wait()
+        return call()
+
+    with ThreadPoolExecutor(len(calls)) as pool:
+        return [f.result() for f in [pool.submit(run, call) for call in calls]]
+
+
+def _slow_to_decide(monkeypatch, pause: float = 0.02) -> None:
+    """A pause between counting the day's codes and writing the next one, long
+    enough for requests sent together to all be in it."""
+    from app import auth
+
+    real = auth._tally
+    monkeypatch.setattr(auth, "_tally", lambda *a: (real(*a), time.sleep(pause))[0])
+
+
 def test_tries_sent_together_are_each_counted(client, mail, monkeypatch):
     """The count was read, raised by one and written back, so a burst of
-    guesses that all read the same count was one try. Here the other tries
-    land between this request's read and its own check."""
-    from app import auth
+    guesses that all read the same count was one try."""
     from app.models import OtpChallenge
 
     who = _officer_signed_out(client, mail, monkeypatch)
+    _slow_to_decide(monkeypatch)
     with _browser(OWNER) as owner:
         r = owner.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
         cid, code = r.json()["challenge_id"], code_of(mail)
-        real = auth._device_wait
-
-        def others_first(db, dest, device):
-            with SessionLocal() as other:
-                other.execute(update(OtpChallenge).where(OtpChallenge.public_id == cid)
-                              .values(attempts=config.OTP_MAX_ATTEMPTS))
-                other.commit()
-            return real(db, dest, auth._Device())
-
-        monkeypatch.setattr(auth, "_device_wait", others_first)
-        r = owner.post("/api/auth/login", json={"challenge_id": cid, "code": code, "role": "expert"})
+        wrong = {"challenge_id": cid, "code": "000000" if code != "000000" else "111111", "role": "expert"}
+        out = _together([lambda: owner.post("/api/auth/login", json=wrong)] * 12)
+        assert sum(r.status_code == 400 and "tries left" in r.text for r in out) == config.OTP_MAX_ATTEMPTS - 1
+        r = owner.post("/api/auth/login", json=wrong | {"code": code})
         assert r.status_code == 429 and "Too many wrong tries" in r.json()["detail"]
+        with SessionLocal() as db:
+            assert db.scalar(select(OtpChallenge.attempts).where(OtpChallenge.public_id == cid)) \
+                == config.OTP_MAX_ATTEMPTS
+        # One right code sent twice at once signs in once.
+        r = owner.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": who})
+        right = {"challenge_id": r.json()["challenge_id"], "code": code_of(mail), "role": "expert"}
+        out = _together([lambda: owner.post("/api/auth/login", json=right)] * 4)
+        assert sorted(r.status_code for r in out) == [200, 400, 400, 400]
+
+
+def test_codes_asked_for_together_are_one_code(client, mail, monkeypatch):
+    """Requests sent together all saw no code sent yet, so each passed the wait
+    between two codes and the number of codes one address may hold."""
+    from app.models import OtpChallenge
+
+    who = _officer_signed_out(client, mail, monkeypatch)
+    _slow_to_decide(monkeypatch)
+    ask = {"role": "expert", "purpose": "login", "identifier": who}
+
+    def at_once(places: list[str]) -> list[int]:
+        """Each from a browser with no cookie, so none is handed another's code."""
+        return sorted(r.status_code for r in _together(
+            [lambda ip=ip: _browser(ip).post("/api/auth/otp", json=ask) for ip in places]))
+
+    # One address: only as many codes as its ten wrong tries cover.
+    assert at_once([GUESSER] * 8) == [200] * 2 + [429] * 6
+    with SessionLocal() as db:
+        db.query(OtpChallenge).delete()
+        db.commit()
+    # Many addresses: one code, and the rest wait for the next.
+    monkeypatch.setattr(config, "OTP_RESEND_SECONDS", 30)
+    sent = len(mail)
+    assert at_once([f"203.0.113.{100 + i}" for i in range(8)]) == [200] + [429] * 7
+    assert len(mail) == sent + 1
+
+
+def test_the_days_wrong_codes_cannot_be_passed_by_typing_them_together(client, mail, monkeypatch):
+    """Forty tries on codes collected at four addresses, typed at once from
+    eight others: each looked at the day's count before any had added to it."""
+    from app.models import OtpChallenge
+
+    who = _officer_signed_out(client, mail, monkeypatch)
+    ask = {"role": "expert", "purpose": "login", "identifier": who}
+    held = [r.json()["challenge_id"] for i in range(4) for _ in range(2)
+            for r in [_browser(f"203.0.113.{100 + i}").post("/api/auth/otp", json=ask)]]
+    # The per-device wait is another rule; this is the limit behind it.
+    monkeypatch.setattr(config, "OTP_WRONG_PER_DEVICE", 1000)
+    _slow_to_decide(monkeypatch, 0.005)
+    _together([lambda i=i, cid=cid: _browser(f"198.51.100.{100 + i}").post(
+        "/api/auth/login", json={"challenge_id": cid, "code": "not it", "role": "expert"})
+        for i, cid in enumerate(held) for _ in range(config.OTP_MAX_ATTEMPTS)])
+    with SessionLocal() as db:
+        assert sum(db.scalars(select(OtpChallenge.attempts).where(OtpChallenge.purpose == "login"))) \
+            == config.OTP_WRONG_PER_DAY
+
+
+def test_codes_collected_under_one_cookie_are_not_fresh_guesses_somewhere_else(client, mail, monkeypatch):
+    """One browser kept every code it asked for, and they were not counted
+    against it when it asked for more, on the understanding that its tries
+    would be. Typed without its cookie, from another address, they were
+    counted against nobody but the whole day."""
+    who = _officer_signed_out(client, mail, monkeypatch)
+    ask = {"role": "expert", "purpose": "login", "identifier": who}
+    typed = []
+    with _browser(GUESSER) as collector:
+        for _ in range(3):
+            first = collector.post("/api/auth/otp", json=ask)
+            again = collector.post("/api/auth/otp", json=ask)
+            if first.status_code != 200:
+                break
+            if again.status_code == 200:         # the code before it is over, tries and all
+                r = _browser("198.51.100.50").post("/api/auth/login", json={
+                    "challenge_id": first.json()["challenge_id"], "code": "not it", "role": "expert"})
+                assert r.status_code == 400 and "expired" in r.json()["detail"]
+            typed += [_browser("198.51.100.50").post("/api/auth/login", json={
+                "challenge_id": again.json()["challenge_id"], "code": "not it", "role": "expert"})
+                for _ in range(config.OTP_MAX_ATTEMPTS)]
+    assert len(typed) == config.OTP_WRONG_PER_DEVICE
+    assert [r.status_code for r in typed[:-1]].count(429) == 0 and typed[-1].status_code == 429
+    assert first.status_code == 429                                  # and the collector gets no more
+
+
+def test_a_code_held_by_a_device_that_must_wait_is_not_taken_anywhere_else(client, mail, monkeypatch):
+    """A code collected before the wait began, typed by a browser with a clean
+    count of its own: the wait is the collector's, and goes where its codes go."""
+    who = _officer_signed_out(client, mail, monkeypatch)
+    ask = {"role": "expert", "purpose": "login", "identifier": who}
+    kept = _browser(GUESSER).post("/api/auth/otp", json=ask).json()["challenge_id"]
+    kept_code = code_of(mail)
+    other = _browser(GUESSER).post("/api/auth/otp", json=ask).json()["challenge_id"]
+    monkeypatch.setattr(config, "OTP_WRONG_PER_DEVICE", config.OTP_MAX_ATTEMPTS)
+    for i in range(config.OTP_MAX_ATTEMPTS):
+        _browser(f"198.51.100.{60 + i}").post("/api/auth/login", json={
+            "challenge_id": other, "code": "not it", "role": "expert"})
+    r = _browser("198.51.100.99").post("/api/auth/login", json={
+        "challenge_id": kept, "code": kept_code, "role": "expert"})
+    assert r.status_code == 429
+
+
+def test_a_message_that_did_not_go_leaves_the_earlier_code_working(client, mail, monkeypatch):
+    """The code before it ends when the new one has been sent, not when it is
+    asked for: a mail server that is down must not take the good code away."""
+    from app.models import OtpChallenge
+    from app.routers import auth as auth_router
+
+    who = _officer_signed_out(client, mail, monkeypatch)
+    ask = {"role": "expert", "purpose": "login", "identifier": who}
+    with _browser(OWNER) as owner:
+        first = {"challenge_id": owner.post("/api/auth/otp", json=ask).json()["challenge_id"],
+                 "code": code_of(mail), "role": "expert"}
+        with monkeypatch.context() as down:
+            down.setattr(auth_router.mailer, "send", lambda *a, **k: ("failed", "SMTPException"))
+            assert owner.post("/api/auth/otp", json=ask).status_code == 502
+        with SessionLocal() as db:
+            assert db.scalar(select(func.count(OtpChallenge.id)).where(OtpChallenge.purpose == "login")) == 1
+        assert owner.post("/api/auth/login", json=first).status_code == 200
 
 
 def test_a_stranger_asking_for_codes_does_not_use_up_the_owners(client, mail, monkeypatch):

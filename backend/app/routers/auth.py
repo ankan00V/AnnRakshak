@@ -375,15 +375,21 @@ def check_identifiers(body: CheckIn, request: Request, db: Session = Depends(get
 def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str, lang: str,
                request: Request, response: Response):
     """Issue one code and send it by one channel. The challenge on success;
-    None when the send failed, with the challenge rolled back so that a code
+    None when the send failed, with the challenge taken back so that a code
     nobody received is not the one the next screen checks against.
+
+    One request at a time for one number or address (auth.take_turn), up to the
+    moment the new code is saved. The message goes out after that, so a slow
+    mail server holds up nobody else.
 
     A code sent here moments ago and still unused is handed back rather than
     refused (see auth.pending_otp), before the rate limit: a second tap is not
     a second message — from the device that asked; anyone else waits."""
     holder = request.cookies.get(auth.OTP_HOLDER_COOKIE)
+    auth.take_turn(db, dest)
     held = auth.pending_otp(db, dest=dest, purpose=purpose, role=role, holder=holder)
     if held is not None:
+        db.commit()
         return held
     known = request.cookies.get(auth.KNOWN_DEVICE_COOKIE)
     # Five codes a quarter hour for one number, whoever asks -- so a stranger
@@ -393,6 +399,7 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
     holder = auth.new_holder(holder)
     ch, code = auth.issue_otp(db, channel=channel, dest=dest, purpose=purpose, role=role, holder=holder,
                               ip=place(request), lang=lang, known=known)
+    db.commit()
     auth.hold_otp(response, holder)
     if channel == "sms":
         sms_lang = sms.template_lang("otp", lang)
@@ -403,8 +410,10 @@ def _send_code(db: Session, *, channel: str, dest: str, purpose: str, role: str,
         subject, text, html = mailer.otp_message(code, purpose, config.OTP_TTL_MINUTES, lang)
         status, err = mailer.send(dest, subject, text, html)
     ok = status in ("sent", "outbox")
-    if not ok:
-        db.rollback()
+    if ok:
+        auth.end_earlier(db, ch)
+    else:
+        db.delete(ch)
     if channel == "sms":
         # Never the code, never the number: what an office needs to answer
         # "I never got it" is when, how, and what the provider said.
@@ -1084,10 +1093,12 @@ def add_email(body: EmailIn, request: Request, response: Response, db: Session =
         raise HTTPException(409, _say("email_taken", lang))
     if _by(db, User.email, email) is not None:
         raise HTTPException(409, {"message": _say("email_taken", lang), "field": "email"})
-    user.pending_email = email
+    before, user.pending_email = user.pending_email, email
     ch = _send_code(db, channel="email", dest=email, purpose="email", role=user.role, lang=lang,
                     request=request, response=response)
     if ch is None:
+        user.pending_email = before   # nothing reached the new address, so nothing waits on it
+        db.commit()
         raise HTTPException(502, _say("mail_failed", lang))
     return {"challenge_id": ch.public_id, "channel": "email", "sent_to": auth.mask("email", email),
             "expires_in": auth.expires_in(ch), "resend_in": auth.resend_in(ch),

@@ -38,7 +38,7 @@ from sqlalchemy.orm import Session
 from app import config, mailer
 from app.kb import tr
 from app.limits import counted_as
-from app.db import get_db
+from app.db import get_db, one_at_a_time
 from app.models import Alert, Farm, FollowUp, KnownDevice, OtpChallenge, Problem, User, UserSession
 from app import clock
 
@@ -381,6 +381,18 @@ def _warn_owner(db: Session, dest: str, wrong: int) -> None:
     mailer.send(user.email, say("otp_alarm_subject", lang), text, f"<p>{html.escape(text)}</p>")
 
 
+def take_turn(db: Session, dest: str) -> None:
+    """One request at a time decides anything about codes for `dest`.
+
+    What is allowed is worked out from the codes already sent and the tries
+    already typed, and only then is the new one written. Requests sent together
+    all read the same past, so they passed the wait between two codes, the
+    codes one device may hold and the day's wrong codes together. Held until
+    the transaction ends, so whoever takes it commits before sending the
+    message: a mail server that hangs must not hold up the owner's next try."""
+    one_at_a_time(db, f"otp:{dest}")
+
+
 def _device_wait(db: Session, dest: str, device: _Device) -> int:
     """Seconds this device still waits out its own wrong codes for `dest`."""
     t = _tally(db, dest, device)
@@ -398,7 +410,7 @@ def _hoarding_wait(db: Session, dest: str, device: _Device) -> int:
     they had been used, and past the allowance the next code waits for one of
     them to run out, which is minutes. A second browser in the same house is
     inside the allowance, and one browser asking again is not held by its own
-    earlier codes -- its tries are counted wherever it types them."""
+    earlier code, which ends when the new one is sent (end_earlier)."""
     live = [ch for ch in db.scalars(select(OtpChallenge).where(
                 OtpChallenge.destination == dest, OtpChallenge.consumed_at.is_(None),
                 OtpChallenge.expires_at > now(), OtpChallenge.attempts < config.OTP_MAX_ATTEMPTS))
@@ -425,6 +437,7 @@ def issue_otp(db: Session, *, channel: str, dest: str, purpose: str, role: str, 
     at a time, which is the lock-out the per-device wait exists to prevent. The
     known browser still waits out its own wrong codes, whichever cookies it
     keeps (_device)."""
+    take_turn(db, dest)
     device = _device(db, dest, holder, ip, known)
     mine = _device_wait(db, dest, device)
     if mine:
@@ -453,6 +466,21 @@ def issue_otp(db: Session, *, channel: str, dest: str, purpose: str, role: str, 
     return ch, code
 
 
+def end_earlier(db: Session, ch: OtpChallenge) -> None:
+    """`ch` has been sent: the codes the same device asked for before it, for
+    the same number or email, are over.
+
+    One browser that kept asking kept every code it was sent, five tries on
+    each, and typed them all somewhere else. Called once the new code has gone
+    out and not before: when the message fails, the one in the farmer's hand
+    still works. They end now rather than being marked used, so the tries on
+    them are still counted, from now (_tally)."""
+    db.execute(update(OtpChallenge).where(
+        OtpChallenge.destination == ch.destination, OtpChallenge.holder_hash == ch.holder_hash,
+        OtpChallenge.id < ch.id, OtpChallenge.consumed_at.is_(None), OtpChallenge.expires_at > now())
+        .values(expires_at=now()))
+
+
 def _held_here(ch: OtpChallenge, holder: str | None) -> bool:
     return bool(ch.holder_hash and holder and hmac.compare_digest(ch.holder_hash, _token_hash(holder)))
 
@@ -468,39 +496,56 @@ def check_otp(db: Session, public_id: str, code: str, *, purpose: str, holder: s
     shared address, would have handed anyone who knew the number a way to keep
     its owner out. That browser waits only for wrong codes of its own.
 
-    From any other browser a code is refused while its address waits, or while
-    the number is under attack from many places. Codes collected beforehand,
-    with fresh cookies and a clean count, are no way round the wait: one
-    address cannot hold more of them than its allowance (_hoarding_wait)."""
-    ch = db.scalar(select(OtpChallenge).where(OtpChallenge.public_id == public_id))
-    if ch is None or ch.purpose != purpose:
+    From any other browser a code is refused while its address waits, while the
+    device that asked for the code waits, or while the number is under attack
+    from many places. Codes collected beforehand, with fresh cookies and a
+    clean count, are no way round the wait: one address cannot hold more of
+    them than its allowance (_hoarding_wait), and typed from another address
+    they are still counted against the device that collected them."""
+    dest = db.scalar(select(OtpChallenge.destination).where(
+        OtpChallenge.public_id == public_id, OtpChallenge.purpose == purpose))
+    if dest is None:
         raise AuthError(400, say("otp_invalid", lang))
-    if ch.expires_at < now() and ch.consumed_at is None:
+    take_turn(db, dest)
+    # Read after the turn is taken: the request before this one may have used it.
+    ch = db.scalar(select(OtpChallenge).where(OtpChallenge.public_id == public_id)
+                   .execution_options(populate_existing=True))
+    if ch is None:
+        raise AuthError(400, say("otp_invalid", lang))
+    if ch.expires_at <= now() and ch.consumed_at is None:
         raise AuthError(400, say("otp_expired", lang))
     _refuse_spent(ch, lang)
     held = _held_here(ch, holder)
-    device = _device(db, ch.destination, holder, ip, known)
-    if held:
-        device = replace(device, place=None)
-    waiting = _device_wait(db, ch.destination, device)
+    device = _device(db, dest, holder, ip, known)
+    answerable = ([replace(device, place=None)] if held else
+                  [device, _Device(holder=ch.holder_hash, place=ch.asked_from, known=ch.known_hash)])
+    waiting = max(_device_wait(db, dest, d) for d in answerable)
     if waiting:
         raise _refuse_wait("otp_paused", waiting, lang)
-    if not held and _tally(db, ch.destination).total >= config.OTP_WRONG_PER_DAY:
+    if not held and _tally(db, dest).total >= config.OTP_WRONG_PER_DAY:
         raise AuthError(400, say("otp_invalid", lang))
     _take_a_try(db, ch, lang)
     ok = hmac.compare_digest(ch.code_hash, _hash(ch.salt, (code or "").strip()))
     if not ok:
+        total = _tally(db, dest).total
+        waiting = max(_device_wait(db, dest, d) for d in answerable)
         db.commit()  # the failed attempt counts even though we raise
-        total = _tally(db, ch.destination).total
         if total == config.OTP_WRONG_PER_DEVICE:
-            _warn_owner(db, ch.destination, total)  # once, as the day's wrong codes reach the first limit
-        waiting = _device_wait(db, ch.destination, device)
+            _warn_owner(db, dest, total)  # once, as the day's wrong codes reach the first limit
         if waiting:
             raise _refuse_wait("otp_paused", waiting, lang)
         left = config.OTP_MAX_ATTEMPTS - ch.attempts
         raise AuthError(400, say("otp_wrong", lang, left=left) if left else say("otp_locked", lang))
     ch.consumed_at = now()
     return ch
+
+
+def give_back(db: Session, ch: OtpChallenge) -> None:
+    """The right code was typed, but what it was typed for could not be done:
+    the same code may be typed once more. Whoever sent it has shown they hold
+    it, so the try it took was not a guess."""
+    ch.consumed_at, ch.attempts = None, max(0, ch.attempts - 1)
+    db.commit()
 
 
 def _refuse_spent(ch: OtpChallenge, lang: str) -> None:

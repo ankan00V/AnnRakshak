@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -28,7 +29,9 @@ def make_engine(url: str = DB_URL):
     if url.startswith("sqlite"):
         if url.startswith("sqlite:///"):
             DATA_DIR.mkdir(parents=True, exist_ok=True)
-        engine = create_engine(url, connect_args={"check_same_thread": False})
+        # One writer at a time: the others wait for it, rather than fail after
+        # the driver's five seconds (one_at_a_time queues requests on purpose).
+        engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 20})
 
         @event.listens_for(engine, "connect")
         def _fk_on(dbapi_conn, _):
@@ -53,6 +56,31 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def one_at_a_time(db: Session, what: str) -> None:
+    """Wait for, and then hold, the turn named `what` until this transaction ends.
+
+    For a decision read from several rows and then written as one: two requests
+    that both read before either has written both decide as if they were alone.
+    Rows cannot be locked for it when the row that matters is the one not yet
+    written. Taking the same turn twice in one transaction is taking it once.
+
+    The caller must not go out to the network while holding it, and must read
+    what it decides on after taking it. On Postgres the turn is an advisory
+    lock named by a hash of `what`; two names that share a hash only wait for
+    each other. SQLite has one writer at a time and no named locks, so there
+    the turn is the write lock itself: a transaction that has already written
+    holds it."""
+    from sqlalchemy import text  # noqa: PLC0415
+
+    db.flush()
+    conn = db.connection()
+    if conn.dialect.name == "postgresql":
+        key = int.from_bytes(hashlib.sha256(what.encode()).digest()[:8], "big", signed=True)
+        conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": key})
+    elif not conn.connection.driver_connection.in_transaction:
+        conn.execute(text("BEGIN IMMEDIATE"))
 
 
 # Columns added after the first release. create_all() does not alter existing
