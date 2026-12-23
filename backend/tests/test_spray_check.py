@@ -71,8 +71,12 @@ def test_every_reviewed_line_has_its_translation():
 def test_a_pesticide_verdict_stays_english_until_a_native_speaker_reviews_it():
     """The spray verdicts were once shown in Tamil, Telugu and five more on an
     AI's word alone. No native speaker has approved them yet, so every one of
-    them reads in English in the seven languages, and says so."""
-    for lang in ("ta", "pa", "bn", "te", "kn", "ml", "gu"):
+    them reads in English in the eight languages, and says so."""
+    from app.i18n import MACHINE, lookup_reviewed
+
+    for lang in (*MACHINE, "od"):
+        for line in (d["en"] for group in (labelcheck.TITLES, labelcheck.VERDICTS) for d in group.values()):
+            assert lookup_reviewed(line, lang) is None, (lang, line)
         v = labelcheck.check(kb, "glyphosate", "rice", None, lang)
         assert v["title"] == "Do not spray this" and v["message"].startswith("This is a weed killer"), lang
         assert v["in_english"] is True
@@ -184,10 +188,76 @@ def test_the_translation_job_writes_no_review_marks(tmp_path, monkeypatch):
     job.write("ta", kb_path, ui_path, {"Do not spray this": "இதை தெளிக்க வேண்டாம்"}, {}, None)
     assert "reviewed" not in json.loads(kb_path.read_text(encoding="utf-8"))
     native = {"reviewed": ["Do not spray this"], "reviewed_by": {"Do not spray this": "S. Murugan"}}
-    kb_path.write_text(json.dumps({"strings": {}, **native}), encoding="utf-8")
+    kb_path.write_text(json.dumps({"strings": {"Do not spray this": "x"}, **native}), encoding="utf-8")
     job.write("ta", kb_path, ui_path, {"Do not spray this": "x", "New line": "y"}, {}, None)
     out = json.loads(kb_path.read_text(encoding="utf-8"))
     assert {k: out[k] for k in native} == native  # carried over exactly, nothing added
+
+
+def test_a_marked_line_the_machine_writes_again_loses_its_mark(tmp_path, monkeypatch):
+    """The spray warnings once went missing from the memory while their marks
+    stayed. The next run would have put a machine's line under them."""
+    import json
+
+    import translate_i18n as job
+
+    line = labelcheck.TITLES["stop"]["en"]
+    monkeypatch.setattr(job, "api_model", lambda: "test-engine")
+    kb_path, ui_path = tmp_path / "ta.json", tmp_path / "ui.json"
+    kb_path.write_text(json.dumps({"strings": {}, "reviewed": [line], "reviewed_by": {line: "S. Murugan"}}),
+                       encoding="utf-8")
+    job.write("ta", kb_path, ui_path, {line: "a machine's line"}, {}, None)
+    out = json.loads(kb_path.read_text(encoding="utf-8"))
+    assert out["strings"] == {line: "a machine's line"} and not out.get("reviewed") and not out.get("reviewed_by")
+
+
+def _review_files(tmp_path, monkeypatch, memory: dict, ui: dict):
+    """review_translations.py on files of its own, and a way to import a sheet."""
+    import csv
+    import json
+
+    import review_translations as rt
+
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "ta.json").write_text(json.dumps(memory), encoding="utf-8")
+    (tmp_path / "ui" / "ta.json").write_text(json.dumps(ui), encoding="utf-8")
+    monkeypatch.setattr(rt, "MEMORY_DIR", tmp_path)
+    monkeypatch.setattr(rt, "UI_DIR", tmp_path / "ui")
+
+    def sign(rows: list[list[str]], reviewer: str, attested: bool) -> dict:
+        sheet = tmp_path / "ta.csv"
+        with sheet.open("w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["where", "english", "machine", "correction", "already_reviewed"])
+            w.writerows(rows)
+        rt.apply(sheet, reviewer, attested=attested)
+        return json.loads((tmp_path / "ta.json").read_text(encoding="utf-8"))
+
+    return sign
+
+
+def test_an_unsigned_sheet_does_not_change_a_line_a_native_speaker_approved(tmp_path, monkeypatch):
+    """An AI's corrections land unmarked, but on an approved line they stood
+    under the reviewer's name: the mark was there already."""
+    line = labelcheck.TITLES["stop"]["en"]
+    sign = _review_files(tmp_path, monkeypatch, {"strings": {line: "approved"}, "reviewed": [line],
+                                                 "reviewed_by": {line: "S. Murugan"}}, {})
+    for reviewer, attested in (("Claude, AI review", True), ("S. Murugan", False)):
+        out = sign([["kb", line, "approved", "an AI's wording", ""]], reviewer, attested)
+        assert out["strings"][line] == "approved", reviewer
+    out = sign([["kb", line, "approved", "corrected", ""]], "Meena Patil", True)
+    assert out["strings"][line] == "corrected" and out["reviewed_by"] == {line: "Meena Patil"}
+
+
+def test_approving_a_screens_line_does_not_approve_the_machines_wording_of_it(tmp_path, monkeypatch):
+    """The screens and the server share some sentences, each with its own
+    translation, and one mark on the English covers both."""
+    from translate_i18n import ui_strings
+
+    key, english = next((k, en) for k, en in sorted(ui_strings().items()) if "{" not in en)
+    sign = _review_files(tmp_path, monkeypatch, {"strings": {english: "a machine's line"}}, {key: "on the screen"})
+    out = sign([[f"ui:{key}", english, "on the screen", "ok", ""]], "S. Murugan", True)
+    assert out["reviewed"] == [english] and out["strings"][english] == "on the screen"
 
 
 def test_a_prune_takes_the_review_marks_of_the_lines_it_removes(tmp_path):

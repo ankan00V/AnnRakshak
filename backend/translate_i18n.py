@@ -229,11 +229,15 @@ def write(lang: str, kb_path: Path, ui_path: Path, kb: dict, ui: dict, engine, t
     strings = dict(sorted(kb.items()))
     updated = old.get("updated") if old.get("strings") == strings else date.today().isoformat()
     out = {"_note": NOTE, "models": sorted(models), "source": "en", "updated": updated, "strings": strings}
-    # A native speaker's marks are carried over exactly as review_translations.py
-    # wrote them. This job never adds one: what it writes is a machine's line,
-    # and a machine line is never "reviewed" (app.i18n.reviewed).
-    reviewed = [x for x in old.get("reviewed") or [] if x not in forget]
-    by = {x: who for x, who in (old.get("reviewed_by") or {}).items() if x not in forget}
+    # A native speaker's marks are carried over as review_translations.py wrote
+    # them, for the lines that still read as they were approved. This job never
+    # adds one: what it writes is a machine's line, and a machine line is never
+    # "reviewed" (app.i18n.reviewed). So a marked line that had gone missing and
+    # was translated again here loses its mark: nobody has read the new wording.
+    before = old.get("strings") or {}
+    kept = {x for x in old.get("reviewed") or [] if x not in forget and before.get(x) == strings.get(x)}
+    reviewed = [x for x in old.get("reviewed") or [] if x in kept]
+    by = {x: who for x, who in (old.get("reviewed_by") or {}).items() if x in kept}
     if reviewed:
         out["reviewed"] = reviewed
     if by:

@@ -74,7 +74,10 @@ def apply(csv_path: Path, reviewer: str, *, attested: bool = False) -> None:
     A name check alone is beaten by typing any name, so the import must also
     state that the person named read the lines (`attested`,
     --native-speaker-approved). Without it the corrections land and nothing is
-    marked reviewed."""
+    marked reviewed.
+
+    A line a person has approved is theirs: a sheet nobody signed does not
+    change it, or the machine's new wording would stand under their name."""
     native = attested and is_native_review(reviewer)
     lang = csv_path.stem.removesuffix("_safety")
     if lang not in MACHINE:
@@ -102,14 +105,25 @@ def apply(csv_path: Path, reviewer: str, *, attested: bool = False) -> None:
                 refused += 1
                 continue
             where = row["where"]
+            strings = kb.setdefault("strings", {})
+            held = strings.get(english) if where == "kb" else ui.get(where.removeprefix("ui:"))
+            if not native and english in reviewed and fix != held:
+                print(f"  refused (a native speaker approved this line, and nobody signed this change): {english[:60]}…")
+                refused += 1
+                continue
             if where == "kb":
-                kb.setdefault("strings", {})[english] = fix
+                strings[english] = fix
             elif where.startswith("ui:"):
                 key = where[3:]
                 if ui_src.get(key) != english:
                     print(f"  skipped (the English changed since the export): {key}")
                     continue
                 ui[key] = fix
+                # The mark is on the English sentence, and the server may say
+                # that sentence too, in the machine's words: what was approved
+                # is this wording, so it is what the mark must stand for.
+                if native and english in strings and english not in reviewed:
+                    strings[english] = fix
             if native:
                 reviewed.add(english)
                 by[english] = reviewer
@@ -162,6 +176,10 @@ def export_safety(lang: str) -> Path:
             got = machine_translate(en, lang)
             if got:
                 strings[en] = got
+                if en in reviewed:  # a mark whose line was lost is no approval of this one
+                    reviewed.discard(en)
+                    kb["reviewed"] = sorted(reviewed)
+                    (kb.get("reviewed_by") or {}).pop(en, None)
         rows.append(("kb", en, strings.get(en, "")))
     kb_path.write_text(json.dumps(kb, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     rows += [(f"ui:{k}", ui_src[k], ui.get(k, "")) for k in SAFETY_UI if k in ui_src]
