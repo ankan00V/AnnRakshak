@@ -45,6 +45,9 @@ from app.config import (
 TTS_CACHE = DATA_DIR / "tts"
 MAX_TTS_CHARS = 2400  # REST limit is 2,500
 PAID_TTS_PER_MINUTE = 120  # cached audio is free and not counted
+PAID_TTS_GUESTS_PER_MINUTE = 40
+"""The part of it the shared demo accounts may use, all together (only somebody
+signed in is read aloud to), for the reason PAID_TRANSLATE_GUESTS_PER_MINUTE gives."""
 PAID_TRANSLATE_PER_MINUTE = 120
 """Platform-wide cap on paid (Sarvam) translation, whoever asks for it: the
 backstop on what the key pool can be made to spend in a minute."""
@@ -65,9 +68,9 @@ _GUEST = contextvars.ContextVar("voice_guest", default=False)
 
 @contextlib.contextmanager
 def as_guest(guest: bool = True):
-    """Count the paid translations made inside this block as a visitor's
-    (PAID_TRANSLATE_GUESTS_PER_MINUTE). Used around a request's own work: the
-    route runs in one worker thread, so the flag reaches the translation the
+    """Count the paid speech and translation made inside this block as a
+    visitor's (PAID_TTS_GUESTS_PER_MINUTE, PAID_TRANSLATE_GUESTS_PER_MINUTE). Used around a request's own work: the
+    route runs in one worker thread, so the flag reaches the call the
     request ends up making, however deep, and no other request's."""
     token = _GUEST.set(guest)
     try:
@@ -168,6 +171,8 @@ def _first(calls: list) -> object:
 def _sarvam_tts(text: str, lang: str, pace: float) -> bytes:
     from app.limits import limit  # noqa: PLC0415
 
+    if _GUEST.get():
+        limit("sarvam:tts:paid:guests", PAID_TTS_GUESTS_PER_MINUTE, 60)
     limit("sarvam:tts:paid", PAID_TTS_PER_MINUTE, 60)  # platform-wide cap on paid synthesis
     resp = pool.call(lambda c: c.text_to_speech.convert(
         text=text, language_code=SARVAM_LANG[lang], model=SARVAM_TTS_MODEL,
@@ -259,7 +264,8 @@ def tts_endpoint(body: TTSIn, request: Request):
 
     limit(f"tts:{caller(request)}", 90, 60)
     try:
-        return Response(tts(body.text, body.lang), media_type="audio/wav")
+        with as_guest(is_guest(getattr(request.state, "ar_user", None))):
+            return Response(tts(body.text, body.lang), media_type="audio/wav")
     except VoiceUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:  # upstream failure: say so, don't pretend

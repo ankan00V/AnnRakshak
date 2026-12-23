@@ -1037,7 +1037,8 @@ def label_note(body: LabelCheckIn, request: Request, db: Session = Depends(get_d
     labelcheck.safe_suggestion drops any reply that names a chemical or carries
     a dose, and the verified refusal from /labelcheck is never replaced."""
     farm = _farm(db, body.farm_id)
-    auth.check_farm(auth.signed_in(request, db), farm, db)
+    me = auth.signed_in(request, db)
+    auth.check_farm(me, farm, db)
     target = _label_target(db, kb, farm, body.problem_id, body.target)
     if not labelcheck.unrecognised(labelcheck.check(kb, body.product, farm.crop, target, body.lang)):
         return {"suggestion": None}  # a product we know about gets the verified answer only
@@ -1064,7 +1065,8 @@ def label_note(body: LabelCheckIn, request: Request, db: Session = Depends(get_d
             cache.set_json(en_key, note, NOTE_CACHE_S)
     if note and body.lang != "en":
         try:
-            note = voice.translate(note, "en", body.lang) or note
+            with voice.as_guest(voice.is_guest(me)):   # a demo visitor's comes out of the visitors' share
+                note = voice.translate(note, "en", body.lang) or note
             cache.set_json(key, note, NOTE_CACHE_S)
         except Exception as e:  # noqa: BLE001 — English beats no note at all
             log.warning("AI note not translated to %s: %s", body.lang, e)

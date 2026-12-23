@@ -945,6 +945,44 @@ def test_visitors_stop_at_their_share_and_farmers_still_get_translations(monkeyp
     assert voice.PAID_TRANSLATE_GUESTS_PER_MINUTE < voice.PAID_TRANSLATE_PER_MINUTE
 
 
+def test_a_demo_tab_reading_aloud_stops_at_the_visitors_share(client, mail, monkeypatch):
+    """Read-aloud is the same paid pool. Demo tabs each had their own
+    allowance and together could still empty the minute for every farmer."""
+    import base64
+
+    from app import cache, voice
+
+    monkeypatch.setattr(cache, "_counts", {})
+    monkeypatch.setattr(voice, "_providers", lambda: ["sarvam"])
+    monkeypatch.setattr(voice.pool, "call",
+                        lambda fn: type("R", (), {"audios": [base64.b64encode(b"RIFF").decode()]})())
+
+    def listen(c, i):
+        return c.post("/api/voice/tts", json={"text": f"{date.today()} line {i}", "lang": "mr"}).status_code
+
+    share = voice.PAID_TTS_GUESTS_PER_MINUTE
+    with TestClient(app) as one, TestClient(app) as two:
+        for visitor in (one, two):
+            assert visitor.post("/api/auth/demo", json={"role": "farmer"}).status_code == 200
+        heard = [listen((one, two)[i % 2], i) for i in range(share + 1)]
+    assert heard[:-1] == [200] * share and heard[-1] == 502
+    assert farmer_signup(client, mail).status_code == 201
+    assert listen(client, share + 1) == 200
+    assert voice.PAID_TTS_GUESTS_PER_MINUTE < voice.PAID_TTS_PER_MINUTE
+
+
+def test_a_demo_visitors_ai_note_is_translated_out_of_the_visitors_share(client, monkeypatch):
+    from app import cache, llm, voice
+
+    monkeypatch.setattr(cache, "_mem", {})
+    monkeypatch.setattr(llm, "suggest", lambda *a, **k: "Kerosene is a fuel, not a pesticide.")
+    seen: list[bool] = []
+    monkeypatch.setattr(voice, "translate", lambda text, s, t: seen.append(voice._GUEST.get()) or "नोंद")
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    r = client.post("/api/labelcheck/note", json={"farm_id": 1, "product": "kerosene", "lang": "mr"})
+    assert r.status_code == 200 and seen == [True], r.text
+
+
 def test_krishi_counts_a_visitors_question_as_a_visitors(client, mail, monkeypatch):
     """The landing page's Krishi is the main anonymous path to the paid pool."""
     from app import krishi, voice
