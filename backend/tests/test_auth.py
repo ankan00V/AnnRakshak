@@ -77,13 +77,8 @@ def expert_signup(c: TestClient, mail, email="dr.kale@kvk.org.in", phone="912345
         "office_phone": "07184-255201", "joined_service_on": "2014-07-01",
         "posted_since": "2022-06-15", "reporting_name": "Smt. A. Deshmukh",
         "reporting_designation": "District Superintending Agriculture Officer",
-        "reporting_contact": "dsao.bhandara@maha.gov.in", "declaration": True, "designation": "kvk_scientist", "organisation": "KVK Sakoli, Bhandara", "employee_id": "KVK-BH-0231",
-        "department": "state_agri", "office_address": "Krishi Bhavan, Civil Lines",
-        "block": "Sakoli", "state": "Maharashtra", "pincode": "441802",
-        "office_phone": "07184-255201", "joined_service_on": "2014-07-01",
-        "posted_since": "2022-06-15", "reporting_name": "Smt. A. Deshmukh",
-        "reporting_designation": "District Superintending Agriculture Officer",
         "reporting_contact": "dsao.bhandara@maha.gov.in", "declaration": True,
+        "designation": "kvk_scientist", "organisation": "KVK Sakoli, Bhandara", "employee_id": "KVK-BH-0231",
         "qualification": "phd", "experience_years": 12, "districts": ["Bhandara", "Gondia"],
         "crops": ["rice", "soybean"], "specialities": ["plant_pathology"], "languages": ["mr", "hi", "en"]})
 
@@ -553,7 +548,7 @@ def test_older_long_sessions_also_end_at_24_hours(client, mail):
 
 def _real_case(district="Bhandara"):
     """A case on a real farmer's field, with a real officer covering it."""
-    from app.models import Case, Diagnosis, ExpertProfile, Farm, Problem, User
+    from app.models import Case, Diagnosis, Farm, Problem
     with SessionLocal() as db:
         farm = Farm(farmer_name="Real farmer", crop="rice", district=district,
                     sowing_date=date.today() - timedelta(days=50), lat=21.17, lon=79.65)

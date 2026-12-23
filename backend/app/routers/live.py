@@ -1109,7 +1109,7 @@ async def live_ws(ws: WebSocket, farm_id: int):
                 elif kind == "finish":
                     to_expert = bool(msg.get("send_to_expert"))
 
-                    def save(db: Session):
+                    def save(db: Session, ctx=ctx, lang=lang, to_expert=to_expert):
                         farm = db.get(Farm, farm_id)
                         # Minutes have passed. The session that opened this call may
                         # have been signed out, revoked or expired since; a walk that
@@ -1164,7 +1164,7 @@ async def live_ws(ws: WebSocket, farm_id: int):
                     if lat is not None and lon is not None:
                         accuracy = _number(msg.get("accuracy"), 0, 1_000_000)
 
-                        def relocate(db: Session, lat=lat, lon=lon, accuracy=accuracy):
+                        def relocate(db: Session, lat=lat, lon=lon, accuracy=accuracy, lang=lang):
                             return live.context(db, kb, db.get(Farm, farm_id), lat, lon, accuracy, lang)
 
                         ctx = await _in_db(relocate)

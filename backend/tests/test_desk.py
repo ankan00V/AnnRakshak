@@ -9,7 +9,6 @@ from sqlalchemy import select
 from starlette.responses import Response
 
 from app import auth, desk, mailer, notify, services
-from app.config import CASE_RESPONSE_HOURS
 from app.db import SessionLocal
 from app.kb import get_kb
 from app.models import Case, OfficerPushSubscription, User

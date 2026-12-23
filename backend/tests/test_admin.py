@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app import admin, config
 from app.db import SessionLocal
-from app.models import ExpertProfile, OfficerAction, User
+from app.models import ExpertProfile, OfficerAction
 from test_auth import _colleague, _expert, client, farmer_signup, login, mail  # noqa: F401  fixtures
 
 OFFICER = "new.officer@kvk.org.in"

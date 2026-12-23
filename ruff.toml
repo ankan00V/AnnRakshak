@@ -1,0 +1,11 @@
+# Mistakes, not style: names that do not exist or are never used, syntax, and
+# the bugbear rules for code that runs but does not do what it says.
+[lint]
+select = ["F", "E9", "B"]
+ignore = [
+  "B008",  # FastAPI's Depends(...) and Query(...) are defaults by design
+  "B905",  # zip() without strict=: the pairs here are built side by side
+]
+
+[lint.per-file-ignores]
+"backend/tests/*" = ["F811"]  # pytest fixtures imported by name, then taken as arguments

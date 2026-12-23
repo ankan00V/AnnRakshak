@@ -95,6 +95,10 @@ jobs:
       - name: Byte-compile the app
         run: python -m compileall -q backend/app
 
+      # Which rules, and why the rest are off: ruff.toml.
+      - name: Lint the Python
+        run: ruff check .
+
       # Known vulnerabilities in what the server runs, transitive ones
       # included: the installed packages are audited, not just the pins. The
       # server parses farmers' photographs and form posts from the internet,

@@ -3,3 +3,7 @@
 # is not something a server serving farmers should be carrying.
 -r requirements.txt
 pytest==9.0.3
+# A live walk that never hangs up is a test that never ends: each has a limit,
+# set in backend/pytest.ini, rather than the whole job running to its own.
+pytest-timeout==2.4.0
+ruff==0.15.13

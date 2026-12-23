@@ -36,7 +36,6 @@ from app.db import one_at_a_time
 from app.engine import labelcheck
 from app.kb import KB, SEED_USES, tr, trl
 from app.models import (
-    Advisory,
     Alert,
     Case,
     Confirmation,
@@ -1189,8 +1188,8 @@ def trends(db: Session, *, demo: bool, days: int = 14) -> dict:
         return {(start + timedelta(days=i)).isoformat(): 0 for i in range(days)}
 
     cases, alerts, verdicts = blank(), blank(), blank()
-    for c, opened in db.execute(
-        select(Case.id, Case.created_at).join(Problem, Problem.id == Case.problem_id)
+    for (opened,) in db.execute(
+        select(Case.created_at).join(Problem, Problem.id == Case.problem_id)
         .where(Problem.farm_id.in_(farm_ids), Case.created_at.is_not(None))
     ).all():
         key = opened.date().isoformat()

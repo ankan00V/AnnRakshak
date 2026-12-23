@@ -236,7 +236,7 @@ def record(photo: list[dict], live: list[dict], model_version: str) -> None:
 
 
 def report(photo: list[dict], live: list[dict], status: dict) -> None:
-    lines = [f"# End-to-end accuracy — photo and live video call\n",
+    lines = ["# End-to-end accuracy — photo and live video call\n",
              f"Generated {datetime.now():%Y-%m-%d %H:%M} by `ml/live_eval.py` with model `{status['model_version']}`, "
              "through the real API (confidence gate, Doubt Doctor, live walk). Held-out images only: the ICAR test split "
              "(same as the model report) and up to 20 held-out images per class from the extra sources.\n"]
@@ -245,7 +245,7 @@ def report(photo: list[dict], live: list[dict], status: dict) -> None:
     right = [r for r in adv if r["top"] == r["truth"]]
     oc = Counter(r["outcome"] for r in photo)
     lines += ["## 1. Photo diagnosis\n",
-              f"| Images | Advised | Right when advised | Asked a question | Sent to expert | Asked for a retake |",
+              "| Images | Advised | Right when advised | Asked a question | Sent to expert | Asked for a retake |",
               "|---|---|---|---|---|---|",
               f"| {len(photo)} | {len(adv)} ({100 * len(adv) / len(photo):.0f}%) | **{100 * len(right) / max(1, len(adv)):.1f}%** "
               f"| {oc['clarify']} | {oc['escalate']} | {oc['retake']} |\n"]

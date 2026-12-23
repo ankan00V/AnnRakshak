@@ -753,7 +753,7 @@ def test_a_long_lookup_sends_no_half_of_a_name(world, scripted, monkeypatch):
     for cut in range(1, len("Sunita Deshpande")):
         pad = "x" * (assistant.MAX_TOOL_CHARS - lead - cut - 1) + " "
         monkeypatch.setattr(darpan, "_queue",
-                            lambda db, kb, **_: {"lines": [pad + "Sunita Deshpande", "more"], "go": []})
+                            lambda db, kb, pad=pad, **_: {"lines": [pad + "Sunita Deshpande", "more"], "go": []})
         replies, sent = scripted
         replies[:] = [{"content": "", "tool_calls": [call("queue")]}, {"content": json.dumps({"lines": ["ok"]})}]
         with SessionLocal() as db:

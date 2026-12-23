@@ -383,7 +383,7 @@ def _amounts(text: str, *, answer: bool = False) -> tuple[set[tuple[float, str]]
         # Side by side with nothing between them, only a measure that heads
         # its own number: "ml 60 per acre", not "empty the bag 2 times".
         if not re.search(rf"[{_DASH}:=()\[\]]", m["between"]) and not re.fullmatch(
-                rf"\s*(?:per|/|प्रति|[.,;)]*)", m["after"]):
+                r"\s*(?:per|/|प्रति|[.,;)]*)", m["after"]):
             return m.group(0)
         take(m)
         return f" \n {m['after']}"

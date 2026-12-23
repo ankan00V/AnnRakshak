@@ -76,7 +76,7 @@ def test_a_description_lists_candidates_and_never_diagnoses():
     assert all(any(s.startswith(n) for s in out["steps"]) for n in names)
     assert "photo" in out["steps"][-1].lower()
     said = " ".join(out["steps"])
-    for pid, p in kb.pesticides.items():
+    for p in kb.pesticides.values():
         assert p["name"] not in said  # no product for a problem nobody has named
 
 

@@ -1107,7 +1107,7 @@ def test_a_field_is_not_relanguaged_or_relocated_by_somebody_else(client, monkey
 # --------------------------------------------------------------------------
 
 def _float_wav(seconds=0.1, rate=16000):
-    import io, struct
+    import struct
     import numpy as np
     x = (np.sin(np.linspace(0, 50, int(seconds * rate))) * 0.5).astype("<f4").tobytes()
     fmt = struct.pack("<HHIIHH", 3, 1, rate, rate * 4, 4, 32)
@@ -1389,7 +1389,6 @@ def test_a_case_nobody_answers_moves_to_the_next_desk_on_its_own(client):
     """The district promises a farmer 24 hours; one desk gets eight of them.
     Past that the case moves without anyone having to chase it."""
 
-    from app.config import CASE_RESPONSE_HOURS, MAX_CASE_HANDOVERS
     from app.kb import get_kb
 
     ids = _officers(3)

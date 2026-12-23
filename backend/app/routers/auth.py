@@ -34,7 +34,6 @@ Both give a mobile number. Where the code goes follows who is signing in:
 
 from __future__ import annotations
 
-import json
 from datetime import date
 from typing import Annotated, Literal
 

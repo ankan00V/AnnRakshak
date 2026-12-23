@@ -255,7 +255,7 @@ def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang:
         db.add(problem)
         db.flush()
         frames = sess.evidence_for(t)
-        for i, jpeg in enumerate(frames or [None]):
+        for jpeg in frames or [None]:
             db.add(Diagnosis(
                 problem_id=problem.id, image_path=keep(jpeg) if jpeg else None,
                 topk=[{"target": t, "confidence": item["confidence"]}],

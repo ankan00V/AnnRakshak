@@ -1,16 +1,15 @@
 """Live field walk: frame quality, guidance, evidence rules and the WebSocket flow."""
 
 import base64
-import contextlib
 import re
-import io
 import time
 from datetime import date, timedelta
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image, ImageFilter
+from PIL import Image
+from starlette.websockets import WebSocketDisconnect
 
 from app import live, services
 from app.db import Base, SessionLocal, engine
@@ -323,6 +322,14 @@ def _settles_at(n: int, timeout: float = 2.0) -> int:
     return R._in_progress()
 
 
+def _until_hung_up_on(ws) -> None:
+    """Read until the server ends the call. Waits for the thing itself, where a
+    sleep "surely long enough" was wrong on a busy build machine."""
+    with pytest.raises(WebSocketDisconnect):
+        while True:
+            ws.receive_json()
+
+
 def test_a_socket_that_says_nothing_takes_no_place_in_the_queue(client, monkeypatch):
     """The cap on calls in flight is only worth having if it cannot be filled by
     sockets that never become calls. Opening a connection and going quiet is the
@@ -330,8 +337,8 @@ def test_a_socket_that_says_nothing_takes_no_place_in_the_queue(client, monkeypa
     from app.routers import live as R
 
     monkeypatch.setattr(R, "OPENING_SECONDS", 0.2)
-    with contextlib.suppress(Exception), client.websocket_connect("/api/live/1"):
-        time.sleep(0.5)
+    with client.websocket_connect("/api/live/1") as ws:
+        _until_hung_up_on(ws)
         assert R._in_progress() == 0
     assert _settles_at(0) == 0
     # and the next caller is not turned away because of it
@@ -358,12 +365,11 @@ def test_a_call_gone_quiet_is_let_go_but_not_thrown_away(client, monkeypatch):
     from app.routers import live as R
 
     monkeypatch.setattr(R, "IDLE_SECONDS", 0.3)
-    with contextlib.suppress(Exception), client.websocket_connect("/api/live/1") as ws:
+    with client.websocket_connect("/api/live/1") as ws:
         ws.send_json({"type": "start", "lang": "en"})
         token = ws.receive_json()["resume"]
         ws.send_json({"type": "frame", "seq": 1, "data": base64.b64encode(jpeg(leaf(31))).decode()})
-        ws.receive_json()
-        time.sleep(1.0)   # the phone says nothing at all
+        _until_hung_up_on(ws)   # the phone says nothing more at all
     assert _settles_at(0) == 0, "a silent call kept its place"
 
     with client.websocket_connect("/api/live/1") as ws:

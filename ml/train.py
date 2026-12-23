@@ -43,7 +43,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
-import torch.nn as nn  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 from PIL import Image  # noqa: E402
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support  # noqa: E402
@@ -316,7 +315,7 @@ def train_ann(backbone, train, val, class_idx, device, quick):
     head = net.head.cpu()
     opt = torch.optim.Adam(head.parameters(), lr=1e-3, weight_decay=1e-4)
     best, best_state, patience = -1.0, None, 0
-    for epoch in range(5 if quick else 300):
+    for epoch in range(5 if quick else 300):  # noqa: B007  (printed after the loop)
         head.train()
         perm = torch.randperm(len(xtr))
         for i in range(0, len(perm), 64):

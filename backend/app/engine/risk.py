@@ -13,7 +13,6 @@ from datetime import date, timedelta
 from app.engine.weather import Day, Window
 from app.i18n import LANGS
 from app.kb import tr
-from app.config import SATELLITE_MAX_AGE_DAYS
 from app import clock
 
 LEVELS = ("low", "medium", "high")

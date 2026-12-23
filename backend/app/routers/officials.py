@@ -57,10 +57,8 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
     # filtered, showed fewer. One side of the line at a time.
     demo = _demo(request, db)
     farms = db.scalars(select(Farm).where(Farm.is_demo.is_(demo))).all()
-    farm_ids = {f.id for f in farms}
     problems = db.scalars(select(Problem).join(Farm, Farm.id == Problem.farm_id)
                           .where(Farm.is_demo.is_(demo))).all()
-    problem_ids = {p.id for p in problems}
 
     def on_this_side(model, *options):
         """Rows belonging to the farms this dashboard is about, filtered by the

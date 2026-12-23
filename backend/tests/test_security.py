@@ -12,7 +12,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 
 from app.db import SessionLocal
 from app.main import app

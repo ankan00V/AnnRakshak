@@ -91,7 +91,7 @@ def test_the_morning_summary_reads_whole(world, lang):  # noqa: F811
     # The storm first, then the three lights: water, spray, pests.
     assert [r[1] for r in rows] == [mailer.t(k, lang) for k in ("weather", "water", "spray", "pests")]
     lines = text.splitlines()
-    for color, label, verdict, why in rows:
+    for _, label, verdict, why in rows:
         assert verdict and f"{label}: {verdict}" in lines
         assert _in_script(label, lang) and _in_script(verdict, lang) and _in_script(why or label, lang), (label, verdict, why)
         assert mailer._e(verdict) in html

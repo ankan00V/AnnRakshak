@@ -299,9 +299,10 @@ def main() -> None:
         texts = sorted(set(kb_todo) | set(ui_todo.values()))
         named = {x: glossary_name(x, lang) for x in texts if glossary_name(x, lang)}  # a bare term: its word
         texts = [x for x in texts if x not in named]
-        report = lambda i, n: print(f"  {lang}: {i}/{n}", flush=True)  # noqa: E731
+        report = lambda i, n, lang=lang: print(f"  {lang}: {i}/{n}", flush=True)  # noqa: E731
 
-        def save(partial: dict[str, str]) -> None:
+        def save(partial: dict[str, str], *, lang=lang, kb_path=kb_path, ui_path=ui_path,
+                 kb_have=kb_have, kb_todo=kb_todo, ui_have=ui_have, ui_todo=ui_todo) -> None:
             write(lang, kb_path, ui_path, kb_have | {s: partial[s] for s in kb_todo if s in partial},
                   ui_have | {k: partial[v] for k, v in ui_todo.items() if v in partial}, engine)
 

@@ -8,7 +8,7 @@ morning. These pin down the credential, what it may write, and the limits that
 keep a stuck firmware loop from filling a district's database.
 """
 
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
