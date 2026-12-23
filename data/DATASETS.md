@@ -64,7 +64,7 @@ Region identity was checked, not assumed: each file's 1901 actual ÷ (1 + depart
 
 Quirks handled in ingest: the `.xls` exports trip xlrd's strict stream check (data intact, read with `ignore_workbook_corruption`); IMD spells Marathwada "MATATHWADA" in some releases; capitalisation differs between releases.
 
-Maharashtra = four IMD subdivisions — Konkan & Goa, Madhya Maharashtra, Marathwada, Vidarbha. Their 1901-2015 monthly normals (mean, SD) and a district → subdivision map are in `backend/kb/imd_rainfall_normals.json`; the risk engine uses them to say whether this month's rain is abnormal for the farm's subdivision.
+Maharashtra = four IMD subdivisions — Konkan & Goa, Madhya Maharashtra, Marathwada, Vidarbha. Their 1901-2015 monthly normals (mean, SD) and a district → subdivision map are in `backend/kb/imd_rainfall_normals.json`; the farmer's weather screen and the office's rainfall panel use them to say whether this month's rain is unusual for the subdivision (`services.rain_vs_normal`). They are shown beside the risk alerts and do not enter the risk score.
 
 ## 3. MoSPI eSankhyiki — pesticide consumption (ENVSTATS)
 
@@ -569,6 +569,17 @@ for about 4 photos in 10.
 - **DPPQS fall armyworm advisory to Maharashtra's Director of Agriculture** (12 July 2024, `ppqs.gov.in/sites/default/files/faw_advisory.pdf`) replaces the bare `ppqs.gov.in` citation.
 - **Citations open their document.** 86 of 96 citations were homepages. "AESA-based IPM Package: <crop>" is the NCIPM & DPPQS package NIPHM lists on its IPM Packages page (`niphm.gov.in/IPMPackages/<Crop>.pdf`, the raw copies in `data/raw/ipm/`), and is cited as that; IRRI's fact sheets and TNAU's cotton disease pages are linked page by page. CICR, IIMR, IISR, RKMP and Maize Doctor did not answer on 14 Dec 2026, so their 44 citations keep the publisher's address with a `link_note` saying so; `kb.validate()` refuses a homepage without one.
 
+## 15. Kisan Call Centre calls (pulled 15 Sep 2026)
+
+- Source: data.gov.in resource `cef25fe2-9231-4128-8aec-2c948fedd43f`, "Kisan Call Centre (KCC) transcripts of farmers' queries & answers", Ministry of Agriculture & Farmers Welfare. Pulled by `data/kcc_pull.py` into `data/raw/kcc/` (gitignored): Maharashtra, query type Plant Protection, our four crops, 2010–2025.
+- 262,778 calls: cotton 182,376 · soybean 54,675 · maize 17,748 · rice 7,979. `data/kcc_signals.py` groups them by keyword into `backend/kb/kcc_signals.json`; 135,192 of them matched a pest or disease group.
+- They count **calls, not incidence**: a district with more phones rings more, and an unmatched call is usually a question with no pest in it. So they are shown to officers as a demand signal, and to a farmer as what others on their crop ask about this month. They do not enter the risk score.
+- The answers in the same transcripts are where the trade names in `backend/kb/pesticide_names.json` come from.
+
+## 16. District names (Local Government Directory)
+
+All 785 districts, in English and in each state's own script, from data.gov.in resource `37231365-78ba-44d5-ac22-3deec40b9197`, by `data/lgd_pull.py` into `backend/kb/india_districts.json`.
+
 ## Evaluated and turned down
 
 - **Paddy Field Pest Image Dataset** (Mendeley `y5hwbhrn5m`, 833 originals):
@@ -617,6 +628,6 @@ set of real farmer questions to be measured against, and this is one.
 
 ## Still to come (see MANUAL_DOWNLOADS.md)
 
-District-wise crop production (APY), temperature series, Kisan Call Centre queries, district rainfall normals 1951-2000, and the ICAR technology CSV file (for the cross-check).
+District-wise crop production (APY), temperature series, district rainfall normals 1951-2000, and the ICAR technology CSV file (for the cross-check).
 
 Reachable without manual download: MoSPI eSankhyiki API (`api.mospi.gov.in`) — ENVSTATS has state-wise chemical vs bio-pesticide consumption, useful as the officials' dashboard baseline for "more targeted pesticide use".

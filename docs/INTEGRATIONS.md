@@ -1,8 +1,10 @@
-# Field integrations
+# Integrations
 
-Two things in this app come from outside a browser: a plant clinic that reads a
-sample, and a device in a field that counts moths or measures the canopy. This
-is the contract for both.
+Two things in this app come from outside a browser: a device in a field that
+counts moths or measures the canopy, and a plant clinic that reads a sample.
+Sections 1 and 2 are the contract for them. Section 3 lists every outside
+service the server itself calls: what for, what it is sent, and what happens
+when it does not answer.
 
 Everything here is live code. Where a thing is not built, this file says so
 rather than describing it in the present tense.
@@ -275,3 +277,80 @@ the laboratory's fortnight is not theirs.
   API to submit to.
 - No fees, no appointment booking, no sample tracking number — none of the
   listed clinics publishes any of them.
+
+---
+
+## 3. Outside services the app calls
+
+Every key lives in `.env` on the server (`.env.example` names them all) and
+none reaches the browser. On a laptop every service is optional: with no keys at
+all the app starts, the tests pass, and each feature falls back as the last
+column says. Production insists on the few it cannot do without, and says which.
+
+### Weather, soil and satellites
+
+Sent: the field's coordinates and nothing about the farmer.
+
+| Service | What for | Key | Without it |
+|---|---|---|---|
+| Open-Meteo forecast and archive | The hourly weather behind the weather screen, the weather rules, the risk alerts, the water balance and the harvest date | none (rate-limited per address) | OpenWeather's forecast, then the last answer for that place, dated and marked old; never a guess |
+| OpenWeather | The sky observed now, over the model's; the forecast when Open-Meteo refuses | `OPENWEATHER_API_KEY` | The model's own "now", labelled as modelled |
+| MOSDAC (Space Applications Centre, ISRO) | Rain that fell: INSAT-3DS Hydro-Estimator, every half hour at about 4 km. It replaces the model's rain for past days | `MOSDAC_USERNAME`, `MOSDAC_PASSWORD` | The model's past rain |
+| AgroMonitoring | Field greenness (NDVI, Sentinel-2 and Landsat 8) and satellite soil moisture | `AGRO_API_KEY` | The satellite card is not shown, and no greenness drop is raised |
+| ISRIC SoilGrids | Soil pH where there is no probe and no Soil Health Card | none | No pH is given. When it is, it says "estimated" |
+
+### Place names and maps
+
+| Service | What for | Sent | Without it |
+|---|---|---|---|
+| BigDataCloud | The village's name, at sign-up, when the farmer presses "Use my location" | The point, rounded to about 110 m, from the farmer's own browser | Nominatim |
+| OpenStreetMap Nominatim | The same, when BigDataCloud gives nothing | The rounded point, from the server, one request a second for the whole deployment | The farmer types the village |
+| OpenStreetMap tiles | The office's hotspot map | Which part of the map an officer is looking at | `VITE_MAP_TILE_URL` names another provider, which a deployment with real traffic should use: OSM's public tiles are for light use |
+
+### Language and voice
+
+| Service | What for | Sent | Without it |
+|---|---|---|---|
+| Bhashini (MeitY) | First choice for reading aloud, for spoken questions, and for translating an expert's note | The sentence or the recording (`BHASHINI_INFERENCE_KEY`) | Sarvam |
+| Sarvam AI | The same, when Bhashini does not answer | The same (`SARVAM_API_KEY`, or a pool in `SARVAM_API_KEYS`) | The phone's own voice, where it has one for the language, and otherwise silence: an English voice reading Marathi is worse. A note is shown as the expert wrote it, and says so |
+| Groq (`openai/gpt-oss-20b`) | Reading a messy question, and phrasing what the app's own lookups returned | The question and the lookups, with names, phone, email and village replaced by markers (`GROQ_API_KEY`, `GROQ_API_KEYS`) | Krishi and Darpan answer from keywords, authored topics and fixed sentences |
+
+The app's text is not translated while anyone waits. Every advisory, alert and
+screen comes from a committed translation memory (`backend/kb/i18n/`,
+`frontend/landing/src/locales/`), built once by `backend/translate_i18n.py`.
+
+**What the language model may and may not do.** This is grounded generation. It
+calls the app's own lookups, and phrases what they returned; before anyone
+reads it, `app/grounding.py` checks that every number, amount, pesticide and
+problem in the answer came from a lookup, and drops the answer for a fixed one
+if not. A chemical can appear, last, and only from the advisory's CIB&RC-checked
+ladder. Diagnoses, advisories, alerts and the spray check's verdicts are never
+written by it.
+
+### Reaching people
+
+| Service | What for | Sent | Without it |
+|---|---|---|---|
+| Any SMTP server | Sign-in codes, warnings, the morning summary | The message (`SMTP_*`, `EMAIL_FROM`) | Written to a folder on a laptop; production refuses to start |
+| Web Push | Notifications when the app is closed | The notice, encrypted to the phone (`VAPID_PRIVATE_KEY`) | A key is made on a laptop; production refuses to start |
+| MSG91 or Twilio | SMS: codes, warnings, the expert's answer, the day-4 question and the farmer's 1, 2 or 3 back | The number and the text (`SMS_BACKEND` and its keys) | `off`: no SMS, and the server says at start-up what that costs. `outbox`: written to a file, and shown on the office's Today page |
+| Cloudflare Turnstile | The "are you a person" box before a code is sent | The box's token (`TURNSTILE_SITEKEY`, `TURNSTILE_SECRET`) | No box; the rate limits still hold |
+
+SMS through MSG91 needs templates registered with an Indian operator (DLT).
+The code for it is built and tested. The registration is a business's
+paperwork and has not been done.
+
+### Data fetched once and committed
+
+Kisan Call Centre calls and district codes (data.gov.in), pesticide use (MoSPI
+eSankhyiki and DPPQS), the CIB&RC register, WHO's hazard classes, IMD rainfall
+normals and ICAR's technology repository are read by the scripts in `data/` and
+kept as files in `backend/kb/`. Nobody's request waits for them. Where each
+came from is in [`data/DATASETS.md`](../data/DATASETS.md).
+
+### Not built
+
+- No "safe to spray" answer from any service. The spray check can only refuse.
+- No voice in Odia: Bhashini's Odia speech did not answer. Odia is understood
+  and answered in writing by Krishi, and is not in the menu.
+- No IVR and no WhatsApp.
