@@ -456,7 +456,12 @@ def _contact(db: Session, farm: Farm) -> dict:
 
 
 @router.get("/farms/{farm_id}/contact")
-def get_contact(farm_id: int, db: Session = Depends(get_db)):
+def get_contact(farm_id: int, request: Request, db: Session = Depends(get_db)):
+    """The farmer's own settings, so not an officer's to read: the router lets
+    in anyone who may open the field, and this is the farmer's email address."""
+    me = auth.current_user(request, db) if config.AUTH_ENFORCE else None
+    if me is not None and me.role == "expert":
+        raise HTTPException(404, "farm not found")
     return _contact(db, _farm(db, farm_id))
 
 

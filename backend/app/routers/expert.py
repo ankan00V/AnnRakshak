@@ -277,7 +277,8 @@ def push_test(request: Request, db: Session = Depends(get_db)):
 @router.get("/{case_id}")
 def get_case(case_id: int, request: Request, lang: str = "en",
              db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    return services.case_bundle(db, kb, _case_for(request, db, case_id), lang)
+    return services.case_bundle(db, kb, _case_for(request, db, case_id), lang,
+                                viewer=auth.current_user(request, db))
 
 
 class BulkIn(BaseModel):

@@ -144,3 +144,195 @@ def test_turns_are_counted_one_at_a_time():
         assert len(taken) == 5
     limits.refund(taken[0])
     assert turn() and turn() is None
+
+
+# --------------------------------------------------------------------------
+# The farmer's number
+# --------------------------------------------------------------------------
+
+NUMBER = "+919812345678"
+
+
+def _looks() -> list[tuple[int, int]]:
+    """Who has been shown a farmer's number, and for which field."""
+    with SessionLocal() as db:
+        return [(a.actor_id, a.subject_id) for a in db.scalars(
+            select(OfficerAction).where(OfficerAction.action == office.SEE_PHONE).order_by(OfficerAction.id))]
+
+
+def test_a_case_nobody_has_taken_is_read_without_the_farmers_number(client, mail):
+    """Any verified officer in the state may read an unplaced case, and the
+    farmer's own phone number came with it, unrecorded."""
+    me = _expert(client, mail, verified=True)
+    cid = _case(phone=NUMBER, district="Pune")
+    farm_id = _farm_of(cid)
+    for r in (client.get(f"/api/cases/{cid}"), client.get(f"/api/officials/farms/{farm_id}")):
+        assert r.status_code == 200 and NUMBER not in r.text
+        assert r.json()["farm"]["phone"] is None and r.json()["farm"]["phone_held"] == "take_case"
+    assert _looks() == []
+
+    assert client.post(f"/api/cases/{cid}/take").status_code == 200
+    farm = client.get(f"/api/cases/{cid}").json()["farm"]
+    assert farm["phone"] == NUMBER and farm["phone_held"] is None
+    assert client.get(f"/api/officials/farms/{farm_id}").json()["farm"]["phone"] == NUMBER
+    assert _looks() == [(me, farm_id)] * 2, "a line each time it is handed out"
+    with SessionLocal() as db:
+        assert NUMBER not in str([a.detail for a in db.scalars(select(OfficerAction))])
+
+
+def test_a_supervisor_sees_the_number_only_where_they_answer_for_the_district(client, mail):
+    me = _expert(client, mail, verified=True, supervisor=True)
+    colleague = _officer("Colleague", "colleague@dao.test", districts=["Bhandara", "Pune"])
+    here, far = (_case(phone=NUMBER, district=d, assigned_to=colleague) for d in ("Bhandara", "Pune"))
+    assert client.get(f"/api/cases/{here}").json()["farm"]["phone"] == NUMBER
+    elsewhere = client.get(f"/api/cases/{far}").json()["farm"]
+    assert elsewhere["phone"] is None and elsewhere["phone_held"] == "not_yours"
+    assert _looks() == [(me, _farm_of(here))]
+
+
+def test_looking_twice_does_not_push_decisions_off_the_offices_record(client, mail):
+    me = _expert(client, mail, verified=True, supervisor=True)
+    cid = _case(phone=NUMBER, assigned_to=me)
+    for _ in range(3):
+        client.get(f"/api/cases/{cid}")
+    assert len(_looks()) == 3, "every look is kept"
+    assert [a["action"] for a in client.get("/api/officials/actions").json()].count(office.SEE_PHONE) == 1
+
+
+def test_an_officer_does_not_read_the_farmers_email_settings(client, mail):
+    farmer_signup(client, mail)
+    farm_id = client.get("/api/auth/me").json()["farm_ids"][0]
+    assert client.get(f"/api/farms/{farm_id}/contact").status_code == 200
+    client.post("/api/auth/logout")
+    _expert(client, mail, verified=True, supervisor=True)
+    assert client.get(f"/api/farms/{farm_id}").status_code == 200, "the field itself is theirs to open"
+    assert client.get(f"/api/farms/{farm_id}/contact").status_code == 404
+
+
+# --------------------------------------------------------------------------
+# Keys to a field's trap or probe
+# --------------------------------------------------------------------------
+
+def _add(client, farm_id: int, label="North trap"):
+    return client.post(f"/api/farms/{farm_id}/devices", json={"label": label, "kind": "trap"})
+
+
+def _hello(client, token: str) -> int:
+    return client.get("/api/device/hello", headers={"Authorization": f"Bearer {token}"}).status_code
+
+
+def _record_of(action: str) -> list[OfficerAction]:
+    with SessionLocal() as db:
+        return list(db.scalars(select(OfficerAction).where(OfficerAction.action == action)))
+
+
+def test_reading_a_case_nobody_has_taken_does_not_give_a_key_to_the_field(client, mail):
+    """A key never expired, and any verified officer in the state could make
+    one through a case nobody had taken yet."""
+    me = _expert(client, mail, verified=True)
+    cid = _case(district="Pune")
+    farm_id = _farm_of(cid)
+    assert client.get(f"/api/farms/{farm_id}/devices").status_code == 200
+    assert client.get(f"/api/officials/farms/{farm_id}").json()["may_add_device"] is False
+    assert _add(client, farm_id).status_code == 403
+    client.post(f"/api/cases/{cid}/take")
+    assert client.get(f"/api/officials/farms/{farm_id}").json()["may_add_device"] is True
+    made = _add(client, farm_id)
+    assert made.status_code == 201 and _hello(client, made.json()["token"]) == 200
+    assert [(a.actor_id, a.subject_id) for a in _record_of("add_device")] == [(me, farm_id)]
+
+
+def _mine_with_a_key(client, mail) -> tuple[int, int, int, str]:
+    """An officer, the case on their desk, its field, and a key they gave it."""
+    me = _expert(client, mail, verified=True)
+    cid = _case(assigned_to=me)
+    farm_id = _farm_of(cid)
+    return me, cid, farm_id, _add(client, farm_id).json()["token"]
+
+
+def _ended(client, farm_id: int, token: str) -> None:
+    assert _hello(client, token) == 401
+    with SessionLocal() as db:
+        from app import devices
+        assert [d.revoked_at is not None for d in devices.list_for_farm(db, farm_id)] == [True]
+    (line,) = _record_of("device_ended")
+    assert line.subject_id == farm_id and line.detail["added_by"] == "New Officer"
+
+
+def test_an_officers_key_ends_when_the_case_is_answered(client, mail):
+    _, cid, farm_id, token = _mine_with_a_key(client, mail)
+    r = client.post(f"/api/cases/{cid}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "x"})
+    assert r.status_code == 200, r.text
+    _ended(client, farm_id, token)
+
+
+def test_an_officers_key_waits_with_the_case_for_a_laboratory(client, mail):
+    _, cid, _, token = _mine_with_a_key(client, mail)
+    assert client.post(f"/api/cases/{cid}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "x",
+        "referred_to_lab": True}).status_code == 200
+    assert _hello(client, token) == 200
+
+
+def test_an_officers_key_ends_when_the_case_moves_and_does_not_come_back(client, mail):
+    me, cid, farm_id, token = _mine_with_a_key(client, mail)
+    colleague = _officer("Colleague", "colleague@dao.test")
+    with SessionLocal() as db:
+        db.get(Case, cid).assigned_to = colleague
+        db.commit()
+    _ended(client, farm_id, token)
+    with SessionLocal() as db:
+        db.get(Case, cid).assigned_to = me
+        db.commit()
+    assert _hello(client, token) == 401
+
+
+def test_an_officers_key_ends_with_their_badge(client, mail):
+    me, _, farm_id, token = _mine_with_a_key(client, mail)
+    with SessionLocal() as db:
+        office.set_verified(db, me, False)
+    _ended(client, farm_id, token)
+
+
+def test_a_supervisors_key_lasts_while_they_cover_the_district(client, mail):
+    me = _expert(client, mail, verified=True, supervisor=True)
+    farm_id = _farm_of(_case())
+    token = _add(client, farm_id).json()["token"]
+    assert _hello(client, token) == 200
+    _set(me, districts=["Pune"])
+    _ended(client, farm_id, token)
+
+
+def test_the_farmer_sees_who_added_a_device_and_stops_any_and_an_officer_only_their_own(client, mail):
+    farmer_signup(client, mail)
+    farm_id = client.get("/api/auth/me").json()["farm_ids"][0]
+    own = _add(client, farm_id, "My trap").json()
+    assert own["yours"] and own["may_stop"] and not own["by_officer"]
+    client.post("/api/auth/logout")
+
+    me = _expert(client, mail, verified=True)
+    with SessionLocal() as db:
+        p = Problem(farm_id=farm_id, status="open", target="rice_blast")
+        db.add(p)
+        db.flush()
+        db.add(Case(problem_id=p.id, status="open", reason="BELOW_GATE", assigned_to=me))
+        db.commit()
+    first, second = (_add(client, farm_id, x).json() for x in ("Officer trap", "Officer probe"))
+    listed = {d["label"]: (d["yours"], d["may_stop"]) for d in client.get(f"/api/farms/{farm_id}/devices").json()}
+    assert listed == {"My trap": (False, False), "Officer trap": (True, True), "Officer probe": (True, True)}
+    assert client.post(f"/api/farms/{farm_id}/devices/{own['id']}/revoke").status_code == 403
+    assert _hello(client, own["token"]) == 200
+    assert client.post(f"/api/farms/{farm_id}/devices/{first['id']}/revoke").json()["revoked"]
+    client.post("/api/auth/logout")
+
+    login(client, mail, "ramesh@example.com")
+    rows = {d["label"]: d for d in client.get(f"/api/farms/{farm_id}/devices").json()}
+    probe = rows["Officer probe"]
+    assert probe["added_by"] == "New Officer" and probe["by_officer"] and not probe["yours"] and probe["may_stop"]
+    assert client.post(f"/api/farms/{farm_id}/devices/{second['id']}/revoke").status_code == 200
+    assert _hello(client, second["token"]) == 401
+    # The office's record holds the officer's keys, and not the farmer's own.
+    assert client.post(f"/api/farms/{farm_id}/devices/{own['id']}/revoke").status_code == 200
+    assert [(a.actor_id, a.detail["stopped_by"]) for a in _record_of("stop_device")] == [
+        (me, "officer"), (None, "farmer")]

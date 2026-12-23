@@ -608,10 +608,48 @@ def record(db: Session, *, actor: User | None, action: str, subject: str | None 
     db.flush()
 
 
+SEE_PHONE = "see_phone"
+"""The record's word for an officer being shown a farmer's phone number."""
+
+
+def farmer_contact(db: Session, farm: Farm, viewer: User | None) -> dict:
+    """The farmer's number, for the officer this field is work for
+    (auth.works_farm), or why this one is not shown it.
+
+    `phone_held` is "take_case" when a case on the field is waiting for
+    somebody, and taking it is all it needs; "not_yours" when it is on a
+    colleague's desk. Neither says whether there is a number at all.
+
+    Every time the number is handed out a line goes in the office's record:
+    it is the one thing on the page that reaches the farmer at home, and the
+    office must be able to say who has had it. Not for the demo account, which
+    writes nothing and whose fields belong to nobody."""
+    from app import auth, services  # noqa: PLC0415  (both import office's siblings)
+
+    if not auth.works_farm(viewer, farm, db):
+        waiting = db.scalar(select(Case.id).join(Problem, Problem.id == Case.problem_id)
+                            .where(Problem.farm_id == farm.id, Case.status == "open",
+                                   Case.assigned_to.is_(None)).limit(1))
+        return {"phone": None, "phone_held": "take_case" if waiting is not None else "not_yours"}
+    phone = services.farmer_phone(db, farm)
+    if phone and viewer is not None and not viewer.is_demo:
+        record(db, actor=viewer, action=SEE_PHONE, subject="farm", subject_id=farm.id)
+        db.commit()
+    return {"phone": phone, "phone_held": None}
+
+
 def actions(db: Session, *, demo: bool, limit: int = 60) -> list[dict]:
-    """The office's record, most recent first."""
+    """The office's record, most recent first.
+
+    An officer who opens the same case six times before lunch was shown the
+    farmer's number six times, and all six are kept. The list shows the last
+    of them for the day, or the decisions it is read for would scroll away
+    under them."""
+    last_look = (select(func.max(OfficerAction.id)).where(OfficerAction.action == SEE_PHONE)
+                 .group_by(OfficerAction.actor_id, OfficerAction.subject_id, func.date(OfficerAction.at)))
     rows = db.scalars(
-        select(OfficerAction).where(OfficerAction.is_demo.is_(demo))
+        select(OfficerAction).where(OfficerAction.is_demo.is_(demo),
+                                    or_(OfficerAction.action != SEE_PHONE, OfficerAction.id.in_(last_look)))
         .order_by(OfficerAction.id.desc()).limit(limit)
     ).all()
     return [{"id": a.id, "actor": a.actor_name, "action": a.action, "subject": a.subject,
@@ -1137,11 +1175,11 @@ def _farms_by_district(db: Session, demo: bool) -> dict[str, list[int]]:
 # One farm, everything the office knows about it
 # --------------------------------------------------------------------------
 
-def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
+def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en", viewer: User | None = None) -> dict:
     """What an officer needs before ringing a farmer or sending a scout: the
     field, what has been found on it, what it has been warned about, and
     whether anybody went and looked."""
-    from app import services  # noqa: PLC0415  (services imports office's siblings)
+    from app import devices, services  # noqa: PLC0415  (both import office's siblings)
 
     problems = db.scalars(
         select(Problem).where(Problem.farm_id == farm.id).order_by(Problem.id.desc())
@@ -1162,9 +1200,10 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en") -> dict:
     answered = [a for a in alerts if a.outcome in ("found", "nothing_found")]
     return {
         # The number is what the dossier is for: ringing the farmer back before
-        # sending a scout. The route only answers an officer who may open
-        # this farm (auth.can_open_farm).
-        "farm": services.farm_view(kb, farm, lang) | {"phone": services.farmer_phone(db, farm)},
+        # sending a scout. Whoever may open the farm reads the rest of it.
+        "farm": services.farm_view(kb, farm, lang) | farmer_contact(db, farm, viewer),
+        # Whether to offer the form at all, rather than refuse it once filled in.
+        "may_add_device": devices.may_add(viewer, farm, db),
         "open_problems": sum(1 for p in problems if p.status == "open"),
         "problems": [{"id": p.id, "target": p.target,
                       "name": tr(kb.targets[p.target]["names"], lang) if p.target in kb.targets else None,

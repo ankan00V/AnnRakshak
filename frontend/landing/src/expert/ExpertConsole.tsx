@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Bell, BrainCircuit, Bug, CheckCircle2, Clock, FlaskRound, Hand, HelpCircle, History, Loader2, MapPin, MessageSquare,
-  PencilLine, Phone, Send, Timer, Users, X,
+  Bell, BrainCircuit, Bug, CheckCircle2, Clock, FlaskRound, Hand, HelpCircle, History, Loader2, Lock, MapPin,
+  MessageSquare, PencilLine, Phone, Send, Timer, Users, X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type {
-  CaseBundle, CaseSatellite, CaseBrief, CaseVerdict, LabReferral, Lang, LiveReading, PlantClinic, TargetView,
+  CaseBundle, CaseSatellite, CaseBrief, CaseVerdict, FarmerContact, LabReferral, Lang, LiveReading, PlantClinic,
+  TargetView,
 } from '../api/types'
 import { useAsync, useNow } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
@@ -265,9 +266,19 @@ function CaseSkeleton() {
 export const dialable = (phone: string) => phone.replace(/[^0-9+]/g, '')
 
 /** Ring or text the farmer: the most ordinary act in extension work, and the
- *  console had no number to do it with. */
-export function CallFarmer({ phone, name }: { phone: string | null | undefined; name: string }) {
+ *  console had no number to do it with. A number held back says what would
+ *  bring it, and never reads as a farmer without a phone. */
+export function CallFarmer({ phone, held, name }: {
+  phone: string | null | undefined; held?: FarmerContact['phone_held']; name: string
+}) {
   const { t } = useOT()
+  if (held) {
+    return (
+      <span className="flex items-center gap-1.5 text-[13px] text-soil-dark/75">
+        <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden /> {t(held === 'take_case' ? 'offPhoneTake' : 'offPhoneNotYours')}
+      </span>
+    )
+  }
   if (!phone) {
     return <span className="text-[13px] text-soil-dark/65">{t('offNoPhone')}</span>
   }
@@ -360,7 +371,7 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
           </button>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-soil-dark/[0.07] pt-4">
-          <CallFarmer phone={b.farm.phone} name={b.farm.farmer_name} />
+          <CallFarmer phone={b.farm.phone} held={b.farm.phone_held} name={b.farm.farmer_name} />
         </div>
         {open && (
           <div className="mt-3 flex flex-wrap items-center gap-2">

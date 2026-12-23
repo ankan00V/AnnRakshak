@@ -461,9 +461,17 @@ export interface CaseQuery {
   lang?: Lang
 }
 
+/** The number to ring, or why this officer is not shown it: the case is
+ *  waiting to be taken, or it is on somebody else's desk. */
+export interface FarmerContact {
+  phone?: string | null
+  phone_held?: 'take_case' | 'not_yours' | null
+}
+
 export interface FarmDossier {
-  /** With the number to ring: the field's own, else the account's. */
-  farm: Farm & { phone?: string | null }
+  farm: Farm & FarmerContact
+  /** Whether this officer may give the field a trap or probe key now. */
+  may_add_device: boolean
   open_problems: number
   problems: { id: number; target: string | null; name: string | null; status: string; severity: string; opened: string | null }[]
   cases: { id: number; status: string; reason: string; target: string | null; name: string | null;
@@ -628,6 +636,12 @@ export interface FarmDevice {
   quiet: boolean
   readings: number
   revoked: boolean
+  /** Who added it, when an account did. An officer often hangs the trap. */
+  added_by?: string | null
+  by_officer?: boolean
+  yours?: boolean
+  /** The farmer stops any device; an officer only one they added. */
+  may_stop: boolean
   /** Present exactly once: in the answer to the request that made the device. */
   token?: string
 }
@@ -805,7 +819,7 @@ export interface SweepJob {
 
 export interface CaseBundle {
   case: CaseBrief & { created_at: string | null }
-  farm: Farm & { phone?: string | null }
+  farm: Farm & FarmerContact
   verdict: CaseVerdict | null
   problem: { id: number; severity: string; status: string }
   photos: string[]

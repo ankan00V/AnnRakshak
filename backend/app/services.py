@@ -1978,7 +1978,9 @@ def _live_reading(kb: KB, case: Case, lang: str) -> dict | None:
     return note | {"name": kb.target_view(target, lang)["name"] if target in kb.targets else None}
 
 
-def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
+def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en", viewer: User | None = None) -> dict:
+    from app import office  # noqa: PLC0415  (office reads services lazily too)
+
     problem = db.get(Problem, case.problem_id)
     farm = problem.farm
     diags = problem.diagnoses
@@ -2004,11 +2006,10 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en") -> dict:
     own = db.scalar(select(Confirmation).where(Confirmation.case_id == case.id))
     return {
         "case": case_brief(db, case) | {"created_at": case.created_at.isoformat() if case.created_at else None},
-        # Who to ring. The officer reading this case may open the farm (the
-        # same rule as every door into it), and calling the farmer back is the
-        # most ordinary act in extension work; the number was stored and
-        # shown nowhere.
-        "farm": farm_view(kb, farm, lang) | {"phone": farmer_phone(db, farm)},
+        # Who to ring, once the case is theirs: calling the farmer back is the
+        # most ordinary act in extension work. A case nobody has taken is read
+        # by every officer in the state, and the number is not theirs yet.
+        "farm": farm_view(kb, farm, lang) | office.farmer_contact(db, farm, viewer),
         # What was decided on this case, by whom — a resolved case showed
         # "Resolved" and nothing else, so an officer could not read back the
         # verdict they or a colleague gave.

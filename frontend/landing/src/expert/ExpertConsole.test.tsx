@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import type { CaseBundle, LabReferral, PlantClinic } from '../api/types'
+import type { CaseBundle, FarmerContact, LabReferral, PlantClinic } from '../api/types'
 import { CaseView } from './ExpertConsole'
 
 // The officer's half of a laboratory referral: name the clinic, wait without
@@ -40,12 +40,12 @@ const referral = (over: Partial<LabReferral> = {}): LabReferral => ({
   result_by: null, result_at: null, ...over,
 })
 
-function show(status: string, lab_referral: LabReferral | null) {
+function show(status: string, lab_referral: LabReferral | null, contact: FarmerContact = {}) {
   bundle = {
     case: { id: 5, status, reason: 'BELOW_GATE', queue_position: 1, assigned_to: 1,
       assigned_name: 'Dr. Kale', respond_by: null, handovers: 0, created_at: null },
     farm: { id: 1, farmer_name: 'Sunita', crop: 'rice', crop_name: 'Rice', district: 'Bhandara',
-      stage_name: 'Tillering', das: 40, area_acres: 2 },
+      stage_name: 'Tillering', das: 40, area_acres: 2, ...contact },
     problem: { id: 1, severity: 'medium', status: 'open' },
     photos: [], heatmaps: [],
     model: { version: null, is_stub: false, gate_reason: 'BELOW_GATE', hypotheses: [] },
@@ -132,5 +132,24 @@ describe('sending a sample to a laboratory', () => {
     expect(await screen.findByText(/a sample is already with KVK Sakoli/i)).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /refer sample/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /record the result/i })).toBeInTheDocument()
+  })
+})
+
+describe('the farmer\'s number', () => {
+  it('rings from the case it belongs to', async () => {
+    show('open', null, { phone: '+91 98123 45678', phone_held: null })
+    expect(await screen.findByRole('link', { name: 'Call Sunita' })).toHaveAttribute('href', 'tel:+919812345678')
+  })
+
+  it('says what would bring it, not that there is none, on a case nobody has taken', async () => {
+    show('open', null, { phone: null, phone_held: 'take_case' })
+    expect(await screen.findByText(/take this case to see the farmer's number/i)).toBeInTheDocument()
+    expect(screen.queryByText(/no phone number on record/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Call Sunita' })).not.toBeInTheDocument()
+  })
+
+  it('says whose it is on a colleague\'s case', async () => {
+    show('open', null, { phone: null, phone_held: 'not_yours' })
+    expect(await screen.findByText(/only the officer who has this case/i)).toBeInTheDocument()
   })
 })

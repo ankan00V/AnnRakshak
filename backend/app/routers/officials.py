@@ -903,8 +903,9 @@ def farm_dossier(farm_id: int, request: Request, lang: str = "en",
                  db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """One farm, everything the office knows about it.
 
-    Everything is the word: the farmer's name and number, where the field is,
-    every photograph they have sent and every verdict on it. This route wrote
+    Everything is the word: the farmer's name, where the field is, every
+    photograph they have sent and every verdict on it, and their number for
+    the officer whose field it is to work (office.farmer_contact). This route wrote
     its own check — the demo line only — and so stayed open to any verified
     officer after the farm itself stopped being. One rule, in auth, for every
     door into a farm."""
@@ -912,7 +913,7 @@ def farm_dossier(farm_id: int, request: Request, lang: str = "en",
     me = _me(request, db)
     if farm is None or not auth.can_open_farm(me, farm, db):
         raise HTTPException(404, "farm not found")
-    return office.farm_dossier(db, kb, farm, lang)
+    return office.farm_dossier(db, kb, farm, lang, viewer=me)
 
 
 class OutcomeIn(BaseModel):
