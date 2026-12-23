@@ -899,7 +899,7 @@ const en = {
   landMeasured: 'Measured, not promised',
   landMeasuredRight: 'right when it answers by itself, on {n} test photos',
   landMeasuredWalks: 'test walks on live video found the right problem',
-  landMeasuredCalls: 'Kisan Call Centre calls our pest calendar is checked against',
+  landMeasuredCalls: 'Kisan Call Centre calls, counted to see when each pest troubles farmers',
   landMeasuredNote: 'Public test photos so far. Farmers\' own come next, checked by experts.',
   landDistrictKicker: 'All season · the district office',
   landDistrictTitle: 'Every field, as the officer sees it.',
