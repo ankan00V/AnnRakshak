@@ -6,7 +6,7 @@ import { useAsync } from '../../lib/hooks'
 import { MAIN, SIDE, SPLIT } from '../../ui/layout'
 import { useAuth } from '../../auth/AuthContext'
 import { Card } from '../../ui/kit'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { Kpis, KpisSkeleton, PanelBone, StatCard } from '../panels'
 import { OError, useOT } from '../lang'
 import { Download } from 'lucide-react'
@@ -47,7 +47,7 @@ export default function Today() {
   const hour = new Date().getHours()
   const greet = t(hour < 12 ? 'offGoodMorning' : hour < 17 ? 'offGoodAfternoon' : 'offGoodEvening')
   const first = (me?.name ?? '').trim().split(/\s+/)[0]
-  const today = new Date().toLocaleDateString(bcp47(lang), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+  const today = new Date().toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
   const w = work.data
   const totals = summary.data?.totals
 
@@ -273,7 +273,7 @@ function Texts() {
                   {t(m.direction === 'in' ? 'offSmsFrom' : 'offSmsTo', { farmer: m.farmer, number: m.number })} · {m.kind}
                 </span>
                 <span className={m.status === 'failed' ? 'font-semibold text-ember' : ''}>
-                  {m.status} · {new Date(m.at).toLocaleString(bcp47(lang), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  {m.status} · {new Date(m.at).toLocaleString(dateLocale(lang), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                 </span>
               </p>
               {m.body && <p className="mt-1 text-[14px] leading-snug">{m.body}</p>}

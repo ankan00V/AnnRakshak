@@ -76,13 +76,13 @@ export default function Officers() {
           ) : (
             <ul className="mt-4 divide-y divide-soil-dark/10">
               {waiting.map((o) => (
-                <Pending key={o.user_id} o={o} onDone={() => { pending.reload(); roster.reload() }} />
+                <Pending key={o.user_id} o={o} readOnly={!!me?.is_demo} onDone={() => { pending.reload(); roster.reload() }} />
               ))}
             </ul>
           )}
       </Card>
 
-      <Roster rows={roster.data} error={roster.error} reload={roster.reload} />
+      <Roster rows={roster.data} error={roster.error} reload={roster.reload} readOnly={!!me?.is_demo} />
       {!me?.is_demo && myDistricts.length > 0 && <AddToDistrict districts={myDistricts} onDone={roster.reload} />}
       <OfficerLoadPanel />
       <Performance />
@@ -93,7 +93,7 @@ export default function Officers() {
 
 /** One sign-up: who they say they are, who can vouch for them, and the two
  *  answers the office can give. */
-function Pending({ o, onDone }: { o: PendingOfficer; onDone: () => void }) {
+function Pending({ o, readOnly, onDone }: { o: PendingOfficer; readOnly: boolean; onDone: () => void }) {
   const { t, date } = useOT()
   const { say, complain } = useToast()
   const [busy, setBusy] = useState<'verify' | 'decline' | null>(null)
@@ -150,7 +150,7 @@ function Pending({ o, onDone }: { o: PendingOfficer; onDone: () => void }) {
           </span>
         )}
       </span>
-      <span className="flex flex-wrap gap-2">
+      {!readOnly && <span className="flex flex-wrap gap-2">
         <button onClick={() => void act('verify')} disabled={busy !== null}
           className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#1d4a2c] px-4 text-[14px] font-semibold text-white disabled:opacity-60">
           {busy === 'verify' ? <Loader2 className="w-4 h-4 animate-spin" /> : <BadgeCheck className="w-4 h-4" />} {t('offVerify')}
@@ -159,7 +159,7 @@ function Pending({ o, onDone }: { o: PendingOfficer; onDone: () => void }) {
           className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-semibold text-[#9a2f17] ring-1 ring-[#b5381c]/30 hover:bg-[#fdf0ed] disabled:opacity-60">
           {busy === 'decline' ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserX className="w-4 h-4" />} {t('offDecline')}
         </button>
-      </span>
+      </span>}
     </li>
   )
 }
@@ -167,7 +167,9 @@ function Pending({ o, onDone }: { o: PendingOfficer; onDone: () => void }) {
 /** The officers already let in: who holds the rank, and the decisions a
  *  supervisor can take about each — the rank, the badge itself, and, for one
  *  who works other districts too, their place in this supervisor's own. */
-function Roster({ rows, error, reload }: { rows: RosterOfficer[] | null; error: Error | null; reload: () => void }) {
+function Roster({ rows, error, reload, readOnly }: {
+  rows: RosterOfficer[] | null; error: Error | null; reload: () => void; readOnly: boolean
+}) {
   const { t } = useOT()
   const { say, complain } = useToast()
   const [busy, setBusy] = useState<number | null>(null)
@@ -221,7 +223,7 @@ function Roster({ rows, error, reload }: { rows: RosterOfficer[] | null; error: 
                     {o.designation.replace(/_/g, ' ')}{o.organisation ? ` · ${o.organisation}` : ''}
                     {o.districts.length > 0 ? ` · ${o.districts.slice(0, 3).join(', ')}${o.districts.length > 3 ? ` +${o.districts.length - 3}` : ''}` : ''}
                   </span>
-                  {o.may_remove.length > 0 && (
+                  {!readOnly && o.may_remove.length > 0 && (
                     <span className="mt-1.5 flex flex-wrap gap-2">
                       {o.may_remove.map((d) => (
                         <button key={d} onClick={() => void takeOff(o, d)} disabled={busy === o.user_id}
@@ -234,7 +236,7 @@ function Roster({ rows, error, reload }: { rows: RosterOfficer[] | null; error: 
                     </span>
                   )}
                 </span>
-                {o.may_change ? (
+                {readOnly ? null : o.may_change ? (
                   <span className="flex flex-wrap gap-2">
                     <button onClick={() => void change(o, 'rank')} disabled={busy === o.user_id}
                       className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-semibold text-soil-dark/85 ring-1 ring-soil-dark/15 hover:bg-[#f8f6f0] disabled:opacity-60">

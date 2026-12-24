@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ApiError } from '../../api/client'
@@ -12,6 +12,7 @@ import Result from './Result'
 const t = makeT('en')
 const problemResult = vi.fn()
 const createFarm = vi.fn()
+const diagnose = vi.fn()
 const farms = vi.fn()
 
 // "Never a confident wrong answer" and "labelled stub" are the two promises
@@ -29,6 +30,7 @@ vi.mock('../../api/client', async (orig) => {
       ...real.api,
       farms: (...a: unknown[]) => farms(...a),
       problemResult: (...a: unknown[]) => problemResult(...a),
+      diagnose: (...a: unknown[]) => diagnose(...a),
       createFarm: (...a: unknown[]) => createFarm(...a),
       crops: async () => [
         { id: 'rice', name: 'Rice', photo_diagnosis: true, nursery_days: 21, stages: [] },
@@ -182,6 +184,32 @@ describe('adding the crop the photo shows as a new field', () => {
     // The server's validation list never reaches the farmer.
     expect(await screen.findByText(t('errGeneric'))).toBeInTheDocument()
     expect(screen.queryByText(/"type"/)).not.toBeInTheDocument()
+  })
+
+  it('makes one field and names the photo the same when the check is tried again', async () => {
+    farms.mockResolvedValue([maize])
+    createFarm.mockReset()
+    createFarm.mockResolvedValue({ ...maize, id: 12, crop: 'rice' })
+    diagnose.mockReset()
+    diagnose.mockRejectedValue(new ApiError(0, 'timed out'))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['x']), { status: 200 })))
+    try {
+      show(mismatch())
+      await userEvent.click(await screen.findByRole('button', { name: t('mismatchAddField').replace('{crop}', 'Rice') }))
+      await userEvent.click(screen.getByRole('button', { name: t('dateBasisTransplanted') }))
+      fireEvent.change(screen.getByLabelText(t('transplantDate')), { target: { value: '2026-07-01' } })
+      const save = screen.getByRole('button', { name: t('mismatchAddAndCheck') })
+      await userEvent.click(save)
+      await waitFor(() => expect(diagnose).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(save).toBeEnabled())
+      await userEvent.click(save)
+      await waitFor(() => expect(diagnose).toHaveBeenCalledTimes(2))
+      expect(createFarm).toHaveBeenCalledTimes(1)
+      expect(diagnose.mock.calls[0][4]).toBeTruthy()
+      expect(diagnose.mock.calls[1][4]).toBe(diagnose.mock.calls[0][4])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

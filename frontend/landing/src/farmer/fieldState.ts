@@ -1,3 +1,4 @@
+import { serverTime } from '../lib/dates'
 import type { AlertView, ProblemView } from '../api/types'
 
 /** What the badge on Home's field photo says. Low-literacy farmers read the
@@ -36,8 +37,7 @@ export function fieldState(problems: ProblemView[], openAlerts: AlertView[], now
   // a disease found last week.
   const latest = [...checks].sort((a, b) => (b.opened_at ?? '').localeCompare(a.opened_at ?? ''))[0]
   if (latest?.opened_at && (isHealthyLabel(latest.target) || isHealthyLabel(latest.expert?.final_label))) {
-    // The server writes naive UTC timestamps.
-    const age = (now.getTime() - new Date(latest.opened_at + 'Z').getTime()) / 86_400_000
+    const age = (now.getTime() - serverTime(latest.opened_at).getTime()) / 86_400_000
     if (age <= HEALTHY_FOR_DAYS) return 'healthy'
   }
   return 'quiet'

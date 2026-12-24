@@ -9,6 +9,11 @@ export function isoDay(d: Date = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/** A moment the server wrote. It keeps India's clock and sends no zone, so the
+ *  zone is said here: read as UTC, a photo checked after half past six in the
+ *  evening was dated tomorrow. */
+export const serverTime = (iso: string): Date => new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : `${iso}+05:30`)
+
 /** True for a YYYY-MM-DD later than today here: a crop sown on a day that has
  *  not come yet has a negative age, and every warning keyed to its stage is wrong. */
 export const isFutureDay = (day: string): boolean => day > isoDay()

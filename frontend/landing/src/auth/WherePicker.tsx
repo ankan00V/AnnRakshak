@@ -16,6 +16,9 @@ export interface Where {
   lat: number | null
   lon: number | null
   fromGps: boolean
+  /** The farmer said they are standing in the field. Until they do, the phone's
+   *  spot is where they are, not where the field is. */
+  inField?: boolean
 }
 
 /** Where the field is, anywhere in India.
@@ -32,13 +35,16 @@ export interface Where {
  *  farmer agreeing to it; nothing is asked until then, and what goes is the
  *  village area, not the spot.
  */
-export default function WherePicker({ value, onChange, showErrors, needPoint }: {
+export default function WherePicker({ value, onChange, showErrors, needPoint, askInField }: {
   value: Where; onChange: (w: Where) => void; showErrors?: boolean
   /** This caller cannot save without the spot itself. Adding a field posts to
    *  a route that takes no place names in its stead, where sign-up's does:
    *  there the server looks the village up when the farmer refuses location,
    *  so sign-up leaves this off and nothing is marked wrong. */
   needPoint?: boolean
+  /** Ask whether the phone is in the field, for a caller that saves the spot
+   *  as the field's own. */
+  askInField?: boolean
 }) {
   const { t } = useFarmer()
   const places = useAsync(() => api.places(), [], 'places')
@@ -69,10 +75,10 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
         try {
           const at = await api.whereAmI(lat, lon, await lookUpPlace(lat, lon))
           setNamedBy(at.source)
-          set({ lat, lon, fromGps: true, state: at.state ?? value.state, district: at.district ?? value.district,
+          set({ lat, lon, fromGps: true, inField: undefined, state: at.state ?? value.state, district: at.district ?? value.district,
                 village: at.village ?? value.village })
         } catch {
-          set({ lat, lon, fromGps: true })  // the spot is what matters; names can be typed
+          set({ lat, lon, fromGps: true, inField: undefined })  // the spot is what matters; names can be typed
         } finally {
           setLocating(false)
         }
@@ -107,7 +113,7 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
 
   const pick = (h: PlaceHit) => {
     set({ state: h.state ?? value.state, district: h.district ?? value.district, village: h.name,
-          taluka: h.taluka ?? '', lat: h.lat, lon: h.lon, fromGps: false })
+          taluka: h.taluka ?? '', lat: h.lat, lon: h.lon, fromGps: false, inField: undefined })
     setQuery('')
     setFound(null)
   }
@@ -129,6 +135,22 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
             : value.fromGps ? t('authLocationFilled') : t('authFieldHint'))}
         </p>
         {!value.fromGps && <p className="mt-1 text-[13px] leading-snug text-soil-dark/75">{t('authLocationNotice')}</p>}
+        {/* Most people sign up at home. Taken as the field, that spot fixed the
+            weather, the spray window and the outbreak radius to the house. */}
+        {askInField && value.fromGps && (
+          <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-soil-dark/10" role="group" aria-label={t('locConfirmTitle')}>
+            <p className="text-[15px] font-semibold">{t('locConfirmTitle')}</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {([false, true] as const).map((yes) => (
+                <button key={String(yes)} type="button" aria-pressed={value.inField === yes} onClick={() => set({ inField: yes })}
+                  className={`min-h-[48px] rounded-full px-3 text-[15px] font-medium leading-tight ${value.inField === yes
+                    ? 'bg-leaf-deep text-cream' : 'border border-soil-dark/20 bg-white'}`}>
+                  {t(yes ? 'locConfirmYes' : 'locConfirmNo')}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {/* OpenStreetMap's data is free on one condition: credit where it is shown. */}
         {value.fromGps && namedBy === 'osm' && (
           <p className="mt-1 text-[13px] text-soil-dark/75">

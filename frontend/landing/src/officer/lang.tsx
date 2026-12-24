@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Lang } from '../api/types'
-import { bcp47, LANGS, loadLocale, makeT } from '../lib/i18n'
+import { dateLocale, LANGS, loadLocale, makeT } from '../lib/i18n'
 import { ErrorBox } from '../ui/kit'
 
 /** The district office in the officer's own language.
@@ -48,7 +48,7 @@ function build(lang: Lang, setLang: (l: Lang) => void): Ctx {
     date: (iso, opts = { day: 'numeric', month: 'short' }) => {
       if (!iso) return '—'
       const d = typeof iso === 'string' ? new Date(iso.length === 10 ? `${iso}T00:00:00` : iso) : iso
-      return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString(bcp47(lang), opts)
+      return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString(dateLocale(lang), opts)
     },
   }
 }

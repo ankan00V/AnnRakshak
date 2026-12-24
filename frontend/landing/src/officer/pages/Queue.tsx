@@ -182,19 +182,20 @@ export default function Queue() {
   // was the last row, which under "newest first" is the oldest, so the banner
   // announced every case on the screen as new.
   const newest = rows.reduce((m, c) => Math.max(m, c.id), 0)
-  const scope = query.scope ?? 'all'
   useEffect(() => {
-    if (!newest) return
+    // Only for the list as it stands: the waiting cases, under the filters on
+    // screen. An empty list still says when the first case comes.
+    if (!list.data || query.status !== 'open' || query.snoozed) return
     const tick = async () => {
       if (document.hidden) return
       try {
-        const { new_cases } = await api.newCasesSince(newest, scope)
+        const { new_cases } = await api.newCasesSince(newest, query)
         setFresh(new_cases)
       } catch { /* a queue that cannot count is still a queue */ }
     }
     const id = setInterval(tick, POLL_MS)
     return () => clearInterval(id)
-  }, [newest, scope])
+  }, [newest, query, list.data])
 
   // Triage is a keyboard job: j and k walk the list, a takes the case, s sets
   // it aside, x picks it for a bulk move, and ? says so.

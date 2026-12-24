@@ -612,5 +612,7 @@ def test_new_cases_are_counted_from_the_one_the_screen_last_saw(client, mail):
     second = _case(assigned_to=me)
     _case(assigned_to=other)            # a colleague's is not "new" on my desk
     assert client.get(f"/api/cases/since/{first}", params={"scope": "mine"}).json() == {"new_cases": 1}
+    # Under the list's own filters: "1 new - show" opened a list without it.
+    assert client.get(f"/api/cases/since/{first}", params={"scope": "mine", "crop": "cotton"}).json() == {"new_cases": 0}
     assert client.post(f"/api/cases/{second}/snooze", json={"hours": 5}).status_code == 200
     assert client.get(f"/api/cases/since/{first}", params={"scope": "mine"}).json() == {"new_cases": 0}

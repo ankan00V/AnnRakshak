@@ -5,7 +5,7 @@ import type { FarmDevice, TargetView } from '../../api/types'
 import { api } from '../../api/client'
 import { useAsync } from '../../lib/hooks'
 import { atLevelNotYet, nightsNeeded, trapRuleLabel } from '../../lib/traps'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { AlertsSkeleton } from '../components/Skeletons'
 import AlertCard from '../components/AlertCard'
 import LastKnown from '../components/LastKnown'
@@ -169,7 +169,7 @@ function DevicePanel() {
                 <span className="block text-[13px] text-soil-dark/70">
                   {d.revoked ? t('deviceRevoked')
                     : d.last_seen_at
-                      ? `${t('deviceReadings').replace('{n}', String(d.readings))} · ${t('deviceLastSeen').replace('{when}', new Date(d.last_seen_at).toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' }))}`
+                      ? `${t('deviceReadings').replace('{n}', String(d.readings))} · ${t('deviceLastSeen').replace('{when}', new Date(d.last_seen_at).toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' }))}`
                       : t('deviceQuiet')}
                 </span>
                 {d.by_officer && d.added_by && (

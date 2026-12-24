@@ -199,6 +199,17 @@ describe('the shared demo officer on a case', () => {
   })
 })
 
+it('starts a change to a verdict from the note the farmer reads now', async () => {
+  // It opened empty and sent nothing, so correcting only the name wiped the
+  // expert's advice off the farmer's screen.
+  me = { id: 1, name: 'Dr. Kale', profile: { supervisor: true } }
+  show('resolved', null)
+  bundle.verdict = { verdict: 'confirmed', final_label: 'rice_blast', model_label: 'rice_blast', final_name: 'Rice blast',
+    expert_name: 'Dr. Kale', notes: 'Drain the field.', referred_to_lab: false, on: null, amended_at: null }
+  await userEvent.click(await screen.findByRole('button', { name: /amend/i }))
+  expect(screen.getByDisplayValue('Drain the field.')).toBeInTheDocument()
+})
+
 it('offers an ordinary officer everything the demo officer is not', async () => {
   show('open', null)
   await screen.findByText('Your decision')

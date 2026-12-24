@@ -87,7 +87,7 @@ export function Pill({ children, tone = 'neutral', className = '' }: {
     dark: 'bg-leaf-deep text-cream',
   }
   return (
-    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium ${tones[tone]} ${className}`}>
+    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[13px] font-medium ${tones[tone]} ${className}`}>
       {children}
     </span>
   )
@@ -216,7 +216,7 @@ export function ListenButton({ text, lang, label, stopLabel, src, compact = fals
       {/* Said out loud by a screen reader, and shown beside a round button
           that has no room for words of its own. */}
       <span role="status" className={compact && state === 'error'
-        ? 'absolute right-0 top-full z-10 mt-1 whitespace-nowrap rounded-full bg-ember px-2.5 py-1 text-[12px] font-medium text-white shadow'
+        ? 'absolute right-0 top-full z-10 mt-1 whitespace-nowrap rounded-full bg-ember px-2.5 py-1 text-[13px] font-medium text-white shadow'
         : 'sr-only'}>
         {state === 'error' ? failed : ''}
       </span>
@@ -305,7 +305,7 @@ export function VoiceButton({ lang, onText, label, recordingLabel, compact = fal
         : <Mic className="w-5 h-5" aria-hidden />}
       {!compact && (state === 'recording' ? recordingLabel : state === 'error' ? failed : label)}
       <span role="status" className={compact && state === 'error'
-        ? 'absolute bottom-full left-0 z-10 mb-1 whitespace-nowrap rounded-full bg-ember px-2.5 py-1 text-[12px] font-medium text-white shadow'
+        ? 'absolute bottom-full left-0 z-10 mb-1 whitespace-nowrap rounded-full bg-ember px-2.5 py-1 text-[13px] font-medium text-white shadow'
         : 'sr-only'}>
         {state === 'error' ? failed : ''}
       </span>
@@ -325,7 +325,7 @@ export function ConfidenceMeter({ value, label, askLabel = 'ask', adviseLabel = 
   const tone = value >= GATE ? 'bg-leaf' : value >= FLOOR ? 'bg-ochre' : 'bg-ember'
   return (
     <div>
-      <div className="flex items-baseline justify-between text-xs mb-1">
+      <div className="flex items-baseline justify-between text-[13px] mb-1">
         <span className="font-semibold text-soil-dark">{pct}% {label}</span>
       </div>
       <div role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={label}
@@ -335,7 +335,7 @@ export function ConfidenceMeter({ value, label, askLabel = 'ask', adviseLabel = 
           <span key={m} className="absolute -top-1 w-0.5 bg-soil-dark/55" style={{ left: `${m * 100}%`, height: 18 }} />
         ))}
       </div>
-      <div className="relative mt-0.5 h-5 text-[12px] text-soil-dark/70" aria-hidden>
+      <div className="relative mt-0.5 h-5 text-[13px] text-soil-dark/70" aria-hidden>
         <span className="absolute -translate-x-1/2" style={{ left: `${FLOOR * 100}%` }}>{askLabel}</span>
         <span className="absolute -translate-x-1/2" style={{ left: `${GATE * 100}%` }}>{adviseLabel}</span>
       </div>
@@ -388,7 +388,7 @@ export function SectionTitle({ children, sub }: { children: ReactNode; sub?: Rea
   return (
     <div className="mb-3">
       <h2 className="font-instrument-serif text-2xl leading-tight text-soil-dark">{children}</h2>
-      {sub && <p className="text-xs text-soil-dark/75 mt-0.5">{sub}</p>}
+      {sub && <p className="text-[13px] text-soil-dark/75 mt-0.5">{sub}</p>}
     </div>
   )
 }

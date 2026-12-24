@@ -101,6 +101,8 @@ type Flight = {
   controller: AbortController
   users: number
   parting: ReturnType<typeof setTimeout> | null
+  /** When it left. A write since then is not in its answer. */
+  asked: number
 }
 const INFLIGHT = new Map<string, Flight>()
 
@@ -129,13 +131,14 @@ function cancel(key: string | undefined, f: Flight) {
  *  by a request that left before the write. */
 function fly<T>(key: string | undefined, fn: (signal: AbortSignal) => Promise<T>, fresh: boolean) {
   const out = key !== undefined ? INFLIGHT.get(key) : undefined
-  let f = !fresh ? out : undefined
+  let f = !fresh && out && out.asked >= staleBefore ? out : undefined
   if (!f) {
     // A reload replaces the request under this key. One that nobody is
     // waiting on any more would only come back after it with older news.
     if (out && out.users === 0) cancel(key, out)
     const controller = new AbortController()
-    const flight: Flight = { promise: Promise.resolve(), controller, users: 0, parting: null }
+    const asked = Date.now()
+    const flight: Flight = { promise: Promise.resolve(), controller, users: 0, parting: null, asked }
     const born = generation
     flight.promise = fn(controller.signal).then((d) => {
       // Not kept if it was cancelled, or if it was asked by a session that has
@@ -143,7 +146,10 @@ function fly<T>(key: string | undefined, fn: (signal: AbortSignal) => Promise<T>
       // after a log-out must not be written back for whoever signs in next.
       if (key !== undefined && !controller.signal.aborted && born === generation) {
         CACHE.set(key, d)
-        WHEN.set(key, save(key, d))
+        save(key, d)
+        // Stamped with when it was asked: an answer that left before a photo or
+        // spray was saved does not have it, however late it arrives.
+        WHEN.set(key, asked)
       }
       return d
     }).finally(() => {

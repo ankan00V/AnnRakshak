@@ -2208,3 +2208,30 @@ def test_two_answers_that_arrive_together_leave_one_advice(client):
     assert codes[0] == 200 and all(c in (409, 422) for c in codes[1:]), codes
     with SessionLocal() as db:
         assert len(db.scalars(select(Advisory).where(Advisory.problem_id == r["problem_id"])).all()) == 1
+
+
+def test_a_sweep_that_died_with_its_server_does_not_block_the_next_one(client):
+    """Kept as "running" in Redis for six hours, a dead sweep was handed back
+    to everyone who pressed the button."""
+    from datetime import UTC, timedelta
+
+    from app import cache
+    from app.routers import officials
+
+    old = (datetime.now(UTC) - timedelta(minutes=30)).isoformat()
+    dead = {"id": "deadsweep", "status": "running", "farms": 9, "done": 3, "failed": 0, "alerts_issued": 0,
+            "weather_sources": {}, "error": None, "started_at": old, "updated_at": old, "finished_at": None}
+    cache.set_json(officials._sweep_key("deadsweep"), dead, 600)
+    for side in (0, 1):
+        cache.set_json(f"sweep:running:{side}", "deadsweep", 600)
+    assert client.get("/api/officials/risk/run-all/deadsweep").json()["status"] == "failed"
+    assert sweep(client)["id"] != "deadsweep"
+
+
+def test_a_farmer_says_the_field_was_watered_and_can_take_it_back(client):
+    from app.models import Farm
+
+    assert client.post("/api/farms/1/watered", json={}).json()["watered_on"]
+    with SessionLocal() as db:
+        assert db.get(Farm, 1).irrigated_on is not None
+    assert client.post("/api/farms/1/watered", json={"undo": True}).json() == {"watered_on": None}

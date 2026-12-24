@@ -588,6 +588,16 @@ def reread_cases(request: Request, db: Session = Depends(get_db), kb: KB = Depen
 
 SWEEP_TTL_S = 6 * 3600
 """How long a sweep's progress is kept to be read back."""
+SWEEP_DEAD_S = 300
+"""A sweep that has written nothing for this long is not running: its server
+was restarted. Kept as "running" in Redis, it blocked every new sweep for hours."""
+
+
+def _alive(job: dict | None) -> bool:
+    if not job or job.get("status") != "running":
+        return False
+    seen = datetime.fromisoformat(job.get("updated_at") or job["started_at"])
+    return (datetime.now(UTC) - seen).total_seconds() < SWEEP_DEAD_S
 
 
 def _sweep_key(job_id: str) -> str:
@@ -616,6 +626,7 @@ def _sweep(job: dict, farm_ids: list[int], kb: KB) -> None:
                     job["failed"] += 1
                 job["done"] += 1
                 job["weather_sources"] = dict(sources)
+                job["updated_at"] = datetime.now(UTC).isoformat()
                 cache.set_json(_sweep_key(job["id"]), job, SWEEP_TTL_S)
         job["status"] = "done"
     except Exception as exc:  # noqa: BLE001  the job must end in a state the screen can read
@@ -641,7 +652,7 @@ def run_all(request: Request, db: Session = Depends(get_db), kb: KB = Depends(ge
     running = cache.get_json(f"sweep:running:{int(demo)}")
     if running:
         job = cache.get_json(_sweep_key(running))
-        if job and job.get("status") == "running":
+        if _alive(job):
             return job
     farm_ids = [fid for (fid,) in db.execute(
         select(Farm.id).where(Farm.is_demo.is_(demo), Farm.status == "growing").order_by(Farm.id)).all()]
@@ -664,6 +675,8 @@ def sweep_progress(job_id: str):
     job = cache.get_json(_sweep_key(job_id))
     if not job:
         raise HTTPException(404, "no such sweep")
+    if job.get("status") == "running" and not _alive(job):
+        return job | {"status": "failed", "error": "stopped"}
     return job
 
 

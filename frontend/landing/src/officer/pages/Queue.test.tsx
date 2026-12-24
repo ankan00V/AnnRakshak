@@ -9,7 +9,7 @@ import Queue from './Queue'
 // Triage has keys as well as buttons (a takes a case, s sets it aside), so a
 // button taken away from the shared demo officer is only half of it.
 
-const calls = { takeCase: vi.fn(), snoozeCase: vi.fn(), bulkAssign: vi.fn() }
+const calls = { takeCase: vi.fn(), snoozeCase: vi.fn(), bulkAssign: vi.fn(), newCasesSince: vi.fn() }
 let demo = false
 
 vi.mock('../../auth/AuthContext', () => ({
@@ -31,14 +31,15 @@ vi.mock('../../api/client', async (orig) => {
       caseBundle: () => new Promise(() => undefined),   // the list is what is under test
       takeCase: async (...a: unknown[]) => calls.takeCase(...a),
       snoozeCase: async (...a: unknown[]) => calls.snoozeCase(...a),
+      newCasesSince: async (...a: unknown[]) => calls.newCasesSince(...a) ?? { new_cases: 0 },
       bulkAssign: async (...a: unknown[]) => calls.bulkAssign(...a),
     },
   }
 })
 
-async function open(asDemo: boolean) {
+async function open(asDemo: boolean, at = '/') {
   demo = asDemo
-  render(<MemoryRouter><Toasts undoLabel="Undo" dismissLabel="Dismiss"><Queue /></Toasts></MemoryRouter>)
+  render(<MemoryRouter initialEntries={[at]}><Toasts undoLabel="Undo" dismissLabel="Dismiss"><Queue /></Toasts></MemoryRouter>)
   await screen.findByText(/#5 · Sunita/)
 }
 
@@ -62,5 +63,16 @@ describe('the queue', () => {
     expect(screen.getByRole('link', { name: /register as an officer/i })).toHaveAttribute('href', '/signup/expert')
     expect(screen.queryByRole('button', { name: /freest/i })).not.toBeInTheDocument()
     for (const f of Object.values(calls)) expect(f).not.toHaveBeenCalled()
+  })
+
+  it('counts what is new under the filters on screen', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      await open(false, '/?district=Bhandara&crop=rice')
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(calls.newCasesSince).toHaveBeenCalledWith(5, expect.objectContaining({ district: 'Bhandara', crop: 'rice' }))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

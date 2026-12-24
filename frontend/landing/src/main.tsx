@@ -7,6 +7,7 @@ import './index.css'
 import App from './App.tsx'
 import { loadLocale, savedLang } from './lib/i18n'
 import ErrorBoundary from './ui/ErrorBoundary'
+import { reportUncaught } from './lib/crashReport'
 
 /** Every language but English is its own chunk. Fetching it before the first
  *  render means a Hindi farmer's Home is drawn in Hindi, not in English and
@@ -54,5 +55,6 @@ function shareFirstLoad() {
   }).catch(() => undefined)
 }
 
+reportUncaught()
 void boot()
 shareFirstLoad()

@@ -80,3 +80,11 @@ describe('every string the app offers exists in every language it offers', () =>
     expect(broken).toEqual([])
   })
 })
+
+it('keeps the three scan steps apart in every language', () => {
+  // The screen splits this line on "|"; two languages had lost the marks and
+  // showed one run-on step.
+  for (const [path, table] of Object.entries(TABLES)) {
+    expect((table.scanSteps ?? '').split('|').length, path).toBe(3)
+  }
+})

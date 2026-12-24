@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BrainCircuit, ClipboardList, Loader2, Map as MapIcon, Megaphone, Package, RefreshCw, Sunrise, Users, X } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import ErrorBoundary from '../ui/ErrorBoundary'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type { SweepJob } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import AccountMenu from '../auth/AccountMenu'
@@ -34,6 +34,8 @@ const TABS: { to: string; end?: boolean; icon: typeof Sunrise; label: string;
 ]
 
 const SWEEP_POLL_MS = 1500
+/** Readings missed in a row before the sweep is given up on (a minute or so of no signal). */
+const SWEEP_MISSES = 40
 
 export default function OfficerShell() {
   return (
@@ -55,16 +57,19 @@ function useSweep(onFinished: () => void) {
 
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current) }, [])
 
-  const watch = (id: string) => {
+  const watch = (id: string, missed = 0) => {
     timer.current = window.setTimeout(async () => {
       try {
         const next = await api.sweepProgress(id)
         setJob(next)
         if (next.status === 'running') watch(id)
         else finished.current()
-      } catch {
-        // A missed reading is not the end of the sweep: look again.
-        watch(id)
+      } catch (e) {
+        // A missed reading is not the end of the sweep: look again, a few
+        // times. A sweep the server no longer knows ended with its restart.
+        if (missed < SWEEP_MISSES && !(e instanceof ApiError && e.status === 404)) return watch(id, missed + 1)
+        setJob(null)
+        setError((e as Error).message)
       }
     }, SWEEP_POLL_MS)
   }

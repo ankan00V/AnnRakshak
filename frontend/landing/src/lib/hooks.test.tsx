@@ -43,6 +43,19 @@ describe('the home request', () => {
     await vi.waitFor(() => expect(fn).toHaveBeenCalledTimes(2))
   })
 
+  it('does not trust an answer that left before a write and landed after it', async () => {
+    let land: (v: string) => void = () => undefined
+    const fn = vi.fn(() => new Promise<string>((r) => { land = r }))
+    const first = render(<Reader fn={fn} freshMs={60_000} />)
+    await new Promise((r) => setTimeout(r, 5))
+    markStale()                                             // the photo is saved while /home is on its way
+    await act(async () => land('without the photo'))
+    first.unmount()
+
+    render(<Reader fn={fn} freshMs={60_000} />)
+    await vi.waitFor(() => expect(fn).toHaveBeenCalledTimes(2))
+  })
+
   it('is asked again after any write the app makes', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"alert_id":1,"outcome":"found"}', { status: 200 })))
     try {

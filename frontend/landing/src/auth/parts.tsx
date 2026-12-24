@@ -149,7 +149,7 @@ export function Steps({ step, titles }: { step: number; titles: string[] }) {
   usePublishProgress(step, titles)
   return (
     <div className="mb-6 rounded-2xl bg-[#f6f1e6] px-4 py-3.5">
-      <p className="text-[12px] uppercase tracking-wider text-[#9a6210] font-semibold">
+      <p className="text-[13px] uppercase tracking-wider text-[#9a6210] font-semibold">
         {t('authStep').replace('{n}', String(step + 1)).replace('{total}', String(titles.length))}
       </p>
       <h2 className="mt-0.5 font-display text-[22px] leading-tight tracking-[-0.01em] text-[#1f3a26]">{titles[step]}</h2>

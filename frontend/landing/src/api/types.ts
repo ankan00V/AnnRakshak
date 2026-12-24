@@ -1229,6 +1229,9 @@ export interface WaterBalance {
   next3_rain?: number
   next3_useful_days?: number
   verdict?: 'irrigate' | 'dry' | 'hold_rain' | 'rain_due' | 'ok' | 'stop_stage'
+  /** The farmer said they watered it today; `can_water` is false on a rainfed field. */
+  watered_today?: boolean
+  can_water?: boolean
 }
 
 export interface SprayHour {

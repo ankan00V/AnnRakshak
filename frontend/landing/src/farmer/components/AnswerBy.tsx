@@ -1,5 +1,5 @@
 import type { CaseBrief, Lang } from '../../api/types'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'
 
 /** When the expert has to have answered: the desk's own deadline, which runs
@@ -13,11 +13,11 @@ export function answerWhen(respondBy: string | null, lang: Lang, today: string, 
   if (!respondBy) return null
   const due = new Date(respondBy)
   if (Number.isNaN(due.getTime())) return null
-  const time = due.toLocaleTimeString(bcp47(lang), { hour: 'numeric', minute: '2-digit' })
+  const time = due.toLocaleTimeString(dateLocale(lang), { hour: 'numeric', minute: '2-digit' })
   const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const days = Math.round((midnight(due) - midnight(new Date())) / 864e5)
   const day = days <= 0 ? today : days === 1 ? tomorrow
-    : due.toLocaleDateString(bcp47(lang), { weekday: 'short', day: 'numeric' })
+    : due.toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric' })
   return { time, day }
 }
 

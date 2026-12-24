@@ -132,9 +132,9 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
           {place && <p className="mt-0.5 text-[13px] text-soil-dark/70">{place}</p>}
           <p className="mt-2 text-[13px] text-soil-dark/70 break-all">{[me.phone ?? me.pending_phone, me.email].filter(Boolean).join(' · ')}</p>
           <div className="mt-2 flex gap-1.5 flex-wrap">
-            {me.is_demo && <span className="px-2 py-0.5 rounded-full bg-ochre/15 text-[#8a5a17] text-[12px] font-medium">{demoLabel}</span>}
+            {me.is_demo && <span className="px-2 py-0.5 rounded-full bg-ochre/15 text-[#8a5a17] text-[13px] font-medium">{demoLabel}</span>}
             {me.profile?.verified && (
-              <span className="px-2 py-0.5 rounded-full bg-leaf/15 text-leaf-deep text-[12px] font-medium inline-flex items-center gap-1">
+              <span className="px-2 py-0.5 rounded-full bg-leaf/15 text-leaf-deep text-[13px] font-medium inline-flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3" />{verifiedLabel ?? verifiedText()}
               </span>
             )}
@@ -189,7 +189,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
               ) : (
                 <div className="mt-4 rounded-xl bg-ember/5 border border-ember/20 p-3">
                   <p className="text-[13px] leading-snug text-soil-dark/80">{privacy.deleteWhat}</p>
-                  <label className="mt-2 block text-[12px] text-soil-dark/75">{privacy.typeToConfirm}</label>
+                  <label className="mt-2 block text-[13px] text-soil-dark/75">{privacy.typeToConfirm}</label>
                   <input value={typed} onChange={(e) => { setTyped(e.target.value); setEraseError(null) }} autoFocus
                     aria-label={privacy.typeToConfirm}
                     className="mt-1 w-full min-h-[44px] rounded-lg border border-soil-dark/20 bg-white px-3 text-[16px]" />

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Loader2, MessageSquare, Send, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import { scrollBehavior } from '../lib/motion'
 import type { DarpanAnswer } from '../api/types'
 import { useOT } from './lang'
 
@@ -26,7 +27,7 @@ export default function Darpan() {
     if (open && !hello) api.darpanHello().then(setHello).catch(() => setHello(null))
   }, [open, hello])
 
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }) }, [turns, busy])
+  useEffect(() => { end.current?.scrollIntoView({ behavior: scrollBehavior() }) }, [turns, busy])
 
   const ask = async (question: string) => {
     const q = question.trim()

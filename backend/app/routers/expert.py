@@ -23,6 +23,26 @@ router = APIRouter(prefix="/api/cases", tags=["expert"],
                    dependencies=[Depends(auth.require("expert")), Depends(auth.require_verified)])
 
 
+def _narrowed(q, district: str | None, crop: str | None, target: str | None, severity: str | None,
+              overdue: bool, q_text: str | None):
+    """The queue's own filters, for the list and for the count of what is new
+    in it: counted without them, "3 new - show" opened a list with none."""
+    if district:
+        q = q.where(Farm.district == district)
+    if crop:
+        q = q.where(Farm.crop == crop)
+    if severity:
+        q = q.where(Problem.severity == severity)
+    if target:
+        q = q.where(Problem.target == target)
+    if overdue:
+        q = q.where(*_overdue())
+    if q_text:
+        like = f"%{q_text.strip()}%"
+        q = q.where(or_(Farm.farmer_name.ilike(like), Farm.village.ilike(like), Farm.district.ilike(like)))
+    return q
+
+
 @router.get("")
 def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open",
                scope: Literal["mine", "all", "unassigned"] = "all",
@@ -44,21 +64,9 @@ def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open
     q = _desk(select(Case), me, db, scope)
     if status != "all":
         q = q.where(Case.status == status)
-    if district:
-        q = q.where(Farm.district == district)
-    if crop:
-        q = q.where(Farm.crop == crop)
-    if severity:
-        q = q.where(Problem.severity == severity)
-    if target:
-        q = q.where(Problem.target == target)
-    if overdue:
-        q = q.where(*_overdue())
+    q = _narrowed(q, district, crop, target, severity, overdue, q_text)
     # A snoozed case is out of the way until its time comes, not gone.
     q = q.where(*_snoozed(snoozed))
-    if q_text:
-        like = f"%{q_text.strip()}%"
-        q = q.where(or_(Farm.farmer_name.ilike(like), Farm.village.ilike(like), Farm.district.ilike(like)))
     # A farmer waiting on a person comes before the office checking its own
     # model, whichever way the list is sorted. Among the farmers' cases, one
     # the deployed model would now answer is a one-press confirm: first, so the
@@ -372,15 +380,18 @@ def wake(case_id: int, request: Request, db: Session = Depends(get_db)):
 
 @router.get("/since/{case_id}")
 def since(case_id: int, request: Request, scope: Literal["mine", "all", "unassigned"] = "all",
+          district: str | None = None, crop: str | None = None, target: str | None = None,
+          severity: str | None = None, overdue: bool = False, q_text: str | None = None,
           db: Session = Depends(get_db)):
     """How many cases have arrived since the one the screen last saw, so an open
     queue can say "three new" instead of quietly going stale.
 
-    Counted over the same desk the queue lists. It counted the whole state, so
+    Counted over the same desk and under the same filters as the list. It counted the whole state, so
     an officer was told "three new — show" about cases routed to colleagues,
     pressed it, and nothing changed; thirty seconds later it said so again."""
     me = auth.current_user(request, db)
-    q = _desk(select(func.count(Case.id)), me, db, scope).where(
+    q = _narrowed(_desk(select(func.count(Case.id)), me, db, scope), district, crop, target, severity,
+                  overdue, q_text).where(
         Case.id > case_id, Case.status == "open", *_snoozed(False))
     return {"new_cases": db.scalar(q) or 0}
 

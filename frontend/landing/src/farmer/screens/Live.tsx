@@ -1031,7 +1031,7 @@ export default function Live() {
         {phase === 'live' && guide?.step && source === 'camera' && (
           <div key={flash} className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border-2 rounded-3xl transition-colors ${
             guide.kind === 'close' ? 'w-[62vw] h-[62vw] max-w-sm max-h-96' : 'w-[88vw] h-[46vh]'
-          } ${flash ? 'animate-[pulse_0.6s_ease-out_1] border-leaf' : 'border-white/50'}`} />
+          } ${flash ? 'motion-safe:animate-[pulse_0.6s_ease-out_1] border-leaf' : 'border-white/50'}`} />
         )}
 
         <div className="absolute inset-x-0 bottom-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black/85 via-black/50 to-transparent space-y-2">

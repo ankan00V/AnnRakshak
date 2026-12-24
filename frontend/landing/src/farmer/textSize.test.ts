@@ -2,7 +2,8 @@
 // older and low-literacy farmers, and some of the smallest text (dose and
 // backing badges) carries safety meaning. 13px is the floor on the farmer's
 // screens and in Krishi, in every language.
-const SOURCES = import.meta.glob(['./**/*.tsx', '../krishi/**/*.tsx'], {
+const SOURCES = import.meta.glob(['./**/*.tsx', '../krishi/**/*.tsx', '../ui/kit.tsx', '../auth/AccountMenu.tsx',
+  '../auth/SignupFarmer.tsx', '../auth/parts.tsx'], {
   eager: true, query: '?raw', import: 'default',
 }) as Record<string, string>
 

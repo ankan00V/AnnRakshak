@@ -6,6 +6,7 @@ import { api } from '../../api/client'
 import type { ProblemView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { dateLocale } from '../../lib/i18n'
+import { serverTime } from '../../lib/dates'
 import { HistorySkeleton, ProblemDetailSkeleton } from '../components/Skeletons'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
@@ -129,7 +130,7 @@ export function ProblemDetail() {
   const s = problemStatus(d, t)
   const Icon = s.icon
   const date = d.opened_at
-    ? new Date(d.opened_at + 'Z').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'long', year: 'numeric' })
+    ? serverTime(d.opened_at).toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'long', year: 'numeric' })
     : null
   return (
     <div className="space-y-5">

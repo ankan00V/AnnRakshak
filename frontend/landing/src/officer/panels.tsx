@@ -9,7 +9,7 @@ import { useAuth } from '../auth/AuthContext'
 import { rereadSaid } from './words'
 import { Link } from 'react-router-dom'
 import { Bone, BoneLines, Card, Loading, Pill } from '../ui/kit'
-import { bcp47 } from '../lib/i18n'
+import { dateLocale } from '../lib/i18n'
 import { OError, useOT, type OT } from './lang'
 
 export const pct = (n: number | null | undefined, d = 0) => (n == null ? '—' : `${(n * 100).toFixed(d)}%`)
@@ -33,11 +33,11 @@ export function labelName(modelLabel: string, t: OT, name?: string) {
 
 /** A count as this language writes it: 12,500 in English, १२,५०० where the
  *  language's own digits are the norm is the browser's call, not ours. */
-export const num = (n: number, lang: string) => n.toLocaleString(bcp47(lang as never))
+export const num = (n: number, lang: string) => n.toLocaleString(dateLocale(lang as never))
 
 /** A month's short name in the officer's language. */
 export const monthName = (m: number, lang: string) =>
-  new Date(2000, m - 1, 1).toLocaleDateString(bcp47(lang as never), { month: 'short' })
+  new Date(2000, m - 1, 1).toLocaleDateString(dateLocale(lang as never), { month: 'short' })
 
 /** The heading every console card opens with, so they read as one family:
  *  an icon in its own tone, a title, one sentence on what the card is for,
@@ -719,7 +719,7 @@ export function ModelPanel({ m }: { m: ModelCard }) {
   const t = m.test
   const x = m.measured
   const o = x?.overall
-  const trained = m.trained_at ? new Date(m.trained_at).toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short', year: 'numeric' }) : null
+  const trained = m.trained_at ? new Date(m.trained_at).toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short', year: 'numeric' }) : null
   const screensOff = m.photo_checks && !(m.photo_checks.familiarity_enabled && m.photo_checks.other_plant_check_enabled)
 
   return (
@@ -1122,7 +1122,7 @@ export function StatCard({ icon: Icon, tone, value, label, to }: {
       </span>
       <span className="min-w-0">
         <span className="block text-[28px] font-semibold leading-none tabular-nums">
-          {value == null ? <span className="inline-block h-6 w-10 animate-pulse rounded bg-soil-dark/10" /> : value}
+          {value == null ? <span className="inline-block h-6 w-10 motion-safe:animate-pulse rounded bg-soil-dark/10" /> : value}
         </span>
         <span className="mt-1 block text-[14px] font-medium leading-snug text-soil-dark/80">{label}</span>
       </span>

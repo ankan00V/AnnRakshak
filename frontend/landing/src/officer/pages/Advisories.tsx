@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { CheckCircle2, FileText, History, Loader2, Megaphone, Plus, Search, Send } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
+import { scrollBehavior } from '../../lib/motion'
 import type { AdvisoryDraft, AdvisoryPreview, Lang } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useAsync } from '../../lib/hooks'
@@ -65,7 +66,7 @@ export default function Advisories() {
   const draftFrom = (r: { crop: string; target: string }) => {
     setCrop(r.crop)
     setTarget(r.target)
-    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    formRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
   }
 
   const draft: AdvisoryDraft = useMemo(
@@ -135,7 +136,7 @@ export default function Advisories() {
   return (
     <>
       <PageHead title={t('offAdvisories')} purpose={t('offAdvPurpose')}>
-        <button onClick={() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        <button onClick={() => formRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })}
           className="flex min-h-[44px] items-center gap-2 rounded-full bg-[#1d4a2c] px-5 text-[15px] font-semibold text-white shadow-sm hover:bg-[#245a35]">
           <Plus className="h-5 w-5" aria-hidden /> {t('offIssueAdvisory')}
         </button>

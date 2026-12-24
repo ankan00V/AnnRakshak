@@ -329,7 +329,7 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
   // The shared demo officer moves no case at all (DemoOfficerNotice), so it is
   // not offered a take, a set-aside or a hand-on the server would refuse.
   const demo = me?.is_demo === true
-  const mayTake = open && !demo && !!onTake && (b.case.assigned_to === null || mine || boss)
+  const mayTake = open && !demo && !!onTake && (b.case.assigned_to === null || mine)
   const live = b.model.live_reading
   // What the deployed model would answer, when it would answer: chosen for the
   // officer already, so confirming it is one press.
@@ -662,7 +662,10 @@ function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCa
   const { say } = useToast()
   const demo = useAuth().me?.is_demo === true
   const [label, setLabel] = useState(v.final_label)
-  const [notes, setNotes] = useState('')
+  // Starts from what the farmer reads now: left empty, correcting only the
+  // name wiped the expert's advice off the farmer's screen.
+  const before = (v.notes ?? '').trim()
+  const [notes, setNotes] = useState(before)
   // A sample that went cannot be unsent, so the box is only for one that has not gone.
   const mayRefer = !v.referred_to_lab && !b.lab_referral
   const [lab, setLab] = useState(false)
@@ -689,7 +692,7 @@ function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCa
   }
 
   // Something has to change, and the record has to say why.
-  const changed = label !== v.final_label || notes.trim().length > 0 || lab
+  const changed = label !== v.final_label || notes.trim() !== before || lab
   const ready = changed && reason.trim().length >= 3 && !(label === 'other' && !notes.trim())
   return (
     <div className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-soil-dark/10">

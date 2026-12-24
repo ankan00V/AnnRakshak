@@ -63,7 +63,7 @@ const PREFS: EmailPref[] = ['warnings', 'all', 'digest', 'off']
 /** Phone notifications (Web Push) and email, per farm. */
 export function NotifySettings() {
   const { farmId, lang, t } = useFarmer()
-  const { me } = useAuth()
+  const { me, update } = useAuth()
   // A shared demonstration field is everybody's, so nobody puts their address
   // on its warnings — the next visitor would inherit it, and the mail would
   // be about somebody else's crop.
@@ -112,12 +112,18 @@ export function NotifySettings() {
   const togglePush = () => run('push', async () => {
     setPush(push === 'on' ? await disablePush() : await enablePush(farmId!))
   })
+  // The choice belongs to the account, so Profile, which reads it from there,
+  // must hear of it too.
+  const chosen = (c: Contact) => {
+    setPref(c.email_pref)
+    if (me) update({ ...me, email_pref: c.email_pref })
+  }
   const save = () => run('save', async () => {
     const c = await api.saveContact(farmId!, proved, pref)
     setContact(c)
     // What the server will actually do, not what was picked: the two once
     // differed, and the screen said "Saved" over a choice that did nothing.
-    setPref(c.email_pref)
+    chosen(c)
     setMsg({ text: t('saved'), ok: true })
   })
   // One press puts the field back on the account's address. A field whose
@@ -126,7 +132,7 @@ export function NotifySettings() {
   const turnOn = () => run('save', async () => {
     const c = await api.saveContact(farmId!, proved, pref === 'off' ? 'warnings' : pref)
     setContact(c)
-    setPref(c.email_pref)
+    chosen(c)
   })
   const sent = (status: string) => setMsg({ text: status === 'sent' ? t('emailSentLive') : t('emailSentOutbox'), ok: true })
 

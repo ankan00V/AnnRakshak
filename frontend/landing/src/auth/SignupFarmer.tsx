@@ -153,7 +153,7 @@ export default function SignupFarmer() {
     village: where.village.trim(),
     // No coordinates when the farmer refused location: the server looks the
     // place up, because everything the app says is read at a point.
-    lat: where.lat, lon: where.lon, location_from_gps: where.fromGps,
+    lat: where.lat, lon: where.lon, location_from_gps: where.fromGps && where.inField === true,
     total_land_acres: f.totalLand ? parseFloat(f.totalLand) : null, consent: f.consent,
     farms: [...fields, current()],
   })
@@ -229,7 +229,7 @@ export default function SignupFarmer() {
 
       {step === 1 && (
         <div className="space-y-4">
-          <WherePicker value={where} onChange={setWhere} showErrors={touched} />
+          <WherePicker value={where} onChange={setWhere} showErrors={touched} askInField />
           <MoreDetails open={more} onToggle={() => setMore((m) => !m)}>
             <Field label={t('authTotalLand')} optional error={show('totalLand') && t('authFixField')}>
               <Input value={f.totalLand} onChange={(e) => set('totalLand', e.target.value)} type="number"
@@ -307,7 +307,7 @@ export default function SignupFarmer() {
       {step === 3 && (
         <div className="space-y-4">
           <Card className="p-4">
-            <p className="text-[12px] uppercase tracking-wider text-soil-dark/70 font-semibold mb-2">{t('authReview')}</p>
+            <p className="text-[13px] uppercase tracking-wider text-soil-dark/70 font-semibold mb-2">{t('authReview')}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
               <dt className="text-soil-dark/70">{t('authName')}</dt><dd className="font-medium">{f.name}</dd>
               <dt className="text-soil-dark/70">{t('authMobile')}</dt><dd>{showPhone(f.phone)}</dd>
@@ -331,7 +331,7 @@ export default function SignupFarmer() {
             </button>
           </Card>
           {/* What is agreed to includes who else is involved, read before the tick. */}
-          <p className="px-1 text-[12px] leading-snug text-soil-dark/65">{t('privacyOthers')}</p>
+          <p className="px-1 text-[13px] leading-snug text-soil-dark/65">{t('privacyOthers')}</p>
           <label className="flex gap-3 items-start rounded-2xl bg-white border border-soil-dark/10 p-3 cursor-pointer">
             <input type="checkbox" checked={f.consent} onChange={(e) => set('consent', e.target.checked)}
               className="mt-1 w-5 h-5 accent-leaf-deep shrink-0" />

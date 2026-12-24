@@ -29,6 +29,16 @@ export function resetCrashReports() {
   seen.clear()
 }
 
+/** A tap handler, a timer or a promise that fails never reaches React's error
+ *  boundary, so those are listened for here. A request the page itself
+ *  cancelled, or one with no signal to send it, is not a crash. */
+export function reportUncaught(target: Window = window): void {
+  const ours = (e: unknown) => e instanceof Error && e.name !== 'AbortError' && e.name !== 'ApiError'
+    && !/failed to fetch|load failed|networkerror/i.test(e.message)
+  target.addEventListener('error', (ev) => { if (ours(ev.error)) reportCrash(ev.error) })
+  target.addEventListener('unhandledrejection', (ev) => { if (ours(ev.reason)) reportCrash(ev.reason) })
+}
+
 export function reportCrash(error: unknown, componentStack?: string | null): void {
   try {
     const e = error instanceof Error ? error : new Error(String(error))

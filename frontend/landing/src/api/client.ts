@@ -173,6 +173,15 @@ function form(fields: Record<string, string | undefined>, photo?: Blob | null): 
   return fd
 }
 
+/** The queue's filters as a query string, leaving out the ones not set. */
+function caseParams(query: CaseQuery): string {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== null && v !== '' && v !== false) p.set(k, String(v))
+  }
+  return p.toString()
+}
+
 export const api = {
   saveProfile: (body: Record<string, unknown>) =>
     req<Me>('/api/auth/me/profile', { ...json(body), method: 'PATCH' }),
@@ -313,13 +322,7 @@ export const api = {
   labelNote: (farmId: number, product: string, lang: Lang, target?: string) =>
     req<{ suggestion: string | null }>('/api/labelcheck/note', json({ farm_id: farmId, product, lang, target })),
 
-  cases: (query: CaseQuery = {}) => {
-    const p = new URLSearchParams()
-    for (const [k, v] of Object.entries(query)) {
-      if (v !== undefined && v !== null && v !== '' && v !== false) p.set(k, String(v))
-    }
-    return req<CaseListItem[]>(`/api/cases?${p.toString()}`)
-  },
+  cases: (query: CaseQuery = {}) => req<CaseListItem[]>(`/api/cases?${caseParams(query)}`),
   bulkAssign: (caseIds: number[], toUserId: number | null) =>
     req<{ moved: number; skipped: number }>('/api/cases/bulk/assign', json({ case_ids: caseIds, to_user_id: toUserId })),
   devices: (farmId: number) => req<FarmDevice[]>(`/api/farms/${farmId}/devices`),
@@ -350,8 +353,8 @@ export const api = {
   followupOutcomes: () => req<FollowupOutcomes>('/api/officials/followups'),
   smsRecent: () => req<SmsRecent>('/api/officials/sms'),
   performance: () => req<OfficerPerformance[]>('/api/officials/performance'),
-  newCasesSince: (caseId: number, scope: 'all' | 'mine' | 'unassigned' = 'all') =>
-    req<{ new_cases: number }>(`/api/cases/since/${caseId}?scope=${scope}`),
+  newCasesSince: (caseId: number, q: CaseQuery = {}) =>
+    req<{ new_cases: number }>(`/api/cases/since/${caseId}?${caseParams(q)}`),
   snoozeCase: (id: number, hours = 24) => req<CaseBrief>(`/api/cases/${id}/snooze`, json({ hours })),
   wakeCase: (id: number) => req<CaseBrief>(`/api/cases/${id}/wake`, { method: 'POST' }),
   recordInspection: (alertId: number, outcome: 'found' | 'nothing_found') =>
@@ -435,6 +438,8 @@ export const api = {
       `/api/farms/${farmId}/sprays?lang=${lang}`,
       json({ product }),
     ),
+  logWatering: (farmId: number, undo = false) =>
+    req<{ watered_on: string | null }>(`/api/farms/${farmId}/watered`, json({ undo })),
   pushKey: () => req<{ public_key: string }>('/api/push/key'),
   pushSubscribe: (farmId: number, sub: PushSubscriptionJSON) =>
     req<{ subscribed: boolean }>(`/api/farms/${farmId}/push/subscribe`, json(sub)),

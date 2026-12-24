@@ -1,4 +1,6 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { makeT } from '../../lib/i18n'
 import { MemoryRouter } from 'react-router-dom'
 import type { Farm, Home, WeatherView } from '../../api/types'
 import { clearCache } from '../../lib/hooks'
@@ -15,16 +17,19 @@ const view = {
   current: { temp: 28, code: 61, feels: null, rh: 90, prob_3h: 60, wind: 8, wdir: null, is_day: 1 },
 }
 let rain: unknown = null
+let water: unknown = { available: false }
+const logWatering = vi.fn()
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
   return { ...real, api: { ...real.api,
     farms: async () => [{ id: 7 }] as Farm[],
-    weather: async () => view as unknown as WeatherView,
+    weather: async () => ({ ...view, water }) as unknown as WeatherView,
+    logWatering: (...a: unknown[]) => logWatering(...a),
     home: async () => ({ problems: [], rain_context: rain }) as unknown as Home,
     satellite: async () => ({ available: false }),
   } }
 })
-beforeEach(() => { clearCache(); localStorage.clear(); localStorage.setItem('annrakshak.farm', '7') })
+beforeEach(() => { clearCache(); localStorage.clear(); localStorage.setItem('ar.farm', '7') })
 
 const show = () => render(<MemoryRouter><FarmerProvider><Weather /></FarmerProvider></MemoryRouter>)
 
@@ -40,5 +45,32 @@ describe('the weather screen', () => {
     show()
     expect(await screen.findByText('Bhandara')).toBeInTheDocument()
     expect(screen.queryByText('IMD 1901–2015')).not.toBeInTheDocument()
+  })
+})
+
+describe('watering, which the weather cannot know', () => {
+  const t = makeT('en')
+  const thirsty = { available: true, verdict: 'irrigate', etc_week: 38, eff_rain_week: 0, deficit: 38, can_water: true, watered_today: false }
+
+  it('is said in one tap, and the panel then says so with a way back', async () => {
+    water = thirsty
+    logWatering.mockImplementation(async (_farm: number, undo: boolean) => {
+      water = undo ? thirsty : { ...thirsty, verdict: 'ok', deficit: 0, watered_today: true }
+      return { watered_on: undo ? null : '2026-08-03' }
+    })
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: t('waterLog') }))
+    expect(logWatering).toHaveBeenLastCalledWith(7, false)
+    expect(await screen.findByText(t('waterLogged'))).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t('undoTap') }))
+    expect(logWatering).toHaveBeenLastCalledWith(7, true)
+    expect(await screen.findByRole('button', { name: t('waterLog') })).toBeInTheDocument()
+  })
+
+  it('is not asked of a rainfed field', async () => {
+    water = { ...thirsty, verdict: 'dry', can_water: false }
+    show()
+    expect(await screen.findByText(t('wv_dry'))).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('waterLog') })).not.toBeInTheDocument()
   })
 })

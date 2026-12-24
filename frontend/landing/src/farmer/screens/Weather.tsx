@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   Check, ChevronDown, CloudFog, CloudRain, CloudSun, Droplets, ListChecks, MapPin,
   Satellite, ShieldCheck, Snowflake, SprayCan, Sprout, Sun, Sunrise, Sunset, Wind, Zap,
@@ -9,6 +10,8 @@ import { ListenButton } from '../../ui/kit'
 import { WeatherSkeleton } from '../components/Skeletons'
 import LastKnown from '../components/LastKnown'
 import { dateLocale } from '../../lib/i18n'
+import { useReadOnlyFarm } from '../components/DemoNotice'
+import { farmerMessage } from '../errors'
 import { useFarmer } from '../FarmerContext'
 import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
@@ -78,7 +81,7 @@ export default function Weather() {
         </div>
         <aside className="min-w-0 space-y-6">
           <div className="hidden lg:block"><SprayTimes v={v} /></div>
-          <WaterPanel v={v} />
+          <WaterPanel v={v} onWatered={w.reload} />
           <SatellitePanel />
         </aside>
       </div>
@@ -338,8 +341,25 @@ function MonthRain() {
 }
 
 /** Does the crop need water: what it drank this week against what rain gave. */
-function WaterPanel({ v }: { v: WeatherView }) {
-  const { t } = useFarmer()
+function WaterPanel({ v, onWatered }: { v: WeatherView; onWatered: () => void }) {
+  const { t, farmId, lang } = useFarmer()
+  const readOnly = useReadOnlyFarm() !== null
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  /** Watering is the one thing the weather cannot tell us: without it the app
+   *  went on asking for water the day after the farmer gave it. */
+  const watered = async (undo: boolean) => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      await api.logWatering(farmId!, undo)
+      onWatered()
+    } catch (e) {
+      setFailed(farmerMessage(e, t, lang))
+    } finally {
+      setBusy(false)
+    }
+  }
   const w = v.water
   const ph = v.soil?.ph
   const sat = v.sat_rain
@@ -384,6 +404,19 @@ function WaterPanel({ v }: { v: WeatherView }) {
                 {t('shortfall')}: <b className="tabular-nums">{Math.round(w.deficit)} {t('unitMm')}</b>
               </p>
             )}
+            {w.can_water && !readOnly && (w.watered_today ? (
+              <p role="status" className="mt-4 flex min-h-[52px] items-center justify-between gap-3 rounded-full bg-sky-50 pl-5 pr-2 text-[16px] font-semibold text-sky-900">
+                <span className="flex items-center gap-2"><Check className="h-5 w-5" aria-hidden />{t('waterLogged')}</span>
+                <button onClick={() => void watered(true)} disabled={busy}
+                  className="min-h-[44px] rounded-full px-4 text-[14px] font-medium underline underline-offset-2 disabled:opacity-60">{t('undoTap')}</button>
+              </p>
+            ) : (
+              <button onClick={() => void watered(false)} disabled={busy}
+                className="mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-leaf-deep px-5 text-[16px] font-semibold text-cream disabled:opacity-60">
+                <Droplets className="h-5 w-5" aria-hidden />{t('waterLog')}
+              </button>
+            ))}
+            {failed && <p role="alert" className="mt-2 text-[14px] text-ember">{failed}</p>}
           </>
         )}
         {sat && (

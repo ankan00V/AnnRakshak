@@ -3,7 +3,7 @@ import { prefersLessMotion, scrollBehavior } from './motion'
 // Looping motion on the farmer's screens — dots that bounce, badges that
 // pulse, a conversation that glides — is held back for anyone whose phone
 // asks for less motion. A new screen that forgets is caught here.
-const SOURCES = import.meta.glob('../{farmer,krishi}/**/*.tsx', {
+const SOURCES = import.meta.glob('../{farmer,krishi,officer,expert}/**/*.tsx', {
   eager: true, query: '?raw', import: 'default',
 }) as Record<string, string>
 
@@ -23,10 +23,10 @@ describe('less motion, where it is asked for', () => {
     expect(scrollBehavior()).toBe('smooth')
   })
 
-  it('loops no animation on a farmer screen without motion-safe', () => {
+  it('loops no animation on a farmer or officer screen without motion-safe', () => {
     expect(Object.keys(SOURCES).length).toBeGreaterThan(20)
     const bare = Object.entries(SOURCES).flatMap(([path, src]) =>
-      [...src.matchAll(/(^|[\s'"`])(animate-(?:pulse|bounce|ping))\b/g)].map(() => path))
+      [...src.matchAll(/(^|[\s'"`])(animate-(?:pulse|bounce|ping|\[(?:pulse|bounce|ping)))\b/g)].map(() => path))
     expect(bare).toEqual([])
   })
 

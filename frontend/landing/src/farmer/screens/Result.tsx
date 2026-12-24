@@ -18,6 +18,7 @@ import { dateLocale } from '../../lib/i18n'
 import { FIELD, LABEL, PANEL, PRIMARY, SECONDARY } from '../tokens'
 import { FarmerError, PanelHead } from '../ui'
 import { isFutureDay, isoDay } from '../../lib/dates'
+import { newId } from '../../lib/outbox'
 
 /** A photo check's result. The address carries the problem's id
  *  (/app/result/42), so a reload — or Android throwing the tab away while the
@@ -471,6 +472,11 @@ function CropMismatch({ r, top }: { r: DiagnoseResult; top: TargetView }) {
   const nursery = !!info?.nursery_days
   const [area, setArea] = useState('1')
   const areaOk = parseFloat(area) > 0 && parseFloat(area) <= 1000
+  // One name per field for this photo, and the field made here kept: a request
+  // that timed out after the server saved it, tried again, made a second
+  // problem and a second field.
+  const refs = useRef(new Map<number, string>())
+  const made = useRef<Farm | null>(null)
   const ready = areaOk && !!sowing && !isFutureDay(sowing) && (!nursery || !!basis)
 
   /** The farmer grows this crop too, on another plot: register it from here,
@@ -481,12 +487,13 @@ function CropMismatch({ r, top }: { r: DiagnoseResult; top: TargetView }) {
     setBusy(-1)
     setErr(null)
     try {
-      const farm = await api.createFarm({
+      const farm = made.current ?? await api.createFarm({
         farmer_name: mine.farmer_name, lang: mine.lang, crop: top.crop, sowing_date: sowing,
         date_basis: nursery ? basis : 'sown',
         state: mine.state ?? null, district: mine.district, village: mine.village, lat: mine.lat, lon: mine.lon,
         irrigation: mine.irrigation ?? null, area_acres: parseFloat(area),
       })
+      made.current = farm
       await recheck(farm)
     } catch (e) {
       setErr(e as Error)
@@ -500,7 +507,9 @@ function CropMismatch({ r, top }: { r: DiagnoseResult; top: TargetView }) {
     setErr(null)
     try {
       const blob = await (await fetch(r.image_url)).blob()
-      const out = await api.diagnose(f.id, blob, f.lang)  // that farm's own language: the app switches to it
+      const ref = refs.current.get(f.id) ?? newId()
+      refs.current.set(f.id, ref)
+      const out = await api.diagnose(f.id, blob, f.lang, undefined, ref)  // that farm's own language: the app switches to it
       setFarmId(f.id)
       setResult(out)
       navigate(`/app/result/${out.problem_id}`)

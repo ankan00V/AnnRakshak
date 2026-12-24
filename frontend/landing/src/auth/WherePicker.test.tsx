@@ -106,3 +106,24 @@ describe('reading BigDataCloud', () => {
       .toEqual({ state: 'Maharashtra', district: 'Nagpur', village: 'Nagpur' })
   })
 })
+
+describe('whether the phone is in the field', () => {
+  // Most people sign up at home, and that spot was kept as the field for good.
+  it('is asked once the spot is found, and is no until the farmer says yes', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 200 }))
+    whereAmI.mockResolvedValue({ state: 'Maharashtra', district: 'Bhandara', village: 'Sakoli', source: 'osm' })
+    let now: Where = blank
+    function Asks() {
+      const [where, setWhere] = useState<Where>(blank)
+      now = where
+      return <FarmerProvider><WherePicker value={where} onChange={setWhere} askInField /></FarmerProvider>
+    }
+    render(<Asks />)
+    expect(screen.queryByText(t('locConfirmTitle'))).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: t('authUseLocation') }))
+    expect(await screen.findByText(t('locConfirmTitle'))).toBeInTheDocument()
+    expect(now.fromGps && now.inField === true).toBe(false)
+    await userEvent.click(screen.getByRole('button', { name: t('locConfirmYes') }))
+    expect(now.inField).toBe(true)
+  })
+})
