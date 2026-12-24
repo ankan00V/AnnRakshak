@@ -106,7 +106,8 @@ def weather(farm_id: int, lang: str = "en", db: Session = Depends(get_db), kb: K
     now = clock.now()
     stage, das = kb.stage_of(farm, now.date())
     v = agromet.view(b, kb.agromet, farm.crop, stage, now, lang, sprays=notify.recent_sprays(db, farm, now),
-                     needs_spray=notify.needs_spray(db, farm), irrigation=farm.irrigation)
+                     needs_spray=notify.needs_spray(db, farm), irrigation=farm.irrigation,
+                     irrigated_on=farm.irrigated_on)
     risks = services.risk_scores(db, kb, farm, now.date(), services.weather_for(db, farm))
     return v | {
         "crop": {"id": farm.crop, "name": tr(kb.crops[farm.crop]["names"], lang), "stage": stage,
@@ -412,7 +413,8 @@ def log_spray(farm_id: int, body: SprayIn, request: Request, lang: str = "en", d
     check = None
     try:
         b = agroweather.bundle(farm.lat, farm.lon)
-        hours = agromet.spray_hours(b, now, kb.agromet["spray"], horizon=1)
+        # Hours judged on a copy from this morning are not a check of this spray.
+        hours = [] if agroweather.outdated(b, now) else agromet.spray_hours(b, now, kb.agromet["spray"], horizon=1)
         if hours:
             h = hours[0]
             check = h | {"reasons_text": agromet.reason_text(h["reasons"], kb.agromet["words"], lang)
@@ -420,6 +422,25 @@ def log_spray(farm_id: int, body: SprayIn, request: Request, lang: str = "en", d
     except agroweather.AgroWeatherUnavailable:
         pass
     return {"id": row.id, "sprayed_at": now.isoformat(), "check": check}
+
+
+# --------------------------------------------------------------------------
+# Watering log
+# --------------------------------------------------------------------------
+
+class WateredIn(BaseModel):
+    undo: bool = False
+
+
+@router.post("/farms/{farm_id}/watered")
+def log_watering(farm_id: int, body: WateredIn, request: Request, db: Session = Depends(get_db)):
+    """The farmer watered this field today (or tapped that by mistake). The
+    water balance counts from here, so nobody is told to do what they just did."""
+    farm = _writable_farm(db, farm_id, request)
+    rate_limit(f"watered:{farm_id}", 20, 3600)
+    farm.irrigated_on = None if body.undo else clock.today()
+    db.commit()
+    return {"watered_on": farm.irrigated_on.isoformat() if farm.irrigated_on else None}
 
 
 # --------------------------------------------------------------------------

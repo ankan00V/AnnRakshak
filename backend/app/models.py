@@ -300,6 +300,8 @@ class Farm(Base):
     """The farmer who owns this farm; None for seeded demo farms."""
     irrigation: Mapped[str | None] = mapped_column(String(20))
     """rainfed | canal | borewell | open_well | farm_pond | drip | sprinkler"""
+    irrigated_on: Mapped[date | None] = mapped_column(Date)
+    """The last day the farmer said they watered it; the water balance counts from there."""
     location_source: Mapped[str] = mapped_column(String(10), default="district")
     """'gps' when the farmer stood in the field and allowed location, else
     'district' — the district headquarters, which the weather, the spray window

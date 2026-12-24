@@ -285,6 +285,11 @@ DLT = {
         "hi": "AnnRakshak: विशेषज्ञ ने आपकी फसल देखी, कोई रोग या कीट नहीं मिला। {link}",
         "mr": "AnnRakshak: तज्ज्ञांनी तुमचे पीक पाहिले, कोणताही रोग किंवा कीड आढळली नाही. {link}",
     }),
+    "verdict_other": ("verdict", {
+        "en": "AnnRakshak: an expert found something else on your crop. Read what they found: {link}",
+        "hi": "AnnRakshak: विशेषज्ञ को आपकी फसल पर कुछ और मिला। उन्हें क्या मिला, यहाँ पढ़ें: {link}",
+        "mr": "AnnRakshak: तज्ज्ञांना तुमच्या पिकावर काहीतरी वेगळे आढळले. त्यांना काय आढळले ते इथे वाचा: {link}",
+    }),
     # What a plant clinic found in the sample the farmer sent.
     "lab": ("verdict", {
         "en": "AnnRakshak: the laboratory found {what} in your sample. First step: {step}. More: {link} "

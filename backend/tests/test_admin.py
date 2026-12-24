@@ -137,3 +137,25 @@ def test_one_push_key_for_every_container(capsys):
     assert line.startswith('VAPID_PRIVATE_KEY="-----BEGIN') and "\n" not in line
     pem = line.split("=", 1)[1].strip('"').replace("\\n", "\n")
     assert Vapid02.from_pem(pem.encode()).public_key is not None
+
+
+def test_closing_an_officers_account_takes_their_details_and_keeps_their_answers(production, mail):  # noqa: F811
+    """An officer who asked for erasure was sent to somebody with no way to do it."""
+    from app.models import User, UserSession
+
+    uid = _expert(production, mail, verified=False)
+    _appoint()
+    with SessionLocal() as db:
+        plan = admin.close_officer(db, OFFICER)
+        assert plan["applied"] is False and db.get(User, uid).email == OFFICER, "shown first, nothing written"
+        assert admin.close_officer(db, OFFICER, apply=True, operator="ops@server")["applied"] is True
+    with SessionLocal() as db:
+        user = db.get(User, uid)
+        assert (user.email, user.phone, user.name) == (None, None, "(erased)")
+        assert db.get(ExpertProfile, uid) is None
+        assert db.scalars(select(UserSession).where(UserSession.user_id == uid)).all() == []
+        line = db.scalars(select(OfficerAction).where(OfficerAction.action == "close_officer")).one()
+        assert line.subject_id == uid and OFFICER not in str(line.detail)
+    assert production.get("/api/auth/me").status_code == 401
+    with SessionLocal() as db, pytest.raises(admin.Refused):
+        admin.close_officer(db, OFFICER, apply=True)

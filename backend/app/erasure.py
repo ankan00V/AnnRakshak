@@ -242,9 +242,9 @@ OFFICERS_ONLY = {
     "case.assigned_to": "the desk a case is on",
     "confirmation.expert_user_id": "who gave the verdict",
 }
-"""Columns that name an officer and never a farmer. An officer's account is not
-erased (it is the district's record), so erase_account has nothing to do for
-them; every other column that names a person must be clear once it has run."""
+"""Columns that name an officer and never a farmer. An officer's account is
+closed, not erased (close_officer: the verdicts are the district's record), so
+erase_account has nothing to do for them; every other column that names a person must be clear once it has run."""
 
 
 def _iso(value) -> str | None:
@@ -307,7 +307,7 @@ def export_account(db: Session, user: User) -> dict:
                    "sowing_date": _iso(f.sowing_date), "date_basis": f.date_basis,
                    "state": f.state, "district": f.district, "taluka": f.taluka, "village": f.village,
                    "location": {"lat": f.lat, "lon": f.lon}, "location_source": f.location_source,
-                   "irrigation": f.irrigation, "soil": f.soil, "soil_ph": f.soil_ph,
+                   "irrigation": f.irrigation, "irrigated_on": _iso(f.irrigated_on), "soil": f.soil, "soil_ph": f.soil_ph,
                    "soil_ph_on": _iso(f.soil_ph_on), "phone": f.phone, "email": f.email,
                    "email_pref": f.email_pref, "sms_pref": f.sms_pref, "status": f.status,
                    "harvested_on": _iso(f.harvested_on), "season_no": f.season_no,
@@ -406,6 +406,35 @@ def export_account(db: Session, user: User) -> dict:
     }
 
 
+def close_officer(db: Session, user: User) -> dict:
+    """Close an officer's account and take their own details off it.
+
+    The verdicts and advisories stay, with the name that signed them: they are
+    the district's record of who advised a farmer. What goes is everything the
+    office no longer needs of the person: their email, phone, post, employee ID
+    and referee, their sign-ins and their devices. Open cases go back to the
+    queue. Commits."""
+    if user.role != "expert":
+        raise ValueError("close_officer closes an officer's account")
+    released = office.set_verified(db, user.id, False)["released"]
+    gone_to = [x for x in (user.email, user.phone, user.pending_email, user.pending_phone) if x]
+    for model, where in (
+        (UserSession, UserSession.user_id == user.id),
+        (KnownDevice, KnownDevice.user_id == user.id),
+        (OfficerPushSubscription, OfficerPushSubscription.user_id == user.id),
+        (OtpChallenge, OtpChallenge.destination.in_(gone_to)),
+    ):
+        for row in db.scalars(select(model).where(where)).all():
+            db.delete(row)
+    profile = db.get(ExpertProfile, user.id)
+    if profile is not None:
+        db.delete(profile)
+    user.name = ERASED_NAME
+    user.email = user.phone = user.pending_email = user.pending_phone = None
+    db.commit()
+    return {"user_id": user.id, "released": released}
+
+
 def erase_account(db: Session, user: User) -> dict:
     """Erase the person. Keep the district's disease record, with nobody in it.
 
@@ -485,7 +514,7 @@ def erase_account(db: Session, user: User) -> dict:
         farm.email_pref = farm.sms_pref = "off"   # nobody is left to write to
         # What they told us about this one plot: a variety and a soil card
         # reading point at a family in a village as well as a name does.
-        farm.variety = farm.soil = farm.soil_ph = farm.soil_ph_on = farm.irrigation = None
+        farm.variety = farm.soil = farm.soil_ph = farm.soil_ph_on = farm.irrigation = farm.irrigated_on = None
         polygons.let_go(db, farm)
         farm.village = farm.taluka = None
         farm.lat, farm.lon = round(farm.lat, 1), round(farm.lon, 1)   # ~11 km: a district, not a doorstep

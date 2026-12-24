@@ -2170,3 +2170,41 @@ def test_the_model_card_names_a_class_answered_alone_that_fell_short_on_test(cli
                                                          "other_plant_check_enabled": True})
     card = client.get("/api/officials/model").json()
     assert card["measured"]["below_target"] == {"rice_sheath_blight": {"advised": 71, "right": 61}}
+
+
+def test_something_else_is_never_told_as_nothing_was_found(client, monkeypatch):
+    """"Other" is an expert who found a problem the app has no name for. It went
+    out as "nothing was found on your crop": a false all-clear."""
+    from app import notify
+    from app.kb import get_kb
+    from app.models import Farm
+
+    sent = []
+    monkeypatch.setattr(notify, "push", lambda db, farm_id, payload: sent.append(payload) or {})
+    monkeypatch.setattr(notify, "text_farm", lambda db, farm, **k: sent.append(k) or None)
+    _officers(2)
+    case_id = diagnose(client, 1, "unsure")["case"]["id"]
+    client.post(f"/api/cases/{case_id}/resolve", json={
+        "verdict": "corrected", "final_label": "other", "expert_name": "Dr. Kale", "notes": "Zinc deficiency."})
+    said = str(sent)
+    assert "something else" in said and "Nothing was found" not in said
+    assert sent[-1]["template"] == "verdict_other" and sent[-1]["ref"].endswith(":other")
+    with SessionLocal() as db:
+        text, template, _ = notify.verdict_sms(get_kb(), db.get(Farm, 1), None)
+    assert template == "verdict_none" and "Nothing was found" in text   # a healthy crop still hears that
+
+
+def test_two_answers_that_arrive_together_leave_one_advice(client):
+    """Both read "not answered yet" and each left its own advisory."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.models import Advisory
+
+    r = diagnose(client, 1, "torn")
+    body = {"cue_id": r["clarify"]["cue_id"], "answer": "yes"}
+    with ThreadPoolExecutor(4) as pool:
+        codes = sorted(pool.map(lambda _: client.post(f"/api/problems/{r['problem_id']}/clarify", json=body).status_code,
+                                range(4)))
+    assert codes[0] == 200 and all(c in (409, 422) for c in codes[1:]), codes
+    with SessionLocal() as db:
+        assert len(db.scalars(select(Advisory).where(Advisory.problem_id == r["problem_id"])).all()) == 1

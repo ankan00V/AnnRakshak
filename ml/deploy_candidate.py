@@ -62,7 +62,7 @@ pass over the held-out photos with it, then the other-plant screen and the
 blur bar fitted on that pass."""
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from deploy_checks import crops_without_checks, other_plant_check  # noqa: E402
+from deploy_checks import BASELINE_CHECK, crops_without_checks, other_plant_check  # noqa: E402
 
 
 def load(p: Path) -> dict:
@@ -82,6 +82,7 @@ def refusals(meta: dict, crops: list[str]) -> list[str]:
         out += [f"{crop} check failed: {c['check']} ({c['value']})"
                 for c in checks if (c["check"].startswith(crop + "_") or c["check"].startswith(crop + ":"))
                 and not c["passed"]]
+    out += [f"{c['check']}: {c['value']}" for c in checks if c["check"] == BASELINE_CHECK and not c["passed"]]
     out += [f"no check measured anything for {crop}: nothing shows it did not get worse"
             for crop in crops_without_checks(checks, crops)]
     return out

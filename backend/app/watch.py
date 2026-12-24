@@ -22,7 +22,7 @@ import time
 from collections import Counter
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -56,14 +56,15 @@ def issue_notices(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: dat
     advs = agromet.evaluate(bundle, kb.agromet, farm.crop, stage, now,
                             sprays=notify.recent_sprays(db, farm, now),
                             needs_spray=notify.needs_spray(db, farm),
-                            irrigation=farm.irrigation) if bundle else []
+                            irrigation=farm.irrigation,
+                            irrigated_on=farm.irrigated_on) if bundle else []
     advs += extra or []
     if not standing:
         advs = [a for a in advs if a["rule"] in agromet.NO_CROP_RULES]
     have = set(db.scalars(select(Notice.dedupe_key).where(Notice.farm_id == farm.id)).all())
     new = []
     for a in advs:
-        if not a["notify"] or a["key"] in have:
+        if not a["notify"] or a["key"] in have or _said_this_week(db, farm, a["rule"], bundle, kb, now):
             continue
         n = Notice(farm_id=farm.id, rule=a["rule"], severity=a["severity"], category=a["category"],
                    dedupe_key=a["key"], values=a["values"], valid_until=datetime.fromisoformat(a["valid_until"]),
@@ -75,6 +76,22 @@ def issue_notices(db: Session, kb: KB, farm: Farm, bundle: dict | None, now: dat
         except IntegrityError:  # another watcher got there first
             pass
     return new
+
+
+def _said_this_week(db: Session, farm: Farm, rule: str, bundle: dict | None, kb: KB, now: datetime) -> bool:
+    """Whether this dry spell was already spoken of in the last seven days.
+
+    The spell is named by its last wet day, and once that day is over a week
+    old by this week's Monday, so its name changes though no rain has come and
+    the same advice went out two mornings running."""
+    if rule not in ("irrigate", "dry_spell"):
+        return False
+    said = db.scalar(select(func.max(Notice.created_at)).where(
+        Notice.farm_id == farm.id, Notice.rule == rule, Notice.created_at > now - timedelta(days=7)))
+    if said is None:
+        return False
+    watered = agromet.last_watered(bundle, now.date(), kb.agromet["thresholds"], farm.irrigated_on) if bundle else None
+    return watered is None or watered <= said.date()
 
 
 def satellite_summary(db: Session, kb: KB, farm: Farm, now: datetime) -> dict:
@@ -91,6 +108,7 @@ def farm_cycle(db: Session, kb: KB, farm: Farm, now: datetime, fetch=agroweather
     except agroweather.AgroWeatherUnavailable:
         out["no_weather"] += 1
         bundle = None
+    fresh = bundle is not None and not agroweather.outdated(bundle, now)
     standing = services.crop_standing(db, kb, farm, now.date())
     sat_summary = None
     if standing and satellite.configured():
@@ -121,12 +139,14 @@ def farm_cycle(db: Session, kb: KB, farm: Farm, now: datetime, fetch=agroweather
         # limit must not keep it out of the farmer's inbox.
         if notify.email_alerts(db, kb, farm, bundle, now) in WENT:
             out["alert_emails"] += 1
-        if bundle and notify.digest_due(now) and notify.email_pref_for(db, farm) != "off":
+        # Nor a summary of "now" and today's spray window from an old copy.
+        if fresh and notify.digest_due(now) and notify.email_pref_for(db, farm) != "off":
             # One summary per inbox: the first standing field sends it, and
             # the farmer's other standing fields ride in it.
             others = notify.digest_lead(db, kb, farm, now.date())
             if others is not None and notify.email_digest(
-                    db, kb, farm, bundle, now, others=[(f, b) for f in others if (b := _weather(fetch, f))]) in WENT:
+                    db, kb, farm, bundle, now, others=[(f, b) for f in others if (b := _weather(fetch, f))
+                                                        and not agroweather.outdated(b, now)]) in WENT:
                 out["digests"] += 1
     db.commit()
     return out

@@ -751,7 +751,8 @@ def _weather_view(db: Session, kb: KB, farm: Farm, lang: str) -> dict | None:
     now = clock.now()
     stage, _ = kb.stage_of(farm, now.date())
     return agromet.view(b, kb.agromet, farm.crop, stage, now, lang, sprays=notify.recent_sprays(db, farm, now),
-                        needs_spray=notify.needs_spray(db, farm), irrigation=farm.irrigation)
+                        needs_spray=notify.needs_spray(db, farm), irrigation=farm.irrigation,
+                        irrigated_on=farm.irrigated_on)
 
 
 def _crop(kb: KB, farm: Farm, lang: str) -> str:
@@ -775,7 +776,7 @@ def _today(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
         if len(seen) == 3:
             break
     v = _weather_view(db, kb, farm, lang)
-    if v:
+    if v and not v["outdated"]:
         for adv in sorted(v["advisories"], key=lambda x: x["severity"] != "warning")[:2]:
             steps.append(adv["title"])
     due = db.scalars(select(FollowUp).join(Problem, FollowUp.problem_id == Problem.id)
@@ -792,7 +793,9 @@ def _today(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
 
 def _weather(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
     v = _weather_view(db, kb, farm, lang)
-    if v is None:
+    # A copy hours old has no "now" in it: the Weather screen shows it with its
+    # date, and an answer about this minute would have to make one up.
+    if v is None or v["outdated"]:
         return {"text": _t("no_weather", lang), "steps": [], "go": _go([GO["weather"]], lang)}
     cur = v["current"]
     parts = [_t("weather_line", lang, temp=round(cur["temp"]), rh=cur["rh"], prob=cur.get("prob_3h") or 0)]
@@ -814,7 +817,7 @@ def _when(iso: str, lang: str) -> str:
 
 def _spray(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
     v = _weather_view(db, kb, farm, lang)
-    if v is None:
+    if v is None or v["outdated"]:
         return {"text": _t("no_weather", lang), "steps": [], "go": _go([GO["weather"]], lang)}
     sp = v["spray"]
     status = (sp.get("now") or {}).get("status", "avoid")
@@ -831,7 +834,7 @@ def _spray(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
 
 def _water(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
     v = _weather_view(db, kb, farm, lang)
-    if v is None:
+    if v is None or v["outdated"]:
         return {"text": _t("no_weather", lang), "steps": [], "go": _go([GO["weather"]], lang)}
     w = v.get("water") or {}
     if not w.get("available"):

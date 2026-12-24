@@ -163,29 +163,41 @@ def rainfed(irrigation: str | None) -> bool:
     return irrigation == "rainfed"
 
 
-def dry_spell_since(b: dict, today: date, th: dict) -> date:
-    """The day the current dry spell is counted from: the last day of the past
-    week that brought effective rain, else the start of this calendar week.
+def last_watered(b: dict, today: date, th: dict, irrigated_on: date | None = None) -> date | None:
+    """The last day this field got water: rain that counts, or the farmer's own."""
+    wet = [date.fromisoformat(d["on"]) for d in past_days(b, today, 7)
+           if (d.get("rain") or 0) > th["effective_rain_floor_mm"]]
+    if irrigated_on is not None and irrigated_on <= today:
+        wet.append(irrigated_on)
+    return max(wet, default=None)
+
+
+def dry_spell_since(b: dict, today: date, th: dict, irrigated_on: date | None = None) -> date:
+    """The day the current dry spell is counted from: the last day the field got
+    water (rain in the past week, or irrigation), else the start of this week.
 
     It names the shortfall a notice is about. Keyed by the day, the 'irrigate'
     notice was issued afresh every morning of one dry spell — a daily push to
     do the same thing; keyed by the spell, it is said once, and again only
     after rain has come and gone or a week has passed."""
-    wet = [date.fromisoformat(d["on"]) for d in past_days(b, today, 7)
-           if (d.get("rain") or 0) > th["effective_rain_floor_mm"]]
-    return max(wet) if wet else today - timedelta(days=today.weekday())
+    return last_watered(b, today, th, irrigated_on) or today - timedelta(days=today.weekday())
 
 
 def water_balance(b: dict, today: date, kc: float | None, th: dict, crop: str, stop: bool,
-                  irrigation: str | None = None) -> dict:
+                  irrigation: str | None = None, irrigated_on: date | None = None) -> dict:
     """FAO-56 crop water use against the rain that fell.
 
     On a rainfed field the verdict for a shortfall is 'dry', not 'irrigate':
     telling a farmer with no well or canal to irrigate is advice they cannot
-    take, and every day it repeats teaches them to ignore the next alert."""
+    take, and every day it repeats teaches them to ignore the next alert.
+
+    An irrigation the farmer logged fills the root zone, so only the days
+    after it count: told the day after that the crop is thirsty, a farmer
+    learns that the app does not know their field."""
     week = past_days(b, today, 7)
     if kc is None or len(week) < 5 or any(d.get("et0") is None or d.get("rain") is None for d in week):
         return {"available": False}
+    week = [d for d in week if irrigated_on is None or date.fromisoformat(d["on"]) > irrigated_on]
     et0 = sum(d["et0"] for d in week)
     rain = sum(d["rain"] for d in week)
     eff = sum(max(0.0, d["rain"] - th["effective_rain_floor_mm"]) * th["effective_rain_fraction"] for d in week)
@@ -228,7 +240,7 @@ def _adv(rule: dict, key: str, values: dict, valid_until: datetime, **extra) -> 
 
 def evaluate(b: dict, am: dict, crop: str, stage: str, now: datetime, *,
              sprays: list[dict] | None = None, needs_spray: bool = True,
-             irrigation: str | None = None) -> list[dict]:
+             irrigation: str | None = None, irrigated_on: date | None = None) -> list[dict]:
     """Every rule that fires. `values` hold raw numbers and datetimes as ISO
     strings; render() turns them into words in the farmer's language.
 
@@ -348,12 +360,12 @@ def evaluate(b: dict, am: dict, crop: str, stage: str, now: datetime, *,
     # Irrigation from the water balance
     kc = am["kc"].get(crop, {}).get(stage)
     stop = stage in am.get("irrigation_stop_stages", {}).get(crop, [])
-    wb = water_balance(b, today, kc, th, crop, stop, irrigation)
+    wb = water_balance(b, today, kc, th, crop, stop, irrigation, irrigated_on)
     if (wb["available"] and wb["verdict"] in ("irrigate", "dry")
             and "rain_skip_irrigation" not in fired and "heavy_rain" not in fired):
         # One notice per dry spell, not one per morning of it.
         rule = "irrigate" if wb["verdict"] == "irrigate" else "dry_spell"
-        add(rule, f"{rule}:{dry_spell_since(b, today, th)}",
+        add(rule, f"{rule}:{dry_spell_since(b, today, th, irrigated_on)}",
             {"etc": _r(wb["etc_week"]), "rain": _r(wb["eff_rain_week"]), "deficit": _r(wb["deficit"])},
             now + timedelta(hours=24))
 
@@ -416,7 +428,8 @@ def render(adv: dict, am: dict, lang: str, crop: str, now: datetime) -> dict:
 # --------------------------------------------------------------------------
 
 def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
-         sprays: list[dict] | None = None, needs_spray: bool = True, irrigation: str | None = None) -> dict:
+         sprays: list[dict] | None = None, needs_spray: bool = True, irrigation: str | None = None,
+         irrigated_on: date | None = None) -> dict:
     cur = b["current"]
     # A copy saved hours or days ago says nothing about now: the "now" panel
     # and "spray now?" are left blank and the screen says when it was saved.
@@ -438,7 +451,7 @@ def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
     soil_row = now_row if now_row.get("sm0") is not None or now_row.get("soil_t0") is not None else None
     advisories = [render(a, am, lang, crop, now)
                   for a in evaluate(b, am, crop, stage, now, sprays=sprays, needs_spray=needs_spray,
-                                    irrigation=irrigation)]
+                                    irrigation=irrigation, irrigated_on=irrigated_on)]
     return {
         "fetched_at": b["fetched_at"], "stale": b.get("stale", False), "source": b["source"],
         "age_minutes": agroweather.age_minutes(b, now), "outdated": old,
@@ -474,7 +487,7 @@ def view(b: dict, am: dict, crop: str, stage: str, now: datetime, lang: str, *,
             "moisture": [{"depth": d, "pct": _r(soil_row[k] * 100) if soil_row.get(k) is not None else None}
                          for d, k in (("0–1 cm", "sm0"), ("1–3 cm", "sm1"), ("3–9 cm", "sm3"), ("9–27 cm", "sm9"))],
         },
-        "water": water_balance(b, now.date(), kc, am["thresholds"], crop, stop, irrigation),
+        "water": water_balance(b, now.date(), kc, am["thresholds"], crop, stop, irrigation, irrigated_on),
         "spray": {"now": scored[0] if scored and not old else None, "windows": windows[:4],
                   "reasons_text": reason_text(scored[0]["reasons"], am["words"], lang)
                   if scored and scored[0]["reasons"] and not old else None},

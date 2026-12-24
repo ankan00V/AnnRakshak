@@ -147,3 +147,33 @@ def test_dedupe_is_safe_to_run_twice(db):
     db.expire_all()
 
     assert len(_open_followups(db, problem)) == 1
+
+
+def test_a_reminder_that_reached_no_phone_is_tried_again(monkeypatch):
+    """Marked as reminded whatever the push did, one failure lost the question."""
+    from datetime import date, datetime, timedelta
+
+    from app import notify
+    from app.db import Base, SessionLocal, engine
+    from app.kb import get_kb
+    from app.models import Farm, FollowUp, Problem
+
+    now = datetime(2026, 9, 15, 10, 0)
+    results = [{"sent": 0, "removed": 0, "failed": 1}, {"sent": 1, "removed": 0, "failed": 0}]
+    monkeypatch.setattr(notify, "push", lambda *a, **k: results.pop(0))
+    with SessionLocal() as db:
+        Base.metadata.create_all(bind=engine)
+        farm = Farm(farmer_name="x", crop="rice", sowing_date=date(2026, 8, 1), district="Bhandara",
+                    lat=21.17, lon=79.65, area_acres=1)
+        db.add(farm)
+        db.flush()
+        problem = Problem(farm_id=farm.id, status="open", target="rice_blast")
+        db.add(problem)
+        db.flush()
+        fu = FollowUp(problem_id=problem.id, due_on=now.date() - timedelta(days=1))
+        db.add(fu)
+        db.flush()
+        assert notify.followup_reminders(db, get_kb(), farm, now) == 0 and fu.reminded_at is None
+        assert notify.followup_reminders(db, get_kb(), farm, now + timedelta(minutes=30)) == 1
+        assert fu.reminded_at is not None
+        db.rollback()

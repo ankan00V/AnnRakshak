@@ -2,6 +2,7 @@
 
   python -m app.admin make-supervisor --email dsao.bhandara@maha.gov.in
   python -m app.admin make-supervisor --email ... --districts Bhandara,Gondia --apply
+  python -m app.admin close-officer --email ... --apply
   python -m app.admin vapid-key
 
 make-supervisor appoints the first supervisor of a district. Production never
@@ -24,6 +25,11 @@ operator who has checked who they are runs this. It is deliberately narrow:
 
 Without --apply it shows who would be appointed, and where, and writes nothing.
 
+close-officer closes the account of an officer who has left or asked to be
+forgotten: their contact details, post and sign-ins go, their open cases go
+back to the queue, and the answers they signed stay as the district's record.
+An officer cannot do this from the app, so this is where that request ends.
+
 vapid-key prints a new Web Push signing key in the form VAPID_PRIVATE_KEY wants
 in .env. Every container must sign with the same key, or phones subscribed
 through one are refused when another sends (config.start_checks asks for it).
@@ -39,7 +45,7 @@ import sys
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import geo, office
+from app import erasure, geo, office
 from app.models import ExpertProfile, User
 
 
@@ -121,6 +127,22 @@ def make_supervisor(db: Session, email: str, districts: list[str] | None = None,
     return plan | {"applied": True}
 
 
+def close_officer(db: Session, email: str, *, apply: bool = False, operator: str | None = None) -> dict:
+    """Close an officer's account for good. Raises Refused."""
+    user, profile = _officer(db, email)
+    plan = {"name": user.name, "email": user.email, "designation": profile.designation,
+            "districts": sorted(profile.districts or [])}
+    if not apply:
+        return plan | {"applied": False}
+    done = erasure.close_officer(db, user)
+    # No name or address in the line: this is what they asked to have removed.
+    office.record(db, actor=None, demo=False, action="close_officer", subject="officer", subject_id=user.id,
+                  detail={"via": "python -m app.admin", "operator": operator or _operator(),
+                          "released": done["released"]})
+    db.commit()
+    return plan | {"applied": True, "released": done["released"]}
+
+
 def _operator() -> str:
     try:
         return f"{getpass.getuser()}@{socket.gethostname()}"
@@ -145,6 +167,9 @@ def main(argv: list[str] | None = None) -> int:
     ms.add_argument("--email", required=True, help="the officer's sign-in email")
     ms.add_argument("--districts", help="comma-separated; default: the districts on their sign-up form")
     ms.add_argument("--apply", action="store_true", help="write it (default: show it only)")
+    co = sub.add_parser("close-officer", help="close an officer's account and remove their details")
+    co.add_argument("--email", required=True, help="the officer's sign-in email")
+    co.add_argument("--apply", action="store_true", help="do it, for good (default: show it only)")
     sub.add_parser("vapid-key", help="print a new Web Push signing key for .env")
     args = ap.parse_args(argv)
 
@@ -152,7 +177,19 @@ def main(argv: list[str] | None = None) -> int:
         print(vapid_key())
         return 0
 
-    from app.db import SessionLocal  # noqa: PLC0415  only this command needs the database
+    from app.db import SessionLocal  # noqa: PLC0415  only these commands need the database
+
+    if args.command == "close-officer":
+        with SessionLocal() as db:
+            try:
+                done = close_officer(db, args.email, apply=args.apply)
+            except Refused as e:
+                print(f"Refused: {e}", file=sys.stderr)
+                return 1
+        print(f"{done['name']} <{done['email']}>, {done['designation']}, {', '.join(done['districts'])}")
+        print(f"Closed. Their details are removed; {done['released']} open case(s) went back to the queue."
+              if done["applied"] else "Nothing was written. This cannot be undone: re-run with --apply to close it.")
+        return 0
 
     wanted = [d.strip() for d in (args.districts or "").split(",") if d.strip()] or None
     with SessionLocal() as db:

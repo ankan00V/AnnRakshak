@@ -705,7 +705,7 @@ def test_an_officer_asking_to_be_erased_is_told_not_crashed(client, mail):
     uid = _expert(client, mail, verified=True)
     r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "officer_record"
-    assert "district office" in r.json()["detail"]["message"] or "जिल्हा" in r.json()["detail"]["message"]
+    assert "supervisor" in r.json()["detail"]["message"] or "जिल्हा" in r.json()["detail"]["message"]
     with SessionLocal() as db:
         assert db.get(User, uid) is not None and db.get(ExpertProfile, uid) is not None
     assert client.get("/api/auth/me").status_code == 200     # still signed in, nothing half-done
@@ -737,6 +737,30 @@ def test_hsts_only_once_the_site_is_on_https(monkeypatch):
     assert out["Strict-Transport-Security"].startswith("max-age=")
     # The live walk's socket is named for its own host, over TLS once on HTTPS.
     assert "wss://annrakshak.in" in out["Content-Security-Policy"]
+
+
+def test_every_outside_address_the_pages_ask_is_allowed_by_the_policy():
+    """The place-name lookup was blocked in production and nowhere else: Vite
+    serves the page without this header, and the refusal is silent."""
+    import re
+    from pathlib import Path
+
+    from app import headers
+
+    src = Path(__file__).resolve().parents[2] / "frontend" / "landing" / "src"
+    asked = set()
+    for f in src.rglob("*.ts*"):
+        if ".test." in f.name:
+            continue
+        text = f.read_text(encoding="utf-8")
+        if "fetch(" not in text:
+            continue   # a link to open, not an address the page asks
+        named = dict(re.findall(r"const (\w+) = ['\"](https://[^/'\"]+)", text))
+        asked |= {u for n, u in named.items() if re.search(rf"\$\{{{n}\}}|fetch\({n}", text)}
+        asked |= set(re.findall(r"fetch\([`'\"](https://[^/`'\"]+)", text))
+    allowed = next(d for d in headers.policy("annrakshak.in").split("; ") if d.startswith("connect-src"))
+    assert "https://api.bigdatacloud.net" in asked, "the search found nothing to check"
+    assert not [u for u in asked if u not in allowed.split()]
 
 
 def test_a_forged_host_header_cannot_write_into_the_policy():
@@ -1447,9 +1471,6 @@ DEMO_OFFICER_MAY_POST = {
     "/api/officials/advisories/preview",
     # This browser's own notifications: no field and no case in it.
     "/api/cases/push/subscribe", "/api/cases/push/status", "/api/cases/push/unsubscribe", "/api/cases/push/test",
-    # Stopped at the demo line instead: no officer on the demo side but the
-    # demo officer, who may not decide on themselves (office.set_verified).
-    "/api/officials/officers/{user_id}/decline", "/api/officials/officers/{user_id}/verify",
 }
 
 

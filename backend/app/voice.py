@@ -27,6 +27,7 @@ import threading
 import time
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -298,7 +299,10 @@ async def stt_endpoint(request: Request, audio: UploadFile = File(...), lang: st
     if not data:
         raise HTTPException(422, "empty audio")
     try:
-        return stt(data, audio.filename or "speech.webm", lang if lang in SARVAM_LANG else None)
+        # Off the event loop: the provider may take many seconds, and every
+        # other request on this server would wait with it.
+        return await run_in_threadpool(stt, data, audio.filename or "speech.webm",
+                                       lang if lang in SARVAM_LANG else None)
     except VoiceUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:

@@ -19,9 +19,11 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-ROUTERS = Path(__file__).resolve().parents[1] / "app" / "routers"
+APP = Path(__file__).resolve().parents[1] / "app"
+ROUTERS = APP / "routers"
 ROUTE_VERBS = {"get", "post", "put", "patch", "delete", "websocket"}
 BLOCKING_MODULES = {"services", "vision"}
+BLOCKING_NAMES = {"stt", "tts", "translate"}   # the speech provider, over the network
 
 
 def _is_route(fn: ast.AsyncFunctionDef) -> bool:
@@ -51,6 +53,8 @@ def _blocking(call: ast.Call) -> bool:
     f = call.func
     if isinstance(f, ast.Name) and f.id == "run_in_threadpool":
         return False
+    if isinstance(f, ast.Name) and f.id in BLOCKING_NAMES:
+        return True
     if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
         if f.value.id in BLOCKING_MODULES:
             return True
@@ -62,7 +66,8 @@ def _blocking(call: ast.Call) -> bool:
 
 def test_no_async_route_blocks_the_event_loop():
     found = []
-    for path in sorted(ROUTERS.glob("*.py")):
+    # voice.py keeps its routes beside the provider they call.
+    for path in [*sorted(ROUTERS.glob("*.py")), APP / "voice.py"]:
         tree = ast.parse(path.read_text(), filename=str(path))
         for fn in ast.walk(tree):
             if isinstance(fn, ast.AsyncFunctionDef) and _is_route(fn):

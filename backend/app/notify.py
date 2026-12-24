@@ -331,7 +331,7 @@ the others come from the translation memory, like the backend's messages."""
 
 
 def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: str | None,
-                    *, new_photo: bool = False) -> dict:
+                    *, new_photo: bool = False, other: bool = False) -> dict:
     """Tell the farmer what the expert said, on the channels they already have.
 
     The rest of the chain worked: the farms around them were warned, and the
@@ -343,17 +343,21 @@ def verdict_reached(db: Session, kb: KB, farm: Farm, problem_id: int, target: st
 
     Sent whatever the hour: unlike the weather notices this is not a forecast
     that can wait for morning, it is the answer to a question they asked.
+
+    `other` is an expert who found something the app has no name for. It used
+    to go out as "nothing was found on your crop": a false all-clear.
     """
     lang = farm.lang or "en"
     name = tr(kb.targets[target]["names"], lang) if target and target in kb.targets else ""
     body = (tr(NEW_PHOTO_TEXT, lang) if new_photo
+            else tr(LAB_TEXT["other"], lang) if other
             else tr(VERDICT_TEXT["found"], lang).replace("{name}", name) if name
             else tr(VERDICT_TEXT["none"], lang))
     # The SMS key carries the label, so a corrected verdict is news and the same
     # one sent twice is not.
     return _tell_verdict(db, farm, problem_id, tr(VERDICT_TEXT["title"], lang), body,
-                         f"verdict:{problem_id}:{'new_photo' if new_photo else target or 'none'}",
-                         verdict_sms(kb, farm, target, new_photo=new_photo))
+                         f"verdict:{problem_id}:{'new_photo' if new_photo else 'other' if other else target or 'none'}",
+                         verdict_sms(kb, farm, target, new_photo=new_photo, other=other))
 
 
 def _tell_verdict(db: Session, farm: Farm, problem_id: int, title: str, body: str, ref: str,
@@ -432,7 +436,8 @@ def followup_reminders(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
     open the app on the right day. The check that is supposed to catch a
     treatment that did not work was the one nobody was asked to make.
 
-    Reminded once, marked, and not again. Quiet hours are respected: this is a
+    Reminded once, marked, and not again; a push that failed is not a reminder,
+    and the next sweep tries it again. Quiet hours are respected: this is a
     question about a crop, not a warning about weather coming tonight.
     """
     if quiet(now):
@@ -452,9 +457,10 @@ def followup_reminders(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
         body = (tr(FOLLOWUP_TEXT["named"], farm.lang).replace("{name}", name) if name
                 else tr(FOLLOWUP_TEXT["title"], farm.lang))
         title, url = tr(FOLLOWUP_TEXT["title"], farm.lang), f"/app/history/{fu.problem_id}"
+        if not delivered(push(db, farm.id, _payload(title, body, url, f"followup-{fu.id}", "info"))):
+            continue
         broker.publish(farm.id, {"type": "followup", "id": fu.id, "severity": "info",
                                  "title": title, "body": body, "url": url})
-        push(db, farm.id, _payload(title, body, url, f"followup-{fu.id}", "info"))
         fu.reminded_at = now
         sent += 1
     return sent
@@ -604,7 +610,8 @@ KCC_TEXT = {"en": "Free help: Kisan Call Centre 1800-180-1551.",
 FIRST_STEP = {"en": "First step: {step}", "hi": "पहला कदम: {step}", "mr": "पहिले पाऊल: {step}"}
 
 
-def verdict_sms(kb: KB, farm: Farm, target: str | None, *, new_photo: bool = False) -> tuple[str, str, object]:
+def verdict_sms(kb: KB, farm: Farm, target: str | None, *, new_photo: bool = False,
+                other: bool = False) -> tuple[str, str, object]:
     """(the free text, the DLT template, its slots) of the expert's answer by SMS.
 
     On a basic phone a link opens nothing, so "Open it to see what to do"
@@ -619,10 +626,12 @@ def verdict_sms(kb: KB, farm: Farm, target: str | None, *, new_photo: bool = Fal
 
     An expert who could not see the problem asks for a new photo: that is its
     own message and its own template, not "nothing was found", which would
-    tell the farmer their crop is fine."""
+    tell the farmer their crop is fine. "Something else" is its own too."""
     lang = farm.lang or "en"
     if new_photo:
         return f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}. {tr(NEW_PHOTO_TEXT, lang)}", "verdict_photo", None
+    if other:
+        return f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}. {tr(LAB_TEXT['other'], lang)}", "verdict_other", None
     if not target or target not in kb.targets:
         return f"AnnRakshak: {tr(VERDICT_TEXT['title'], lang)}. {tr(VERDICT_TEXT['none'], lang)}", "verdict_none", None
     return _named_sms(kb, farm, target, VERDICT_TEXT["title"], "verdict")
@@ -744,8 +753,9 @@ def retry_verdicts(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
         if source == "lab":
             text, template, slots = lab_sms(kb, farm, label)
         else:
-            target = None if label in ("none", "new_photo") else label
-            text, template, slots = verdict_sms(kb, farm, target, new_photo=label == "new_photo")
+            target = None if label in ("none", "new_photo", "other") else label
+            text, template, slots = verdict_sms(kb, farm, target, new_photo=label == "new_photo",
+                                                other=label == "other")
         sent += text_farm(db, farm, kind="verdict", ref=ref, text=text,
                           link=app_url(f"/app/history/{problem.id}"), now=now, template=template,
                           slots=slots) in WENT
@@ -902,7 +912,8 @@ def digest_data(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime) ->
     sprays = recent_sprays(db, farm, now)
     needs = needs_spray(db, farm)
     view = agromet.view(bundle, kb.agromet, farm.crop, stage, now, lang, sprays=sprays, needs_spray=needs,
-                        irrigation=farm.irrigation)
+                        irrigation=farm.irrigation,
+                        irrigated_on=farm.irrigated_on)
     words = kb.agromet["words"]
     days3 = [d | {"label": agromet.day_word(date.fromisoformat(d["on"]), now.date(), words, lang)} for d in view["daily"][:3]]
     spray_label = None

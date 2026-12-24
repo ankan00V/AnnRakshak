@@ -839,7 +839,8 @@ class DeclineIn(BaseModel):
     reason: str | None = Field(default=None, max_length=300)
 
 
-@router.post("/officers/{user_id}/decline", dependencies=[Depends(auth.require_supervisor)])
+@router.post("/officers/{user_id}/decline",
+             dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def decline_officer(user_id: int, body: DeclineIn, request: Request, db: Session = Depends(get_db)):
     """Turn a sign-up down, so it stops waiting. Recorded with the reason."""
     try:
@@ -859,7 +860,8 @@ class VerifyIn(BaseModel):
     officer in is not the same act as promoting them."""
 
 
-@router.post("/officers/{user_id}/verify", dependencies=[Depends(auth.require_supervisor)])
+@router.post("/officers/{user_id}/verify",
+             dependencies=[Depends(auth.require_supervisor), Depends(auth.refuse_demo)])
 def verify_officer(user_id: int, body: VerifyIn, request: Request, db: Session = Depends(get_db)):
     """A supervisor lets an officer in, and says whether that desk carries a
     supervisor's authority — never themselves, never across the line between

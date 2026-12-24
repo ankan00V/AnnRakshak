@@ -1203,3 +1203,104 @@ def test_a_summary_asked_for_is_sent_now_and_only_to_a_field_with_an_address(wor
         assert c.post("/api/farms/1/email/summary").json() == {"status": "outbox"}
     with SessionLocal() as db:
         assert [x.kind for x in db.query(EmailLog)].count("digest") == 2
+
+
+def _rice_farm(db, today, **over) -> Farm:
+    Base.metadata.create_all(bind=engine)
+    farm = Farm(**({"farmer_name": "x", "crop": "rice", "sowing_date": today - timedelta(days=45),
+                    "district": "Bhandara", "lat": 21.17, "lon": 79.65, "area_acres": 1} | over))
+    db.add(farm)
+    db.flush()
+    return farm
+
+
+@pytest.mark.parametrize("topic", ["weather_now", "spray_now", "irrigate_now", "today"])
+def test_krishi_makes_up_no_now_from_an_old_forecast(monkeypatch, topic):
+    """During a weather outage "what is the weather" was a server error, and
+    "can I spray now?" said no with no reason and a time from the old forecast."""
+    from app import krishi
+
+    b = bundle(now=NOW - timedelta(days=3))
+    monkeypatch.setattr(clock, "now", lambda: NOW)
+    monkeypatch.setattr(agroweather, "bundle", lambda *a, **k: b)
+    with SessionLocal() as db:
+        farm = _rice_farm(db, NOW.date())
+        out = {"weather_now": krishi._weather, "spray_now": krishi._spray, "irrigate_now": krishi._water,
+               "today": krishi._today}[topic](db, kb, farm, "en")
+        db.rollback()
+    if topic == "today":
+        assert not any("spray" in s.lower() for s in out["steps"])
+    else:
+        assert "isn't reachable" in out["text"] and out["steps"] == []
+
+
+def test_a_spell_that_grows_worse_is_news_again():
+    """Warned about at medium, a spell was never spoken of again when it turned
+    high, and only a high alert goes by SMS and email."""
+    from types import SimpleNamespace
+
+    from app.models import Alert
+
+    first, last = NOW.date() - timedelta(days=4), NOW.date()
+    reason = {"_parts": [{"args": {"first": first.isoformat(), "last": last.isoformat()}}]}
+    with SessionLocal() as db:
+        farm = _rice_farm(db, NOW.date())
+        db.add(Alert(farm_id=farm.id, target="rice_blast", trigger="weather", level="medium", reason=reason,
+                     tasks={"en": ["look"]}, issued_on=NOW.date() - timedelta(days=3)))
+        db.flush()
+
+        def warned(level):
+            s = SimpleNamespace(target="rice_blast", trigger="weather", level=level,
+                                detail={"first": first.isoformat(), "last": last.isoformat()})
+            return services._already_warned(db, farm, s, NOW.date())
+
+        assert warned("medium") and not warned("high")
+        db.rollback()
+
+
+def test_a_field_watered_yesterday_is_not_told_to_water():
+    b, th = bundle(), AM["thresholds"]
+    assert agromet.water_balance(b, NOW.date(), 1.2, th, "maize", False)["verdict"] == "irrigate"
+    yesterday = NOW.date() - timedelta(days=1)
+    wb = agromet.water_balance(b, NOW.date(), 1.2, th, "maize", False, None, yesterday)
+    assert wb["verdict"] == "ok" and wb["deficit"] == 0
+    assert "irrigate" not in rules(b, "maize", "silking", irrigated_on=yesterday)
+    # A week later the same field is thirsty again, and it is a new spell.
+    long_ago = NOW.date() - timedelta(days=7)
+    assert rules(b, "maize", "silking", irrigated_on=long_ago)["irrigate"]["key"] == f"irrigate:{long_ago}"
+
+
+def test_one_dry_spell_does_not_change_its_name_and_go_out_again(monkeypatch):
+    """Named by its last wet day, a spell was renamed once that day was more
+    than a week old, and the same advice went out two mornings running."""
+    wet_on = NOW.date() - timedelta(days=7)
+
+    def rained(d, row):
+        if d == wet_on:
+            row["rain"] = 12.0
+
+    with SessionLocal() as db:
+        farm = _rice_farm(db, NOW.date(), crop="maize", sowing_date=NOW.date() - timedelta(days=55))
+        said = []
+        for k in range(4):
+            now = NOW + timedelta(days=k)
+            said.append([n.rule for n in watch.issue_notices(db, kb, farm, bundle(day=rained, now=now), now)])
+        assert sum("irrigate" in day for day in said) == 1, said
+        db.rollback()
+
+
+def test_no_summary_goes_out_from_an_old_forecast(monkeypatch):
+    sent = []
+    monkeypatch.setattr(notify, "digest_due", lambda now: True)
+    monkeypatch.setattr(notify, "email_pref_for", lambda db, farm: "all")
+    monkeypatch.setattr(notify, "digest_lead", lambda *a: [])
+    monkeypatch.setattr(notify, "email_alerts", lambda *a: "skipped")
+    monkeypatch.setattr(notify, "email_digest", lambda *a, **k: sent.append(a) or "sent")
+    with SessionLocal() as db:
+        monkeypatch.setattr(db, "commit", db.flush)   # nothing here outlives the test
+        farm = _rice_farm(db, NOW.date(), email="a@example.test")
+        for age, count in ((3, 0), (0, 1)):
+            b = bundle(now=NOW - timedelta(days=age))
+            watch.farm_cycle(db, kb, farm, NOW, fetch=lambda lat, lon, b=b: b)
+            assert len(sent) == count
+        db.rollback()

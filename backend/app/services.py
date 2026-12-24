@@ -41,6 +41,7 @@ from app.config import (
     SPREAD_RADIUS_KM,
     UPLOAD_DIR,
 )
+from app.db import one_at_a_time
 from app.distance import haversine_km
 from app.engine import advisory as advisory_engine
 from app.engine import assign, doubt, gate, labelcheck, prior, risk, vision
@@ -1717,6 +1718,10 @@ def _question_asked(db: Session, kb: KB, problem: Problem) -> dict:
 def answer_clarify(db: Session, kb: KB, problem: Problem, cue_id: str, answer: str, lang: str) -> dict:
     if not any(c["id"] == cue_id for c in kb.cues):
         raise ValueError(f"unknown cue {cue_id}")
+    # One answer at a time: two taps that arrive together both read "not
+    # answered yet", and each left its own advice.
+    one_at_a_time(db, f"clarify:{problem.id}")
+    db.refresh(problem)
     cue = _question_asked(db, kb, problem)
     if cue["id"] != cue_id:
         raise AnswerRefused("that is not the question this photo check asked")
@@ -2323,7 +2328,7 @@ def _notify_verdict(db: Session, kb: KB, farm: Farm, problem: Problem, final_lab
         from app import notify  # noqa: PLC0415
         notify.verdict_reached(db, kb, farm, problem.id,
                                None if final_label in SPECIAL_VERDICTS else final_label,
-                               new_photo=final_label == NEW_PHOTO_VERDICT)
+                               new_photo=final_label == NEW_PHOTO_VERDICT, other=final_label == OTHER_VERDICT)
     except Exception:  # noqa: BLE001  a dead push endpoint is not a failed verdict
         log.exception("verdict notification failed for farm %s", farm.id)
 
@@ -2831,9 +2836,14 @@ def _already_warned(db: Session, farm: Farm, s: risk.Score, today: date) -> bool
     if s.trigger in ("weather", "weather+phenology") and s.detail.get("first"):
         first, last = date.fromisoformat(s.detail["first"]), date.fromisoformat(s.detail["last"])
         timer = REISSUE_AFTER_DAYS[s.trigger]
-        for reason, issued_on in db.execute(select(Alert.reason, Alert.issued_on).where(
+        for reason, issued_on, level in db.execute(select(Alert.reason, Alert.issued_on, Alert.level).where(
                 Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
                 Alert.issued_on > today - timedelta(days=SPELL_MEMORY_DAYS))).all():
+            # A spell that grew from medium to high is news again: only a high
+            # alert goes by SMS and email, so silence here meant a farmer on a
+            # basic phone never heard about the worst of it.
+            if _LEVEL_RANK.get(level, 0) < _LEVEL_RANK.get(s.level, 0):
+                continue
             spell = _spell(reason)
             if spell is None:  # an alert from before spells were recorded keeps its old timer
                 if issued_on > today - timedelta(days=timer):

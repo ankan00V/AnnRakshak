@@ -31,6 +31,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app import config
 
 TURNSTILE = "https://challenges.cloudflare.com"
+PLACE_NAMES = "https://api.bigdatacloud.net"
+"""Names the village at a rough position, asked by the browser itself
+(frontend lib/geocode.ts). Left out, every lookup in production was blocked
+in silence and fell to the server's one-a-second OpenStreetMap turn."""
 _HOST = re.compile(r"^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9A-Fa-f:.]+\](:\d{1,5})?$")
 
 
@@ -58,7 +62,7 @@ def policy(host: str | None) -> str:
         "img-src 'self' data: blob: https:",
         "font-src 'self' data:",
         "media-src 'self' data: blob:",
-        f"connect-src 'self'{sockets} {TURNSTILE}",
+        f"connect-src 'self'{sockets} {TURNSTILE} {PLACE_NAMES}",
         f"frame-src {TURNSTILE}",
         "worker-src 'self' blob:",
         "manifest-src 'self'",

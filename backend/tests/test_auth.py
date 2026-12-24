@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from app import config, services
+from app import config, office, services
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
 from app.main import app
@@ -660,22 +660,22 @@ def test_a_supervisor_cannot_reach_across_the_demo_line(client, mail):
     real = _expert(client, mail, verified=False)
     client.post("/api/auth/logout")
     client.post("/api/auth/demo", json={"role": "expert"})    # demo supervisor
-    assert client.post(f"/api/officials/officers/{real}/verify", json={"verified": True}).status_code == 404
+    assert client.post(f"/api/officials/officers/{real}/verify", json={"verified": True}).status_code == 403
     with SessionLocal() as db:
         assert db.get(ExpertProfile, real).verified is False
+        # Nor does the rule under the route let it through, whoever calls it.
+        demo = db.scalar(select(User).where(User.is_demo.is_(True), User.role == "expert"))
+        with pytest.raises(ValueError):
+            office.set_verified(db, real, True, by=demo)
 
 
 def test_the_office_keeps_a_record_of_who_did_what(client, mail):
-    uid = _expert(client, mail, verified=False)
-    client.post("/api/auth/logout")
-    client.post("/api/auth/demo", json={"role": "expert"})
-    with SessionLocal() as db:          # make the new officer demo-side so the demo supervisor may act
-        db.get(User, uid).is_demo = True
-        db.commit()
+    _expert(client, mail, verified=True, supervisor=True)
+    uid = _colleague()
     assert client.post(f"/api/officials/officers/{uid}/verify", json={"verified": True}).status_code == 200
     log = client.get("/api/officials/actions").json()
     assert log[0]["action"] == "verify_officer"
-    assert log[0]["subject_id"] == uid and log[0]["actor"] == "Demo expert"
+    assert log[0]["subject_id"] == uid and log[0]["actor"] == "New Officer"
 
 
 def test_a_bulk_move_cannot_reach_across_the_demo_line(client, mail):
@@ -1725,7 +1725,7 @@ def test_the_data_copy_cannot_be_asked_for_over_and_over(client, mail, monkeypat
 def test_an_officer_is_told_who_closes_their_account_rather_than_a_server_error(client, mail):
     assert expert_signup(client, mail).status_code == 201
     r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
-    assert r.status_code == 409 and "district office" in r.json()["detail"]["message"]
+    assert r.status_code == 409 and "supervisor" in r.json()["detail"]["message"]
     assert client.get("/api/auth/me").status_code == 200   # nothing was half-erased
 
 

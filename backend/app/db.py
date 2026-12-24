@@ -122,7 +122,7 @@ ADDED_COLUMNS = {
              "date_basis": "VARCHAR(12) DEFAULT 'sown'",
              "status": "VARCHAR(10) DEFAULT 'growing'", "harvested_on": "DATE",
              "season_check_on": "DATE", "harvest_seen_on": "DATE",
-             "season_no": "INTEGER DEFAULT 1", "sms_pref": "VARCHAR(10)"},
+             "season_no": "INTEGER DEFAULT 1", "sms_pref": "VARCHAR(10)", "irrigated_on": "DATE"},
     "alert": {"season_no": "INTEGER DEFAULT 1", "notified_at": "DATETIME", "emailed_at": "DATETIME",
               "advisory_id": "INTEGER REFERENCES officer_advisory(id)",
               "problem_id": "INTEGER REFERENCES problem(id)"},

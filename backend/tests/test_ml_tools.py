@@ -235,6 +235,9 @@ def test_a_crop_with_nothing_measured_cannot_be_deployed_for():
     meta = {"classes": ["rice_blast", "soybean_rust", "cotton_wilt"], "deploy_checks": checks}
     assert any("no check measured anything for soybean" in r for r in dcand.refusals(meta, ["soybean"]))
     assert dcand.refusals(meta, ["rice"]) == []
+    # The ICAR checks alone do not stand in for the comparison that never ran.
+    never = {"check": dc.BASELINE_CHECK, "passed": False, "value": "no baseline"}
+    assert any(dc.BASELINE_CHECK in r for r in dcand.refusals(meta | {"deploy_checks": [*checks, never]}, ["rice"]))
 
 
 def test_a_deploy_that_cannot_build_its_photo_screens_names_the_step():
