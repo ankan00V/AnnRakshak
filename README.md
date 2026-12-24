@@ -129,10 +129,29 @@ An earlier comparison of approaches, on ICAR photos only, from the two-crop mode
 chooses each class's confidence bar (`config.TARGET_GATE`) on the validation
 photos only, as the lowest bar reaching 0.95 precision; `ml/fit_photo_checks.py`
 fits the familiarity, other-plant, blur and hue checks on the same validation
-photos. The table above is measured on the test photos, which none of those
-choices saw. The bars used to be chosen on the test photos and reported on
+photos. "Healthy" has a bar of its own (`config.HEALTHY_GATE`, 0.92), set by the
+sick plants it would let through rather than by its precision: on the test
+photos 27 sick plants were called healthy at the general bar and 9 are at this
+one, for 117 of 962 healthy plants sent to an expert instead. The table above is
+measured on the test photos, which none of those choices saw. The bars used to be chosen on the test photos and reported on
 them too, which flattered every figure. Field accuracy is tracked separately,
 from expert verdicts.
+
+## What is real, and what is next
+
+Built and tested is not the same as proved in a field. What stands today, and
+what each part still needs from people outside this repository:
+
+| | Today | Next |
+|---|---|---|
+| **Accuracy in farmers' fields** | Not measured. The figures above are held-out photos from published datasets. The verdicts in the demo district were written for the demo and are never counted or trained on | A season with one KVK: farmers' own photos, the scientist's verdict on each. The officer's screens already collect both, and Model & gaps reports the agreement |
+| **Languages** | English, Hindi and Marathi written by hand. The other seven are machine translated and no line has been checked by a native speaker; until one is, spray warnings show in English there | One native reader per language, working from the sheet `backend/review_translations.py` prints |
+| **SMS** | Both directions built and tested, sent to a file (`SMS_BACKEND=outbox`) | An MSG91 account and the sender's DLT templates, which only a registered organisation can file |
+| **Traps and sensors** | The device API is live and `scripts/simulate_device.py` speaks it. No physical device has been connected | One trap counter and one leaf-wetness probe in a pilot field |
+| **Odia** | The screens are translated but kept out of the menu: there is no voice for it here, and a farmer who cannot read needs one | A voice, then the menu |
+| **Scale** | A weather and risk sweep over 500 fields takes 13 s when every field is new and 5 s after that, on a laptop with SQLite and the forecasts already fetched. The sweep runs every half hour | A timed run on Postgres with a district's fields; a paid forecast plan, since the free one is rate limited |
+| **Hosting** | Deploys with one `docker compose` file. The public link in use is a laptop behind a tunnel, for demonstrations | A server and a domain |
+| **Rare problems** | Eight classes have fewer than 30 test photos. They are never advised on alone: the farmer is asked a question or an expert looks | More field photos of those eight |
 
 ## Layout
 
