@@ -85,6 +85,9 @@ function precache(): Plugin {
     },
     closeBundle() {
       const manifestPath = join(outDir, '.vite', 'manifest.json')
+      // closeBundle runs even when bundling failed. With no manifest there is
+      // nothing to list; stepping aside lets the real error be the one reported.
+      if (!existsSync(manifestPath)) return
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, ManifestChunk>
       const seen = new Set<string>()
       const walk = (key: string, into: Set<string>) => {
