@@ -261,6 +261,45 @@
     0.9802
    ]
   },
+  "no_near_copy": {
+   "n": 5053,
+   "advise": 3798,
+   "clarify": 272,
+   "escalate": 794,
+   "retake": 189,
+   "right": 3707,
+   "reasons": {
+    "ABOVE_GATE": 3062,
+    "HEALTHY": 736,
+    "LAB_CLASS_BELOW_GATE": 225,
+    "BELOW_GATE": 203,
+    "LOOKALIKE_CONFIRM": 194,
+    "HEALTHY_BELOW_GATE": 107,
+    "NOT_A_CROP_PHOTO": 91,
+    "FEW_TEST_PHOTOS": 79,
+    "UNFAMILIAR_PHOTO": 78,
+    "LAB_CLASS_CONFIRM": 64,
+    "OTHER_PLANT": 56,
+    "AMBIGUOUS_NO_CUE": 48,
+    "BLURRY": 42,
+    "NOT_PHOTO_DIAGNOSABLE": 28,
+    "BELOW_FLOOR": 23,
+    "AMBIGUOUS": 10,
+    "FEW_TEST_PHOTOS_CONFIRM": 4,
+    "CROP_MISMATCH": 3
+   },
+   "top1": 4599,
+   "top1_ci": [
+    0.902,
+    0.9177
+   ],
+   "advise_pct": 75.2,
+   "precision": 0.976,
+   "precision_ci": [
+    0.9707,
+    0.9804
+   ]
+  },
   "icar_field": {
    "n": 126,
    "advise": 57,

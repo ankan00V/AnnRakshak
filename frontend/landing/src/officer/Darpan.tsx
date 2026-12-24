@@ -15,7 +15,7 @@ type Turn = { asked: string; answer?: DarpanAnswer; error?: string }
  *  built from a number the server has just computed, with the link to the
  *  screen those numbers came from. */
 export default function Darpan() {
-  const { t } = useOT()
+  const { t, lang } = useOT()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -94,7 +94,7 @@ export default function Darpan() {
             {turn.answer && (
               <div className="w-fit max-w-[92%] rounded-2xl bg-cream px-3 py-2.5">
                 {turn.answer.lines.map((line, j) => (
-                  <p key={j} className={`text-sm text-soil-dark/85 ${j ? 'mt-1.5' : ''}`}>{line}</p>
+                  <p key={j} lang="en" className={`text-sm text-soil-dark/85 ${j ? 'mt-1.5' : ''}`}>{line}</p>
                 ))}
                 {turn.answer.go.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -116,6 +116,7 @@ export default function Darpan() {
             <Loader2 className="w-3.5 h-3.5 animate-spin" /> {t('offDarpanReading')}
           </p>
         )}
+        {lang !== 'en' && <p className="text-[13px] text-soil-dark/70">{t('offDarpanEnglish')}</p>}
         <div ref={end} />
       </div>
 

@@ -55,7 +55,7 @@ import replay  # noqa: E402  sets up the app's environment
 from damage import VARIANTS  # noqa: E402
 from deploy_checks import OTHER_PLANT_ADVISE_MAX  # noqa: E402
 from holdout import target_of  # noqa: E402
-from splits import NEAR_DUPLICATE_BITS, dataset_description, near_duplicate_share, with_dhash  # noqa: E402
+from splits import NEAR_DUPLICATE_BITS, dataset_description, near_duplicate_share, near_twins, with_dhash  # noqa: E402
 
 from app.config import FEW_TEST_PHOTOS, MIN_TEST_PHOTOS, TARGET_PRECISION  # noqa: E402
 from app.engine.gate import crop_of, is_healthy, short_of_target  # noqa: E402
@@ -86,8 +86,11 @@ def tally(s: replay.Scan, decided: list[tuple[int, replay.Decision]]) -> dict:
     return out
 
 
-def measure(s: replay.Scan, model, kb, icar_paths: set[str]) -> dict:
-    """The app's decision on every test, non-crop and damaged photo, tallied."""
+def measure(s: replay.Scan, model, kb, icar_paths: set[str], twins: set[str] = frozenset()) -> dict:
+    """The app's decision on every test, non-crop and damaged photo, tallied.
+    `twins`: the test photos with a near copy in training, left out of
+    "no_near_copy", the fairer score of a model whose split was cut photo by
+    photo."""
     genuine = (s.part == "report") & (s.variant == "") & (s.truth != "")
     rows = replay.decide_all(model, kb, s, genuine)
     crop = np.array([crop_of(str(t)) if t else "" for t in s.truth])
@@ -107,6 +110,7 @@ def measure(s: replay.Scan, model, kb, icar_paths: set[str]) -> dict:
 
     return {
         "overall": tally(s, rows),
+        "no_near_copy": tally(s, [(i, d) for i, d in rows if s.path[i] not in twins]),
         "icar_field": tally(s, [(i, d) for i, d in rows if s.path[i] in icar_paths]),
         # Farmers' own phones in their own fields (split.json field_test), the
         # one test the public datasets cannot be: empty until experts confirm
@@ -148,17 +152,21 @@ def dataset_line(split: dict, class_to_target: dict[str, str]) -> str:
     return dataset_description(rows)
 
 
-def near_duplicates(split: dict, processed: Path = ROOT / "data" / "processed") -> dict[str, dict]:
-    """How many of the deployed split's extra test photos have a training
-    photo within NEAR_DUPLICATE_BITS, per source. The deployed model was split
-    photo by photo, before ml/splits.py grouped near-duplicates; this is how
-    much that flatters its extra-source figures, said rather than hidden."""
+def with_hashes(split: dict, processed: Path = ROOT / "data" / "processed") -> dict[str, list[dict]]:
+    """The extra training and test photos, each with its dHash."""
     known = {}
     for manifest in processed.glob("*_images.csv"):
         with manifest.open() as f:
             known.update({r["path"]: r.get("dhash") or "" for r in csv.DictReader(f)})
-    rows = {k: with_dhash([{"path": p, "dhash": known.get(p, "")} for p in split.get(k, [])])
+    return {k: with_dhash([{"path": p, "dhash": known.get(p, "")} for p in split.get(k, [])])
             for k in ("extra_train", "extra_test")}
+
+
+def near_duplicates(rows: dict[str, list[dict]]) -> dict[str, dict]:
+    """How many of the deployed split's extra test photos have a training
+    photo within NEAR_DUPLICATE_BITS, per source. The deployed model was split
+    photo by photo, before ml/splits.py grouped near-duplicates; this is how
+    much that flatters its extra-source figures, said rather than hidden."""
     out = near_duplicate_share(rows["extra_test"], rows["extra_train"])
     return {src: v | {"share": round(v["near"] / v["n"], 4) if v["n"] else None} for src, v in out.items()}
 
@@ -262,6 +270,8 @@ def readme_block(meta: dict) -> str:
     ]
     lines += [_row(c, m["by_crop"][c]) for c in CROPS if c in m["by_crop"]]
     lines.append(_row("**all four crops**", m["overall"]))
+    if m.get("no_near_copy"):
+        lines.append(_row("without the photos that have a near copy in training", m["no_near_copy"]))
     lines.append(_row("ICAR field photos alone (rice, maize)", m["icar_field"]))
     farmers = m.get("farmer_field") or {}
     if farmers.get("n"):
@@ -376,13 +386,16 @@ def main() -> None:
     split = json.loads((ART / "split.json").read_text())
     other = json.loads((ART / "other_plants.json").read_text()).get("measured", {})
 
+    hashed = with_hashes(split)
+
     m = {"date": str(date.today()), "model_version": meta["model_version"],
          "fitted_on": "validation photos (split.json val + extra_val)",
          "reported_on": "test photos (split.json test + extra_test), never used to fit anything",
-         **measure(s, model, get_kb(), set(split.get("test", []))),
+         **measure(s, model, get_kb(), set(split.get("test", [])),
+                   near_twins(hashed["extra_test"], hashed["extra_train"])),
          "other_plants_before": other.get("other_plants_before"),
          "other_plants_absent_from_bank": other.get("absent_from_bank")}
-    for label, v in [*m["by_crop"].items(), ("all", m["overall"]), ("ICAR field", m["icar_field"])]:
+    for label, v in [*m["by_crop"].items(), ("all", m["overall"]), ("no copy", m["no_near_copy"]), ("ICAR field", m["icar_field"])]:
         print(f"{label:12s} n={v['n']:5d}  top-1 {v['top1'] / max(1, v['n']):.3f}  answered {v['advise_pct']}%  "
               f"right {v['precision']} {v['precision_ci']} of {v['advise']}")
     o = m["other_plants"]
@@ -392,7 +405,7 @@ def main() -> None:
 
     if args.write:
         extra = set(split.get("extra_test", []))
-        m["near_duplicates"] = near_duplicates(split)
+        m["near_duplicates"] = near_duplicates(hashed)
         print("near-duplicates of a training photo in extra_test:",
               {k: v["share"] for k, v in m["near_duplicates"].items()})
         meta["measured"] = m

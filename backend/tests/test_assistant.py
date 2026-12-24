@@ -14,7 +14,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from app import assistant, darpan, geo, grounding, krishi, llm
+from app import assistant, cache, darpan, geo, grounding, krishi, llm
 from app.db import Base, SessionLocal, engine
 from app.kb import get_kb
 from app.main import app
@@ -48,6 +48,7 @@ def scripted(monkeypatch):
 def world(monkeypatch):
     monkeypatch.setattr(geo, "locate", lambda state, district, village=None, **_: {"lat": 21.17, "lon": 79.65})
     Base.metadata.drop_all(bind=engine)
+    cache._mem.clear()  # another file's questions, counted in the same minute, are not this one's
     with TestClient(app):
         with SessionLocal() as db:
             me = User(role="farmer", name="Asha", phone="+919800000001")

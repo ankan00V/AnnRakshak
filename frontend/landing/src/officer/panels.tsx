@@ -718,6 +718,8 @@ export function ModelPanel({ m }: { m: ModelCard }) {
   const g = m.gate_on_test
   const t = m.test
   const x = m.measured
+  const unseen = Object.values(x?.other_plants_absent_from_bank ?? {})
+    .reduce((sum, v) => ({ n: sum.n + v.n, advise: sum.advise + v.advise }), { n: 0, advise: 0 })
   const o = x?.overall
   const trained = m.trained_at ? new Date(m.trained_at).toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short', year: 'numeric' }) : null
   const screensOff = m.photo_checks && !(m.photo_checks.familiarity_enabled && m.photo_checks.other_plant_check_enabled)
@@ -776,6 +778,7 @@ export function ModelPanel({ m }: { m: ModelCard }) {
             </thead>
             <tbody className="tabular-nums">
               {[...CROP_ORDER.filter((c) => x.by_crop[c]).map((c) => [tr(`crop_${c}`), x.by_crop[c]] as const),
+                ...(x.no_near_copy ? [[tr('offNoNearCopy'), x.no_near_copy] as const] : []),
                 [tr('offIcarFieldPhotos'), x.icar_field] as const].map(([label, v]) => (
                 <tr key={label} className="border-t border-soil-dark/[0.07]">
                   <td className="py-1.5 pr-2">{label}</td>
@@ -795,6 +798,12 @@ export function ModelPanel({ m }: { m: ModelCard }) {
             {x.other_plants_before ? tr('offOtherPlantsBefore', { n: x.other_plants_before.advise }) : null}
             {' '}{tr('offMeasuredOn', { date: date(x.date) })}
           </p>
+          {unseen.n > 0 && (
+            <p className="mt-1 text-[13px] text-soil-dark/75">
+              {tr('offUnseenPlants')}{' '}
+              <span className="font-semibold tabular-nums">{tr('offNofM', { a: unseen.advise, n: unseen.n })}</span>
+            </p>
+          )}
           {Object.keys(x.learning).length > 0 && (
             <div className="mt-3">
               <p className="text-[12px] font-medium text-soil-dark/75">{tr('offStillLearning')}</p>

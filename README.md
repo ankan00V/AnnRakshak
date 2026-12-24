@@ -68,7 +68,7 @@ offer only what the signed-in desk can actually do.
 - **Uncertainty is shown.** The farmer sees the confidence against the gate's own thresholds, and the alternatives.
 - **Chemical last.** The knowledge base refuses to load a ladder that isn't cultural → biological → chemical.
 - **Veto, never endorse.** The spray check has no vocabulary for "safe".
-- **A model phrases, the app decides.** Krishi's and Darpan's model-written answers are checked in code before anyone reads them (`app/grounding.py`): every number, amount (number and unit together), pesticide or trade name (in Latin letters or Devanagari) and pest or disease name must come from the app's own lookups — the farmer's question is not evidence. A trade name the KCC answers never use, or a pesticide whose Devanagari spelling is too short to tell from ordinary words ("फोरेट"), rests on the model's instructions alone. A description of symptoms never gets one name back: two or more candidates, or a photo.
+- **A model phrases, the app decides.** Krishi's and Darpan's model-written answers are checked in code before anyone reads them (`app/grounding.py`): every number, amount (number and unit together), pesticide or trade name (in Latin letters or Devanagari) and pest or disease name must come from the app's own lookups — the farmer's question is not evidence. A trade name that is also an everyday word ("Saaf" is clean, "Tilt", "Score") counts where a product stands: after "spray" or "use", or before an amount. A trade name the KCC answers never use rests on the model's instructions alone. A description of symptoms never gets one name back: two or more candidates, or a photo.
 - **Every alert carries a task.** The database refuses an alert without inspection tasks.
 - **Labelled stub.** Without a trained model the API says `is_stub: true` and the app shows a banner.
 - **Your farm is yours.** A farmer sees only their own fields; an expert's verdict carries their signed-in name, not a typed one.
@@ -94,6 +94,7 @@ Deployed: `icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s
 | cotton | 891 | 96.7% | 87.2% | **98.6%** (97.5–99.2) of 777 |
 | soybean | 2,048 | 93.7% | 86.1% | **98.3%** (97.6–98.8) of 1,763 |
 | **all four crops** | 6,709 | 90.0% | 72.3% | **97.6%** (97.2–98.0) of 4,849 |
+| without the photos that have a near copy in training | 5,053 | 91.0% | 75.2% | **97.6%** (97.1–98.0) of 3,798 |
 | ICAR field photos alone (rice, maize) | 126 | 88.9% | 45.2% | **98.2%** (90.7–99.7) of 57 |
 
 None of these test photos is yet a farmer's own phone in their own field: every row is a public dataset. As experts confirm cases, `ml/export_confirmed.py` exports them and the next training run keeps one farm in three out of training as that test (`ml/splits.py`), and it is added here as its own row.
@@ -289,7 +290,7 @@ the laptop is not a route: there is no camera walk there.
 
 Tests: `cd backend && ../.venv/bin/python -m pytest -q` and
 `cd frontend/landing && npx vitest run`. On 24 December 2026 that was
-2,389 backend tests passing on a laptop, with 25 skipped, and 358 in the
+2,483 backend tests passing on a laptop, with 25 skipped, and 401 in the
 frontend. Each skipped one says why: 19 need Postgres or a Redis (CI has both),
 two the trained weights, two raw source files that are not in the repository,
 and two have nothing to check in today's knowledge base. The suites run on the
@@ -375,8 +376,8 @@ docker compose up -d --build
 
 That is HTTPS in front (Caddy), the app and API, Postgres, Redis, and a nightly
 backup. The trained model is mounted from `ml/artifacts/` rather than baked
-in — without it the API still starts and serves the labelled stub, and
-`/health` says so.
+in — without it production refuses to start, unless `ANNRAKSHAK_VISION=stub`
+asks for the labelled stub on purpose, and then `/health` says so.
 
 **HTTPS.** A phone opens its camera, keeps a Secure session cookie and accepts
 notifications only from a secure page, so without HTTPS the scan, the live

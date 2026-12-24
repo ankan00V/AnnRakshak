@@ -546,12 +546,16 @@ def _everyday() -> dict[str, str]:
 # Where a product stands: straight after the order to use it, or straight
 # before its amount, its kind or "ka spray". "Spray Saaf", "Saaf 2 g", "साफ का
 # छिड़काव"; not "saaf paani", "pump saaf karein" or "spray a clean leaf".
-_ORDER = frozenset(_w for _w in """spray spraying use using apply applying try buy chhidak chidak dalo daalo daalein
-    छिड़कें छिडकें छिड़को फवारा फवारावे वापरा डालें डालो लगाएं""".split())
+_ORDER = frozenset("""spray spraying sprayed use using used apply applying applied try buy put give add mix pour take
+    chhidak chidak chhidke chhidko dalo daalo dale daale dalein daalein lagao lagaye lagayein lagaen lagaein vapra vapara favara
+    phavara mara ghya kharida khareedein छिड़कें छिडकें छिड़को फवारा फवारावे वापरा वापरावे डालें डालो डाले लगाएं लगाएँ लगाओ लगाये
+    मारा टाका घ्या द्या खरीदें""".split())
 _AFTER_NAME = re.compile(r"^(?:\d|(?:powder|fungicide|insecticide|pesticide|spray|dawa|dava|दवा|औषध|पावडर|पाउडर|बुरशीनाशक|"
                          r"कीटकनाशक|कीटनाशक|फफूंदनाशक)$)")
 _OF = frozenset("of ka ki ke ko cha chi che का की के को चा ची चे the some".split())
-_SPRAY_WORD = re.compile(r"^(?:spray|chhidk|chidk|favar|phavar|छिड़क|छिडक|फवार|वापर|डाल|daal|dal|istemal|इस्तेमाल|use)")
+_SPRAY_WORD = re.compile(r"^(?:spray|chhid|chid|favar|phavar|vapar|vapra|lag[ae]|dal|daal|istemal|istamal|upyog|prayog|use$|"
+                         r"छिड़क|छिडक|फवार|वापर|डाल|लगा|लावा|टाका|मारा|इस्तेमाल|उपयोग|प्रयोग)")
+_IN = frozenset("mein me mai main में मे madhe मध्ये".split())
 _CLEANED = frozenset("pani paani water पानी पाणी pump tank पंप टंकी kar karo karke karein kare karen करें करके करो करा करून "
                      "hath haath हाथ हात kapda kapde कपड़े कपडे".split())
 
@@ -572,7 +576,10 @@ def _everyday_named(words: list[str]) -> set[str]:
         if not brand:
             continue
         after = words[i + 1:i + 3]
-        if after and after[0] in _CLEANED:
+        # Only "saaf" has a clean to be: "spray Tilt pani mein milakar" is a
+        # product in water. "Spray saaf pani mein" could be either, and is
+        # taken for the product.
+        if brand == "brand:Saaf" and after and after[0] in _CLEANED and not (len(after) > 1 and after[1] in _IN):
             continue
         before = words[max(0, i - 2):i]
         ordered = bool(before) and (before[-1] in _ORDER or (before[-1] in _OF and len(before) > 1 and before[0] in _ORDER))
@@ -772,7 +779,7 @@ def reads_as_advice(text: str) -> bool:
     from app.kb import get_kb  # noqa: PLC0415
     kb = get_kb()
     names, _ = _lexicon(_register(kb))
-    if {names[n] for n in pesticides_named(kb, text, near=False)} - _ALSO_NAMES:
+    if {names[n] for n in pesticides_named(kb, text, near=False)} - _ALSO_NAMES or _everyday_named(_padded(text).split()):
         return True
     return bool(_SPRAYING.search(_plain(text)) or doses(text) or _unread(text)
                 or {kind for _, kind in _worded_amounts(text)} & _POURED)

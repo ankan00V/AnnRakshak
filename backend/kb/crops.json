@@ -105,7 +105,6 @@
     "photo_diagnosis": true,
     "season_ends_das": 140,
     "gdd_base": 10.0,
-    "gdd_to_harvest": 1650,
     "gdd_cap": 35.0,
     "stages": [
       {

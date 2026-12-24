@@ -100,7 +100,7 @@ Content-Type: application/json
   wipe that day's weather with nulls.
 - A day in the future is refused, and the whole post with it: a sensor day
   replaces the forecast, so a probe with a wrong clock would overwrite next
-  week's weather. "Today" is India's date (`agroweather.today_ist`), whatever
+  week's weather. "Today" is India's date (`clock.today`), whatever
   zone the server runs in: at three in the morning in Maharashtra a UTC server
   is still on yesterday, and would refuse a device whose clock is right.
 - Up to 31 days in one request (`MAX_SENSOR_DAYS_PER_POST`), so a device that

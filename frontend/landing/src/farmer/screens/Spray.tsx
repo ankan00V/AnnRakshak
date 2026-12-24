@@ -240,7 +240,7 @@ export default function Spray() {
                     : <FileSearch className="h-7 w-7" aria-hidden />}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-[22px] font-semibold leading-tight">
+                  <h2 lang={v.title && v.in_english ? 'en' : undefined} className="text-[22px] font-semibold leading-tight">
                     {v.title ?? (v.tone === 'stop' ? t('vetoTitle') : v.tone === 'caution' ? t('cautionTitle') : v.tone === 'unknown' ? t('unknownTitle') : t('noObjectionTitle'))}
                   </h2>
                   {v.product && <p className={`mt-1 text-[14px] ${tone.sub}`}>{v.product}</p>}

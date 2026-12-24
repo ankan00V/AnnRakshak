@@ -196,3 +196,13 @@ def test_the_sweep_stores_the_satellite_harvest_from_the_real_cache_shape(monkey
 
     assert services.note_canopy_collapse(Db(), kb, farm) == sown + timedelta(days=days_cut)
     assert farm.harvest_seen_on == sown + timedelta(days=days_cut)
+
+
+def test_maize_harvest_is_the_calendar_until_a_sourced_heat_total_exists():
+    """1650 degree-days, with no source, came about 95 days after a June
+    sowing in Vidarbha, before maize's maturity window opens on day 106:
+    every "thermal" date was the clamp, as soybean's was."""
+    kb = kb_for_tests()
+    farm = Plot(crop="maize", sown_days_ago=60, lat=20.5, lon=76.5)
+    _cache(farm, kb, mean_c=27.0, days=60)
+    assert phenology.predict(kb, farm).basis == "calendar"

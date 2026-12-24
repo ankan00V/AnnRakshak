@@ -1,12 +1,12 @@
 {
  "model_version": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117",
  "archive": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117.tar",
- "sha256": "5a758c8b172f52dbc8a16c232be6b2b1eaf367ba8316d2be88bd4a91549f5122",
+ "sha256": "3c07d49c2ac078fe6b70c0f1a31c3b44350ef09b01e35ed796cd1ddd98aa76aa",
  "bytes": 162242560,
  "url": null,
  "files": {
   "model.pt": "4a75b9f594c0fd1a194839838d9dae62ce9829a8231a6bca7abd8ea4f9269669",
-  "meta.json": "94bf97860f999a48088811c94042f085ba083f47ab95fde648dd5402d6306bae",
+  "meta.json": "2d5532dbb9ef6518df724b7a1a743069447409b396ec9324c551071604355f74",
   "split.json": "f15e1c43f141ee1c814223c0c89cbedd5989227476666dd5ac1d9e9b1381f9f7",
   "familiarity.json": "decea25c3bfc4c594a453618b09804883dcf6bf306fe694c23a70a1f9e12401b",
   "familiarity_bank.npy": "8106d6ddaf924b07ac1d0850dd402c7af9be1095d39774442a95e9ab9c5c5891",

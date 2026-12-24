@@ -178,21 +178,28 @@ def field_test_split(rows: list[dict], every: int = FIELD_TEST_EVERY,
     return train, test
 
 
+def near_twins(test: list[dict], train: list[dict], bits: int = NEAR_DUPLICATE_BITS) -> set[str]:
+    """The test photos (by path) with a training photo within `bits`."""
+    train_bits = _dhash_bits([r for r in train if r.get("dhash")])
+    if not len(train_bits):
+        return set()
+    return {r["path"] for r in test if r.get("dhash")
+            and (np.unpackbits(_dhash_bits([r])[0] ^ train_bits, axis=1).sum(axis=1) <= bits).any()}
+
+
 def near_duplicate_share(test: list[dict], train: list[dict], bits: int = NEAR_DUPLICATE_BITS) -> dict[str, dict]:
     """Per source, how many test photos have a training photo within `bits`:
     how much of a held-out figure is the model recognising a photo it has
     nearly seen. Zero for a split made by split_groups; the deployed model's
     split predates it, and this says by how much its figures flatter it."""
-    train_bits = _dhash_bits([r for r in train if r.get("dhash")])
+    twins = near_twins(test, train, bits)
     out: dict[str, dict] = {}
     for r in test:
         if not r.get("dhash"):
             continue
         v = out.setdefault(source_of(r["path"]), {"n": 0, "near": 0})
         v["n"] += 1
-        if len(train_bits):
-            diff = np.unpackbits(_dhash_bits([r])[0] ^ train_bits, axis=1).sum(axis=1)
-            v["near"] += bool((diff <= bits).any())
+        v["near"] += r["path"] in twins
     return dict(sorted(out.items()))
 
 

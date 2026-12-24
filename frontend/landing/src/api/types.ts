@@ -1001,6 +1001,10 @@ export interface ModelMeasured {
   /** Photos of plants that are none of the four crops. */
   other_plants: MeasuredTally
   other_plants_before?: { n: number; advise: number } | null
+  /** Kinds of plant left out of the other-plant bank: what a weed the check has never been shown gets. */
+  other_plants_absent_from_bank?: Record<string, { n: number; advise: number }> | null
+  /** The test photos with no near copy in training: the fairer score. */
+  no_near_copy?: MeasuredTally | null
 }
 
 export interface CropInfo {

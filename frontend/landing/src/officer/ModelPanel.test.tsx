@@ -40,6 +40,13 @@ describe('the officer model card', () => {
     expect(screen.queryByText('best')).not.toBeInTheDocument()
   })
 
+  it('says how it does on plants the check never saw, and without near copies, beside the good figure', () => {
+    show({ ...CARD, measured: { ...CARD.measured!, no_near_copy: tally(5053, 3798, 3707, [0.9707, 0.9804]),
+      other_plants_absent_from_bank: { beans: { n: 200, advise: 40 }, weeds: { n: 200, advise: 36 } } } })
+    expect(screen.getByText(/76 of 400/)).toBeInTheDocument()
+    expect(screen.getByText('Without near copies of training photos')).toBeInTheDocument()
+  })
+
   it('says the old figure is rice and maize only when nothing was measured', () => {
     show({ ...CARD, measured: null })
     expect(screen.getByText(/rice and maize only; cotton and soybean are not in this figure/)).toBeInTheDocument()
