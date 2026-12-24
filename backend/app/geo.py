@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Where the farm is, anywhere in India.
 
 Three things the sign-up screen needs:

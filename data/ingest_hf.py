@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Hugging Face image sets for the classes still short of photographs.
 
 Read through the Hub's dataset viewer API, a page of rows at a time, keeping

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Live field walk: a guided, real-time camera session ("a video call with the AI").
 
 The phone keeps the camera open and sends a small still frame about once a

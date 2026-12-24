@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Five image sets the team downloaded by hand, mostly rice from Bangladesh.
 
 Paddy Doctor gave rice 8,920 field photos, all from Tamil Nadu, one season,

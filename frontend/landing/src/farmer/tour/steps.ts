@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // The app tour, step by step. Each step points at an element tagged
 // data-tour="<target>" (none: a centred card), shows tour_<id>_t / tour_<id>_b
 // and plays public/tour/<lang>/<id>.mp3 (backend/make_tour_audio.py — keep

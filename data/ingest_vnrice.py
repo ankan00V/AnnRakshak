@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """False smut photos: the Sambalpur University set on Mendeley Data, and the
 one clean class of the Vietnamese rice set on Hugging Face.
 

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Rice Leaf Bacterial and Fungal Disease Dataset — Sirajganj and Pabna, 2023.
 
 1,701 photographs taken over four months in Bangladeshi fields, indoor and

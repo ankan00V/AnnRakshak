@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The browser an officer signs in from, as FingerprintJS (MIT) names it.
  *
  *  Officers only: a farmer's sign-in has no extra steps. The id goes to the

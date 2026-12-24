@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { CSSProperties } from 'react'
 import { Avatar, type AvatarProps } from './Avatar'
 import './Facepile.css'

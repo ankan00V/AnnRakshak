@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Still frames out of a video file the farmer already filmed.
  *
  *  The live field walk wants a camera it can point at a plant. A laptop has one,

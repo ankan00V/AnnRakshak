@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Sets an iPhone-size capture (1179 x 2556) in a straight-on phone: a black
 bezel, a titanium edge with a highlight, and the side buttons. Drawn at twice
 the size and scaled down, so the curves are smooth. Background transparent;

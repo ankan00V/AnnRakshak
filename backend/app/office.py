@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What the district office does, as opposed to what it looks at.
 
 Maharashtra has run pest surveillance this way since 2009-10 (CROPSAP, with

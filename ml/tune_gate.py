@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What bar each class has to clear before the app advises on it.
 
 `config.TARGET_GATE` holds a per-class threshold above the global `GATE`, for

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Add the organic options to backend/kb/advisories.json: the bio-pesticides
 (living fungi, bacteria and viruses) and neem products that India registers for
 each crop and pest.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { Stage, Phone, type Act } from './kit'
 import './scan-demo.css'
 

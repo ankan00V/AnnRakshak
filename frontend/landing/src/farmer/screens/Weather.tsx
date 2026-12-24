@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import {
   Check, ChevronDown, CloudFog, CloudRain, CloudSun, Droplets, ListChecks, MapPin,
   Satellite, ShieldCheck, Snowflake, SprayCan, Sprout, Sun, Sunrise, Sunset, Wind, Zap,

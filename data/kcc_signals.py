@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Turn the Kisan Call Centre pull (data/raw/kcc, see kcc_pull.py) into a small
 committed signal file: when, and where, Maharashtra's farmers call about each
 pest or disease group on our four crops.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowRight, ArrowUpDown, Bell, BookmarkPlus, CheckCircle2, CheckSquare, Clock, Filter, FlaskConical, Inbox, Keyboard, Loader2, PenLine, Search, Square, Timer, Users, X,

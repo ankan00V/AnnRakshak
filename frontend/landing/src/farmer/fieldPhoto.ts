@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** A photograph of the state this field is in.
  *
  *  Chosen by what the field is actually doing rather than hung on a screen as

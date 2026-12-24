@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BadgeCheck, ClipboardList, Loader2, MapPinned, UserPlus, Users } from 'lucide-react'

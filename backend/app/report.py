@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The farmer's own record, as a document they can read.
 
 The Act calls it the right to access. A farmer calls it wanting to see what an

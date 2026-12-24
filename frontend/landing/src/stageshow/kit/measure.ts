@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Measuring: where things are, in stage pixels. Targets and rects for the
 // script API, the drawn scale that turns screen pixels into stage pixels,
 // and the rect helpers demos use to place overlays from measured targets.

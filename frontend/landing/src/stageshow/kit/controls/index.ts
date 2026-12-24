@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Form controls every product demo needs, with the motion done once: a text
 // field that types with a caret, a segmented control and tabs whose
 // highlight slides, a switch, a badge, and a slot that opens a gap in a list.

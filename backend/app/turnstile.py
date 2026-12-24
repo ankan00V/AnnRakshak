@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Cloudflare Turnstile: the box that says a person asked for this code.
 
 One-time codes cost money and reach a real inbox, so the request for one is

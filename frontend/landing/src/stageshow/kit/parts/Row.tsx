@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
 import { Bar } from '../window'
 import './Row.css'

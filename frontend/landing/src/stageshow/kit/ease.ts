@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Named curves, as numbers (for tweens on the clock) and as CSS. The video
 // ones are measured from product launch films: one house curve for moves
 // inside a shot, a steeper one for moves that end in a cut, and an expo-out

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Background randomisation for lab-style photos.
 
 Public sets like PlantVillage (maize) and the white-paper rice-leaf photos give

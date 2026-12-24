@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Renders index.html frame by frame (every frame is render(t)) and encodes
 // the frames with the soundtrack.
 //

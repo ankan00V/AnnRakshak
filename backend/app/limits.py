@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Rate limits (fixed windows, shared across instances through Redis when it is
 up). They protect what costs money or reaches people: paid Sarvam calls, emails
 and phone notifications — not ordinary reads."""

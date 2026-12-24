@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Crop health from space: NDVI from Sentinel-2 and Landsat 8, and satellite
 soil moisture/temperature, per field, via AgroMonitoring (OpenWeather's agro API).
 

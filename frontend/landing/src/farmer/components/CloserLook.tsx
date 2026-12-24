@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { Camera } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useFarmer } from '../FarmerContext'

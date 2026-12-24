@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Point } from '../measure'
 import './Connector.css'

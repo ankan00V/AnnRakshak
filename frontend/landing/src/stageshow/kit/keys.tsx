@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import './keys.css'
 
 // Keystrokes shown as keycaps (act.key): the caps for a combo, and the rows

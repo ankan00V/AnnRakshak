@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, ClipboardList, Inbox, Loader2, TrendingUp, UserPlus, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useState } from 'react'

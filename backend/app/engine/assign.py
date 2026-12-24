@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Which officer gets the next case, and who gets it when they do not answer.
 
 Nobody picks cases here and nobody hands one to a colleague. A farmer's case

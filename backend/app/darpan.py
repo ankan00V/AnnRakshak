@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Darpan, the district's own assistant.
 
 दर्पण — a mirror. Krishi answers a farmer about their field and is not touched

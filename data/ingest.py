@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Turn the raw downloads in data/raw/ into clean, reproducible inputs.
 
     .venv/bin/python data/ingest.py

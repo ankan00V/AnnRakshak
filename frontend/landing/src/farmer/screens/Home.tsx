@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import {
   AlertTriangle, ArrowRight, BookOpen, Bug, CalendarCheck, CalendarDays, Camera, Check, ChevronDown, ChevronRight,

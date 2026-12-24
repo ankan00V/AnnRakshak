@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Replies by SMS, for the farmer whose phone runs no app.
 
   POST /api/sms/inbound            the provider's callback when somebody texts our number

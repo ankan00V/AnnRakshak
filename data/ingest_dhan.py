@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Dhan-Shomadhan: Bangladeshi rice, and the sheath blight photographs we lacked.
 
 Sheath blight had 50 images, all ICAR, and it is one of the handful of ~50-image

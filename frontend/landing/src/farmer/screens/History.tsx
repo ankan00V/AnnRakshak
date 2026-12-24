@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { ArrowLeft, Camera, Clock, FlaskConical, History as HistoryIcon, UserCheck } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../../api/client'

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Local product artwork. No network lookup or runtime icon service. */
 export type BrandAsset = {
   name: string

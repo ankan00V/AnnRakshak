@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Redis (Upstash) for what one process can't do alone, with an in-process
 fallback so a Redis outage — or no REDIS_URL at all (tests, a laptop) —
 degrades to single-instance behaviour instead of an error.

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Demo farms across Maharashtra's rice, maize, cotton and soybean belts.
 
     .venv/bin/python backend/seed.py            # add farms if the table is empty

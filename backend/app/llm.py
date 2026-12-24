@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The language model (openai/gpt-oss-20b on Groq), used for one job:
 understanding what a farmer typed.
 

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The launch video's soundtrack, written to the video's own grid.
 
 100 BPM, 4/4: a beat is 0.6 s, a bar 2.4 s; the bar count comes from the

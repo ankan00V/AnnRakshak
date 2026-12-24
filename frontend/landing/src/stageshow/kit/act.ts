@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { flushSync } from 'react-dom'
 import type { Dispatch, SetStateAction } from 'react'
 import type { CursorKind } from './cursor'

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 # The whole thing on one machine: the app and API, Postgres, and Redis.
 #
 #   cp .env.example .env     # fill in SMTP, GROQ_API_KEY, ANNRAKSHAK_PUBLIC_URL

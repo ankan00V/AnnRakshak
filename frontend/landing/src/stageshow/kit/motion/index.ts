@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Motion: the behaviors a demo is made of, each built to hold up frame by
 // frame. A height that opens and carries what follows, text that changes only
 // where it changed, a card that opens into a screen, a camera push-in. They

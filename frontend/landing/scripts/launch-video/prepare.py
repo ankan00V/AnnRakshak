@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Display-sized copies of the captures, and the timeline the video and the
 music share.
 

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Live field walk over a WebSocket.
 
 Protocol (JSON messages):

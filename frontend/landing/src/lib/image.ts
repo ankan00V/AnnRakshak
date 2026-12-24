@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Downscale on the phone before upload: field networks are slow and the model
  *  only needs ~300 px anyway. A 12 MP camera file is 3-5 MB; this sends a
  *  ~1280 px JPEG of a couple of hundred KB, which a 2G/3G line can carry

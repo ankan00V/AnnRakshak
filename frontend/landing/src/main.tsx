@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 // The @font-face rules first, so they ride in the one hashed stylesheet rather

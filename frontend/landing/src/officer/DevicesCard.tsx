@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useState } from 'react'
 import { MonitorSmartphone } from 'lucide-react'
 import { api, ApiError } from '../api/client'

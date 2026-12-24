@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** A real screenshot of the app, in a plain phone frame.
  *
  *  The screenshots in public/demo are 402×778 captures of the farmer app, so

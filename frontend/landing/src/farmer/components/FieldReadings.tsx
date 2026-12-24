@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { Bug, CloudRain, Gauge, Loader2 } from 'lucide-react'
 import type { Lang, TargetView } from '../../api/types'

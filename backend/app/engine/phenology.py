@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """When this crop will actually be ready — from heat, not from the calendar.
 
 A crop does not mature on a number of days. It matures on accumulated warmth,

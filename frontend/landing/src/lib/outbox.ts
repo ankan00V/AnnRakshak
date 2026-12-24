@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Photographs waiting for signal.
  *
  *  A farmer photographs a sick plant at the edge of the field, where the

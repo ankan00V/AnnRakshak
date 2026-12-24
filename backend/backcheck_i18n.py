@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Translate the shipped strings back to English and flag the ones that moved.
 
     ../.venv/bin/python backcheck_i18n.py bn,ta          # two languages

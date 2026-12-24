@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { Link, Navigate, Outlet, useLocation, useSearchParams } from 'react-router-dom'
 import { FarmerProvider, useFarmer } from '../farmer/FarmerContext'
 import LanguagePicker from '../farmer/components/LanguagePicker'

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react'
 import type { Rect } from '../measure'
 import { useReducedMotion } from '../reduced-motion'

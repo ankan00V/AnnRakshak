@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 /** Our own field footage, playing behind a panel that was already there.

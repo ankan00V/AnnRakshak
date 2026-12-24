@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Paddy Doctor: 10,407 labelled rice photos from Tamil Nadu fields.
 
 What our rice classes were missing was field photos. Rice healthy had 1,530

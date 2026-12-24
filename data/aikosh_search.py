@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """AIKosh, the Government of India's AI datasets repository.
 
 Searched on 1 Oct 2026 for the classes the model is thinnest on — maize maydis

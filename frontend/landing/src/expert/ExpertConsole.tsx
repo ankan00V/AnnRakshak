@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useMemo, useState } from 'react'
 import { Bell, BrainCircuit, Bug, CheckCircle2, FlaskRound, HelpCircle, History, Loader2, MapPin, Send, Timer, Users, X } from 'lucide-react'
 import { Link } from 'react-router-dom'

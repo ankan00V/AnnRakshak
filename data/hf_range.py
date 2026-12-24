@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Read a Parquet file on the Hugging Face Hub a byte range at a time, so a
 script can take the rows it needs from a multi-gigabyte shard without
 downloading the shard. The token comes from the environment (HF_TOKEN) and is

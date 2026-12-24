@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { createContext, useContext, useEffect, useState } from 'react'
 
 // Static stages settle motion parts too, even without an OS preference.

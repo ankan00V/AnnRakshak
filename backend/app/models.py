@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """ORM tables.
 
 Two invariants live in the schema rather than in Python, because a Python guard

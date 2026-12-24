@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Questions about a pest or disease — answered from the advisories, never made up.
 
 Krishi used to explain the app and little else: "how do I control stem borer

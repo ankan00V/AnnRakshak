@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Orchestration: the engine's pure functions plus the database.
 
 Routers stay thin and call these. Every farmer-facing response is built here
