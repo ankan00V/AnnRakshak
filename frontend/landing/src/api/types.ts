@@ -1234,6 +1234,8 @@ export interface WaterBalance {
   next3_useful_days?: number
   verdict?: 'irrigate' | 'dry' | 'hold_rain' | 'rain_due' | 'ok' | 'stop_stage'
   /** The farmer said they watered it today; `can_water` is false on a rainfed field. */
+  /** Use and rain are counted from a watering inside the week, so they are no week's figures. */
+  since_watering?: boolean
   watered_today?: boolean
   can_water?: boolean
 }

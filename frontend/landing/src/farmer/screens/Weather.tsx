@@ -395,10 +395,12 @@ function WaterPanel({ v, onWatered }: { v: WeatherView; onWatered: () => void })
                 {t(`wv_${w.verdict}`)}
               </p>
             )}
-            <div className="mt-4 space-y-3">
-              {bar(t('weekUsed'), used, 'bg-ochre')}
-              {bar(t('weekRain'), rain, 'bg-sky-500')}
-            </div>
+            {!w.since_watering && (
+              <div className="mt-4 space-y-3">
+                {bar(t('weekUsed'), used, 'bg-ochre')}
+                {bar(t('weekRain'), rain, 'bg-sky-500')}
+              </div>
+            )}
             {!!w.deficit && (
               <p className="mt-3 text-[15px]">
                 {t('shortfall')}: <b className="tabular-nums">{Math.round(w.deficit)} {t('unitMm')}</b>

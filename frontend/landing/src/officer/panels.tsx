@@ -786,7 +786,7 @@ export function ModelPanel({ m }: { m: ModelCard }) {
                   <td className="text-right">{v.advise_pct ?? '—'}%</td>
                   <td className="text-right">
                     <span className="font-semibold">{pct(v.precision, 1)}</span>
-                    <span className="ml-1.5 text-soil-dark/60">{ci(v.precision_ci)}</span>
+                    <span className="ml-1.5 whitespace-nowrap text-soil-dark/60">{ci(v.precision_ci)}</span>
                   </td>
                 </tr>
               ))}
@@ -796,7 +796,7 @@ export function ModelPanel({ m }: { m: ModelCard }) {
             {tr('offOtherPlantsLead')}{' '}
             <span className="font-semibold tabular-nums">{tr('offNofM', { a: x.other_plants.advise, n: x.other_plants.n })}</span>
             {x.other_plants_before ? tr('offOtherPlantsBefore', { n: x.other_plants_before.advise }) : null}
-            {' '}{tr('offMeasuredOn', { date: date(x.date) })}
+            {'. '}{tr('offMeasuredOn', { date: date(x.date) })}
           </p>
           {unseen.n > 0 && (
             <p className="mt-1 text-[13px] text-soil-dark/75">

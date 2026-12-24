@@ -218,7 +218,11 @@ def water_balance(b: dict, today: date, kc: float | None, th: dict, crop: str, s
     else:
         verdict = ("stop_stage" if stop else "hold_rain" if useful else "irrigate" if deficit >= need else "ok")
     return {
-        "available": True, "watered_today": irrigated_on == today, "can_water": not rainfed(irrigation),
+        "available": True, "watered_today": irrigated_on == today,
+        # Counted from the watering, not over the week: "used this week: 0 mm"
+        # the evening after it was given is not what the week used.
+        "since_watering": irrigated_on is not None and 0 <= (today - irrigated_on).days < 7,
+        "can_water": not rainfed(irrigation),
         "days": len(week), "kc": kc, "et0_week": round(et0, 1), "etc_week": round(etc, 1),
         "rain_week": round(rain, 1), "eff_rain_week": round(eff, 1), "deficit": round(deficit, 1),
         "deficit_threshold": need,

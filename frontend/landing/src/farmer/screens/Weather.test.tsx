@@ -55,13 +55,14 @@ describe('watering, which the weather cannot know', () => {
   it('is said in one tap, and the panel then says so with a way back', async () => {
     water = thirsty
     logWatering.mockImplementation(async (_farm: number, undo: boolean) => {
-      water = undo ? thirsty : { ...thirsty, verdict: 'ok', deficit: 0, watered_today: true }
+      water = undo ? thirsty : { ...thirsty, verdict: 'ok', deficit: 0, watered_today: true, since_watering: true }
       return { watered_on: undo ? null : '2026-08-03' }
     })
     show()
     await userEvent.click(await screen.findByRole('button', { name: t('waterLog') }))
     expect(logWatering).toHaveBeenLastCalledWith(7, false)
     expect(await screen.findByText(t('waterLogged'))).toBeInTheDocument()
+    expect(screen.queryByText(t('weekUsed'))).not.toBeInTheDocument()   // 0 mm "this week" is not true
     await userEvent.click(screen.getByRole('button', { name: t('undoTap') }))
     expect(logWatering).toHaveBeenLastCalledWith(7, true)
     expect(await screen.findByRole('button', { name: t('waterLog') })).toBeInTheDocument()

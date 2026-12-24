@@ -1304,3 +1304,14 @@ def test_no_summary_goes_out_from_an_old_forecast(monkeypatch):
             watch.farm_cycle(db, kb, farm, NOW, fetch=lambda lat, lon, b=b: b)
             assert len(sent) == count
         db.rollback()
+
+
+def test_after_a_watering_the_figures_are_not_called_the_weeks():
+    """The evening after watering, the card read "used this week: 0 mm"."""
+    today = NOW.date()
+
+    def since(on):
+        return agromet.water_balance(bundle(), today, 1.2, AM["thresholds"], "maize", False, None, on)["since_watering"]
+
+    assert since(today) and since(today - timedelta(days=6))
+    assert not since(None) and not since(today - timedelta(days=7))
