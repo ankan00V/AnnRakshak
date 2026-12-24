@@ -481,6 +481,15 @@ def _lexicon_file() -> tuple[tuple[str, ...], tuple[tuple[str, tuple[str, ...]],
             tuple(data.get("same_as", {}).items()))
 
 
+@lru_cache(maxsize=1)
+def _short_sounds() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    try:
+        data = json.loads((KB_DIR / "pesticide_names.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    return tuple((n, tuple(ss)) for n, ss in data.get("devanagari", {}).items())
+
+
 @lru_cache(maxsize=4)
 def _lexicon(kb_id: int) -> tuple[dict[str, str], dict[str, list[str]]]:
     """(every spelling -> the pesticide it names, first letter -> one-word
@@ -512,11 +521,66 @@ def _lexicon(kb_id: int) -> tuple[dict[str, str], dict[str, list[str]]]:
         for s in (name, *spellings):
             names[_norm(s)] = _norm(stands_for)
         names.setdefault(_norm(stands_for), _norm(stands_for))
+    # And ingredients too short to know by their sound, written out ("फोरेट").
+    for name, spellings in _short_sounds():
+        for s in spellings:
+            names[_norm(s)] = names.get(_norm(name), _norm(name))
     by_letter: dict[str, list[str]] = {}
     for k in names:
         if " " not in k and len(k) >= NEAR_MIN and k.isascii():
             by_letter.setdefault(k[0], []).append(k)
     return names, by_letter
+
+
+@lru_cache(maxsize=1)
+def _everyday() -> dict[str, str]:
+    """Trade names that are also everyday words ("Saaf" is clean, "Tilt",
+    "Score"): every spelling -> its brand."""
+    try:
+        data = json.loads((KB_DIR / "pesticide_names.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {_norm(s): f"brand:{b['name']}" for b in data.get("everyday_brands", []) for s in b.get("spellings", [])}
+
+
+# Where a product stands: straight after the order to use it, or straight
+# before its amount, its kind or "ka spray". "Spray Saaf", "Saaf 2 g", "साफ का
+# छिड़काव"; not "saaf paani", "pump saaf karein" or "spray a clean leaf".
+_ORDER = frozenset(_w for _w in """spray spraying use using apply applying try buy chhidak chidak dalo daalo daalein
+    छिड़कें छिडकें छिड़को फवारा फवारावे वापरा डालें डालो लगाएं""".split())
+_AFTER_NAME = re.compile(r"^(?:\d|(?:powder|fungicide|insecticide|pesticide|spray|dawa|dava|दवा|औषध|पावडर|पाउडर|बुरशीनाशक|"
+                         r"कीटकनाशक|कीटनाशक|फफूंदनाशक)$)")
+_OF = frozenset("of ka ki ke ko cha chi che का की के को चा ची चे the some".split())
+_SPRAY_WORD = re.compile(r"^(?:spray|chhidk|chidk|favar|phavar|छिड़क|छिडक|फवार|वापर|डाल|daal|dal|istemal|इस्तेमाल|use)")
+_CLEANED = frozenset("pani paani water पानी पाणी pump tank पंप टंकी kar karo karke karein kare karen करें करके करो करा करून "
+                     "hath haath हाथ हात kapda kapde कपड़े कपडे".split())
+
+
+def everyday_asked(text: str) -> str | None:
+    """The everyday-word trade name a question asks about ("can I use saaf on
+    blast"), as it is written there."""
+    words = _padded(text).split()
+    return next((w for i, w in enumerate(words) if w in _everyday() and _everyday_named(words[max(0, i - 2):i + 3])), None)
+
+
+def _everyday_named(words: list[str]) -> set[str]:
+    """The everyday words in `words` that stand where a product stands, each
+    as its brand."""
+    out: set[str] = set()
+    for i, w in enumerate(words):
+        brand = _everyday().get(w)
+        if not brand:
+            continue
+        after = words[i + 1:i + 3]
+        if after and after[0] in _CLEANED:
+            continue
+        before = words[max(0, i - 2):i]
+        ordered = bool(before) and (before[-1] in _ORDER or (before[-1] in _OF and len(before) > 1 and before[0] in _ORDER))
+        amount = bool(after) and (bool(_AFTER_NAME.match(after[0])) or bool(_SPRAY_WORD.match(after[0]))
+                                  or (after[0] in _OF and len(after) > 1 and bool(_SPRAY_WORD.match(after[1]))))
+        if ordered or amount:
+            out.add(brand)
+    return out
 
 
 _KB_REF: dict[int, KB] = {}
@@ -686,8 +750,11 @@ def pesticides_grounded(kb: KB, answer: str, evidence: str) -> bool:
     sound alike are two pesticides (permethrin is no answer to a lookup that
     gave cypermethrin)."""
     names, _ = _lexicon(_register(kb))
-    said = {names[n] for n in pesticides_named(kb, answer)}
-    return not said or said <= {names[n] for n in pesticides_named(kb, evidence, near=False)}
+    said = {names[n] for n in pesticides_named(kb, answer)} | _everyday_named(_padded(answer).split())
+    if not said:
+        return True
+    gave = {names[n] for n in pesticides_named(kb, evidence, near=False)} | _everyday_named(_padded(evidence).split())
+    return said <= gave
 
 
 _ALSO_NAMES = frozenset({"brand:Karate", "brand:Solomon", "brand:Alika", "brand:Tata Manik", "brand:Matador"})

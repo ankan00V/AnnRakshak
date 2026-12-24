@@ -10,6 +10,7 @@ say — no chemical in an organic answer, no diagnosis from a description.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -761,3 +762,41 @@ def test_a_recipes_quantities_in_a_machine_language_are_reviewed_or_english(monk
     assert out["steps"][-1] == tr(cropqa.TEXT["s_in_english"], "ta")
     hindi = cropqa.answer(kb, "how to make neemastra", "hi")
     assert tr(cropqa.TEXT["s_in_english"], "hi") not in hindi["steps"]  # written by hand: nothing to label
+
+
+# --- signs are more than a colour --------------------------------------------------------
+
+@pytest.mark.parametrize("said, crop, first", [
+    ("brown spots on rice leaves", "rice", "rice_brown_spot"),        # was a brown butterfly
+    ("पत्तों पर भूरे धब्बे", "rice", "rice_brown_spot"),
+    ("leaves turning red", "cotton", "cotton_leaf_reddening"),         # was the whitefly
+    ("पत्तियाँ लाल हो रही हैं", "cotton", "cotton_leaf_reddening"),       # was the spray-window help
+    ("tiny white insects under leaves", "cotton", "cotton_whitefly"),
+    ("dead heart in young plants", "rice", "rice_yellow_stem_borer"),
+])
+def test_a_description_is_matched_on_what_was_seen_not_on_its_colour(said, crop, first):
+    assert cropqa.symptoms(kb, said, crop)[0][0] == first
+    out = cropqa.answer(kb, said, "en", SimpleNamespace(crop=crop, area_acres=1, state="Maharashtra", id=1))
+    assert out["topic"] == f"crop:{first}:symptoms"
+
+
+def test_insects_on_a_crop_with_no_such_pest_get_a_photo_not_a_leaf_spot():
+    farm = SimpleNamespace(crop="soybean", area_acres=1, state="Maharashtra", id=1)
+    assert cropqa.answer(kb, "tiny white insects on leaves", "en", farm)["topic"] == "crop:need_photo"
+
+
+@pytest.mark.parametrize("asked, product", [
+    ("will Zorbex work on whitefly", "Zorbex"), ("Zorbex for whitefly", "Zorbex"), ("can I use saaf on whitefly", "saaf"),
+    ("does Furadan kill whitefly", "Furadan"),
+])
+def test_a_product_is_never_dropped_from_the_answer(asked, product):
+    farm = SimpleNamespace(crop="cotton", area_acres=1, state="Maharashtra", id=1)
+    out = cropqa.answer(kb, asked, "en", farm)
+    assert out["topic"] == "crop:cotton_whitefly:product" and product in out["text"]
+
+
+@pytest.mark.parametrize("asked", ["treatment for whitefly", "tretment for whitefly", "medicine for whitefly",
+                                   "will rain help whitefly", "traps for whitefly"])
+def test_a_word_that_is_no_product_is_not_called_one(asked):
+    farm = SimpleNamespace(crop="cotton", area_acres=1, state="Maharashtra", id=1)
+    assert not cropqa.answer(kb, asked, "en", farm)["topic"].endswith(":product")

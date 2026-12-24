@@ -31,10 +31,11 @@ come from the Kisan Call Centre's own answers to Maharashtra farmers
 for at the shop ("spray Actara 40 g per acre"). BRANDS below is the list read
 out of those answers by hand: the words that stood where a pesticide stands and
 are not an ingredient. Words that are also everyday English or Hindi ("Saaf" is
-"clean"; "Admire", "Fame", "Score", "Kavach") are left out, because an answer
-saying them is not naming a product; so are fertilisers and growth tonics. Each
-brand is kept only while the KCC answers still mention it at least
-MIN_KCC_ANSWERS times, and its count goes into the file as the evidence for it.
+"clean"; "Admire", "Fame", "Score", "Kavach") are kept apart (EVERYDAY),
+because most answers saying them are not naming a product; fertilisers and
+growth tonics are left out. Each brand is kept only while the KCC answers still
+mention it at least MIN_KCC_ANSWERS times (once, for the few in FEW, read one
+by one), and its count goes into the file as the evidence for it.
 
 Run from the repository root: python data/pesticide_names.py
 """
@@ -117,7 +118,6 @@ BRANDS: dict[str, list[str]] = {
     "Oberon": ["oberon", "ओबेरॉन"],
     "Nuvan": ["nuvan", "nuwan", "नुवान"],
     "Rogor": ["rogor", "rogar", "रोगोर", "रोगर"],
-    "Polo": ["polo", "पोलो"],
     "Planofix": ["planofix", "planofiks", "प्लानोफिक्स"],
     "Coragen": ["coragen", "corajan", "korazan", "corogen", "कोराजन", "कोरोजन"],
     "Tracer": ["tracer", "ट्रेसर"],
@@ -159,6 +159,79 @@ BRANDS: dict[str, list[str]] = {
     "Missile": ["missile", "messile", "misile", "मिसाइल"],
     "Solomon": ["solomon", "soloman", "सोलोमन"],
     "Magister": ["magister", "मॅजिस्टर"],
+    # Named less often, and no everyday word: kept however few answers name
+    # them (FEW). Furadan is carbofuran and Folidol methyl parathion, both
+    # among the most poisonous a farmer may still be told to ask for.
+    "Furadan": ["furadan", "फ्यूराडान", "फुराडान", "फ्युराडान"],
+    "Folidol": ["folidol", "फॉलिडॉल", "फोलिडोल"],
+    "Nativo": ["nativo", "नॅटिवो", "नेटिवो"],
+    "Virtako": ["virtako", "विरटाको", "व्हर्टाको"],
+    "Custodia": ["custodia", "कस्टोडिया"],
+    "Priaxor": ["priaxor", "प्रायक्सर", "प्रियाक्सर"],
+    "Lesenta": ["lesenta", "लेसेंटा"],
+    "Barazide": ["barazide", "बाराझाइड", "बाराजाइड"],
+    "Sefina": ["sefina", "सेफिना"],
+    "Rimon": ["rimon", "रिमॉन", "रीमॉन"],
+    "Phoskill": ["phoskill", "फॉसकिल", "फोसकिल"],
+    "Cosavet": ["cosavet", "कोसावेट"],
+    "Sulfex": ["sulfex", "सल्फेक्स"],
+    "Applaud": ["applaud", "अप्लॉड"],
+    "Osheen": ["osheen", "ओशीन"],
+    "Sencor": ["sencor", "सेंकॉर", "सेंकोर"],
+    "Caldan": ["caldan", "कॅल्डान", "काल्डान"],
+    "Taqat": ["taqat"],
+    "Dunet": ["dunet"],
+    "Tricel": ["tricel", "ट्रायसेल", "ट्राइसेल"],
+    "Glycel": ["glycel", "ग्लायसेल", "ग्लाइसेल"],
+    "Roundup": ["roundup", "राउंडअप"],
+}
+FEW = frozenset({"Furadan", "Folidol", "Nativo", "Virtako", "Custodia", "Priaxor", "Lesenta", "Barazide", "Sefina",
+                 "Rimon", "Phoskill", "Cosavet", "Sulfex", "Applaud", "Osheen", "Sencor", "Caldan", "Taqat", "Dunet",
+                 "Tricel", "Glycel", "Roundup"})
+"""Trade names kept on a single KCC answer. The threshold keeps out words that
+may not be a product at all; these were read one by one, with the ingredient
+or the maker beside them."""
+
+# Trade names that are also everyday words: "saaf" is "clean", "tilt" a lean.
+# app.grounding takes one for a product only where a product stands: straight
+# after "spray", "use" or "apply", or straight before an amount, "ka spray" or
+# "powder". "Pump saaf karein" is about a clean pump.
+EVERYDAY: dict[str, list[str]] = {
+    "Admire": ["admire", "एडमायर", "अॅडमायर"],
+    "Polo": ["polo", "पोलो"],
+    "Fame": ["fame", "फेम"],
+    "Pride": ["pride", "प्राइड"],
+    "Saaf": ["saaf", "saf", "साफ"],
+    "Tilt": ["tilt", "टिल्ट"],
+    "Jump": ["jump", "जंप", "जम्प"],
+    "Kavach": ["kavach", "कवच"],
+    "Hamla": ["hamla", "हमला"],
+    "Score": ["score", "स्कोर"],
+    "Delegate": ["delegate", "डेलिगेट", "डेलीगेट"],
+    "Avtar": ["avtar", "अवतार"],
+    "Marshal": ["marshal", "मार्शल"],
+    "Token": ["token", "टोकन"],
+    "Beam": ["beam", "बीम"],
+    "Belt": ["belt", "बेल्ट"],
+    "Opera": ["opera", "ओपेरा"],
+    "Rocket": ["rocket", "रॉकेट"],
+}
+
+# Ingredients whose sound is too short to be told by it (grounding.MIN_SOUND):
+# written out, as farmers and agents write them.
+DEVANAGARI: dict[str, list[str]] = {
+    "phorate": ["फोरेट", "फोरट", "फॉरेट"],
+    "captan": ["कैप्टान", "कॅप्टान"],
+    "thiram": ["थायरम", "थीरम", "थिरम", "थाइरम"],
+    "zineb": ["झिनेब", "जिनेब", "ज़िनेब"],
+    "maneb": ["मॅनेब", "मैनेब"],
+    "fipronil": ["फिप्रोनिल", "फिप्रोनील"],
+    "dicofol": ["डायकोफॉल", "डाइकोफोल"],
+    "atrazine": ["अ‍ॅट्राझिन", "एट्राजिन", "अट्राझिन"],
+    "acephate": ["अ‍ॅसिफेट", "एसीफेट", "एसिफेट", "असिफेट"],
+    "diuron": ["डाययुरॉन", "डाइयूरॉन"],
+    "ethion": ["इथिऑन", "इथियान", "इथियोन"],
+    "phosalone": ["फोसॅलोन", "फोसालोन"],
 }
 
 
@@ -353,13 +426,13 @@ def kcc_answers() -> list[str]:
     return out
 
 
-def brands(answers: list[str]) -> list[dict]:
+def brands(answers: list[str], names: dict[str, list[str]], few: frozenset[str] = frozenset()) -> list[dict]:
     """The trade names farmers still ask for, each with how many KCC answers name it."""
     out = []
-    for name, spellings in BRANDS.items():
+    for name, spellings in names.items():
         latin = [norm(s) for s in spellings if s.isascii()]
         n = sum(1 for a in answers if any(f" {s} " in a for s in latin))
-        if n >= MIN_KCC_ANSWERS:
+        if n >= (1 if name in few else MIN_KCC_ANSWERS):
             out.append({"name": name, "spellings": sorted({norm(s) for s in spellings}), "kcc_answers": n})
     return out
 
@@ -383,7 +456,8 @@ def main() -> None:
     if not cibrc or not ipm or not answers:
         print("pesticide names: no CIB&RC, IPM or KCC text in data/raw; backend/kb/pesticide_names.json left as it was")
         return
-    trade = brands(answers)
+    trade = brands(answers, BRANDS, FEW)
+    everyday = brands(answers, EVERYDAY, frozenset(EVERYDAY))
     ingredients = cibrc | ppqs | ipm
     out = {
         "_source": "Ingredients: CIB&RC Major Uses of Pesticides, as on 30.09.2026 (registered products' headings, "
@@ -396,17 +470,22 @@ def main() -> None:
                  "one only when a lookup returned it. Not a register: registration for a crop and pest is "
                  "registrations.json. short_names: banned or restricted pesticides called by three letters "
                  "(DDT), with the long name each stands for. same_as: the spellings that are one pesticide, read by "
-                 "hand; two names not listed there are two pesticides, however alike they look or sound.",
+                 "hand; two names not listed there are two pesticides, however alike they look or sound. "
+                 "everyday_brands: trade names that are also ordinary words, taken for a product only where one "
+                 "stands (after \"spray\", before an amount). devanagari: ingredients too short to know by sound.",
         "_built": date.today().isoformat(),
         "ingredients": sorted(ingredients),
         "brands": trade,
+        "everyday_brands": everyday,
+        "devanagari": {n: sorted({norm(s) for s in ss}) for n, ss in DEVANAGARI.items() if n in ingredients},
         "short_names": short_names(answers),
         "same_as": {spelling: name for spelling, name in SAME_AS.items()
                     if spelling in ingredients and name in ingredients},
     }
     (KB / "pesticide_names.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"pesticide names: {len(out['ingredients'])} ingredients ({len(cibrc)} from CIB&RC, {len(ppqs)} from "
-          f"DPPQS, {len(ipm)} from the IPM packages), {len(trade)} trade names from {len(answers)} KCC answers")
+          f"DPPQS, {len(ipm)} from the IPM packages), {len(trade)} trade names and {len(everyday)} that are also "
+          f"everyday words, from {len(answers)} KCC answers")
 
 
 if __name__ == "__main__":

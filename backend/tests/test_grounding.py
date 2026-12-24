@@ -399,3 +399,25 @@ def test_one_of_something_poured_into_water_is_an_amount(said):
 @pytest.mark.parametrize("said", ["Buy a bag of seed.", "Keep a handful of the leaves.", "Take a cup and look."])
 def test_one_of_something_on_its_own_is_a_thing_and_not_a_dose(said):
     assert grounding.why_not(kb, said, BARE) is None
+
+
+# --- trade names, and the ones that are everyday words ------------------------------------
+
+@pytest.mark.parametrize("said", [
+    "Spray Furadan", "Spray Folidol", "Use Nativo", "Spray Virtako", "फोरेट डालें", "फ्यूराडान डालें",
+    "Use Saaf powder", "Use Tilt", "Spray Polo", "साफ का छिड़काव करें", "टिल्ट फवारा", "Polo ka spray karein",
+])
+def test_a_trade_name_no_lookup_gave_is_refused(said):
+    assert grounding.why_not(kb, said, "") == "a pesticide no lookup named"
+
+
+@pytest.mark.parametrize("said", [
+    "Keep the pump clean: pump saaf karein.", "साफ पानी का छिड़काव करें", "पंप साफ करके छिड़काव करें", "फवारणीनंतर पंप साफ करा",
+    "Your crop is our pride", "The risk score is high", "खेत साफ रखें",
+])
+def test_the_same_word_in_its_everyday_sense_is_not_a_product(said):
+    assert grounding.why_not(kb, said, "") is None
+
+
+def test_a_trade_name_the_lookup_gave_may_be_said():
+    assert grounding.grounded(kb, "Use Saaf powder.", "Fungicide: use Saaf powder")

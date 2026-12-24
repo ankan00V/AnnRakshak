@@ -44,6 +44,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from difflib import get_close_matches
 from functools import lru_cache
 
 from app import llm
@@ -225,7 +226,10 @@ SYMPTOM_CUES = ["leaf", "leaves", "spot", "spots", "patch", "patches", "yellow",
                 "पत्ते", "पत्ती", "पत्तों", "पान", "पाने", "पानांवर", "पीला", "पीले", "पिवळी", "पिवळे", "भूरे", "भुरे",
                 "धब्बे", "ठिपके", "सूख", "सुक", "छेद", "छिद्र", "डाग", "मुरड", "गुंडाळ",
                 # Wilting, as farmers say it: "पौधे मुरझा रहे हैं", "रोपे कोमेजली".
-                "murjha", "murjhana", "murjhaye", "komejle", "malul", "मुरझा", "कोमेज", "मलूल"]
+                "murjha", "murjhana", "murjhaye", "komejle", "malul", "मुरझा", "कोमेज", "मलूल",
+                "dead heart", "whorl", "sawdust", "drying", "dries", "wilting", "powder", "sticky", "insects",
+                "लाल", "पत्तियाँ", "पत्तियों", "पत्ती", "पत्तों", "कीड़े", "किडे", "सूख", "मुरझा", "सड़", "छेद",
+                "ठिपके", "पाने", "पानांवर", "वाळत", "कुजत", "छिद्रे", "lal", "laal"]
 
 # The parts of a plant: a description that names one is about the crop ("my
 # plants are wilting"), not about the field or the app ("is my field dry").
@@ -240,6 +244,8 @@ MIN_NAME = 0.6
 """A name match below this share of the name's words is not a name match."""
 MIN_SYMPTOM = 0.20
 """Below this, a description matches no sign well enough to list it."""
+MIN_SEEN = 0.12
+"""The same, for a target whose signs have the very thing seen (SEEN)."""
 
 TEXT = {
     "p_ident": {"en": "{name} ({crop}): {signature}",
@@ -678,19 +684,47 @@ def _sign_index(kb_id: int):
     return {key: weigh(f) for key, f in docs.items()}, weigh
 
 
+# What a description says was seen, and what a target's signs must then say. A
+# colour alone matched anything of that colour: "brown spots on rice leaves"
+# put a brown butterfly first, "leaves turning red" the whitefly ("leaves
+# turning black"), and "tiny white insects" a maggot inside the stem. Read in
+# the English signs; `disease_only`: spots on a leaf, not on a moth's wing.
+SEEN = {
+    "spot": (["spot", "spots", "dhabbe", "dhabba", "daag", "thipke", "thipka", "धब्बे", "धब्बा", "धब्बों", "दाग",
+              "ठिपके", "ठिपका", "डाग"], re.compile(r"\b(?:spots?|lesions?)\b", re.I), True),
+    "red": (["red", "reddish", "reddening", "lal", "laal", "लाल", "लालसर"],
+            re.compile(r"\bred(?:dens|dish)?\b", re.I), False),
+    "yellow": (["yellow", "yellowing", "pila", "peela", "peele", "pivle", "pivli", "पीला", "पीले", "पीली", "पिवळी",
+                "पिवळे", "पिवळा"], re.compile(r"\byellow", re.I), False),
+    "insect": (["insect", "insects", "bugs", "keede", "keeda", "kide", "कीड़े", "कीड़ा", "कीट", "किडे", "किडी"],
+               re.compile(r"\b(?:insects?|hoppers?|moth|butterfly|larvae?)\b", re.I), False),
+}
+
+
+def _shows(target: dict, seen: list[str]) -> bool:
+    """Whether the target's signs have every kind of thing the farmer saw."""
+    signs = tr(target.get("signature"), "en") or ""
+    # "No spots, and nothing eaten" is not a spot.
+    signs = re.sub(r"\bno (?:\w+ )?spots\b", "", signs, flags=re.I)
+    return all(SEEN[k][1].search(signs) and not (SEEN[k][2] and target.get("kind") in ("pest", "insect"))
+               for k in seen)
+
+
 def symptoms(kb: KB, text: str, crop: str | None) -> list[tuple[str, float]]:
     """Targets whose signs read like the description, best first."""
+    seen = [k for k, (words, _, _) in SEEN.items() if set(_norm(text).split()) & {_norm(w) for w in words}]
     vecs, weigh = _sign_index(_register(kb))
     q = weigh(_features(text))
     if not q:
         return []
     best: dict[str, float] = {}
     for (tid, _lang), v in vecs.items():
-        if crop and kb.targets[tid]["crop"] != crop:
+        if (crop and kb.targets[tid]["crop"] != crop) or not _shows(kb.targets[tid], seen):
             continue
         s = sum(x * v.get(k, 0.0) for k, x in q.items())
         best[tid] = max(best.get(tid, 0.0), s)
-    return sorted(((t, round(s, 3)) for t, s in best.items() if s >= MIN_SYMPTOM), key=lambda x: -x[1])
+    return sorted(((t, round(s, 3)) for t, s in best.items()
+                   if s >= (MIN_SEEN if seen else MIN_SYMPTOM)), key=lambda x: -x[1])
 
 
 def _model_pick(text: str, candidates: list[str], kb: KB) -> str | None:
@@ -977,6 +1011,8 @@ ASKED_PRODUCT = [
     # "can I use X on whitefly", "should we spray X", "is X good for blast"
     re.compile(r"\b(?:can|could|should|may|shall)\s+(?:i|we)\s+(?:use|spray|apply|put|mix|try)\s+(?P<x>.+?)"
                r"(?:\s+(?:on|for|in|against|to|with|at|over|now|today)\b|$)"),
+    # "will X work on whitefly", "does X kill aphids"
+    re.compile(r"\b(?:will|does|do|would)\s+(?P<x>.+?)\s+(?:work|kill|control|stop|cure|help)\b"),
     re.compile(r"^(?:is|are)\s+(?P<x>.+?)\s+(?:good|ok|okay|safe|right|useful|fine|effective)\b"),
 ]
 # "confidor daal sakte", "confidor वापरू शकतो": the product is the word just
@@ -1084,6 +1120,19 @@ def _unknown_asked(kb: KB, q: str) -> str | None:
     return None
 
 
+# "Zorbex for whitefly", and nothing else: a word nobody has a record of,
+# straight before the pest. Not a misspelt "tretment for whitefly".
+JUST_NAMED = re.compile(r"^(?P<x>[a-z]\S+)\s+(?:for|on|against)\s+\S+")
+
+
+def _just_named(kb: KB, q: str) -> str | None:
+    m = JUST_NAMED.match(q)
+    if not m or not _looks_like_product(kb, x := m.group("x")) or find(kb, x) or crop_named(x) or prep_named(kb, x):
+        return None
+    ours = {w for c in (REMEDY, SYMPTOM_CUES, *CUES.values()) for phrase in c for w in _norm(phrase).split()}
+    return None if get_close_matches(x, ours, n=1, cutoff=0.75) else x
+
+
 # "can imidacloprid be used on whitefly", "can it be sprayed with neem oil".
 BE_USED = re.compile(r"\b(?:can|could|should|may|shall)\b.*\bbe\s+(?:used|sprayed|applied|mixed|given)\b")
 
@@ -1125,9 +1174,11 @@ def product_asked(kb: KB, text: str, names_target: bool = True, describes: bool 
     listed = sorted(grounding.pesticides_named(kb, text, near=False), key=len, reverse=True)
     if listed:
         return _as_written(text, listed[0])
+    if everyday := grounding.everyday_asked(text):
+        return _as_written(text, everyday)
     if not names_target:
         return None
-    x = _unknown_asked(kb, _norm(text))
+    x = _unknown_asked(kb, _norm(text)) or _just_named(kb, _norm(text))
     return _as_written(text, x) if x else None
 
 
