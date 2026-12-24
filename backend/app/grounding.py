@@ -93,7 +93,7 @@ UNIT_KINDS = {
     "spoon": ("spoon spoons spoonful spoonfuls teaspoonful teaspoonfuls tablespoonful tablespoonfuls chammach chamach chamcha chamche "
               "चम्मच चमचा चमचे চামচ ஸ்பூன் கரண்டி స్పూన్ చెంచా ಚಮಚ സ്പൂൺ ચમચી ચમચા "
               "ਚਮਚ ଚାମଚ"),
-    "cup": "cup cups कप",
+    "cup": "cup cups cupful cupfuls कप",
     "oz": "oz ounce ounces",
     "fl oz": "fl.oz fluid.oz fluid.ounce fluid.ounces",
     "lb": "lb lbs pound pounds",
@@ -273,6 +273,13 @@ WORDED_DOSE = re.compile(rf"{_WORD_START}(?P<words>{_IN_WORDS})(?:\s+{_either('a
 _WORDED_UNIT_FIRST = re.compile(rf"{_WORD_START}(?P<unit>{UNITS}){_UNIT_END}\s*[:=(\[{_DASH}][\s({{\[]*"
                                 rf"(?P<words>{_IN_WORDS})")
 
+# "A cupful per litre", "a spoon of neem oil in each pump": one of something,
+# with no number in it at all. Only where it is spread over water or a field:
+# "a bag of seed" on its own is a thing and not a dose.
+_ONE_OF = re.compile(rf"{_WORD_START}(?P<words>an?)\s+{_LOOSELY}(?P<unit>{UNITS}){_UNIT_END}"
+                     rf"(?:\s+of(?:\s+[^\s\d.,;:!?]+){{1,4}}?)?"
+                     rf"(?:{_RATE}|\s+(?:in|to|for)\s+(?:(?:a|an|one|each|every|the)\s+)?){_FIELD_OR_WATER}")
+
 MIN_NAME = 5
 """Shorter names are not checked: too many are parts of ordinary words."""
 NEAR = 0.86
@@ -446,7 +453,7 @@ def numbers_grounded(answer: str, evidence: str, question: str = "") -> bool:
 def _worded_amounts(text: str) -> set[tuple[str, str]]:
     """Every amount written in words, as (the words, kind of unit)."""
     text = _plain(text)
-    found = [*WORDED_DOSE.finditer(text), *_WORDED_UNIT_FIRST.finditer(text)]
+    found = [*WORDED_DOSE.finditer(text), *_WORDED_UNIT_FIRST.finditer(text), *_ONE_OF.finditer(text)]
     return {(" ".join(re.split(rf"[\s{_DASH}]+", m["words"])), _kind(m["unit"])) for m in found}
 
 

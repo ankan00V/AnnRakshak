@@ -388,3 +388,14 @@ def test_the_checks_stay_quick_on_a_long_answer():
         grounding.doses_grounded(run, run)
         grounding.worded_amounts_grounded(run, run)
         assert time.perf_counter() - began < 2, run[:12]
+
+
+@pytest.mark.parametrize("said", ["Mix a cupful per litre.", "Add a spoon of neem oil in each pump.",
+                                  "Put a small bottle of it to the acre.", "A capful a litre is enough."])
+def test_one_of_something_poured_into_water_is_an_amount(said):
+    assert grounding.why_not(kb, said, BARE) == "an amount in words"
+
+
+@pytest.mark.parametrize("said", ["Buy a bag of seed.", "Keep a handful of the leaves.", "Take a cup and look."])
+def test_one_of_something_on_its_own_is_a_thing_and_not_a_dose(said):
+    assert grounding.why_not(kb, said, BARE) is None
