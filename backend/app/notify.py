@@ -1085,7 +1085,7 @@ def email_digest(db: Session, kb: KB, farm: Farm, bundle: dict, now: datetime, *
     summary; now a later sweep tries again (_inbox_resting says how soon)."""
     if not farm.email or (email_pref_for(db, farm) == "off" and not manual):
         return None
-    key = f"digest:{now.date()}" if not manual else f"digest-manual:{now:%Y%m%d%H%M%S}"
+    key = f"digest:{now.date()}" if not manual else f"digest-manual:{now:%Y%m%d%H%M%S}:{secrets.token_hex(4)}"
     if not manual and (db.scalar(select(EmailLog.id).where(_to_address(farm), EmailLog.dedupe_key == key))
                        or _inbox_resting(db, farm, now)):
         return None

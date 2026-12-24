@@ -570,3 +570,47 @@ def test_a_case_is_set_aside_for_days_and_not_a_month(client, mail):
     assert said.count("wake") == 1 and said.count("snooze") == 1
     assert _resolve(client, cid).status_code == 200
     assert client.post(f"/api/cases/{cid}/wake").status_code == 409
+
+
+def test_what_an_advisory_may_be_sent_for_is_offered_with_its_count(client, mail):
+    _expert(client, mail, verified=True)
+    _case()
+    with SessionLocal() as db:
+        farm = db.scalar(select(Farm.id).where(Farm.farmer_name == "Real farmer"))
+        db.add(Alert(farm_id=farm, target="rice_blast", level="high", trigger="weather",
+                     issued_on=date.today(), tasks={"en": ["Look"]}, reason={"en": "humid"}))
+        db.commit()
+    rows = client.get("/api/officials/advisories/targets", params={"crop": "rice"}).json()
+    assert rows[0]["target"] == "rice_blast" and rows[0]["alerted"] == 1
+    assert len(rows) > 1 and {r["crop"] for r in rows} == {"rice"}
+    assert client.get("/api/officials/advisories/targets", params={"crop": "wheat"}).status_code == 422
+
+
+def test_the_weekly_file_is_a_supervisors_and_counts_this_side_of_the_demo_line(client, mail):
+    me = _expert(client, mail, verified=True)
+    _case(district="Gondia", assigned_to=me)
+    assert client.get("/api/officials/report").status_code == 403
+    with SessionLocal() as db:
+        db.get(ExpertProfile, me).supervisor = True
+        db.commit()
+    r = client.get("/api/officials/report")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    rows = [line.split(",") for line in r.text.splitlines()]
+    gondia = next(x for x in rows if x[0] == "Gondia")
+    assert gondia[1:4] == ["1", "1", "0"]
+    with SessionLocal() as db:
+        real = set(db.scalars(select(Farm.district).where(Farm.is_demo.is_(False))))
+        demo = set(db.scalars(select(Farm.district).where(Farm.is_demo.is_(True)))) - real
+    assert not demo & {x[0] for x in rows if x}
+
+
+def test_new_cases_are_counted_from_the_one_the_screen_last_saw(client, mail):
+    me = _expert(client, mail, verified=True)
+    first = _case(assigned_to=me)
+    assert client.get(f"/api/cases/since/{first}", params={"scope": "mine"}).json() == {"new_cases": 0}
+    other = _officer("Dr. Rao", "rao@example.in")
+    second = _case(assigned_to=me)
+    _case(assigned_to=other)            # a colleague's is not "new" on my desk
+    assert client.get(f"/api/cases/since/{first}", params={"scope": "mine"}).json() == {"new_cases": 1}
+    assert client.post(f"/api/cases/{second}/snooze", json={"hours": 5}).status_code == 200
+    assert client.get(f"/api/cases/since/{first}", params={"scope": "mine"}).json() == {"new_cases": 0}

@@ -1172,3 +1172,34 @@ def test_downloads_left_by_a_killed_cycle_are_swept(monkeypatch, tmp_path):
     os.utime(tmp_path / "keep.txt", (stale, stale))
     assert mosdac.sweep_leftovers() == 2
     assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.txt", "tmpnow"]
+
+
+def test_the_satellite_screen_says_what_it_has_and_never_a_provider_address(world, monkeypatch):
+    from app import watch
+    from app.engine import satellite
+    c, _ = world
+    assert c.get("/api/farms/1/satellite").json() == {"available": False, "reason": "not_configured"}
+    monkeypatch.setattr(satellite, "configured", lambda: True)
+    monkeypatch.setattr(watch, "satellite_summary", lambda *a: {"available": True, "sensor": "Landsat 8"})
+    out = c.get("/api/farms/1/satellite").json()
+    # Landsat's 30 m pixels are not credited with Sentinel-2's detail.
+    assert out["available"] and out["source"] == "AgroMonitoring — Landsat 8"
+    assert "http" not in str(out)
+
+    def down(*a):
+        raise satellite.SatelliteUnavailable("key 123 refused")
+    monkeypatch.setattr(watch, "satellite_summary", down)
+    r = c.get("/api/farms/1/satellite")
+    assert r.status_code == 503 and "123" not in r.text
+
+
+def test_a_summary_asked_for_is_sent_now_and_only_to_a_field_with_an_address(world, monkeypatch):
+    c, _ = world
+    none = c.post("/api/farms/1/email/summary")
+    assert none.status_code == 409 and none.json()["detail"]["code"] == "email_missing"
+    c.put("/api/farms/1/contact", json={"email": "sunita@example.in"})
+    monkeypatch.setattr(agroweather, "bundle", lambda *a, **kw: bundle())
+    for _ in range(2):      # asked for by hand, the once-a-day rule does not apply
+        assert c.post("/api/farms/1/email/summary").json() == {"status": "outbox"}
+    with SessionLocal() as db:
+        assert [x.kind for x in db.query(EmailLog)].count("digest") == 2
