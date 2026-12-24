@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // The stage clock. Everything on a stage moves on the browser's own clocks:
 // performance.now, requestAnimationFrame, setTimeout/setInterval, and CSS
 // transitions and animations on the compositor. With nothing attached, that

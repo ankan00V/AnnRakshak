@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """End-to-end accuracy of what a farmer actually uses, on held-out images the
 model never trained on — through the real API, the real gate and the deployed
 model, not the notebook:

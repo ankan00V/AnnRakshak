@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Train, compare, calibrate and report the ICAR rice & maize classifier.
 
     .venv/bin/python ml/train.py            # full run (~15-25 min on an M-series Mac)

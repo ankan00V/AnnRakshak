@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One flag: the process is going away.
 
 Uvicorn's graceful shutdown waits for every open connection to close, and a

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useLayoutEffect, useEffect, useRef, useState, type HTMLAttributes } from 'react'
 import { useReducedMotion } from '../reduced-motion'
 import './Count.css'

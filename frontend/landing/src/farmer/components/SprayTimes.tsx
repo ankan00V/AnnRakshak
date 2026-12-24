@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { FlaskConical, SprayCan } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Lang, WeatherView } from '../../api/types'

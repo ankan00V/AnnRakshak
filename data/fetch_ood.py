@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Plant photos that are not our crops, for testing the photo checks.
 
 The familiarity check (ml/build_familiarity.py) and the closer look the app

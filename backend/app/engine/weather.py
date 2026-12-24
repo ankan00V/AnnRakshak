@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Daily weather window for a location: the trailing week plus the forecast.
 
 Source chain, first that answers wins, and the answer always says which:

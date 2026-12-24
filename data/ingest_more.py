@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The second wave of image sources (September 2026): soybean and cotton for the
 first time, more rice and maize. Reads the downloads, maps folders to our
 training classes, drops near-duplicates (within the new data AND against every

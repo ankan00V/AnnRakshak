@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { BrainCircuit, ClipboardList, Loader2, Map as MapIcon, Megaphone, Package, RefreshCw, Sunrise, Users } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'

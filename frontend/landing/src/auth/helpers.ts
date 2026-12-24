@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { Role } from '../api/types'
 
 export const PHONE_RE = /^(?:\+?91[\s-]?|0)?[6-9]\d{9}$/

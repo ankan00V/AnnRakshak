@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { createContext, useContext } from 'react'
 
 // The look a stage sets for everything inside it: theme, palette, fidelity,

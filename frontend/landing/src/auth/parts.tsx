@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Check, Loader2, MailCheck, MessageSquare } from 'lucide-react'
 import type { OtpSent } from '../api/types'

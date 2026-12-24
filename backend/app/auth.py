@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Sign-in: one-time codes, sessions, roles and who may see which farm.
 
 Two roles. A FARMER sees only their own farms (a demo farmer sees the seeded

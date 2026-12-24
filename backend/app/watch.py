@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The background watcher: every WATCH_MINUTES, for every farm —
 
   1. hour-by-hour agro-weather (one batched fetch per grid cell, cached);

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // macOS system cursors. Hotspots are listed in HOTSPOT in stage.tsx.
 // The hands draw a little larger than the arrow, as they do on macOS.
 

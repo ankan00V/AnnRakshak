@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Components import their own CSS, so no separate style import is required.
 // Which unused styles are removed depends on the host bundler.
 // kit/stageshow.css explicitly loads every kit style up front.

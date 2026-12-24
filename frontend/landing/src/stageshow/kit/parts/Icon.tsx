@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { CSSProperties } from 'react'
 import './Icon.css'
 import { Archive, ArrowRight, ArrowUpRight, Bell, Calendar, Check, ChevronDown, ChevronRight, Clock, CreditCard, Ellipsis, File, Globe, GripVertical, Heart, House, Lock, Mail, Pause, Play, Plus, ScanFace, Search, Send, Settings, Star, Trash2, User, Wifi, X, Zap } from 'lucide-react'

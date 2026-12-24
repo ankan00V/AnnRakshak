@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What a farmer may take away, and what they may have erased.
 
 A farmer gave this app their name, their phone number, the corner of the

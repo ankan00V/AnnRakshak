@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Surveillance for agriculture officials: where problems are, how the system is
 performing in the field, what the weather is doing to risk — and the two levers
 the office actually pulls: sweep the risk rules, and route the case backlog.

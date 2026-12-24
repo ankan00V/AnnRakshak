@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { type CSSProperties, type HTMLAttributes, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useLook } from './looks'
 import './phone.css'

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Recover entries from a ZIP whose download lost bytes in the middle.
 
     .venv/bin/python data/salvage_zip.py ARCHIVE.zip OUT_DIR PREFIX [PREFIX ...]

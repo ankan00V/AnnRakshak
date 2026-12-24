@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { Bug, CalendarCheck, CheckCircle2, ChevronDown, Cpu, Loader2, ShieldCheck } from 'lucide-react'
 import type { TargetView } from '../../api/types'

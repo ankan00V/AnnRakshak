@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 /** A section that lifts into place the first time it is scrolled to.

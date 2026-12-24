@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """How the deployed model does when it only has to choose within the farm's crop.
 
 The app always knows the farm's crop, yet the model picks among every class of

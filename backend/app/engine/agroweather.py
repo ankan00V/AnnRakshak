@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Hour-by-hour agro-weather for a point: what the farmer's alerts are made of.
 
 Source chain (first that answers wins; the bundle always says which):

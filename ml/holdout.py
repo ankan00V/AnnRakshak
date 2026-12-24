@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What a held-out folder stands for, in a model that may have moved on.
 
 Held-out images sit in folders named for the class they were collected as.

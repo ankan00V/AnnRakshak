@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Doubt Doctor answer resolution.
 
 When the model is torn between two labels, the farmer is asked ONE physical

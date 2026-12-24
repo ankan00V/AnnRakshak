@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { HTMLAttributes } from 'react'
 import { useLook } from '../looks'
 import './Pin.css'

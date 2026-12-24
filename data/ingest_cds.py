@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Northern leaf blight (turcicum) photographed in the field, from the CD&S
 dataset (Ahmad, Saraswat, El Gamal and Johal, Purdue University; arXiv
 2110.12084; OSF project s6ru5).

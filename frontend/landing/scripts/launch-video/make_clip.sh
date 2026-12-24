@@ -1,4 +1,7 @@
 #!/bin/zsh
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 # A 20-second "camera" clip for the live field check: eight ICAR false-smut
 # photographs, each with a slow push-in, as a phone held over the crop would
 # see them. out/clip/field_check.mp4 is uploaded on the laptop; the .y4m is

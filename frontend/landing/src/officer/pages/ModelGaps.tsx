@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { HelpCircle } from 'lucide-react'
 import { api } from '../../api/client'

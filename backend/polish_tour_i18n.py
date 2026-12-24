@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Second pass over the machine-translated app-tour lines, before they are voiced.
 
 The tour is read aloud, so a stiff or wrong line is heard, not skimmed. The

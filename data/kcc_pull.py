@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Pull Kisan Call Centre plant-protection queries for Maharashtra from the
 data.gov.in OGD API into data/raw/kcc/ (gitignored).
 

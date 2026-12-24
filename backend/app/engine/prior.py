@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """'Learns from field confirmations' — a count-based local prior.
 
 Each expert confirmation or correction updates a (district, crop, label)

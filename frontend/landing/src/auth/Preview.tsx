@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { ReactNode } from 'react'
 import { BadgeCheck, MapPin, Sprout } from 'lucide-react'
 import { useFarmer } from '../farmer/FarmerContext'

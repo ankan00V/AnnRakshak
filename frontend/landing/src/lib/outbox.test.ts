@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { DiagnoseResult } from '../api/types'
 import { EVENT, KEEP_MS, LEASE_MS, flush, inMemory, keepAfter, pendingPhotos, queuePhoto, setStore, type OutboxChange, type Queued } from './outbox'
 

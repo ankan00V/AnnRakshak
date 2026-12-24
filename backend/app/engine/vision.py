@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Image classification behind one function: classify(image_bytes, farm_crop).
 
 Real model: when ml/artifacts/ holds a trained checkpoint (produced by

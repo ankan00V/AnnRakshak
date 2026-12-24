@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Agronomist / extension-officer queue: pre-packed case bundles, one-screen
 decisions. Every verdict becomes a labelled field confirmation."""
 

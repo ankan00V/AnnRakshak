@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { AlertTriangle, Loader2, Mic, MicOff, Square, Volume2, VolumeX, WifiOff } from 'lucide-react'
 import { api } from '../api/client'

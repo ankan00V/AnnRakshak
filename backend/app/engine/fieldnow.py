@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Conditions at the farm right now: current weather, modelled soil moisture and
 temperature, and soil chemistry from the ISRIC SoilGrids map.
 

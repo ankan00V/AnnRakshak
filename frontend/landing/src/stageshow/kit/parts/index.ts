@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Small parts: avatars, status marks, a few icons, a meter, chips. Starting
 // points with quiet defaults, there so a demo doesn't hand-draw the same
 // circle twice. Restyle or replace them to match the product being shown.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { CloudRain, Droplets } from 'lucide-react'
 import type { Home } from '../../api/types'
 import { Pill } from '../../ui/kit'

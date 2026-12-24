@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Farm emails: an alert right away when a warning fires, a short morning
 summary, the sign-in code, and the note that alerts are on. Written in the
 farmer's language from the farm profile.

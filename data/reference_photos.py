@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One photograph per pest and disease, for the picture beside a field check —
 taken only from sets whose licence lets the app show it.
 

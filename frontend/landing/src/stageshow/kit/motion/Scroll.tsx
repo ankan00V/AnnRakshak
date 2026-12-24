@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { thumb } from '../measure'
 import './Scroll.css'

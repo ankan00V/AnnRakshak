@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Maize and cotton photos for classes still short of them, from three Mendeley
 Data sets (all CC BY 4.0), each archive checked against its SHA-256.
 

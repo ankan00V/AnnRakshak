@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // App screens as an iPhone 15 shows them: 393 x 852 points at 3x, the status
 // bar and home indicator in their places, and the app's own safe-area padding
 // under them. Captured from the running app (launch config "landing-isolated"

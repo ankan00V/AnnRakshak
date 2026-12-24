@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The AnnRakshak emblem (farmer and shield), on a cream badge so it reads on dark headers. */
 export default function BrandMark({ size = 32, className = '' }: { size?: number; className?: string }) {
   return (

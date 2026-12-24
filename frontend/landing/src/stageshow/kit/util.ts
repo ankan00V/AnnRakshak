@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Small helpers shared by the stage and its script API.
 
 // Development only. Bundlers (Vite, Next, esbuild with a define) replace

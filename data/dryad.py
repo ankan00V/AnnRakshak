@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Download files from Dryad, which needs an API account and one small trick.
 
 Dryad's public file links sit behind a bot wall (a plain curl gets an

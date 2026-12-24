@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One-off: give alerts issued before reasons were stored as parts ('_parts')
 their parts, recovered from the English sentence, so they re-render in every
 language (a translation that arrived after the alert was issued included).

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Darpan, the district's assistant (app/darpan.py).
 
   GET  /api/darpan/hello    the greeting and the questions worth starting from

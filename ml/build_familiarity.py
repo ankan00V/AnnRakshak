@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Familiarity bank: reject photos that are not the kind of photo the model knows.
 
 A softmax always names a class — even for a face in front of an ivy wall — and

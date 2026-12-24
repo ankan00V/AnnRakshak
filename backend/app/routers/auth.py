@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Sign-up, sign-in and sign-out for the two roles.
 
   GET  /api/auth/options          choices for the sign-up forms (districts, crops, designations ...)

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useRef, useState } from 'react'
 import { Camera, Loader2, Send, X } from 'lucide-react'
 import { shrink } from '../../lib/image'

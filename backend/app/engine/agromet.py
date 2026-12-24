@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Weather -> what the farmer should do. Pure functions over an agro-weather
 bundle (app.engine.agroweather) and the KB's agromet.json; no I/O.
 

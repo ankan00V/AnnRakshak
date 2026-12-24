@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Film the real app, screen by screen, for the landing page's phones.
 //
 // The hero used to be a drawing of the product. These are the product: the

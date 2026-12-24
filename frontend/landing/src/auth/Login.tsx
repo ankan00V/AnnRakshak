@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Sprout, UserCheck } from 'lucide-react'

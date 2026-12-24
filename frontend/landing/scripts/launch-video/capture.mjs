@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Every screen the launch video shows, captured from the running app.
 //
 // Phone screens at 402 x 874 (3x), laptop screens at 1512 x 945 (2x), into

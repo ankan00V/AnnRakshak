@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Page scroll lock shared by every sheet. Each sheet used to save and restore
  *  body overflow on its own, so two open at once (Krishi under the language
  *  sheet, on a phone) and closed in the other order left the page frozen

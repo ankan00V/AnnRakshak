@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Endpoints the farmer app calls. All text comes back in `lang`."""
 
 from __future__ import annotations
