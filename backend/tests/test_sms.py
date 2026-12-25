@@ -1088,3 +1088,20 @@ def test_the_same_twice_goes_to_an_expert_and_the_farmer_is_told_so(client, phon
         case = s.scalar(select(Case).where(Case.problem_id == problem_id))
         assert case.status == "open" and case.reason == "FOLLOWUP_NO_CHANGE"
     assert "विशेषज्ञ" in phone.sent[-1]["text"]  # not "we will ask again"
+
+
+def test_the_registration_sheet_has_every_message_with_typed_slots():
+    """What dlt_sheet.py writes is pasted into the DLT portal. Since January
+    2026 an untyped slot is refused there, and so are more than three."""
+    import dlt_sheet
+
+    sheet = dlt_sheet.sheet()
+    assert "{#var#} |" not in sheet
+    for name, (_, words) in sms.DLT.items():
+        for lang in sms.DLT_LANGS:
+            text = sms.dlt_wording(name, lang)
+            assert f"| `{name}:{lang}` | {text} |" in sheet
+            slots = re.findall(r"{(\w+)}", words[lang])
+            assert "{#var#}" not in text and text.count("{#") == len(slots) <= 3, (name, lang)
+            assert text.count("{#url#}") == slots.count("link"), (name, lang)
+            assert "AnnRakshak" in text

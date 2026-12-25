@@ -236,7 +236,7 @@ def fit(text: str, link: str | None = None, parts: int | None = None) -> tuple[s
 # --------------------------------------------------------------------------
 
 DLT_VAR_MAX = 30
-"""The longest a DLT variable ({#var#}) may be. The fixed words of a message
+"""The longest a DLT variable may be (portals allow 40). The fixed words of a message
 are registered once; only these short slots change. Handing the whole
 message over as one variable, as this module once did, is the shape operator
 scrubbing rejects — the provider says 'sent' and the farmer gets nothing."""
@@ -333,6 +333,16 @@ added below from TEXT, so the wording a farmer reads is written once."""
 for _key in ("options", "stopped", "started", "nothing_pending", "thanks_improved", "thanks_no_change",
              "thanks_got_worse"):
     DLT[_key] = ("reply", {lang: "AnnRakshak: " + TEXT[_key][lang] for lang in DLT_LANGS})
+
+
+DLT_TAGS = {"otp": "{#numeric#}", "mins": "{#numeric#}", "days": "{#numeric#}", "link": "{#url#}"}
+"""What a slot holds, as the DLT portals ask for it since January 2026: an
+untyped {#var#} is refused in a new template. Any other slot is words."""
+
+
+def dlt_wording(name: str, lang: str) -> str:
+    """One message as it is typed into the DLT portal (backend/dlt_sheet.py)."""
+    return re.sub(r"{(\w+)}", lambda m: DLT_TAGS.get(m[1], "{#alphanumeric#}"), DLT[name][1][lang])
 
 
 def clip(value: object) -> str:

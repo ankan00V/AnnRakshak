@@ -340,7 +340,8 @@ written by it.
 
 SMS through MSG91 needs templates registered with an Indian operator (DLT).
 The code for it is built and tested. The registration is a business's
-paperwork and has not been done.
+paperwork and has not been done; `python dlt_sheet.py` (in `backend/`) writes
+the steps, with every message ready to paste, to `docs/SMS_SETUP.md`.
 
 ### Data fetched once and committed
 
