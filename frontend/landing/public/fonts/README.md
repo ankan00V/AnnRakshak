@@ -42,3 +42,13 @@ Fetch Google's stylesheet with a modern browser User-Agent (an old one gets
 TTF and no `unicode-range`), then rewrite each `src:` to a local path, collapse
 faces whose files are byte-identical into one weight range, and save the rules
 to `src/fonts.css`. The two rules above are the whole of the pruning.
+
+## The phone's own copy first
+
+Every Indian-script Noto face lists `local()` before its file: Android ships
+Noto Sans for these scripts, and downloading a second copy cost a first visit
+about 120 KB per script. Each script is split into a 400–500 face (the
+Regular) and a 600–700 face (a static Bold or SemiBold where the phone has
+one, else whatever single or variable face it has); the `url()` file, the
+same variable font for both, is the fallback for a phone with none. Keep that
+when regenerating the rules above.

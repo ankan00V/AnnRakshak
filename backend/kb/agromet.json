@@ -261,6 +261,22 @@
       }
     },
     {
+      "_note": "The rainfed field's version of 'irrigate': the same shortfall, with what can be done without water. Shown on the weather screen, never pushed — a daily 'your crop is dry' to a farmer who can only wait for rain is noise.",
+      "id": "dry_spell", "category": "irrigation", "severity": "advice", "notify": false,
+      "source": "FAO Irrigation and Drainage Paper 56 (crop water use, an estimate); ICAR-CRIDA district contingency plans: measures for a dry spell in rainfed crops",
+      "title": {"en": "Dry spell: your crop is short of water", "hi": "सूखा दौर: फसल को पानी कम मिल रहा है", "mr": "कोरडा खंड: पिकाला पाणी कमी पडत आहे"},
+      "text": {
+        "en": "This week the crop used about {etc} mm of water and rain gave about {rain} mm — a shortfall of about {deficit} mm, with no useful rain in the next 3 days.",
+        "hi": "इस हफ़्ते फसल ने लगभग {etc} मिमी पानी इस्तेमाल किया और बारिश से लगभग {rain} मिमी मिला — करीब {deficit} मिमी की कमी, और अगले 3 दिन काम की बारिश नहीं है।",
+        "mr": "या आठवड्यात पिकाने सुमारे {etc} मिमी पाणी वापरले आणि पावसातून सुमारे {rain} मिमी मिळाले — सुमारे {deficit} मिमी तूट, आणि पुढील 3 दिवस उपयोगी पाऊस नाही."
+      },
+      "do": {
+        "en": ["Hoe lightly between rows: loose topsoil keeps the moisture below", "Spread crop residue or straw between rows as mulch", "Hold fertiliser top-dressing until the rain comes", "If a farm pond or a neighbour's well can spare water, one irrigation at flowering saves the most yield"],
+        "hi": ["कतारों के बीच हल्की निराई-गुड़ाई करें: ऊपर की भुरभुरी मिट्टी नीचे की नमी बचाती है", "कतारों के बीच फसल अवशेष या पुआल बिछाकर मल्च करें", "बारिश आने तक खाद की टॉप-ड्रेसिंग रोकें", "खेत-तालाब या पड़ोसी के कुएँ से पानी मिले तो फूल आने पर एक सिंचाई सबसे ज़्यादा उपज बचाती है"],
+        "mr": ["ओळींमध्ये हलकी कोळपणी करा: वरची भुसभुशीत माती खालचा ओलावा टिकवते", "ओळींमध्ये पिकाचे अवशेष किंवा गवत पसरून आच्छादन करा", "पाऊस येईपर्यंत वरखत देणे थांबवा", "शेततळे किंवा शेजाऱ्याच्या विहिरीतून पाणी मिळाल्यास फुलोऱ्यात एक संरक्षित पाणी सर्वाधिक उत्पादन वाचवते"]
+      }
+    },
+    {
       "id": "heat_people", "category": "heat", "severity": "advice", "notify": true,
       "source": "WHO Global Solar UV Index (8–10 = very high); NDMA heat wave guidelines",
       "title": {"en": "Strong sun and heat {day}: UV {uv}, {tmax}°C", "hi": "{day} तेज़ धूप और गर्मी: UV {uv}, {tmax}°C", "mr": "{day} कडक ऊन आणि उष्णता: UV {uv}, {tmax}°C"},

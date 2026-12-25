@@ -12,8 +12,10 @@ NDVI is the cloud's, not the crop's.
 The early-warning signal is a DROP in the field's mean NDVI between two clear
 scenes close in time, while the crop should be green or greening — pests,
 disease, water stress and lodging all show up this way before a farmer walks
-past the spot. Early growth and ripening are excluded: NDVI is naturally low
-or falling then.
+past the spot. Early growth, grain or pod filling and ripening are excluded:
+NDVI is naturally low, or falls as the leaves age, then. Two scenes are only
+compared when the same satellite took both: Sentinel-2 reads a field in 10 m
+squares and Landsat 8 in 30 m ones, and the same crop reads differently on each.
 
 The provider's image URLs carry our API key, so only numbers ever leave the
 server. Cached (Redis/disk) because scenes arrive every few days, not minutes.
@@ -23,27 +25,33 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 from datetime import UTC, date, datetime, timedelta
+from urllib.parse import quote
 
 import httpx
 
 from app import cache
 from app.config import AGRO_API_KEY, DATA_DIR
+from app import clock
 
 BASE = "https://api.agromonitoring.com/agro/1.0"
 MIN_HA = 1.2
-MAX_CLOUD = 30
+MAX_CLOUD = 10
+"""Cloud over the scene, %. A field is a few pixels: at 30% a cloud over the
+field itself passed as a fall in greenness."""
 MIN_COVERAGE = 70
 DROP = 0.10           # a fall in mean NDVI this large between two clear scenes...
 DROP_WITHIN_DAYS = 20  # ...no more than this far apart is worth a walk
 HISTORY_DAYS = 90
 NDVI_TTL_S = 12 * 3600
 SOIL_TTL_S = 3 * 3600
-QUIET_STAGES = {  # NDVI is naturally low (emerging) or falling (ripening) here
-    "rice": {"nursery", "maturity"}, "maize": {"seedling", "maturity"},
-    "cotton": {"emergence", "boll_opening"}, "soybean": {"emergence", "maturity"},
+QUIET_STAGES = {  # NDVI is naturally low (emerging) or falling (filling, ripening) here
+    "rice": {"nursery", "grain_filling", "maturity"}, "maize": {"seedling", "grain_filling", "maturity"},
+    "cotton": {"emergence", "boll_opening"}, "soybean": {"emergence", "pod_filling", "maturity"},
 }
+PIXEL_M = {"Sentinel-2": 10, "Landsat 8": 30}
 BANDS = [(0.2, "sparse"), (0.4, "low"), (0.6, "moderate"), (9, "dense")]
 _FILE_CACHE = DATA_DIR / "satellite"
 
@@ -102,6 +110,39 @@ def create_polygon(name: str, lat: float, lon: float, area_ha: float, client: ht
             client.close()
 
 
+def delete_polygon(polyid: str, client: httpx.Client | None = None) -> None:
+    """Take a field polygon off the provider's server. One that is not there
+    any more is as good as deleted. A short wait, for a farmer may be at the
+    other end of it; what fails is tried again (app.polygons)."""
+    if not AGRO_API_KEY:
+        raise SatelliteUnavailable("AGRO_API_KEY is not set")
+    own = client is None
+    client = client or httpx.Client(timeout=5)
+    try:
+        r = client.delete(f"{BASE}/polygons/{quote(polyid, safe='')}", params={"appid": AGRO_API_KEY})
+        if r.status_code not in (200, 202, 204, 404):
+            raise SatelliteUnavailable(f"polygon delete: HTTP {r.status_code}")
+    except httpx.HTTPError as e:
+        raise SatelliteUnavailable(f"polygon delete: {type(e).__name__}") from e
+    finally:
+        if own:
+            client.close()
+
+
+def forget(polyid: str) -> None:
+    """Drop what is cached about one polygon: the files, and the shared cache's
+    copy of today's (older days' keys have run out by themselves)."""
+    stem = re.sub(r"[^\w-]", "", polyid)
+    if stem != polyid:
+        return   # no id of the provider's, so nothing was ever saved under it
+    for name in (f"sat_ndvi_{stem}_*.json", f"sat_soil_{stem}.json"):
+        for f in _FILE_CACHE.glob(name):
+            f.unlink(missing_ok=True)
+    today = clock.today()
+    for key in (f"sat:soil:{polyid}", *(f"sat:ndvi:{polyid}:{today - timedelta(days=n)}" for n in (0, 1))):
+        cache.set_json(key, None, 1)
+
+
 def _cached(key: str, ttl: int, fetch):
     hit = cache.get_json(key)
     if hit is not None:
@@ -125,7 +166,9 @@ def parse_history(rows: list[dict]) -> list[dict]:
         data = r.get("data") or {}
         if (r.get("cl") or 0) > MAX_CLOUD or (r.get("dc") or 0) < MIN_COVERAGE or data.get("mean") is None:
             continue
-        on = datetime.fromtimestamp(r["dt"], UTC).date().isoformat()
+        # The day in India: a scene taken after 18:30 UTC is already
+        # tomorrow on the farmer's calendar, and on the app's.
+        on = clock.from_timestamp(r["dt"]).date().isoformat()
         row = {"on": on, "mean": round(data["mean"], 3), "p25": round(data.get("p25", data["mean"]), 3),
                "p75": round(data.get("p75", data["mean"]), 3),
                "source": {"s2": "Sentinel-2", "l8": "Landsat 8"}.get(r.get("type"), r.get("type") or "satellite"),
@@ -136,9 +179,12 @@ def parse_history(rows: list[dict]) -> list[dict]:
 
 
 def ndvi_series(polyid: str, today: date | None = None) -> list[dict]:
-    today = today or date.today()
+    today = today or clock.today()
     end = int(time.time())
-    start = int((datetime.combine(today - timedelta(days=HISTORY_DAYS), datetime.min.time())).timestamp())
+    # Midnight in India. A naive datetime's .timestamp() is read on the host's
+    # clock, which moved the window by five and a half hours in the container.
+    start = int(datetime.combine(today - timedelta(days=HISTORY_DAYS), datetime.min.time(),
+                                 tzinfo=clock.IST).timestamp())
     return _cached(f"sat:ndvi:{polyid}:{today}", NDVI_TTL_S,
                    lambda: parse_history(_get("/ndvi/history", {"polyid": polyid, "start": start, "end": end})))
 
@@ -164,15 +210,18 @@ def summarize(series: list[dict], crop: str, stage: str, today: date | None = No
     if not series:
         return {"available": False}
     last = series[-1]
-    prev = series[-2] if len(series) > 1 else None
+    # The scene before, from the same satellite: a Landsat field after a
+    # Sentinel one is a change of instrument, not of crop.
+    prev = next((r for r in reversed(series[:-1]) if r.get("source") == last.get("source")), None)
     change = round(last["mean"] - prev["mean"], 3) if prev else None
     gap = (date.fromisoformat(last["on"]) - date.fromisoformat(prev["on"])).days if prev else None
     quiet = stage in QUIET_STAGES.get(crop, set())
     drop = bool(prev and change is not None and change <= -DROP and gap is not None and gap <= DROP_WITHIN_DAYS
                 and not quiet)
-    age = ((today or date.today()) - date.fromisoformat(last["on"])).days
+    age = ((today or clock.today()) - date.fromisoformat(last["on"])).days
     return {"available": True, "latest": last, "previous": prev, "change": change, "days_between": gap,
             "band": band(last["mean"]), "drop": drop, "quiet_stage": quiet, "age_days": age,
+            "sensor": last.get("source"), "pixel_m": PIXEL_M.get(last.get("source")),
             "series": series[-12:]}
 
 

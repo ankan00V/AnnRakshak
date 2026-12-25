@@ -11,11 +11,12 @@ import { useFarmer } from '../farmer/FarmerContext'
 import { useAsync } from '../lib/hooks'
 import { Bone, Card, Loading } from '../ui/kit'
 import { useAuth } from './AuthContext'
-import { emailOk, phoneOk, showPhone, smsCodes } from './helpers'
+import { emailOk, nameOk, phoneOk, placeOk, showPhone, smsCodes } from './helpers'
 import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, Steps } from './parts'
 import { usePublishDraft } from './progress'
-import Turnstile from './Turnstile'
+import { useHumanCheck } from './humanCheck'
 import WherePicker, { type Where } from './WherePicker'
+import { isoDay } from '../lib/dates'
 
 const IRRIGATION: Irrigation[] = ['rainfed', 'canal', 'borewell', 'open_well', 'farm_pond', 'drip', 'sprinkler']
 
@@ -29,7 +30,7 @@ interface FirstField {
   irrigation: Irrigation
   soil_ph: number | null
 }
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => isoDay()
 
 /** After a refused Next: put the farmer on the first field that is wrong, so
  *  the keyboard and a screen reader start where the fix is. Run after the
@@ -105,7 +106,7 @@ export default function SignupFarmer() {
   const [step, setStep] = useState(0)
   const [f, setF] = useState(() => ({
     name: '', phone: '', email: '', totalLand: '',
-    crop: 'rice', variety: '', sowing: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10),
+    crop: 'rice', variety: '', sowing: '',
     basis: '' as '' | 'sown' | 'transplanted',
     area: '', irrigation: 'rainfed' as Irrigation, ph: '',
     consent: false,
@@ -117,15 +118,16 @@ export default function SignupFarmer() {
                                               lat: null, lon: null, fromGps: false })
   const [more, setMore] = useState(false)
   const [touched, setTouched] = useState(false)
-  const [human, setHuman] = useState<string | null>(null)
+  const human = useHumanCheck(lang)   // one token per code asked for, Resend included
   const form = useRef<HTMLDivElement>(null)
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }))
 
   const bad = {
-    name: f.name.trim().length < 2,
+    name: f.name.trim().length < 2 || !nameOk(f.name),
     phone: !phoneOk(f.phone),
     email: smsOn ? f.email.trim() !== '' && !emailOk(f.email) : !emailOk(f.email),
-    where: !where.state || !where.district || where.village.trim().length < 2,
+    where: !where.state || !where.district || where.village.trim().length < 2 || !placeOk(where.village)
+      || (where.taluka.trim() !== '' && !placeOk(where.taluka)),
     totalLand: f.totalLand !== '' && !(parseFloat(f.totalLand) > 0),
     area: !(parseFloat(f.area) > 0 && parseFloat(f.area) <= 1000),
     sowing: !f.sowing || f.sowing > today(),
@@ -154,7 +156,7 @@ export default function SignupFarmer() {
     village: where.village.trim(),
     // No coordinates when the farmer refused location: the server looks the
     // place up, because everything the app says is read at a point.
-    lat: where.lat, lon: where.lon, location_from_gps: where.fromGps,
+    lat: where.lat, lon: where.lon, location_from_gps: where.fromGps && where.inField === true,
     total_land_acres: f.totalLand ? parseFloat(f.totalLand) : null, consent: f.consent,
     farms: [...fields, current()],
   })
@@ -201,7 +203,7 @@ export default function SignupFarmer() {
         <div className="space-y-4">
           {/* Two short boxes sit side by side once there is room for them. */}
           <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
-            <Field label={t('authName')} error={show('name') && t('authFixField')}>
+            <Field label={t('authName')} error={show('name') && t(f.name.trim().length < 2 ? 'authFixField' : 'authLettersOnly')}>
               <Input value={f.name} onChange={(e) => set('name', e.target.value)} autoComplete="name" invalid={show('name')} />
             </Field>
             <Field label={t('authMobile')} hint={smsOn ? t('authMobileHintSms') : t('authMobileHint')}
@@ -209,7 +211,7 @@ export default function SignupFarmer() {
               {/* Not a lone Input, so Field cannot reach it: it hands the props over. */}
               {(aria) => (
                 <div className="flex gap-2">
-                  <span className="min-h-[48px] px-3 rounded-xl border border-soil-dark/20 bg-cream flex items-center text-[15px] text-soil-dark/60">+91</span>
+                  <span className="min-h-[48px] px-3 rounded-xl border border-soil-dark/20 bg-cream flex items-center text-[15px] text-soil-dark/75">+91</span>
                   <Input {...aria} value={f.phone} onChange={(e) => set('phone', e.target.value)} type="tel" inputMode="numeric"
                     autoComplete="tel-national" maxLength={14} placeholder="98XXXXXXXX" invalid={show('phone')} />
                 </div>
@@ -230,7 +232,7 @@ export default function SignupFarmer() {
 
       {step === 1 && (
         <div className="space-y-4">
-          <WherePicker value={where} onChange={setWhere} showErrors={touched} />
+          <WherePicker value={where} onChange={setWhere} showErrors={touched} askInField />
           <MoreDetails open={more} onToggle={() => setMore((m) => !m)}>
             <Field label={t('authTotalLand')} optional error={show('totalLand') && t('authFixField')}>
               <Input value={f.totalLand} onChange={(e) => set('totalLand', e.target.value)} type="number"
@@ -242,7 +244,7 @@ export default function SignupFarmer() {
 
       {step === 2 && (
         <div className="space-y-4">
-          <p className="text-sm text-soil-dark/60 -mt-2">{fields.length ? t('authFieldsHint') : t('authFirstField')}</p>
+          <p className="text-sm text-soil-dark/75 -mt-2">{fields.length ? t('authFieldsHint') : t('authFirstField')}</p>
           {fields.length > 0 && <FieldList fields={fields} crops={crops.data} onRemove={(i) =>
             setFields((list) => list.filter((_, j) => j !== i))} />}
           {!crops.data ? (
@@ -287,7 +289,7 @@ export default function SignupFarmer() {
           </Field>
           <MoreDetails open={more} onToggle={() => setMore((m) => !m)}>
             <Field label={t('authVariety')} optional>
-              <Input value={f.variety} onChange={(e) => set('variety', e.target.value)} placeholder="Jaya, MTU 1010…" />
+              <Input value={f.variety} maxLength={80} onChange={(e) => set('variety', e.target.value)} placeholder="Jaya, MTU 1010…" />
             </Field>
             <Field label={t('soilPhCard')} hint={t('soilPhCardHint')} say="helpSoilPh"
               error={show('ph') && t('authFixField')}>
@@ -308,7 +310,7 @@ export default function SignupFarmer() {
       {step === 3 && (
         <div className="space-y-4">
           <Card className="p-4">
-            <p className="text-[12px] uppercase tracking-wider text-soil-dark/70 font-semibold mb-2">{t('authReview')}</p>
+            <p className="text-[13px] uppercase tracking-wider text-soil-dark/70 font-semibold mb-2">{t('authReview')}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
               <dt className="text-soil-dark/70">{t('authName')}</dt><dd className="font-medium">{f.name}</dd>
               <dt className="text-soil-dark/70">{t('authMobile')}</dt><dd>{showPhone(f.phone)}</dd>
@@ -331,6 +333,8 @@ export default function SignupFarmer() {
               {t('authChange')}
             </button>
           </Card>
+          {/* What is agreed to includes who else is involved, read before the tick. */}
+          <p className="px-1 text-[13px] leading-snug text-soil-dark/65">{t('privacyOthers')}</p>
           <label className="flex gap-3 items-start rounded-2xl bg-white border border-soil-dark/10 p-3 cursor-pointer">
             <input type="checkbox" checked={f.consent} onChange={(e) => set('consent', e.target.checked)}
               className="mt-1 w-5 h-5 accent-leaf-deep shrink-0" />
@@ -338,12 +342,13 @@ export default function SignupFarmer() {
           </label>
           {f.consent && (
             <>
-              <Turnstile lang={lang} onToken={setHuman} />
+              {human.box}
               <CodePanel
                 sendLabel={t('authSendCodeTo').replace('{to}', smsOn ? showPhone(f.phone) : f.email.trim())}
                 note={smsOn ? t('authSmsNote') : undefined}
                 request={() => api.requestOtp({ role: 'farmer', purpose: 'signup', email: f.email.trim() || undefined,
-                                                phone: f.phone, lang, turnstile_token: human })}
+                                                phone: f.phone, lang, turnstile_token: human.spend() })}
+                blocked={human.waiting}
                 verify={async (challenge_id, code) => signIn(await api.signupFarmer({ ...payload(), challenge_id, code }))}
                 submitLabel={t('authCreate')}
               />

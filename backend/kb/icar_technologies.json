@@ -4,7 +4,9 @@
     "received": "2026-09-15, rows pasted by the team; the full CSV is not yet in data/raw (see data/MANUAL_DOWNLOADS.md)",
     "selection": "Only rows for our four crops and their pests/diseases, plus decision tools and Maharashtra crop-weather calendars. 'source_name' is the repository's Technology Name, kept verbatim (mojibake removed) so data/ingest.py can cross-check it against the CSV.",
     "wording": "Summaries are ours, written from the repository's description. 'claim' fields repeat only what the repository states and say who reported it. 'link_reason' marks a link we drew ourselves.",
-    "licence": "Government Open Data License - India"
+    "pesticide": "A biocontrol that is a pesticide under the Insecticides Act (a living microbe or virus, not a parasitoid or predator) carries 'ingredient' (its pesticides.json id) or 'pesticide': true. The office indent and the farmer's advice put it through the spray check for its crop and problem, and withhold one the register does not carry there: Bt and Metarhizium on maize fall armyworm were being stocked by the office and vetoed by the farmer's own spray check.",
+    "licence": "Government Open Data License - India",
+    "structured": "'pack', 'dose', 'lead_time_above' and 'purchasable' restate, as numbers, what the same entry's own summary or supply text says — the office's indent computes from them. Nothing is added that the text does not state; an entry without a dose gets no quantity."
   },
   "institutes": {
     "nrri": {"name": "ICAR-National Rice Research Institute", "city": "Cuttack", "state": "Odisha", "phone": "0671-2367757", "email": "director.nrri@icar.gov.in"},
@@ -17,7 +19,7 @@
   },
   "technologies": [
     {
-      "id": "nbair_bt25_faw", "short": "Bt NBAIR-BT25",
+      "id": "nbair_bt25_faw", "ingredient": "bt_kurstaki_wp", "short": "Bt NBAIR-BT25",
       "source_name": "Liquid Based Formulation of Bacillus thuringiensis var. kurstaki (NBAIR-BT-25 strain) (10% Water Miscible Liquid for control of Spodoptera frugiperda (fall army worm).",
       "institute": "nbair", "type": "biocontrol", "audience": "farmer",
       "crops": ["maize"], "targets": ["maize_fall_armyworm"],
@@ -33,7 +35,7 @@
       }
     },
     {
-      "id": "nbair_ma35_faw", "short": "Metarhizium Ma-35",
+      "id": "nbair_ma35_faw", "ingredient": "metarhizium_1_15wp", "short": "Metarhizium Ma-35",
       "source_name": "Metarhizium anisopliae ICAR-NBAIR Ma-35 for management of Fall armyworm Spodoptera frugiperda in Maize",
       "institute": "nbair", "type": "biocontrol", "audience": "farmer",
       "crops": ["maize"], "targets": ["maize_fall_armyworm"],
@@ -49,7 +51,7 @@
       }
     },
     {
-      "id": "nbair_spfrnpv_faw", "short": "SpfrNPV virus",
+      "id": "nbair_spfrnpv_faw", "pesticide": true, "short": "SpfrNPV virus",
       "source_name": "Aqueous formulation of Spodoptera frugiperda nucleopolyhedrovirus NBAIR-1 (SpfrNPV NBAIR-1) for the management of invasive fall armyworm",
       "institute": "nbair", "type": "biocontrol", "audience": "farmer",
       "crops": ["maize"], "targets": ["maize_fall_armyworm"],
@@ -95,7 +97,8 @@
         "en": "Slow-release pheromone dispenser for fall armyworm traps; releases lure more evenly and lasts longer in the field than rubber septa. Available for licensing, not yet a shop product.",
         "hi": "फॉल आर्मीवर्म ट्रैप के लिए धीरे-धीरे गंध छोड़ने वाला फेरोमोन डिस्पेंसर; यह रबर सेप्टा से ज़्यादा समान रूप से गंध छोड़ता है और खेत में ज़्यादा दिन चलता है। लाइसेंस के लिए उपलब्ध, अभी दुकानों में नहीं मिलता।",
         "mr": "लष्करी अळीच्या सापळ्यांसाठी हळूहळू गंध सोडणारा कामगंध डिस्पेन्सर; रबरी सेप्टापेक्षा अधिक समान गंध सोडतो आणि शेतात जास्त दिवस टिकतो. परवान्यासाठी उपलब्ध, अद्याप दुकानात मिळत नाही."
-      }
+      },
+      "purchasable": false
     },
     {
       "id": "nrri_tricho_tc", "short": "Tricho-card (T.c)",
@@ -112,7 +115,7 @@
         "hi": "ICAR-NRRI, कटक में उपलब्ध: 60 रुपये प्रति कार्ड। 50 से अधिक कार्ड के लिए 45 दिन पहले ऑर्डर; स्वयं लेना होता है।",
         "mr": "ICAR-NRRI, कटक येथे उपलब्ध: 60 रुपये प्रति कार्ड. 50 पेक्षा जास्त कार्डसाठी 45 दिवस आधी मागणी; स्वतः घ्यावे लागते."
       },
-      "lead_time_days": 45
+      "pack": "card", "lead_time_days": 45, "lead_time_above": 50
     },
     {
       "id": "nrri_bracon", "short": "Bracon card",
@@ -129,7 +132,7 @@
         "hi": "ICAR-NRRI, कटक में उपलब्ध: 70 रुपये प्रति कार्ड। 50 से अधिक कार्ड के लिए 45 दिन पहले ऑर्डर।",
         "mr": "ICAR-NRRI, कटक येथे उपलब्ध: 70 रुपये प्रति कार्ड. 50 पेक्षा जास्त कार्डसाठी 45 दिवस आधी मागणी."
       },
-      "lead_time_days": 45
+      "pack": "card", "lead_time_days": 45, "lead_time_above": 50
     },
     {
       "id": "nrri_tricho_tj", "short": "Tricho-card (T.j)",
@@ -146,7 +149,7 @@
         "hi": "ICAR-NRRI, कटक। बड़े ऑर्डर के लिए 45 दिन पहले सूचना।",
         "mr": "ICAR-NRRI, कटक. मोठ्या मागणीसाठी 45 दिवस आधी कळवा."
       },
-      "lead_time_days": 45
+      "pack": "card", "dose": {"amount": 3, "per": "ha", "releases": 5}, "lead_time_days": 45
     },
     {
       "id": "nbair_tc_mits", "short": "T. chilonis, spray-tolerant",
@@ -199,7 +202,7 @@
       }
     },
     {
-      "id": "nbair_btg4", "short": "Bt NBAIR-BTG4",
+      "id": "nbair_btg4", "ingredient": "bt_kurstaki_wp", "short": "Bt NBAIR-BTG4",
       "source_name": "Liquid formulation of Bacillus thuringiensis var. kurstaki (NBAIR-BTG4) for control of lepidopteran insect pests.",
       "institute": "nbair", "type": "biocontrol", "audience": "farmer",
       "crops": ["cotton", "soybean"], "targets": ["cotton_american_bollworm", "soybean_tobacco_caterpillar"],

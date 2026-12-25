@@ -18,9 +18,9 @@ import { Card, ErrorBox } from './kit'
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="block text-[12px] font-medium text-soil-dark/70">{label}</span>
+      <span className="block text-[13px] font-medium text-soil-dark/70">{label}</span>
       {children}
-      {hint && <span className="block mt-0.5 text-[11px] text-soil-dark/50">{hint}</span>}
+      {hint && <span className="block mt-0.5 text-[13px] text-soil-dark/70">{hint}</span>}
     </label>
   )
 }
@@ -34,7 +34,7 @@ export function Fixed({ label, value }: { label: string; value?: string | null }
   if (!value) return null
   return (
     <div className="rounded-xl bg-soil-dark/[0.04] px-3 py-2">
-      <p className="text-[11px] text-soil-dark/50">{label}</p>
+      <p className="text-[13px] text-soil-dark/70">{label}</p>
       <p className="text-sm">{value}</p>
     </div>
   )
@@ -63,8 +63,8 @@ export function useProfileSave() {
   return { save, busy, done, error }
 }
 
-export function SaveBar({ busy, done, error, onSave, label, disabled = false }: {
-  busy: boolean; done: boolean; error: Error | null; onSave: () => void; label: string
+export function SaveBar({ busy, done, error, onSave, label, savedLabel, disabled = false }: {
+  busy: boolean; done: boolean; error: Error | null; onSave: () => void; label: string; savedLabel: string
   /** Nothing has been typed yet, so there is nothing to send. */
   disabled?: boolean
 }) {
@@ -78,8 +78,8 @@ export function SaveBar({ busy, done, error, onSave, label, disabled = false }: 
           {label}
         </button>
         {done && (
-          <span className="flex items-center gap-1.5 text-sm text-leaf-deep">
-            <Check className="w-4 h-4" /> Saved
+          <span role="status" className="flex items-center gap-1.5 text-sm text-leaf-deep">
+            <Check className="w-4 h-4" aria-hidden /> {savedLabel}
           </span>
         )}
       </div>
@@ -92,7 +92,7 @@ export function ProfileCard({ title, sub, children }: { title: string; sub?: str
     <Card className="p-4 md:p-5 space-y-3">
       <div>
         <h2 className="font-semibold">{title}</h2>
-        {sub && <p className="text-xs text-soil-dark/60 mt-0.5">{sub}</p>}
+        {sub && <p className="text-[13px] text-soil-dark/70 mt-0.5">{sub}</p>}
       </div>
       {children}
     </Card>

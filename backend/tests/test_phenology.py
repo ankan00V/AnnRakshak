@@ -1,7 +1,11 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The harvest prediction: heat, not calendar days."""
 import json
 from datetime import date, timedelta
 
+from app import clock
 from app.engine import phenology
 from app.kb import get_kb
 
@@ -15,7 +19,7 @@ class Plot:
 
     def __init__(self, crop="rice", sown_days_ago=100, lat=21.17, lon=79.65):
         self.crop = crop
-        self.sowing_date = date.today() - timedelta(days=sown_days_ago)
+        self.sowing_date = clock.today() - timedelta(days=sown_days_ago)
         self.date_basis = "sown"
         self.state = "Maharashtra"
         self.lat, self.lon = lat, lon
@@ -23,7 +27,7 @@ class Plot:
 
 def _cache(farm, kb, mean_c: float, days: int, today: date | None = None) -> None:
     """Pretend the sweep fetched a season of weather at this temperature."""
-    today = today or date.today()
+    today = today or clock.today()
     sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, farm.state)
     means = {(sown + timedelta(days=i)).isoformat(): mean_c for i in range(days)}
     phenology.CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -108,7 +112,101 @@ def test_a_canopy_that_never_grew_is_not_a_harvest():
 def test_degree_days_floor_at_the_base_and_cap_at_the_top():
     """A frost does not run the clock backwards, and a 44°C May does not run
     it double."""
-    cold = {date(2026, 1, i + 1): 5.0 for i in range(10)}
-    hot = {date(2026, 5, i + 1): 44.0 for i in range(10)}
+    cold = {date(2026, 1, i + 1): (2.0, 8.0) for i in range(10)}
+    hot = {date(2026, 5, i + 1): (40.0, 46.0) for i in range(10)}
     assert phenology.gdd(cold, base=10.0) == 0.0
     assert phenology.gdd(hot, base=10.0, cap=35.0) == 10 * 25.0
+
+
+def test_a_transplanted_field_is_in_tillering_from_the_day_after_planting_out():
+    """The nursery stage ran to day 25 while the nursery is 21 days, so a field
+    whose farmer gave the transplanting date read as nursery for four more
+    days and its tillering alerts (blight, tungro, stem borer) started late.
+    Where a state transplants older seedlings, the nursery lasts that long."""
+    kb = kb_for_tests()
+    planted = date(2026, 7, 1)
+
+    def field(state):
+        return type("F", (), {"crop": "rice", "sowing_date": planted, "date_basis": "transplanted",
+                              "state": state})()
+
+    assert kb.stage_of(field("Maharashtra"), planted)[0] == "nursery"
+    assert kb.stage_of(field("Maharashtra"), planted + timedelta(days=1)) == ("tillering", 22)
+    assert kb.stage_of(field("Tamil Nadu"), planted) == ("nursery", 31)
+    assert kb.stage_of(field("Tamil Nadu"), planted + timedelta(days=1)) == ("tillering", 32)
+
+
+def test_soybean_harvest_is_the_calendar_until_a_sourced_heat_total_exists():
+    """Its 1500 degree-days were reached about 90 days after sowing, before its
+    maturity window opens, so every 'thermal' estimate was the clamp: a
+    constant dressed as a computation."""
+    kb = kb_for_tests()
+    farm = Plot(crop="soybean", sown_days_ago=60, lat=20.5, lon=76.5)
+    _cache(farm, kb, mean_c=27.0, days=60)
+    h = phenology.predict(kb, farm)
+    assert "gdd_to_harvest" not in kb.crops["soybean"] and h.basis == "calendar"
+
+
+def test_the_cap_is_on_the_days_maximum_not_its_mean():
+    """The modified method caps Tmax and raises Tmin to the base before
+    averaging. Capping the mean almost never binds: a 44/30 day has a mean of
+    37, and lost two degree-days where it should lose four and a half."""
+    assert phenology.day_gdd(30.0, 44.0, base=10.0, cap=35.0) == 22.5
+    # A cold night counts as the base, not below it.
+    assert phenology.day_gdd(6.0, 24.0, base=10.0) == 7.0
+
+
+def _scenes(sown, pairs):
+    """NDVI scenes the way the satellite cache stores them: dates as text."""
+    return [{"on": (sown + timedelta(days=d)).isoformat(), "mean": m} for d, m in pairs]
+
+
+def test_the_harvest_is_read_from_the_cached_scenes_and_not_from_emergence():
+    """The cache stores each scene's date as text; comparing it with a date
+    raised and the error was swallowed, so this never ran. And the bare field
+    of emergence (or a paddy flooded at transplanting) is low too: looking
+    from the start of the season called that the harvest."""
+    kb = kb_for_tests()
+    farm = Plot(crop="soybean", sown_days_ago=130)
+    sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, farm.state)
+    earliest = phenology.earliest_harvest(kb.crops["soybean"], sown)
+    cut = earliest + timedelta(days=3)
+    days_cut = (cut - sown).days
+    scenes = _scenes(sown, [(5, 0.12), (10, 0.15), (40, 0.70), (60, 0.78), (80, 0.74),
+                            (days_cut, 0.20), (days_cut + 5, 0.18)])
+    assert phenology._senesced(scenes, sown, earliest) == cut
+    # A dip after the peak but before the crop could be ready is not a harvest.
+    early = _scenes(sown, [(40, 0.70), (50, 0.78), (55, 0.30), (60, 0.28), (70, 0.75)])
+    assert phenology._senesced(early, sown, earliest) is None
+
+
+def test_the_sweep_stores_the_satellite_harvest_from_the_real_cache_shape(monkeypatch):
+    from app import services
+    from app.engine import satellite
+
+    kb = kb_for_tests()
+    farm = Plot(crop="soybean", sown_days_ago=130)
+    farm.harvest_seen_on, farm.agro_polygon_id = None, "poly-1"
+    sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, farm.state)
+    earliest = phenology.earliest_harvest(kb.crops["soybean"], sown)
+    days_cut = (earliest - sown).days + 2
+    scenes = _scenes(sown, [(5, 0.12), (10, 0.15), (40, 0.70), (60, 0.78), (days_cut, 0.2), (days_cut + 5, 0.19)])
+    monkeypatch.setattr(satellite, "configured", lambda: True)
+    monkeypatch.setattr(satellite, "ndvi_series", lambda polygon: scenes)
+
+    class Db:
+        def commit(self):
+            pass
+
+    assert services.note_canopy_collapse(Db(), kb, farm) == sown + timedelta(days=days_cut)
+    assert farm.harvest_seen_on == sown + timedelta(days=days_cut)
+
+
+def test_maize_harvest_is_the_calendar_until_a_sourced_heat_total_exists():
+    """1650 degree-days, with no source, came about 95 days after a June
+    sowing in Vidarbha, before maize's maturity window opens on day 106:
+    every "thermal" date was the clamp, as soybean's was."""
+    kb = kb_for_tests()
+    farm = Plot(crop="maize", sown_days_ago=60, lat=20.5, lon=76.5)
+    _cache(farm, kb, mean_c=27.0, days=60)
+    assert phenology.predict(kb, farm).basis == "calendar"

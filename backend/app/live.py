@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import copy
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,6 +22,7 @@ from app.engine import fieldnow, risk, vision
 from app.engine.livescan import LiveSession
 from app.kb import KB, tr, trl
 from app.models import Diagnosis, Farm, LiveScan, Problem, SensorReading
+from app import clock
 
 FAR_FROM_FARM_KM = 2.0  # GPS further than this from the registered farm is flagged
 
@@ -31,7 +32,7 @@ FAR_FROM_FARM_KM = 2.0  # GPS further than this from the registered farm is flag
 # --------------------------------------------------------------------------
 
 def soil_ph_for(db: Session, farm: Farm, lat: float, lon: float, lang: str) -> dict | None:
-    since = date.today() - timedelta(days=14)
+    since = clock.today() - timedelta(days=14)
     sensor = db.scalars(select(SensorReading).where(
         SensorReading.farm_id == farm.id, SensorReading.soil_ph.is_not(None), SensorReading.on >= since,
     ).order_by(SensorReading.on.desc())).first()
@@ -52,7 +53,7 @@ def soil_ph_for(db: Session, farm: Farm, lat: float, lon: float, lang: str) -> d
 def soil_moisture_for(db: Session, farm: Farm, modelled: dict | None) -> dict | None:
     recent = db.scalars(select(SensorReading).where(
         SensorReading.farm_id == farm.id, SensorReading.soil_moisture_pct.is_not(None),
-        SensorReading.on >= date.today() - timedelta(days=2),
+        SensorReading.on >= clock.today() - timedelta(days=2),
     ).order_by(SensorReading.on.desc())).first()
     if recent:
         return {"value_pct": recent.soil_moisture_pct, "how": "measured", "source": "your field sensor",
@@ -88,7 +89,7 @@ def context(db: Session, kb: KB, farm: Farm, lat: float | None, lon: float | Non
     dist = services.haversine_km(lat, lon, farm.lat, farm.lon) if gps else 0.0
     now = fieldnow.conditions_now(lat, lon, lang)
     window = services.weather_for(db, farm)
-    today = date.today()
+    today = clock.today()
     forecast = None
     if window:
         ahead = [d for d in window.days if d.on > today][:3]
@@ -164,8 +165,10 @@ def restore_session(kb: KB, state: dict) -> LiveSession:
 def classify(img) -> list[tuple[str, float]]:
     """Top-3 targets for one close-up, calibrated — the same model as the photo path."""
     model = vision._real_model()
-    preds, _, fam = model.analyse(img, with_heatmap=False)
-    return preds if model.is_familiar(fam) else []  # not a crop view: nothing to record
+    look = model.look(img, with_heatmap=False)
+    if not model.screens_ready or model.other_plant(look.feature, look.familiarity):
+        return []  # no screens to trust, or a weed in view: nothing to record
+    return look.preds if model.is_familiar(look.familiarity) else []  # not a crop view
 
 
 MIN_HEALTHY_VIEWS = 2
@@ -229,6 +232,19 @@ def finish(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang: 
         raise
 
 
+def _escalation_reason(finding_reason: str) -> str:
+    """The reason an expert and the officer read for a walk's 'possible'
+    finding. Too few views, a minority of them or a look-alike are all "the
+    walk did not show enough"; a class with too few test photos was shown
+    plainly and is held back for the model's sake, which is the photo gate's
+    FEW_TEST_PHOTOS and is named as that."""
+    if finding_reason == "FEW_TEST_PHOTOS":
+        return "FEW_TEST_PHOTOS"
+    if finding_reason in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE"):
+        return "LIVE_FEW_VIEWS"
+    return "NOT_PHOTO_DIAGNOSABLE"
+
+
 def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang: str,
             send_to_expert: bool, keep: Callable[[bytes], str]) -> dict:
     f = sess.findings(kb)
@@ -242,7 +258,7 @@ def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang:
         db.add(problem)
         db.flush()
         frames = sess.evidence_for(t)
-        for i, jpeg in enumerate(frames or [None]):
+        for jpeg in frames or [None]:
             db.add(Diagnosis(
                 problem_id=problem.id, image_path=keep(jpeg) if jpeg else None,
                 topk=[{"target": t, "confidence": item["confidence"]}],
@@ -262,15 +278,14 @@ def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang:
         problem = Problem(farm_id=farm.id)
         db.add(problem)
         db.flush()
+        reason = _escalation_reason(item["reason"])
         for jpeg in sess.evidence_for(t) or [None]:
             db.add(Diagnosis(
                 problem_id=problem.id, image_path=keep(jpeg) if jpeg else None,
                 topk=[{"target": t, "confidence": item["confidence"]}], gate_outcome="escalate",
-                gate_reason="LIVE_FEW_VIEWS" if item["reason"] in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE") else "NOT_PHOTO_DIAGNOSABLE",
-                confidence=item["confidence"], model_version=model_version, is_stub=False,
+                gate_reason=reason, confidence=item["confidence"], model_version=model_version, is_stub=False,
             ))
-        case = services.escalate(db, problem, "LIVE_FEW_VIEWS" if item["reason"] in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE")
-                                 else "NOT_PHOTO_DIAGNOSABLE")
+        case = services.escalate(db, problem, reason)
         problem_ids.append(problem.id)
         possible_out.append(item | {"name": tr(kb.targets[t]["names"], lang), "problem_id": problem.id,
                                     "case": services.case_brief(db, case)})

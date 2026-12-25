@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """INSAT-3DS satellite rain via MOSDAC: reading a granule, one ingest cycle
 against a stand-in MOSDAC, and observed rain replacing modelled rain."""
 
@@ -11,7 +14,7 @@ import httpx
 import numpy as np
 import pytest
 
-from app import mosdac
+from app import clock, mosdac
 from app.db import Base, SessionLocal, engine
 from app.engine import agroweather
 from app.engine.weather import Day, Window, merge_rain
@@ -149,7 +152,7 @@ def test_observed_rain_replaces_the_models_only_for_well_covered_past_days(db):
                        slot=datetime(2026, 9, 20, 0, 0, tzinfo=timezone.utc) + timedelta(minutes=30 * k)))
     db.commit()
     days = mosdac.observed_days(db, *BHANDARA, now=now)
-    assert days[full] == {"mm": 24.0, "coverage": 1.0}
+    assert (days[full]["mm"], days[full]["coverage"]) == (24.0, 1.0)
     assert days[thin]["coverage"] < mosdac.MIN_COVERAGE
     assert mosdac.trusted(days) == {full: 24.0}
 
@@ -159,17 +162,39 @@ def test_observed_rain_replaces_the_models_only_for_well_covered_past_days(db):
 
 
 def test_the_weather_bundle_carries_observed_rain_without_editing_the_cache(db, monkeypatch):
-    today = agroweather.now_ist().date()
+    today = clock.today()
     y = today - timedelta(days=1)
     cached = {"days": [{"on": y.isoformat(), "rain": 0.0}, {"on": today.isoformat(), "rain": 0.0}]}
     monkeypatch.setattr(mosdac, "observed_days", lambda db, lat, lon: {y: {"mm": 17.0, "coverage": 0.9}})
     monkeypatch.setattr(mosdac, "last_24h", lambda db, lat, lon: {"mm": 17.0})
     out = agroweather.with_observed_rain(cached, *BHANDARA)
-    assert out["days"][0] == {"on": y.isoformat(), "rain": 17.0, "rain_src": "satellite"}
+    assert out["days"][0] == {"on": y.isoformat(), "rain": 17.0, "rain_src": "satellite", "rain_cover": 0.9}
     assert out["days"][1]["rain"] == 0.0            # today is still the forecast's
     assert cached["days"][0]["rain"] == 0.0          # the shared cached copy is untouched
     assert out["sat_rain"] == {"mm": 17.0}
 
+
+
+def test_half_a_day_of_images_is_not_stretched_over_the_whole_day(db):
+    """24 of 48 slots read, a 10 mm/h storm in 12 of them: the images saw 60 mm,
+    and the day counted 120 (mean rate x 24 h) while the 24 h figure on the
+    same screen said 60. Now the day is what was seen plus the model's rain
+    for the hours no image covered."""
+    now = datetime(2026, 9, 21, 12, 0, tzinfo=timezone.utc)
+    day = date(2026, 9, 20)
+    start = datetime(2026, 9, 19, 18, 30, tzinfo=timezone.utc)  # 00:00 IST on the 20th
+    for k in range(24):  # the first twelve hours of the day, the storm in its first six
+        db.add(SatRain(dataset=mosdac.MOSDAC_DATASET, lat=21.17, lon=79.65, mm_h=10.0 if k < 12 else 0.0,
+                       slot=start + timedelta(minutes=30 * k)))
+    db.commit()
+    days = mosdac.observed_days(db, *BHANDARA, now=now)
+    assert days[day]["mm"] == 60.0 and days[day]["coverage"] == 0.5
+    assert mosdac.trusted(days) == {day: 60.0}, "with no model to fill from, the floor"
+
+    # The model rained 1 mm in every hour; the twelve read hours keep the images'.
+    model = {(datetime(2026, 9, 20, 1) + timedelta(hours=k)).strftime("%Y-%m-%dT%H:00"): 1.0 for k in range(24)}
+    assert mosdac.trusted(days, model) == {day: 72.0}
+    assert mosdac.trusted(days, model_days={day: 30.0}) == {day: 75.0}
 
 
 def test_a_farm_added_later_gets_the_last_day_it_missed(db, monkeypatch):
@@ -192,3 +217,28 @@ def test_a_farm_added_later_gets_the_last_day_it_missed(db, monkeypatch):
     assert db.query(SatRain).filter(SatRain.lat == 21.17).count() == 3  # the old spot untouched
     again: list[str] = []
     assert mosdac.ingest(db, now, client=_fake_mosdac(now, rates, again))["fetched"] == 0
+
+
+def test_downloads_go_to_the_data_volume_not_beside_the_code():
+    """In the image DATA_DIR is the /data volume; the code directory is the
+    container's writable layer, which no granule should ever land in. The
+    suite's DATA_DIR is a temporary directory, so the two differ here."""
+    from app import config
+    assert mosdac.WORK_DIR == config.DATA_DIR / "mosdac"
+    assert config.BACKEND_DIR not in mosdac.WORK_DIR.parents
+
+
+def test_a_killed_cycles_half_download_is_cleared(monkeypatch, tmp_path):
+    import os
+    import time
+    monkeypatch.setattr(mosdac, "WORK_DIR", tmp_path)
+    dead = tmp_path / "tmpdead"
+    dead.mkdir()
+    (dead / "g.part").write_bytes(b"x" * 1024)
+    busy = tmp_path / "tmpbusy"
+    busy.mkdir()
+    long_ago = time.time() - mosdac.STALE_WORK_S - 60
+    os.utime(dead, (long_ago, long_ago))
+    mosdac.sweep_leftovers()
+    assert not dead.exists(), "a dead cycle's .part file was left on the volume"
+    assert busy.exists(), "a directory a running cycle may be using was removed"

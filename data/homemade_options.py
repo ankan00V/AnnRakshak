@@ -270,6 +270,26 @@ PREPARATIONS = {
     },
 }
 
+# What a farmer calls each preparation, for the spray check
+# (app.kb.KB.homemade_match). "Neem oil" is the oil itself, from the kitchen or
+# the kolhu, not the registered Azadirachtin 0.15% EC: that product keeps
+# "azadirachtin", "nimbecidine" and "1500 ppm", and a query naming it ("neem
+# oil 1500 ppm") still reaches it, because the longer match wins.
+ALIASES = {
+    "nske_5": ["nske", "nske 5%", "neem seed kernel extract", "neem kernel extract", "neem seed extract",
+               "निंबोळी अर्क", "नीम बीज अर्क", "नीम गिरी अर्क", "निंबोळी"],
+    "neem_oil": ["neem oil", "neem tel", "नीम तेल", "नीम का तेल", "निंबोळी तेल", "कडुनिंब तेल", "लिंबोळी तेल"],
+    "pau_neem_extract": ["neem extract", "neem leaf extract", "नीम अर्क", "कडुनिंब अर्क"],
+    "agniastra": ["agniastra", "agniastram", "अग्निास्त्र", "अग्निअस्त्र", "अग्नीअस्त्र"],
+    "brahmastra": ["brahmastra", "brahmastram", "ब्रह्मास्त्र"],
+    "neemastra": ["neemastra", "neemastram", "नीमास्त्र", "निमास्त्र"],
+    "dashparni_ark": ["dashparni", "dashparni ark", "dashparni arka", "दशपर्णी", "दशपर्णी अर्क"],
+    "sonthastra": ["sonthastra", "sonthastram", "सोंठास्त्र", "सुंठास्त्र"],
+    "khatti_lassi": ["khatti lassi", "sour buttermilk", "buttermilk spray", "खट्टी लस्सी", "खट्टी छाछ", "आंबट ताक"],
+}
+for _k, _v in PREPARATIONS.items():
+    _v["aliases"] = ALIASES[_k]
+
 # Who stands behind each preparation (see the module note).
 BACKING = {"nske_5": "recommended", "neem_oil": "recommended", "pau_neem_extract": "recommended",
            "agniastra": "natural_farming", "brahmastra": "natural_farming", "neemastra": "natural_farming",
@@ -299,18 +319,27 @@ def nf(prep: str, timing: dict) -> dict:
 NF_PEST = {"en": "Spray it as a preventive every 15 days to a month, as the natural farming protocol advises, before the pest builds up.",
            "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, कीट बढ़ने से पहले हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
            "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलनुसार, कीड वाढण्यापूर्वी दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."}
-NF_FUNGUS = {"en": "Spray it as a preventive every 15 days to a month while the weather favours the disease, as the natural farming protocol advises.",
-             "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, जब तक मौसम इस रोग के अनुकूल हो, हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
-             "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलनुसार, हवामान या रोगाला पोषक असेपर्यंत दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."}
+# The protocol gives Sonthastra and sour buttermilk "for the control of
+# fungus", naming no disease. So the card says that, rather than let a
+# traditional recipe read as tested on this one.
+NF_FUNGUS = {"en": "A traditional recipe the natural farming protocol gives for fungal diseases in general; it has not been tested on this disease. If you use it, spray it as a preventive every 15 days to a month while the weather favours the disease.",
+             "hi": "प्राकृतिक खेती के प्रोटोकॉल में फफूँद रोगों के लिए सामान्य रूप से दिया गया पारंपरिक नुस्खा; इस रोग पर इसकी जाँच नहीं हुई है। अगर इस्तेमाल करें, तो जब तक मौसम इस रोग के अनुकूल हो, हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
+             "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलमध्ये बुरशीजन्य रोगांसाठी सर्वसाधारणपणे दिलेली पारंपरिक कृती; या रोगावर तिची चाचणी झालेली नाही. वापरल्यास, हवामान या रोगाला पोषक असेपर्यंत दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."}
 
 # What the protocol names each preparation for, and the targets that are that.
-SUCKING_PESTS = ["cotton_aphid", "cotton_jassid", "cotton_whitefly", "rice_brown_planthopper", "maize_aphid"]
+SUCKING_PESTS = ["cotton_aphid", "cotton_jassid", "cotton_whitefly", "rice_brown_planthopper", "maize_aphid",
+                 "cotton_thrips", "cotton_mealybug"]
 STEM_BORERS = ["rice_yellow_stem_borer", "rice_white_stem_borer", "maize_stem_borer"]
 CATERPILLARS = ["maize_fall_armyworm", "soybean_tobacco_caterpillar", "rice_skipper"]
-FUNGAL_LEAF = ["rice_blast", "rice_brown_spot", "rice_sheath_blight", "rice_false_smut",
-               "maize_turcicum_leaf_blight", "maize_maydis_leaf_blight", "maize_common_rust",
-               "maize_curvularia_leaf_spot", "maize_gray_leaf_spot", "maize_banded_leaf_sheath_blight",
-               "cotton_alternaria_leaf_spot", "soybean_rust", "soybean_frogeye_leaf_spot",
+# The protocol names no disease, so these go only to the leaf spots and
+# blights, where the spray lands on what it is meant for. They were also on
+# false smut (inside the flower), sheath blight and banded leaf and sheath
+# blight (in the soil and the leaf sheath) and the two rusts, with nothing in
+# the protocol or behind it for any of them.
+FUNGAL_LEAF = ["rice_blast", "rice_brown_spot",
+               "maize_turcicum_leaf_blight", "maize_maydis_leaf_blight",
+               "maize_curvularia_leaf_spot", "maize_gray_leaf_spot",
+               "cotton_alternaria_leaf_spot", "cotton_grey_mildew", "soybean_frogeye_leaf_spot",
                "soybean_cercospora_leaf_blight", "soybean_septoria_brown_spot", "soybean_target_spot"]
 NATURAL = {
     # 8a Agniastra: leaf roller, stem borer, fruit borer, pod borer.  8d Dashparni ark: borers, caterpillars.
@@ -355,6 +384,7 @@ HOMEMADE = {
     ],
     "cotton_aphid": [nske(SUCKING, APEDA)],
     "cotton_jassid": [nske(SUCKING, APEDA)],
+    "cotton_thrips": [nske(SUCKING, APEDA)],
     "cotton_leaf_curl": [nske(VECTOR, APEDA)],
     "soybean_tobacco_caterpillar": [nske({
         "en": "Spray while the caterpillars are small, when you first see leaves eaten from the underside.",

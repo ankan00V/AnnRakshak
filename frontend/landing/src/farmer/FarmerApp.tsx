@@ -4,10 +4,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Bell, Camera, CloudSun, FlaskConical, Headphones, Home as HomeIcon, LandPlot, Search, X } from 'lucide-react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import ErrorBoundary from '../ui/ErrorBoundary'
 import { api, ApiError } from '../api/client'
 import type { Farm, Lang, LiveEvent } from '../api/types'
-import { useWide } from '../lib/hooks'
+import { markStale, useWide } from '../lib/hooks'
 import { registerWorker } from '../lib/push'
+import { streamTeller } from '../lib/streaming'
 import { EVENT as OUTBOX_EVENT, startOutbox, type OutboxChange } from '../lib/outbox'
 import { FarmerProvider, useFarmer } from './FarmerContext'
 import { TourProvider, useTour } from './tour/Tour'
@@ -88,7 +90,7 @@ function Shell() {
   const { start: startTour } = useTour()
   // Tab screens use the full desktop grid; detail screens stay at reading width.
   const wideRoute = ['/app', '/app/', '/app/weather', '/app/scan', '/app/spray', '/app/alerts', '/app/history', '/app/profile', '/app/result', '/app/live', '/app/fields']
-    .includes(pathname) || pathname.startsWith('/app/history/')
+    .includes(pathname) || pathname.startsWith('/app/history/') || pathname.startsWith('/app/result/')
   const home = pathname === '/app' || pathname === '/app/'
   const [farm, setFarm] = useState<Farm | null>(null)
   const synced = useRef<number | null>(null)
@@ -145,11 +147,13 @@ function Shell() {
   // the farmer is told when the answer is back, wherever they are in the app.
   const tRef = useRef(t)
   useEffect(() => { tRef.current = t }, [t])
-  useEffect(() => startOutbox((q) => api.diagnose(q.farmId, q.blob, q.lang, undefined, q.id)), [])
+  useEffect(() => startOutbox((q) => api.diagnose(q.farmId, q.blob, q.lang, undefined, q.id, { patient: true })), [])
   useEffect(() => {
     const changed = (e: Event) => {
       const sent = (e as CustomEvent<OutboxChange>).detail?.sent
-      if (!sent) return
+      // A queued photo is always this farmer's own, so it always has a problem
+      // to open; only an example (never queued) comes back without one.
+      if (!sent || sent.result.problem_id == null) return
       setToast({
         type: 'notice', id: sent.result.problem_id, severity: 'info',
         title: tRef.current('scanSentTitle'), body: tRef.current('scanSentBody'),
@@ -163,29 +167,50 @@ function Shell() {
   // Real-time: new weather notices and field alerts while the app is open.
   // The stream is the same in every language, so a language change does not
   // reconnect it; only the count is read, in whatever language is current.
+  // One stream carries every field of this farmer, each event naming its
+  // field; EventSource resends the last id it saw when it reconnects, and the
+  // server replays what was missed. The service worker is told which fields
+  // this window is hearing, so it stays quiet only for those (sw.js 'push';
+  // lib/streaming says when).
   useEffect(() => {
     if (farmId == null) return
     api.notices(farmId, langRef.current).then((n) => setUnread(n.unread)).catch(() => undefined)
     const es = new EventSource(`/api/farms/${farmId}/events`)
+    const worker = streamTeller(navigator.serviceWorker, farmId)
     const on = (ev: MessageEvent) => {
       try {
         const e = JSON.parse(ev.data) as LiveEvent
+        markStale()   // the server's side changed: the next screen opened asks again
         setToast(e)
-        if (e.type === 'notice') setUnread((n) => n + 1)
+        if (e.type === 'notice' && (e.farm ?? farmId) === farmId) setUnread((n) => n + 1)
+        if (e.farm != null) worker.heard(e.farm)
       } catch {
         /* ignore a malformed event */
       }
     }
+    es.onopen = worker.up
+    // While the stream is down the phone's own notifications must still come.
+    es.onerror = worker.down
+    es.addEventListener('fields', (ev: MessageEvent) => {
+      try {
+        worker.covers((JSON.parse(ev.data) as { farms: number[] }).farms)
+      } catch {
+        /* ignore a malformed frame */
+      }
+    })
     es.addEventListener('notice', on)
     es.addEventListener('alert', on)
     es.addEventListener('verdict', on)   // an expert answered a case this farm sent
     es.addEventListener('followup', on)  // the day-4 check on a treatment is due
-    return () => es.close()
+    return () => {
+      es.close()
+      worker.close()
+    }
   }, [farmId, setUnread, setToast])
 
   const active = pathname === '/app/fields'
     ? '/app/fields'
-    : pathname === '/app/result' || pathname === '/app/live'
+    : pathname === '/app/result' || pathname.startsWith('/app/result/') || pathname === '/app/live'
     ? '/app/scan'
     : pathname.startsWith('/app/history')
       ? '/app'
@@ -242,8 +267,9 @@ function Shell() {
           deleteAccount: t('deleteAccount'), deleteWhat: t('deleteWhat'),
           typeToConfirm: t('deleteTypeToConfirm'), confirmWord: t('deleteConfirmWord'),
           forever: t('deleteForever'), cancel: t('deleteCancel'), done: t('deleteDone'),
+          offline: t('offline'), failed: t('notSaved'),
           what: t('privacyWhat'), phone: t('privacyPhone'), cookie: t('privacyCookie'),
-          noAds: t('privacyNoAds'), server: t('privacyServer'),
+          noAds: t('privacyNoAds'), server: t('privacyServer'), others: t('privacyOthers'),
         }}
         extra={farm ? { label: t('tourMenu'), onClick: startTour } : undefined} />
     </div>
@@ -283,7 +309,7 @@ function Shell() {
             <BrandMark size={44} />
             <span>
               <span className="block text-[22px] font-semibold leading-tight tracking-tight">AnnRakshak</span>
-              <span className="block text-[12px] text-cream/75">{t('tagline')}</span>
+              <span className="block text-[13px] text-cream/75">{t('tagline')}</span>
             </span>
           </Link>
           <nav className="flex flex-col gap-1.5 px-4">
@@ -291,13 +317,13 @@ function Shell() {
               const on = to === active
               const count = to === '/app/alerts' ? unread : 0
               const cls = `flex items-center gap-3.5 min-h-[52px] px-4 rounded-2xl text-[16px] font-medium transition-colors ${
-                on ? 'bg-[#4b8b3b] text-white shadow-[0_8px_20px_-10px_rgba(0,0,0,0.5)]' : 'text-cream/90 hover:bg-white/5'}`
+                on ? 'bg-[#2f6a39] text-white ring-1 ring-white/20 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.5)]' : 'text-cream/90 hover:bg-white/5'}`
               const inner = (
                 <>
                   <Icon className="w-5 h-5 shrink-0" strokeWidth={on ? 2.2 : 1.8} aria-hidden />
                   <span className="flex-1 text-left">{t(key)}</span>
                   {count > 0 && (
-                    <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-ember text-white text-[12px] font-semibold leading-[22px] text-center">
+                    <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-ember text-white text-[13px] font-semibold leading-[22px] text-center">
                       {count > 9 ? '9+' : count}
                     </span>
                   )}
@@ -312,7 +338,7 @@ function Shell() {
             <span className="leading-snug">
               <span className="block text-[15px] font-semibold">{t('kccName')}</span>
               <span className="block text-[15px] tabular-nums">1800-180-1551</span>
-              <span className="block text-[12px] text-cream/75">{t('kccHours')}</span>
+              <span className="block text-[13px] text-cream/75">{t('kccHours')}</span>
             </span>
           </a>
           {/* Ripening rice at the foot of the sidebar, rising out of its green.
@@ -347,7 +373,11 @@ function Shell() {
           )}
           {/* Picking a field comes before the screens about a field — but not
               before your own details, which belong to you and not to a plot. */}
-          {farmId == null && pathname !== '/app/profile' ? <Onboard /> : <Outlet />}
+          {/* Its own boundary per screen: a crash in one leaves the menu and
+              every other tab working, and moving to another tab starts over. */}
+          <ErrorBoundary inline home="/app" resetKey={pathname}>
+            {farmId == null && pathname !== '/app/profile' ? <Onboard /> : <Outlet />}
+          </ErrorBoundary>
         </div>
       </main>
 
@@ -371,11 +401,11 @@ function Shell() {
                   to={to} data-tour={`nav-${to.split('/').pop()}`}
                   aria-current={active === to ? 'page' : undefined}
                   onClick={() => { if (to !== active) setTapped({ to }) }}
-                  className={`relative flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2 min-h-[60px] text-center text-[12px] leading-tight font-medium transition-colors active:bg-soil-dark/5 [overflow-wrap:anywhere] ${
+                  className={`relative flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2 min-h-[60px] text-center text-[13px] leading-tight font-medium transition-colors active:bg-soil-dark/5 [overflow-wrap:anywhere] ${
                     on ? 'text-leaf-deep font-semibold' : 'text-soil-dark/75 hover:text-soil-dark'}`}
                 >
                   {count > 0 && (
-                    <span className="absolute top-1 left-[calc(50%+6px)] min-w-[20px] h-[20px] px-1 rounded-full bg-ember text-cream text-[11px] font-bold leading-[20px] text-center">
+                    <span className="absolute top-1 left-[calc(50%+6px)] min-w-[20px] h-[20px] px-1 rounded-full bg-ember text-cream text-[13px] font-bold leading-[20px] text-center">
                       {count > 9 ? '9+' : count}
                     </span>
                   )}
@@ -404,7 +434,7 @@ function Shell() {
 
 /** A new notice or alert, the moment it is issued. */
 function Toast() {
-  const { toast, setToast, t } = useFarmer()
+  const { toast, setToast, t, farmId, setFarmId } = useFarmer()
   const navigate = useNavigate()
   useEffect(() => {
     if (!toast) return
@@ -417,9 +447,14 @@ function Toast() {
     <div className="fixed top-16 inset-x-0 z-40 px-3 animate-fadein">
       <div role="alert" className={`max-w-md mx-auto rounded-2xl shadow-xl p-3 flex gap-3 items-start ${warn ? 'bg-ember text-cream' : 'bg-white border border-ochre/40'}`}>
         <AlertTriangle className={`w-5 h-5 shrink-0 mt-0.5 ${warn ? '' : 'text-ochre'}`} aria-hidden />
-        <button className="flex-1 text-left" onClick={() => { setToast(null); navigate(toast.url) }}>
+        <button className="flex-1 text-left" onClick={() => {
+          setToast(null)
+          // A toast about the farmer's other field opens that field.
+          if (toast.farm != null && toast.farm !== farmId) setFarmId(toast.farm)
+          navigate(toast.url)
+        }}>
           <span className="block text-sm font-semibold leading-snug">{toast.title}</span>
-          <span className={`block text-xs mt-0.5 line-clamp-2 ${warn ? 'text-cream/85' : 'text-soil-dark/70'}`}>{toast.body}</span>
+          <span className={`block text-[13px] mt-0.5 line-clamp-2 ${warn ? 'text-cream/85' : 'text-soil-dark/70'}`}>{toast.body}</span>
           <span className={`block text-[13px] mt-1 font-medium ${warn ? 'text-cream' : 'text-leaf-deep'}`}>{t('openLabel')} →</span>
         </button>
         <button aria-label={t('krishiClose')} onClick={() => setToast(null)}

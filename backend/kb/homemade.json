@@ -29,6 +29,17 @@
    ]
   },
   "recipe_source": "TNAU Agritech, Neem seed kernel extract (Vikaspedia)",
+  "aliases": [
+   "nske",
+   "nske 5%",
+   "neem seed kernel extract",
+   "neem kernel extract",
+   "neem seed extract",
+   "निंबोळी अर्क",
+   "नीम बीज अर्क",
+   "नीम गिरी अर्क",
+   "निंबोळी"
+  ],
   "backing": "recommended"
  },
  "neem_oil": {
@@ -55,6 +66,15 @@
    ]
   },
   "recipe_source": "DPPQS advisory on brown planthopper in rice",
+  "aliases": [
+   "neem oil",
+   "neem tel",
+   "नीम तेल",
+   "नीम का तेल",
+   "निंबोळी तेल",
+   "कडुनिंब तेल",
+   "लिंबोळी तेल"
+  ],
   "backing": "recommended"
  },
  "pau_neem_extract": {
@@ -81,6 +101,12 @@
    ]
   },
   "recipe_source": "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026 (cotton chapter)",
+  "aliases": [
+   "neem extract",
+   "neem leaf extract",
+   "नीम अर्क",
+   "कडुनिंब अर्क"
+  ],
   "backing": "recommended"
  },
  "agniastra": {
@@ -126,6 +152,13 @@
    "water_l": 200
   },
   "recipe_source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)",
+  "aliases": [
+   "agniastra",
+   "agniastram",
+   "अग्निास्त्र",
+   "अग्निअस्त्र",
+   "अग्नीअस्त्र"
+  ],
   "backing": "natural_farming"
  },
  "brahmastra": {
@@ -171,6 +204,11 @@
    "water_l": 200
   },
   "recipe_source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)",
+  "aliases": [
+   "brahmastra",
+   "brahmastram",
+   "ब्रह्मास्त्र"
+  ],
   "backing": "natural_farming"
  },
  "neemastra": {
@@ -209,6 +247,12 @@
    "unit": "L"
   },
   "recipe_source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)",
+  "aliases": [
+   "neemastra",
+   "neemastram",
+   "नीमास्त्र",
+   "निमास्त्र"
+  ],
   "backing": "natural_farming"
  },
  "dashparni_ark": {
@@ -257,6 +301,13 @@
    "water_l": 200
   },
   "recipe_source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)",
+  "aliases": [
+   "dashparni",
+   "dashparni ark",
+   "dashparni arka",
+   "दशपर्णी",
+   "दशपर्णी अर्क"
+  ],
   "backing": "natural_farming"
  },
  "sonthastra": {
@@ -291,6 +342,12 @@
    "batches": 1
   },
   "recipe_source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)",
+  "aliases": [
+   "sonthastra",
+   "sonthastram",
+   "सोंठास्त्र",
+   "सुंठास्त्र"
+  ],
   "backing": "natural_farming"
  },
  "khatti_lassi": {
@@ -324,6 +381,14 @@
    "water_l": 100
   },
   "recipe_source": "ICAR, Generic Protocols for Natural Farming (natural farming portal, Ministry of Agriculture & Farmers Welfare)",
+  "aliases": [
+   "khatti lassi",
+   "sour buttermilk",
+   "buttermilk spray",
+   "खट्टी लस्सी",
+   "खट्टी छाछ",
+   "आंबट ताक"
+  ],
   "backing": "natural_farming"
  }
 }

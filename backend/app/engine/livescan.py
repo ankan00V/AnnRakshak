@@ -34,13 +34,13 @@ from statistics import median
 import numpy as np
 from PIL import Image
 
-from app.config import FLOOR, MARGIN, gate_for
+from app.config import FEW_TEST_PHOTOS, FLOOR, MARGIN, gate_for
 from app.engine.gate import crop_of, is_healthy
-from app.engine.vision import MAX_PIXELS, vegetation_fraction
+from app.engine.vision import MAX_PIXELS, SHARP_WORK, sharpness, vegetation_fraction
 from app.kb import tr
 
 # --- frame quality -----------------------------------------------------------
-WORK = 256                 # px, long side used for measuring
+WORK = SHARP_WORK          # px, long side used for measuring (the photo path's too)
 DARK, GLARE = 45.0, 235.0  # mean brightness (0-255) outside which a frame is unusable
 # Laplacian variance at WORK px. Calibrated on real photos: sharp field close-ups
 # (CCMT, ICAR) score >= 26 at the 5th percentile; the same photos blurred by a
@@ -619,20 +619,37 @@ class LiveSession:
 
     def pending_question(self, kb) -> dict | None:
         """A Doubt Doctor question once the close-ups are in, if the two
-        strongest problems compete and a field check separates them."""
+        strongest problems compete and a field check separates them — or if
+        the strongest is a class too few test photos back (config.
+        FEW_TEST_PHOTOS), which the walk will not report as seen on views
+        alone, and a field check tells it from the runner-up: the photo gate's
+        FEW_TEST_PHOTOS_CONFIRM, asked once the walk is over."""
         if self.asked or self.answer or not self.done:
             return None
         ranked = self._ranked()
-        if len(ranked) < 2:
-            return None
-        (a, ca), (b, cb) = ranked[0], ranked[1]
-        if ca - cb > MARGIN or cb < FLOOR:
-            return None
-        cue = kb.cue_for(a, b)
+        cue = None
+        if ranked and ranked[0][0] in FEW_TEST_PHOTOS and self._strong_views(ranked[0][0]) >= 2:
+            cue = self._lookalike_cue(kb, ranked[0][0], dict(ranked))
+        elif len(ranked) >= 2:
+            (a, ca), (b, cb) = ranked[0], ranked[1]
+            if ca - cb <= MARGIN and cb >= FLOOR:
+                cue = kb.cue_for(a, b)
         if cue:
             self.asked = cue["id"]
-            return cue
-        return None
+        return cue
+
+    def _strong_views(self, target: str) -> int:
+        return sum(1 for s in self.sightings if s.target == target and s.conf >= gate_for(target))
+
+    @staticmethod
+    def _lookalike_cue(kb, target: str, seen_conf: dict[str, float]) -> dict | None:
+        """The field question that tells `target` from a look-alike. A walk
+        keeps only each view's top reading, so the runner-up of the photo gate
+        is not at hand: of the problems a cue pairs it with, the one the walk
+        read most strongly, else the first the knowledge base lists."""
+        paired = [(c, next(t for t in c["pair"] if t != target)) for c in kb.cues if target in c["pair"]]
+        paired.sort(key=lambda cp: -seen_conf.get(cp[1], 0.0))
+        return paired[0][0] if paired else None
 
     def on_answer(self, cue_id: str, answer: str) -> None:
         if cue_id == self.asked:
@@ -640,7 +657,11 @@ class LiveSession:
 
     def findings(self, kb) -> dict:
         """What the walk showed. 'seen' = at least two separate close-ups agree
-        above the gate; 'possible' = glimpsed, goes to an expert."""
+        above the gate; 'possible' = glimpsed, goes to an expert. A class too
+        few test photos back (config.FEW_TEST_PHOTOS) is never 'seen' on views
+        alone, however many: the photo gate does not advise it on its own, and
+        neither does the walk. Only the farmer's answer to the field question
+        that tells it from its look-alike makes it 'seen'."""
         seen, possible = [], []
         settled = None
         if self.answer and self.answer[1] in ("yes", "no"):
@@ -673,8 +694,10 @@ class LiveSession:
                 # Where in the video it was seen: the farmer can go back to the
                 # second and look at the leaf the reading is about.
                 item["moments"] = sorted(moments[t])[:12]
-            if tier == "diagnosable" and ((len(strong) >= 2 and share >= MIN_SHARE_OF_STRONG)
-                                          or (settled == t and max(confs) >= FLOOR)):
+            by_views = len(strong) >= 2 and share >= MIN_SHARE_OF_STRONG
+            if tier == "diagnosable" and t in FEW_TEST_PHOTOS and by_views and settled != t:
+                possible.append(item | {"reason": "FEW_TEST_PHOTOS"})
+            elif tier == "diagnosable" and (by_views or (settled == t and max(confs) >= FLOOR)):
                 seen.append(item | {"settled_by_answer": settled == t and len(strong) < 2})
             elif max(confs) >= FLOOR:
                 reason = "NOT_PHOTO_DIAGNOSABLE" if tier != "diagnosable" else \
@@ -842,15 +865,6 @@ class LiveSession:
 
 def _thumb(img: Image.Image) -> np.ndarray:
     return np.asarray(img.convert("L").resize((THUMB_SIDE, THUMB_SIDE)), dtype=np.float32)
-
-
-def sharpness(gray: np.ndarray) -> float:
-    """Variance of the Laplacian — the standard blur measure."""
-    g = gray.astype(np.float32)
-    if g.shape[0] < 3 or g.shape[1] < 3:
-        return 0.0  # too small to have edges (and var() of nothing is NaN, which is not JSON)
-    lap = (-4 * g[1:-1, 1:-1] + g[:-2, 1:-1] + g[2:, 1:-1] + g[1:-1, :-2] + g[1:-1, 2:])
-    return float(lap.var())
 
 
 def measure(img: Image.Image, kind: str, last_thumb: np.ndarray | None) -> Quality:

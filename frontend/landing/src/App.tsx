@@ -10,6 +10,7 @@ import FarmerFields from './farmer/screens/Onboard'
 import Home from './farmer/screens/Home'
 import { AuthProvider } from './auth/AuthContext'
 import RequireRole from './auth/RequireRole'
+import { homeFor } from './lib/home'
 import { savedLang } from './lib/i18n'
 import { PageSkeleton } from './ui/kit'
 
@@ -53,13 +54,6 @@ const NEEDS_SIGNAL: Record<string, { title: string; body: string; again: string;
     again: 'ପୁଣିଥରେ ଚେଷ୍ଟା କରନ୍ତୁ', home: 'ଘର' },
 }
 
-/** Where "Home" goes from a screen that could not open: the console's own
- *  front page for an officer, the farmer's for a farmer, else the front page. */
-function homeFor(path: string): string {
-  if (path === '/officer' || path.startsWith('/officer/')) return '/officer'
-  if (path === '/app' || path.startsWith('/app/')) return '/app'
-  return '/'
-}
 
 /** Outside FarmerProvider on purpose: this can stand in for any screen,
  *  the sign-in forms and the officer console included. */
@@ -110,23 +104,28 @@ function route<T extends ComponentType<object>>(load: () => Promise<{ default: T
 
   function Retrying(props: object) {
     const [, arrived] = useState(0)
-    const [busy, setBusy] = useState(false)
-    const retry = useCallback(() => {
-      if (real) return
-      setBusy(true)
+    // Not straight after the failure that put this here: that was two tries
+    // already. Coming back to the screen later is the farmer asking again —
+    // and the button shows it is busy from the first frame, not one later.
+    const [askOnShow] = useState(() => !real && Date.now() - failedAt > 3000)
+    const [busy, setBusy] = useState(askOnShow)
+    const load = useCallback(() => {
       fetchScreen()
         .then(() => arrived((n) => n + 1))
         .catch(() => { failedAt = Date.now() })
         .finally(() => setBusy(false))
     }, [])
+    const retry = useCallback(() => {
+      if (real) return
+      setBusy(true)
+      load()
+    }, [load])
     useEffect(() => {
       if (real) return
-      // Not straight after the failure that put this here: that was two tries
-      // already. Coming back to the screen later is the farmer asking again.
-      if (Date.now() - failedAt > 3000) retry()
+      if (askOnShow) load()
       window.addEventListener('online', retry)
       return () => window.removeEventListener('online', retry)
-    }, [retry])
+    }, [askOnShow, load, retry])
     const Screen = real as ComponentType<object> | null
     return Screen ? <Screen {...props} /> : <NeedsSignal onRetry={retry} busy={busy} />
   }
@@ -196,6 +195,9 @@ export default function App() {
               <Route path="live" element={<Live />} />
               <Route path="weather" element={<Weather />} />
               <Route path="result" element={<Result />} />
+              {/* The id in the address is what brings a result back after the
+                  phone has thrown the tab away (a call, a low-memory Android). */}
+              <Route path="result/:id" element={<Result />} />
               <Route path="spray" element={<Spray />} />
               <Route path="alerts" element={<Alerts />} />
               <Route path="history" element={<History />} />

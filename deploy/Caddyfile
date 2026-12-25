@@ -1,0 +1,107 @@
+# The HTTPS front of the deployment (docker-compose.yml, service `proxy`).
+#
+# The browser opens a camera only on a secure page, sends the session cookie
+# only over HTTPS (production marks it Secure), and accepts push subscriptions
+# only from a secure origin. Without this file in front, the scan, the live
+# field walk, sign-in and phone alerts all stop at the first farmer.
+#
+# Caddy fetches and renews the certificate itself (Let's Encrypt) for the name
+# in SITE_ADDRESS, which must be a DNS name pointing at this machine with
+# ports 80 and 443 open to the internet. SITE_ADDRESS=localhost serves a
+# locally trusted certificate instead, for trying the whole stack on a laptop.
+
+{
+	# No access log: there is no `log` in the site below, and none should be
+	# added. Caddy's line holds the whole address and every header as they came,
+	# which for the SMS provider means the callback's secret, in one or the
+	# other, and for a farmer the token in their unsubscribe link. The app
+	# writes its own line for each request with those taken out (app/logs.py).
+	#
+	# Caddy still logs its own errors, such as the app not answering, and
+	# quotes the request in them: so not its address and not its headers.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+			}
+		}
+	}
+
+	servers {
+		# Who may tell this proxy who the caller is. Nobody, unless a load
+		# balancer sits in front: then Caddy throws away the X-Forwarded-For it
+		# receives and writes the address it saw, which is the balancer's, and
+		# every farmer shares one per-IP limit (the 20 sign-in codes in 15
+		# minutes among them). Set SITE_TRUSTED_PROXIES in .env to the
+		# balancer's address ranges and Caddy keeps the farmer's address and
+		# appends the balancer's after it; then, and only then, raise
+		# ANNRAKSHAK_TRUST_PROXY to 2 (README, "Behind another proxy"). The
+		# default is this container's own loopback, from which nothing calls.
+		trusted_proxies static {$SITE_TRUSTED_PROXIES:127.0.0.1/32}
+		timeouts {
+			# A slow phone on 2G still sends its headers in seconds; a
+			# client that does not is holding a connection open for nothing.
+			read_header 30s
+			# No read_body. In Caddy it is a deadline on the whole request
+			# that stays set while the answer is streamed, so an HTTP/1.1
+			# phone's alert stream was cut every time it ran out. The time a
+			# body may take is set below instead, on the requests that send one.
+			idle 5m
+		}
+	}
+}
+
+{$SITE_ADDRESS} {
+	# Once a farmer's phone has seen this site over HTTPS it never tries
+	# plain HTTP again, where a hotspot in the middle could read the cookie.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# The app refuses a photograph over 12 MB itself; this stops a larger
+	# body before it reaches the app at all.
+	request_body {
+		max_size 20MB
+	}
+
+	# And how long one may take to arrive. Ten minutes is a 12 MB photograph
+	# at 20 KB a second, a weak rural connection; a sender slower than that is
+	# holding a connection open for nothing. The alert stream (GET) and the
+	# live walk's WebSocket (GET, or CONNECT over HTTP/2) stay open for as long
+	# as the farmer does and must never match this. The app holds the same
+	# line itself and a shorter one for everything that is not an upload
+	# (backend/app/bodylimit.py): change them together.
+	@sends_a_body not method GET HEAD OPTIONS CONNECT
+	request_body @sends_a_body {
+		read_timeout 10m
+	}
+
+	# The app's numbers are for the scraper on the compose network, which
+	# asks api:8010 directly; from the internet there is nothing there.
+	respond /metrics 404
+
+	# No `encode` here: the app compresses its own responses and knows which
+	# ones must not be (the alert stream, photographs, audio).
+	reverse_proxy api:8010 {
+		# The live alert stream (/api/farms/{id}/events, server-sent events)
+		# and the live walk's WebSocket (/api/live/...) are written a piece
+		# at a time. Buffering them would hold an alert until the buffer
+		# fills, which for one alert is never. WebSocket upgrades need no
+		# setting: reverse_proxy passes them through.
+		flush_interval -1
+		# A reload of this file would otherwise cut every live walk and
+		# open alert stream at once; they get five minutes to end on their
+		# own.
+		stream_close_delay 5m
+		# The id the app's log line carries and the farmer's answer returns
+		# (app/logs.py): given here, so that a caller cannot choose it.
+		header_up X-Request-ID {http.request.uuid}
+		# A container restarting: wait for it rather than answer 502 to the
+		# farmer who pressed the button in that second.
+		lb_try_duration 15s
+	}
+}

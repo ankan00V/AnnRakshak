@@ -1,0 +1,1150 @@
+{
+ "model_version": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117",
+ "trained_at": "2026-11-17T20:32:35.511379+00:00",
+ "dataset": "cotton 5,821 photos (cotton 2,885, more 2,577, mendeley2 338, hf 21); maize 6,002 photos (more 1,974, mendeley2 1,447, extra 1,122, hf 1,060, icar 399); rice 17,121 photos (paddy 8,098, local 3,138, more 2,051, extra 1,320, ricebd 1,281, dhan 561, icar 436, pests 149, vnrice 87); soybean 12,926 photos (asdid 8,016, more 2,897, local 2,013). Sources are data/processed folders, described in data/DATASETS.md; lab-backdrop photos are trained with background randomisation.",
+ "split": {
+  "train": 29870,
+  "val": 5291,
+  "test": 126,
+  "extra_test": 6583,
+  "seed": 42,
+  "stratified": true,
+  "icar_split": "same as previous deployed model"
+ },
+ "classes": [
+  "cotton_alternaria_leaf_spot",
+  "cotton_aphid",
+  "cotton_bacterial_blight",
+  "cotton_healthy",
+  "cotton_herbicide_damage",
+  "cotton_jassid",
+  "cotton_leaf_curl",
+  "cotton_leaf_reddening",
+  "cotton_wilt",
+  "maize_aphid",
+  "maize_common_rust",
+  "maize_curvularia_leaf_spot",
+  "maize_downy_mildew",
+  "maize_ear_rot",
+  "maize_fall_armyworm",
+  "maize_gray_leaf_spot",
+  "maize_healthy",
+  "maize_maydis_leaf_blight",
+  "maize_turcicum_leaf_blight",
+  "rice_bacterial_leaf_blight",
+  "rice_bacterial_leaf_streak",
+  "rice_bacterial_panicle_blight",
+  "rice_brown_spot",
+  "rice_downy_mildew",
+  "rice_false_smut",
+  "rice_healthy",
+  "rice_hispa",
+  "rice_leaf_blast",
+  "rice_leaf_folder",
+  "rice_neck_blast",
+  "rice_sheath_blight",
+  "rice_skipper",
+  "rice_tungro",
+  "rice_white_stem_borer",
+  "rice_yellow_stem_borer",
+  "soybean_bacterial_blight",
+  "soybean_caterpillar_damage",
+  "soybean_cercospora_leaf_blight",
+  "soybean_downy_mildew",
+  "soybean_frogeye_leaf_spot",
+  "soybean_healthy",
+  "soybean_potassium_deficiency",
+  "soybean_rust",
+  "soybean_septoria_brown_spot",
+  "soybean_target_spot",
+  "soybean_yellow_mosaic"
+ ],
+ "model_targets": [
+  "cotton_alternaria_leaf_spot",
+  "cotton_aphid",
+  "cotton_bacterial_blight",
+  "cotton_healthy",
+  "cotton_herbicide_damage",
+  "cotton_jassid",
+  "cotton_leaf_curl",
+  "cotton_leaf_reddening",
+  "cotton_wilt",
+  "maize_aphid",
+  "maize_common_rust",
+  "maize_curvularia_leaf_spot",
+  "maize_downy_mildew",
+  "maize_ear_rot",
+  "maize_fall_armyworm",
+  "maize_gray_leaf_spot",
+  "maize_healthy",
+  "maize_maydis_leaf_blight",
+  "maize_turcicum_leaf_blight",
+  "rice_bacterial_leaf_blight",
+  "rice_bacterial_leaf_streak",
+  "rice_bacterial_panicle_blight",
+  "rice_blast",
+  "rice_brown_spot",
+  "rice_downy_mildew",
+  "rice_false_smut",
+  "rice_healthy",
+  "rice_hispa",
+  "rice_leaf_folder",
+  "rice_sheath_blight",
+  "rice_skipper",
+  "rice_tungro",
+  "rice_white_stem_borer",
+  "rice_yellow_stem_borer",
+  "soybean_bacterial_blight",
+  "soybean_cercospora_leaf_blight",
+  "soybean_downy_mildew",
+  "soybean_frogeye_leaf_spot",
+  "soybean_healthy",
+  "soybean_potassium_deficiency",
+  "soybean_rust",
+  "soybean_septoria_brown_spot",
+  "soybean_target_spot",
+  "soybean_tobacco_caterpillar",
+  "soybean_yellow_mosaic"
+ ],
+ "class_to_target": {
+  "maize_curvularia_leaf_spot": "maize_curvularia_leaf_spot",
+  "rice_bacterial_leaf_blight": "rice_bacterial_leaf_blight",
+  "rice_healthy": "rice_healthy",
+  "rice_skipper": "rice_skipper",
+  "maize_aphid": "maize_aphid",
+  "rice_leaf_folder": "rice_leaf_folder",
+  "maize_fall_armyworm": "maize_fall_armyworm",
+  "rice_yellow_stem_borer": "rice_yellow_stem_borer",
+  "rice_false_smut": "rice_false_smut",
+  "maize_turcicum_leaf_blight": "maize_turcicum_leaf_blight",
+  "maize_downy_mildew": "maize_downy_mildew",
+  "rice_white_stem_borer": "rice_white_stem_borer",
+  "rice_brown_spot": "rice_brown_spot",
+  "maize_healthy": "maize_healthy",
+  "maize_maydis_leaf_blight": "maize_maydis_leaf_blight",
+  "rice_sheath_blight": "rice_sheath_blight",
+  "maize_common_rust": "maize_common_rust",
+  "rice_leaf_blast": "rice_blast",
+  "rice_neck_blast": "rice_blast",
+  "cotton_alternaria_leaf_spot": "cotton_alternaria_leaf_spot",
+  "cotton_aphid": "cotton_aphid",
+  "cotton_bacterial_blight": "cotton_bacterial_blight",
+  "cotton_healthy": "cotton_healthy",
+  "cotton_leaf_curl": "cotton_leaf_curl",
+  "cotton_wilt": "cotton_wilt",
+  "maize_ear_rot": "maize_ear_rot",
+  "maize_gray_leaf_spot": "maize_gray_leaf_spot",
+  "rice_tungro": "rice_tungro",
+  "soybean_caterpillar_damage": "soybean_tobacco_caterpillar",
+  "soybean_frogeye_leaf_spot": "soybean_frogeye_leaf_spot",
+  "soybean_healthy": "soybean_healthy",
+  "soybean_rust": "soybean_rust",
+  "soybean_septoria_brown_spot": "soybean_septoria_brown_spot",
+  "soybean_yellow_mosaic": "soybean_yellow_mosaic",
+  "rice_bacterial_leaf_streak": "rice_bacterial_leaf_streak",
+  "rice_bacterial_panicle_blight": "rice_bacterial_panicle_blight",
+  "rice_downy_mildew": "rice_downy_mildew",
+  "rice_hispa": "rice_hispa",
+  "soybean_bacterial_blight": "soybean_bacterial_blight",
+  "soybean_cercospora_leaf_blight": "soybean_cercospora_leaf_blight",
+  "soybean_downy_mildew": "soybean_downy_mildew",
+  "soybean_potassium_deficiency": "soybean_potassium_deficiency",
+  "soybean_target_spot": "soybean_target_spot",
+  "cotton_herbicide_damage": "cotton_herbicide_damage",
+  "cotton_jassid": "cotton_jassid",
+  "cotton_leaf_reddening": "cotton_leaf_reddening"
+ },
+ "test": {
+  "accuracy": 0.8889,
+  "precision": 0.7189,
+  "recall": 0.6762,
+  "f1": 0.6917,
+  "ece_before": 0.1146,
+  "ece_after": 0.0622
+ },
+ "gate_on_test": {
+  "n": 126,
+  "advise_pct": 88.9,
+  "clarify_pct": 0.8,
+  "escalate_pct": 10.3,
+  "accuracy_when_advised": 0.9732,
+  "clarify_pair_contains_truth": 0.0
+ },
+ "deploy_checks": [
+  {
+   "check": "ICAR test top-1 within 2 points of deployed",
+   "passed": true,
+   "value": "0.889 vs 0.889"
+  },
+  {
+   "check": "ICAR accuracy-when-advised within 1 point of deployed",
+   "passed": true,
+   "value": "0.9732 vs 0.9727"
+  }
+ ],
+ "benchmark": [
+  {
+   "model": "densenet201 + ANN (frozen)",
+   "val_f1": 0.7981,
+   "accuracy": 0.8175,
+   "precision": 0.8335,
+   "recall": 0.8204,
+   "f1": 0.8178
+  },
+  {
+   "model": "efficientnet_v2_s + ANN (frozen)",
+   "val_f1": 0.7868,
+   "accuracy": 0.8254,
+   "precision": 0.8398,
+   "recall": 0.8277,
+   "f1": 0.8228
+  },
+  {
+   "model": "mobilenet_v3_large + ANN (frozen)",
+   "val_f1": 0.8031,
+   "accuracy": 0.7937,
+   "precision": 0.8281,
+   "recall": 0.7952,
+   "f1": 0.791
+  },
+  {
+   "model": "efficientnet_v2_s fine-tuned",
+   "val_f1": 0.8631,
+   "accuracy": 0.8968,
+   "precision": 0.9083,
+   "recall": 0.8992,
+   "f1": 0.8955
+  }
+ ],
+ "benchmark_note": "ICAR-only comparison of approaches from an earlier two-crop run; not a score of this model",
+ "measured": {
+  "date": "2026-12-24",
+  "model_version": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117",
+  "fitted_on": "validation photos (split.json val + extra_val)",
+  "reported_on": "test photos (split.json test + extra_test), never used to fit anything",
+  "overall": {
+   "n": 6709,
+   "advise": 4849,
+   "clarify": 458,
+   "escalate": 1015,
+   "retake": 387,
+   "right": 4734,
+   "reasons": {
+    "ABOVE_GATE": 3995,
+    "HEALTHY": 854,
+    "LOOKALIKE_CONFIRM": 333,
+    "LAB_CLASS_BELOW_GATE": 302,
+    "BELOW_GATE": 270,
+    "NOT_A_CROP_PHOTO": 244,
+    "HEALTHY_BELOW_GATE": 135,
+    "LAB_CLASS_CONFIRM": 103,
+    "FEW_TEST_PHOTOS": 90,
+    "BLURRY": 86,
+    "UNFAMILIAR_PHOTO": 84,
+    "AMBIGUOUS_NO_CUE": 64,
+    "OTHER_PLANT": 57,
+    "NOT_PHOTO_DIAGNOSABLE": 36,
+    "BELOW_FLOOR": 31,
+    "AMBIGUOUS": 17,
+    "FEW_TEST_PHOTOS_CONFIRM": 5,
+    "CROP_MISMATCH": 3
+   },
+   "top1": 6038,
+   "top1_ci": [
+    0.8926,
+    0.9069
+   ],
+   "advise_pct": 72.3,
+   "precision": 0.9763,
+   "precision_ci": [
+    0.9716,
+    0.9802
+   ]
+  },
+  "no_near_copy": {
+   "n": 5053,
+   "advise": 3798,
+   "clarify": 272,
+   "escalate": 794,
+   "retake": 189,
+   "right": 3707,
+   "reasons": {
+    "ABOVE_GATE": 3062,
+    "HEALTHY": 736,
+    "LAB_CLASS_BELOW_GATE": 225,
+    "BELOW_GATE": 203,
+    "LOOKALIKE_CONFIRM": 194,
+    "HEALTHY_BELOW_GATE": 107,
+    "NOT_A_CROP_PHOTO": 91,
+    "FEW_TEST_PHOTOS": 79,
+    "UNFAMILIAR_PHOTO": 78,
+    "LAB_CLASS_CONFIRM": 64,
+    "OTHER_PLANT": 56,
+    "AMBIGUOUS_NO_CUE": 48,
+    "BLURRY": 42,
+    "NOT_PHOTO_DIAGNOSABLE": 28,
+    "BELOW_FLOOR": 23,
+    "AMBIGUOUS": 10,
+    "FEW_TEST_PHOTOS_CONFIRM": 4,
+    "CROP_MISMATCH": 3
+   },
+   "top1": 4599,
+   "top1_ci": [
+    0.902,
+    0.9177
+   ],
+   "advise_pct": 75.2,
+   "precision": 0.976,
+   "precision_ci": [
+    0.9707,
+    0.9804
+   ]
+  },
+  "icar_field": {
+   "n": 126,
+   "advise": 57,
+   "clarify": 1,
+   "escalate": 66,
+   "retake": 2,
+   "right": 56,
+   "reasons": {
+    "FEW_TEST_PHOTOS": 47,
+    "ABOVE_GATE": 46,
+    "UNFAMILIAR_PHOTO": 15,
+    "HEALTHY": 11,
+    "HEALTHY_BELOW_GATE": 2,
+    "BELOW_GATE": 2,
+    "NOT_A_CROP_PHOTO": 1,
+    "OTHER_PLANT": 1,
+    "FEW_TEST_PHOTOS_CONFIRM": 1
+   },
+   "top1": 112,
+   "top1_ci": [
+    0.8221,
+    0.9327
+   ],
+   "advise_pct": 45.2,
+   "precision": 0.9825,
+   "precision_ci": [
+    0.9071,
+    0.9969
+   ]
+  },
+  "farmer_field": {
+   "n": 0,
+   "advise": 0,
+   "clarify": 0,
+   "escalate": 0,
+   "retake": 0,
+   "right": 0,
+   "reasons": {},
+   "top1": 0,
+   "top1_ci": null,
+   "advise_pct": null,
+   "precision": null,
+   "precision_ci": null
+  },
+  "by_crop": {
+   "rice": {
+    "n": 2753,
+    "advise": 1428,
+    "clarify": 453,
+    "escalate": 596,
+    "retake": 276,
+    "right": 1367,
+    "reasons": {
+     "ABOVE_GATE": 1294,
+     "LOOKALIKE_CONFIRM": 333,
+     "NOT_A_CROP_PHOTO": 213,
+     "BELOW_GATE": 193,
+     "LAB_CLASS_BELOW_GATE": 175,
+     "HEALTHY": 134,
+     "LAB_CLASS_CONFIRM": 103,
+     "HEALTHY_BELOW_GATE": 81,
+     "BLURRY": 62,
+     "UNFAMILIAR_PHOTO": 45,
+     "AMBIGUOUS_NO_CUE": 37,
+     "FEW_TEST_PHOTOS": 35,
+     "BELOW_FLOOR": 27,
+     "AMBIGUOUS": 17,
+     "CROP_MISMATCH": 3,
+     "OTHER_PLANT": 1
+    },
+    "top1": 2279,
+    "top1_ci": [
+     0.8133,
+     0.8415
+    ],
+    "advise_pct": 51.9,
+    "precision": 0.9573,
+    "precision_ci": [
+     0.9455,
+     0.9666
+    ]
+   },
+   "maize": {
+    "n": 1017,
+    "advise": 881,
+    "clarify": 5,
+    "escalate": 96,
+    "retake": 35,
+    "right": 868,
+    "reasons": {
+     "ABOVE_GATE": 700,
+     "HEALTHY": 181,
+     "FEW_TEST_PHOTOS": 38,
+     "UNFAMILIAR_PHOTO": 20,
+     "BLURRY": 16,
+     "HEALTHY_BELOW_GATE": 13,
+     "BELOW_GATE": 13,
+     "NOT_A_CROP_PHOTO": 13,
+     "LAB_CLASS_BELOW_GATE": 10,
+     "OTHER_PLANT": 6,
+     "FEW_TEST_PHOTOS_CONFIRM": 5,
+     "AMBIGUOUS_NO_CUE": 1,
+     "BELOW_FLOOR": 1
+    },
+    "top1": 979,
+    "top1_ci": [
+     0.9491,
+     0.9727
+    ],
+    "advise_pct": 86.6,
+    "precision": 0.9852,
+    "precision_ci": [
+     0.9749,
+     0.9914
+    ]
+   },
+   "cotton": {
+    "n": 891,
+    "advise": 777,
+    "clarify": 0,
+    "escalate": 86,
+    "retake": 28,
+    "right": 766,
+    "reasons": {
+     "ABOVE_GATE": 560,
+     "HEALTHY": 217,
+     "NOT_PHOTO_DIAGNOSABLE": 36,
+     "FEW_TEST_PHOTOS": 17,
+     "HEALTHY_BELOW_GATE": 14,
+     "NOT_A_CROP_PHOTO": 13,
+     "OTHER_PLANT": 13,
+     "UNFAMILIAR_PHOTO": 9,
+     "BELOW_GATE": 6,
+     "AMBIGUOUS_NO_CUE": 3,
+     "BLURRY": 2,
+     "LAB_CLASS_BELOW_GATE": 1
+    },
+    "top1": 862,
+    "top1_ci": [
+     0.9536,
+     0.9772
+    ],
+    "advise_pct": 87.2,
+    "precision": 0.9858,
+    "precision_ci": [
+     0.9748,
+     0.9921
+    ]
+   },
+   "soybean": {
+    "n": 2048,
+    "advise": 1763,
+    "clarify": 0,
+    "escalate": 237,
+    "retake": 48,
+    "right": 1733,
+    "reasons": {
+     "ABOVE_GATE": 1441,
+     "HEALTHY": 322,
+     "LAB_CLASS_BELOW_GATE": 116,
+     "BELOW_GATE": 58,
+     "OTHER_PLANT": 37,
+     "HEALTHY_BELOW_GATE": 27,
+     "AMBIGUOUS_NO_CUE": 23,
+     "UNFAMILIAR_PHOTO": 10,
+     "BLURRY": 6,
+     "NOT_A_CROP_PHOTO": 5,
+     "BELOW_FLOOR": 3
+    },
+    "top1": 1918,
+    "top1_ci": [
+     0.9251,
+     0.9463
+    ],
+    "advise_pct": 86.1,
+    "precision": 0.983,
+    "precision_ci": [
+     0.9758,
+     0.9881
+    ]
+   }
+  },
+  "per_class": {
+   "cotton_alternaria_leaf_spot": {
+    "n": 28,
+    "top1": 27,
+    "advised": 0,
+    "right": 0,
+    "learning": true
+   },
+   "cotton_aphid": {
+    "n": 82,
+    "top1": 81,
+    "advised": 78,
+    "right": 78,
+    "learning": false
+   },
+   "cotton_bacterial_blight": {
+    "n": 146,
+    "top1": 140,
+    "advised": 139,
+    "right": 135,
+    "learning": false
+   },
+   "cotton_healthy": {
+    "n": 239,
+    "top1": 231,
+    "advised": 217,
+    "right": 213,
+    "learning": false
+   },
+   "cotton_herbicide_damage": {
+    "n": 43,
+    "top1": 43,
+    "advised": 43,
+    "right": 43,
+    "learning": false
+   },
+   "cotton_jassid": {
+    "n": 35,
+    "top1": 35,
+    "advised": 0,
+    "right": 0,
+    "learning": false
+   },
+   "cotton_leaf_curl": {
+    "n": 100,
+    "top1": 99,
+    "advised": 99,
+    "right": 98,
+    "learning": false
+   },
+   "cotton_leaf_reddening": {
+    "n": 86,
+    "top1": 84,
+    "advised": 84,
+    "right": 84,
+    "learning": false
+   },
+   "cotton_wilt": {
+    "n": 132,
+    "top1": 122,
+    "advised": 117,
+    "right": 115,
+    "learning": false
+   },
+   "maize_aphid": {
+    "n": 7,
+    "top1": 6,
+    "advised": 0,
+    "right": 0,
+    "learning": true
+   },
+   "maize_common_rust": {
+    "n": 172,
+    "top1": 169,
+    "advised": 168,
+    "right": 167,
+    "learning": false
+   },
+   "maize_curvularia_leaf_spot": {
+    "n": 7,
+    "top1": 7,
+    "advised": 0,
+    "right": 0,
+    "learning": true
+   },
+   "maize_downy_mildew": {
+    "n": 8,
+    "top1": 8,
+    "advised": 0,
+    "right": 0,
+    "learning": true
+   },
+   "maize_ear_rot": {
+    "n": 38,
+    "top1": 37,
+    "advised": 38,
+    "right": 36,
+    "learning": false
+   },
+   "maize_fall_armyworm": {
+    "n": 157,
+    "top1": 150,
+    "advised": 147,
+    "right": 145,
+    "learning": false
+   },
+   "maize_gray_leaf_spot": {
+    "n": 318,
+    "top1": 307,
+    "advised": 292,
+    "right": 287,
+    "learning": false
+   },
+   "maize_healthy": {
+    "n": 219,
+    "top1": 211,
+    "advised": 181,
+    "right": 181,
+    "learning": false
+   },
+   "maize_maydis_leaf_blight": {
+    "n": 23,
+    "top1": 22,
+    "advised": 0,
+    "right": 0,
+    "learning": true
+   },
+   "maize_turcicum_leaf_blight": {
+    "n": 68,
+    "top1": 62,
+    "advised": 55,
+    "right": 52,
+    "learning": false
+   },
+   "rice_bacterial_leaf_blight": {
+    "n": 266,
+    "top1": 158,
+    "advised": 118,
+    "right": 114,
+    "learning": false
+   },
+   "rice_bacterial_leaf_streak": {
+    "n": 43,
+    "top1": 42,
+    "advised": 37,
+    "right": 37,
+    "learning": false
+   },
+   "rice_bacterial_panicle_blight": {
+    "n": 47,
+    "top1": 47,
+    "advised": 53,
+    "right": 47,
+    "learning": false
+   },
+   "rice_blast": {
+    "n": 575,
+    "top1": 530,
+    "advised": 0,
+    "right": 0,
+    "learning": false
+   },
+   "rice_brown_spot": {
+    "n": 376,
+    "top1": 258,
+    "advised": 217,
+    "right": 207,
+    "learning": false
+   },
+   "rice_downy_mildew": {
+    "n": 77,
+    "top1": 75,
+    "advised": 62,
+    "right": 57,
+    "learning": false
+   },
+   "rice_false_smut": {
+    "n": 22,
+    "top1": 22,
+    "advised": 0,
+    "right": 0,
+    "learning": true
+   },
+   "rice_healthy": {
+    "n": 410,
+    "top1": 274,
+    "advised": 134,
+    "right": 132,
+    "learning": false
+   },
+   "rice_hispa": {
+    "n": 228,
+    "top1": 214,
+    "advised": 196,
+    "right": 190,
+    "learning": false
+   },
+   "rice_leaf_folder": {
+    "n": 31,
+    "top1": 28,
+    "advised": 26,
+    "right": 26,
+    "learning": false
+   },
+   "rice_sheath_blight": {
+    "n": 84,
+    "top1": 76,
+    "advised": 71,
+    "right": 61,
+    "learning": false
+   },
+   "rice_skipper": {
+    "n": 7,
+    "top1": 7,
+    "advised": 0,
+    "right": 0,
+    "learning": true
+   },
+   "rice_tungro": {
+    "n": 384,
+    "top1": 353,
+    "advised": 330,
+    "right": 312,
+    "learning": false
+   },
+   "rice_white_stem_borer": {
+    "n": 7,
+    "top1": 7,
+    "advised": 0,
+    "right": 0,
+    "learning": true
+   },
+   "rice_yellow_stem_borer": {
+    "n": 196,
+    "top1": 188,
+    "advised": 184,
+    "right": 184,
+    "learning": false
+   },
+   "soybean_bacterial_blight": {
+    "n": 73,
+    "top1": 73,
+    "advised": 74,
+    "right": 73,
+    "learning": false
+   },
+   "soybean_cercospora_leaf_blight": {
+    "n": 200,
+    "top1": 190,
+    "advised": 187,
+    "right": 187,
+    "learning": false
+   },
+   "soybean_downy_mildew": {
+    "n": 96,
+    "top1": 96,
+    "advised": 96,
+    "right": 95,
+    "learning": false
+   },
+   "soybean_frogeye_leaf_spot": {
+    "n": 226,
+    "top1": 214,
+    "advised": 220,
+    "right": 209,
+    "learning": false
+   },
+   "soybean_healthy": {
+    "n": 350,
+    "top1": 342,
+    "advised": 322,
+    "right": 319,
+    "learning": false
+   },
+   "soybean_potassium_deficiency": {
+    "n": 154,
+    "top1": 154,
+    "advised": 155,
+    "right": 154,
+    "learning": false
+   },
+   "soybean_rust": {
+    "n": 330,
+    "top1": 287,
+    "advised": 224,
+    "right": 222,
+    "learning": false
+   },
+   "soybean_septoria_brown_spot": {
+    "n": 47,
+    "top1": 35,
+    "advised": 23,
+    "right": 21,
+    "learning": false
+   },
+   "soybean_target_spot": {
+    "n": 161,
+    "top1": 161,
+    "advised": 162,
+    "right": 161,
+    "learning": false
+   },
+   "soybean_tobacco_caterpillar": {
+    "n": 288,
+    "top1": 259,
+    "advised": 220,
+    "right": 215,
+    "learning": false
+   },
+   "soybean_yellow_mosaic": {
+    "n": 123,
+    "top1": 107,
+    "advised": 80,
+    "right": 77,
+    "learning": false
+   }
+  },
+  "learning": {
+   "cotton_alternaria_leaf_spot": 28,
+   "maize_aphid": 7,
+   "maize_curvularia_leaf_spot": 7,
+   "maize_downy_mildew": 8,
+   "maize_maydis_leaf_blight": 23,
+   "rice_false_smut": 22,
+   "rice_skipper": 7,
+   "rice_white_stem_borer": 7
+  },
+  "below_target": {
+   "maize_ear_rot": {
+    "advised": 38,
+    "right": 36
+   },
+   "maize_turcicum_leaf_blight": {
+    "advised": 55,
+    "right": 52
+   },
+   "rice_bacterial_panicle_blight": {
+    "advised": 53,
+    "right": 47
+   },
+   "rice_downy_mildew": {
+    "advised": 62,
+    "right": 57
+   },
+   "rice_sheath_blight": {
+    "advised": 71,
+    "right": 61
+   },
+   "rice_tungro": {
+    "advised": 330,
+    "right": 312
+   },
+   "soybean_septoria_brown_spot": {
+    "advised": 23,
+    "right": 21
+   }
+  },
+  "other_plants": {
+   "n": 295,
+   "advise": 3,
+   "clarify": 0,
+   "escalate": 2,
+   "retake": 290,
+   "right": 0,
+   "reasons": {
+    "OTHER_PLANT": 243,
+    "NOT_A_CROP_PHOTO": 46,
+    "ABOVE_GATE": 3,
+    "UNFAMILIAR_PHOTO": 2,
+    "BLURRY": 1
+   },
+   "top1": 0,
+   "top1_ci": [
+    0.0,
+    0.0129
+   ],
+   "advise_pct": 1.0,
+   "precision": 0.0,
+   "precision_ci": [
+    0.0,
+    0.5615
+   ]
+  },
+  "damaged": {
+   "blur2": {
+    "n": 1323,
+    "advise": 488,
+    "clarify": 34,
+    "escalate": 332,
+    "retake": 469,
+    "right": 472,
+    "reasons": {
+     "ABOVE_GATE": 407,
+     "BLURRY": 351,
+     "UNFAMILIAR_PHOTO": 231,
+     "HEALTHY": 81,
+     "OTHER_PLANT": 63,
+     "NOT_A_CROP_PHOTO": 55,
+     "LAB_CLASS_BELOW_GATE": 39,
+     "LOOKALIKE_CONFIRM": 21,
+     "HEALTHY_BELOW_GATE": 20,
+     "BELOW_GATE": 19,
+     "LAB_CLASS_CONFIRM": 12,
+     "FEW_TEST_PHOTOS": 8,
+     "NOT_PHOTO_DIAGNOSABLE": 7,
+     "AMBIGUOUS_NO_CUE": 4,
+     "BELOW_FLOOR": 4,
+     "AMBIGUOUS": 1
+    },
+    "top1": 1059,
+    "top1_ci": [
+     0.7781,
+     0.8211
+    ],
+    "advise_pct": 36.9,
+    "precision": 0.9672,
+    "precision_ci": [
+     0.9474,
+     0.9797
+    ]
+   },
+   "blur4": {
+    "n": 1323,
+    "advise": 30,
+    "clarify": 3,
+    "escalate": 182,
+    "retake": 1108,
+    "right": 28,
+    "reasons": {
+     "BLURRY": 1003,
+     "UNFAMILIAR_PHOTO": 174,
+     "NOT_A_CROP_PHOTO": 53,
+     "OTHER_PLANT": 52,
+     "ABOVE_GATE": 25,
+     "HEALTHY": 5,
+     "LAB_CLASS_BELOW_GATE": 4,
+     "BELOW_GATE": 3,
+     "LOOKALIKE_CONFIRM": 2,
+     "LAB_CLASS_CONFIRM": 1,
+     "FEW_TEST_PHOTOS": 1
+    },
+    "top1": 660,
+    "top1_ci": [
+     0.472,
+     0.5258
+    ],
+    "advise_pct": 2.3,
+    "precision": 0.9333,
+    "precision_ci": [
+     0.7868,
+     0.9815
+    ]
+   },
+   "blur6": {
+    "n": 1323,
+    "advise": 0,
+    "clarify": 0,
+    "escalate": 0,
+    "retake": 1323,
+    "right": 0,
+    "reasons": {
+     "BLURRY": 1276,
+     "NOT_A_CROP_PHOTO": 47
+    },
+    "top1": 355,
+    "top1_ci": [
+     0.2451,
+     0.2929
+    ],
+    "advise_pct": 0.0,
+    "precision": null,
+    "precision_ci": null
+   },
+   "jpeg10": {
+    "n": 1323,
+    "advise": 590,
+    "clarify": 66,
+    "escalate": 437,
+    "retake": 230,
+    "right": 554,
+    "reasons": {
+     "ABOVE_GATE": 505,
+     "UNFAMILIAR_PHOTO": 224,
+     "OTHER_PLANT": 159,
+     "HEALTHY": 85,
+     "LAB_CLASS_BELOW_GATE": 82,
+     "NOT_A_CROP_PHOTO": 62,
+     "BELOW_GATE": 59,
+     "LOOKALIKE_CONFIRM": 39,
+     "HEALTHY_BELOW_GATE": 23,
+     "LAB_CLASS_CONFIRM": 23,
+     "AMBIGUOUS_NO_CUE": 14,
+     "BELOW_FLOOR": 14,
+     "FEW_TEST_PHOTOS": 11,
+     "BLURRY": 9,
+     "NOT_PHOTO_DIAGNOSABLE": 7,
+     "AMBIGUOUS": 4,
+     "CROP_MISMATCH": 3
+    },
+    "top1": 1007,
+    "top1_ci": [
+     0.7374,
+     0.7833
+    ],
+    "advise_pct": 44.6,
+    "precision": 0.939,
+    "precision_ci": [
+     0.9167,
+     0.9556
+    ]
+   }
+  },
+  "other_plants_before": {
+   "n": 295,
+   "advise": 73,
+   "clarify": 0,
+   "escalate": 122,
+   "retake": 100,
+   "right": 0,
+   "reasons": {
+    "UNFAMILIAR_PHOTO": 116,
+    "NOT_A_CROP_PHOTO": 100,
+    "ABOVE_GATE": 71,
+    "BELOW_GATE": 5,
+    "HEALTHY": 2,
+    "AMBIGUOUS_NO_CUE": 1
+   }
+  },
+  "other_plants_absent_from_bank": {
+   "beans": {
+    "n": 200,
+    "advise": 40,
+    "clarify": 0,
+    "escalate": 71,
+    "retake": 89,
+    "right": 0,
+    "reasons": {
+     "OTHER_PLANT": 80,
+     "UNFAMILIAR_PHOTO": 67,
+     "ABOVE_GATE": 39,
+     "NOT_A_CROP_PHOTO": 9,
+     "LAB_CLASS_BELOW_GATE": 3,
+     "AMBIGUOUS_NO_CUE": 1,
+     "HEALTHY": 1
+    }
+   },
+   "plantvillage": {
+    "n": 200,
+    "advise": 25,
+    "clarify": 0,
+    "escalate": 78,
+    "retake": 97,
+    "right": 0,
+    "reasons": {
+     "UNFAMILIAR_PHOTO": 78,
+     "OTHER_PLANT": 63,
+     "NOT_A_CROP_PHOTO": 33,
+     "ABOVE_GATE": 25,
+     "BLURRY": 1
+    }
+   },
+   "weeds": {
+    "n": 200,
+    "advise": 36,
+    "clarify": 0,
+    "escalate": 13,
+    "retake": 151,
+    "right": 0,
+    "reasons": {
+     "NOT_A_CROP_PHOTO": 123,
+     "ABOVE_GATE": 35,
+     "OTHER_PLANT": 28,
+     "UNFAMILIAR_PHOTO": 13,
+     "HEALTHY": 1
+    }
+   }
+  },
+  "near_duplicates": {
+   "asdid": {
+    "n": 1284,
+    "near": 175,
+    "share": 0.1363
+   },
+   "cotton": {
+    "n": 443,
+    "near": 65,
+    "share": 0.1467
+   },
+   "dhan": {
+    "n": 86,
+    "near": 34,
+    "share": 0.3953
+   },
+   "extra": {
+    "n": 522,
+    "near": 277,
+    "share": 0.5307
+   },
+   "hf": {
+    "n": 171,
+    "near": 27,
+    "share": 0.1579
+   },
+   "local": {
+    "n": 793,
+    "near": 205,
+    "share": 0.2585
+   },
+   "mendeley2": {
+    "n": 270,
+    "near": 86,
+    "share": 0.3185
+   },
+   "more": {
+    "n": 1501,
+    "near": 351,
+    "share": 0.2338
+   },
+   "paddy": {
+    "n": 1281,
+    "near": 388,
+    "share": 0.3029
+   },
+   "pests": {
+    "n": 23,
+    "near": 4,
+    "share": 0.1739
+   },
+   "ricebd": {
+    "n": 195,
+    "near": 44,
+    "share": 0.2256
+   },
+   "vnrice": {
+    "n": 14,
+    "near": 0,
+    "share": 0.0
+   }
+  }
+ },
+ "measured_live": {
+  "date": "2026-12-16",
+  "model_version": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117",
+  "photos": {
+   "n": 2488,
+   "advise": 1702,
+   "right": 1643,
+   "precision": 0.9653,
+   "precision_ci": [
+    0.9555,
+    0.973
+   ],
+   "clarify": 132,
+   "escalate": 459,
+   "retake": 195
+  },
+  "walks": {
+   "n": 47,
+   "right": 46,
+   "right_with_another": 3,
+   "cautious": 1,
+   "missed": 0,
+   "wrong": 0
+  }
+ }
+}

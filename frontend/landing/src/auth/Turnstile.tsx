@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ankan Ghosh
 // All rights reserved.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { useAsync } from '../lib/hooks'
 import { api } from '../api/client'
 
@@ -15,6 +15,11 @@ import { api } from '../api/client'
  *  and not a deploy: no key, nothing rendered, and the form works as before.
  *  A token expires after a few minutes, so the widget refreshes itself and
  *  hands back a fresh one rather than letting a slow form submit a stale token.
+ *
+ *  A token is also good for one request only. Sending the same one again —
+ *  "Resend" on a code that never came — is refused by Cloudflare, and the
+ *  farmer was told they were not a person. useHumanCheck (humanCheck.tsx) spends a token
+ *  with each request and asks the widget for the next one.
  */
 
 declare global {
@@ -50,10 +55,15 @@ function loadScript(): Promise<void> {
   return loading
 }
 
-export default function Turnstile({ onToken, lang }: {
+export default function Turnstile({ onToken, lang, onNeeded, resetter }: {
   /** Called with a fresh token, and with null when it expires or errors. */
   onToken: (token: string | null) => void
   lang?: string
+  /** True while a box is on screen that must be passed; false when there is
+   *  none (no sitekey, or the script was blocked and the server decides). */
+  onNeeded?: (needed: boolean) => void
+  /** Filled with a function that asks the box for a fresh token. */
+  resetter?: MutableRefObject<(() => void) | null>
 }) {
   const options = useAsync(() => api.authOptions('en'), [], 'auth-options')
   const sitekey = options.data?.turnstile_sitekey ?? null
@@ -63,9 +73,11 @@ export default function Turnstile({ onToken, lang }: {
   // not. The latest one goes in a ref so a token always reaches the current
   // form rather than tearing the box down on every parent render.
   const hand = useRef(onToken)
+  const need = useRef(onNeeded)
   useEffect(() => {
     hand.current = onToken
-  }, [onToken])
+    need.current = onNeeded
+  }, [onToken, onNeeded])
 
   useEffect(() => {
     if (!sitekey || !box.current) return
@@ -75,13 +87,21 @@ export default function Turnstile({ onToken, lang }: {
     loadScript()
       .then(() => {
         if (gone || !box.current || !window.turnstile) return
-        widget = window.turnstile.render(box.current, {
+        const id = window.turnstile.render(box.current, {
           sitekey,
           language: lang ?? 'auto',
           callback: (token: string) => hand.current(token),
           'expired-callback': () => hand.current(null),
           'error-callback': () => hand.current(null),
         })
+        widget = id
+        need.current?.(true)
+        if (resetter) {
+          resetter.current = () => {
+            hand.current(null)
+            window.turnstile?.reset(id)
+          }
+        }
       })
       .catch(() => {
         // Blocked by a network, an extension or a captive portal. The server
@@ -90,15 +110,19 @@ export default function Turnstile({ onToken, lang }: {
         if (!gone) {
           setFailed(true)
           hand.current(null)
+          need.current?.(false)
         }
       })
 
     return () => {
       gone = true
+      if (resetter) resetter.current = null
+      need.current?.(false)
       if (widget && window.turnstile) window.turnstile.remove(widget)
     }
-  }, [sitekey, lang])
+  }, [sitekey, lang, resetter])
 
   if (!sitekey || failed) return null
   return <div ref={box} className="flex justify-center" data-testid="turnstile" />
 }
+

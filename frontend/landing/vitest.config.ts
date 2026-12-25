@@ -17,5 +17,8 @@ export default mergeConfig(base, defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     restoreMocks: true,
+    // Stylesheets come through empty by default, ?raw included. The font
+    // rules are read as text by src/fonts.test.ts, so that one is let through.
+    css: { include: [/fonts\.css/] },
   },
 }))

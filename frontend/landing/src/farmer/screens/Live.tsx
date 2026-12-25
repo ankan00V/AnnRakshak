@@ -9,16 +9,19 @@ import {
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { LiveContext, LiveFrameReply, LiveGuide, LiveMark, LiveSummary, TargetView } from '../../api/types'
-import { useAsync, useCarryable } from '../../lib/hooks'
+import { useCarryable } from '../../lib/hooks'
 import { Speaker } from '../../lib/speaker'
 import type { Grabber } from '../../lib/videoframes'
 import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, VideoError, openVideo } from '../../lib/videoframes'
-import { ErrorBox, ListenButton } from '../../ui/kit'
+import { ListenButton } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
+import { AnswerByChip } from '../components/AnswerBy'
 import { PANEL, PRIMARY, RISK, SECONDARY } from '../tokens'
-import { PanelHead, PhotoCurve, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead, PhotoCurve } from '../ui'
 import { lockScroll, onEscape } from '../../lib/sheet'
+import { CONNECT_TIMEOUT_MS, encodeFrame, packFrame } from '../../lib/frameEncoder'
 
 type Phase = 'intro' | 'starting' | 'live' | 'finishing' | 'summary' | 'error'
 type Ask = { cue_id: string; question: string; candidates: TargetView[] }
@@ -110,7 +113,10 @@ function spoken(s: LiveSummary, t: (k: string) => string): string {
   return why && WHY_VIDEO[why] && !s.reading.other_crop ? `${s.speech} ${t(WHY_VIDEO[why])}` : s.speech
 }
 
-function position(timeoutMs = 6000): Promise<GeolocationPosition | null> {
+/** Where the phone is, for the walk's context. Asked for at the start and sent
+ *  when it comes ("where"): the call no longer waits on it, so it can be given
+ *  longer than the six seconds the call used to sit, camera up, waiting. */
+function position(timeoutMs = 15000): Promise<GeolocationPosition | null> {
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null)
     const t = setTimeout(() => resolve(null), timeoutMs)
@@ -126,7 +132,7 @@ export default function Live() {
   const { farmId, lang, t } = useFarmer()
   const readOnly = useReadOnlyFarm() !== null
   const navigate = useNavigate()
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const [phase, setPhase] = useState<Phase>('intro')
   const [error, setError] = useState<string | null>(null)
   const [ctx, setCtx] = useState<LiveContext | null>(null)
@@ -174,7 +180,8 @@ export default function Live() {
   const stepSince = useRef(0)
   const fresh = () => ({ seq: 0, inflight: false, sentAt: 0, capturing: false, photoModel: true,
                          finishing: false, done: false, stepsDone: false, source: 'camera' as Source,
-                         rtt: 0, slow: false, toExpert: false, saves: 0 })
+                         rtt: 0, slow: false, toExpert: false, saves: 0, encoding: false,
+                         ready: false, where: null as GeolocationPosition | null, whereSent: false })
   const st = useRef(fresh())
   const finishTimer = useRef<number | null>(null)
 
@@ -238,6 +245,7 @@ export default function Live() {
     wsRef.current = null
     if (ws && ws.readyState <= WebSocket.OPEN) ws.close()
     speakerRef.current?.stop()
+    setRedialling(false)
     setAsk(null)
     setExpertChoice(false)
     setError(t('liveLost'))
@@ -283,15 +291,31 @@ export default function Live() {
       s.slow = true
       setSlow(true)
     }
-    const scale = Math.min(1, (s.slow ? SLOW_FRAME_MAX_SIDE : FRAME_MAX_SIDE) / Math.max(v.videoWidth, v.videoHeight))
-    c.width = Math.round(v.videoWidth * scale)
-    c.height = Math.round(v.videoHeight * scale)
-    c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height)
-    const data = c.toDataURL('image/jpeg', s.slow ? 0.6 : 0.72).split(',')[1]
-    s.seq += 1
-    s.inflight = true
-    s.sentAt = now
-    ws.send(JSON.stringify({ type: 'frame', seq: s.seq, data }))
+    // One frame being encoded at a time. The encoding is off this thread
+    // (frameEncoder), so the preview keeps drawing while it happens; the frame
+    // goes as its own bytes, a third smaller than the base64 it used to be.
+    if (s.encoding) return
+    s.encoding = true
+    void encodeFrame(v, s.slow ? SLOW_FRAME_MAX_SIDE : FRAME_MAX_SIDE, s.slow ? 0.6 : 0.72, c).then((jpeg) => {
+      s.encoding = false
+      // The line, or the call, may have gone while it was being encoded.
+      if (!jpeg || st.current !== s || !s.capturing || wsRef.current !== ws || ws.readyState !== WebSocket.OPEN) return
+      s.seq += 1
+      s.inflight = true
+      s.sentAt = Date.now()
+      ws.send(packFrame(s.seq, null, jpeg))
+    }, () => { s.encoding = false })
+  }, [])
+
+  /** The phone's GPS fix, once the call is up and the fix has come — whichever
+   *  is later. Sent once: the server redoes the context around it. */
+  const sendWhere = useCallback(() => {
+    const s = st.current
+    const ws = wsRef.current
+    if (!s.where || s.whereSent || !s.ready || s.source !== 'camera' || !ws || ws.readyState !== WebSocket.OPEN) return
+    s.whereSent = true
+    const c = s.where.coords
+    ws.send(JSON.stringify({ type: 'where', lat: c.latitude, lon: c.longitude, accuracy: c.accuracy }))
   }, [])
 
   /** The file is read to the end. The server settles what the readings are
@@ -345,7 +369,7 @@ export default function Live() {
       s.sentAt = Date.now()
       // Where in the file this frame is from: it is how the result can say
       // "seen at 0:12" and the farmer can go back and look.
-      ws.send(JSON.stringify({ type: 'frame', seq: s.seq, data, at: Math.round(at * 10) / 10 }))
+      ws.send(packFrame(s.seq, Math.round(at * 10) / 10, data))
       return
     }
   }, [endVideo])
@@ -360,6 +384,13 @@ export default function Live() {
       resumeRef.current = m.resume ?? null
       redial.current.tries = 0
       setRedialling(false)
+      st.current.ready = true
+      // The fix counts as sent once the server's context is built on it, not
+      // when it was written to the line: one written just before a drop may
+      // never have arrived, and the walk picked back up would then be saved
+      // on the field's position, without GPS or the far-from-field warning.
+      st.current.whereSent = m.context?.location?.source === 'gps'
+      sendWhere()
       setStuck(false)
       stepSince.current = Date.now()
       // The line dropped while the answer was on its way back. The walk was
@@ -456,6 +487,10 @@ export default function Live() {
       setStuck(false)
       setQuality(null)
       if (m.guide.text) void sp?.prompt(m.guide.text)
+    } else if (m.type === 'context') {
+      // The GPS fix arrived after the call began: weather and distance from
+      // the field are now from where the phone is.
+      setCtx(m.context)
     } else if (m.type === 'lang') {
       // Language switched mid-call: the server re-sent the context and the current step.
       setCtx(m.context)
@@ -492,7 +527,7 @@ export default function Live() {
         setPhase('error')
       } else if (st.current.source === 'video') void pumpVideo()  // skip the bad frame, keep going
     }
-  }, [askForSummary, finish, lost, pumpVideo, stopSource, t])
+  }, [askForSummary, finish, lost, pumpVideo, sendWhere, stopSource, t])
   useEffect(() => { messageRef.current = onMessage }, [onMessage])
 
   // A language change takes effect at once: mid-call the server switches the
@@ -519,9 +554,24 @@ export default function Live() {
     // next and set that one redialling, or end it. And the handler is read at
     // the moment of each message, not captured when the socket opened, so a
     // language switch mid-call is heard in the words of the summary too.
-    ws.onopen = () => { if (wsRef.current === ws) open(ws) }
+    // A line that never opens is a dropped line, and is given up on as one
+    // well before the browser would: its own handlers are taken off first, so
+    // the close the browser reports later does not count it a second time.
+    const giveUp = window.setTimeout(() => {
+      if (ws.readyState !== WebSocket.CONNECTING) return
+      ws.onopen = ws.onmessage = ws.onclose = null
+      ws.close()
+      if (wsRef.current === ws) closedRef.current()
+    }, CONNECT_TIMEOUT_MS)
+    ws.onopen = () => {
+      window.clearTimeout(giveUp)
+      if (wsRef.current === ws) open(ws)
+    }
     ws.onmessage = (e) => { if (wsRef.current === ws) messageRef.current(e) }
-    ws.onclose = () => { if (wsRef.current === ws) closedRef.current() }   // also fires after onerror
+    ws.onclose = () => {   // also fires after onerror
+      window.clearTimeout(giveUp)
+      if (wsRef.current === ws) closedRef.current()
+    }
     return ws
   }, [farmId])
 
@@ -558,6 +608,7 @@ export default function Live() {
     }
     s.capturing = false
     s.inflight = false
+    s.ready = false
     pumpGen.current += 1
     // While the line is being got back, the wait for the result is paused:
     // the redials are bounded on their own, and a result held on the server
@@ -669,11 +720,8 @@ export default function Live() {
 
   /** Open the call. The server is told where the field is and which language to
    *  speak; what is feeding the frames is ours to know. */
-  const connect = (pos: GeolocationPosition | null, from: Source) => {
-    socket((ws) => ws.send(JSON.stringify({
-      type: 'start', lang, mode: from === 'video' ? 'video' : 'walk',
-      lat: pos?.coords.latitude ?? null, lon: pos?.coords.longitude ?? null, accuracy: pos?.coords.accuracy ?? null,
-    })))
+  const connect = (from: Source) => {
+    socket((ws) => ws.send(JSON.stringify({ type: 'start', lang, mode: from === 'video' ? 'video' : 'walk' })))
   }
 
   const start = async () => {
@@ -684,7 +732,13 @@ export default function Live() {
     // then dialled for a screen that was no longer there.
     const run = st.current
     const gone = () => run.done || st.current !== run
-    const where = position()
+    // Asked for now and not waited for: the call is dialled the moment the
+    // camera is up, on the field's own position, and the fix follows.
+    void position().then((pos) => {
+      if (!pos || gone()) return
+      run.where = pos
+      sendWhere()
+    })
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -730,9 +784,8 @@ export default function Live() {
     v.srcObject = streamRef.current
     await v.play().catch(() => undefined)
     void keepAwake()
-    const pos = await where
     if (gone()) return
-    connect(pos, 'camera')
+    connect('camera')
     loopRef.current = window.setInterval(sendFrame, 150)
   }
 
@@ -758,7 +811,7 @@ export default function Live() {
     }
     // No location is asked for: where this computer sits says nothing about
     // a field that was filmed earlier. The field's own position is used.
-    connect(null, 'video')
+    connect('video')
   }
 
   /** Leave before there is anything to finish: the camera would not open, the
@@ -768,12 +821,23 @@ export default function Live() {
     st.current.done = true
     stopSource()
     const ws = wsRef.current
+    wsRef.current = null
     if (ws) {
       ws.onclose = null
       ws.close()
     }
     speakerRef.current?.stop()
+    setRedialling(false)
     setPhase('intro')
+  }
+
+  /** End, pressed while a dropped line is being got back. Once the walk has
+   *  begun there is something to lose, and the farmer is told it is gone —
+   *  going quietly back to the start read as if it had been saved, and the
+   *  walk the server was holding then simply ran out. */
+  const endRedial = () => {
+    if (phase === 'starting') hangUp()
+    else lost()
   }
 
   const answer = (a: 'yes' | 'no' | 'unknown') => {
@@ -818,7 +882,7 @@ export default function Live() {
                 <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-black/10" />
                 <div className="relative flex h-full flex-col justify-between p-5 text-white lg:p-6">
                   <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-ember px-3 py-1 text-[13px] font-bold tracking-wide">
-                    <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> LIVE
+                    <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> {t('liveBadge')}
                   </span>
                   <div className="pb-3">
                     <h1 className="font-instrument-serif text-[36px] leading-none drop-shadow-sm lg:text-[44px]">{t('liveTitle')}</h1>
@@ -831,7 +895,7 @@ export default function Live() {
                 {farm && !farm.photo_diagnosis && (
                   <p className="rounded-[18px] bg-sky-50 p-3.5 text-[15px] text-sky-950/85">{t('liveNoModel')}</p>
                 )}
-                {phase === 'error' && error && <ErrorBox offlineLabel={t('offline')} error={new Error(error)} />}
+                {phase === 'error' && error && <FarmerError error={new Error(error)} />}
                 {/* One route per device, not two. A phone walks the field with its
                     camera. A computer cannot, and its camera faces a desk, so there
                     the walk is a video of the field — offering the webcam as well
@@ -892,8 +956,8 @@ export default function Live() {
 
         <div className="absolute inset-x-0 top-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] bg-gradient-to-b from-black/80 via-black/50 to-transparent">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ember px-2 py-0.5 text-[12px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> LIVE
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-ember px-2 py-0.5 text-[13px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-white motion-safe:animate-pulse" /> {t('liveBadge')}
             </span>
             {guide && guide.total > 0 && (
               <div className="flex-1 flex gap-1">
@@ -906,7 +970,7 @@ export default function Live() {
               <button onClick={() => { void flipTorch() }} aria-label={t('liveTorch')} aria-pressed={torch}
                 className={`w-11 h-11 shrink-0 rounded-full flex items-center justify-center ${torch ? 'bg-ochre text-soil-dark' : 'bg-black/40 ring-1 ring-white/30'} ${
                   // "Too dark" is not advice while the phone is holding the only lamp there is.
-                  !torch && quality?.hint === 'too_dark' ? '!ring-2 !ring-ochre animate-pulse' : ''}`}>
+                  !torch && quality?.hint === 'too_dark' ? '!ring-2 !ring-ochre motion-safe:animate-pulse' : ''}`}>
                 <Flashlight className="w-5 h-5" />
               </button>
             )}
@@ -917,7 +981,7 @@ export default function Live() {
           </div>
           {source === 'video' && (
             <div className="mt-3">
-              <p className="text-[12px] uppercase tracking-wide text-white/75">
+              <p className="text-[13px] uppercase tracking-wide text-white/75">
                 {t('liveWatching')}
                 {videoCut && <span className="ml-1.5 normal-case tracking-normal text-ochre">
                   {t('liveVideoCut').replace('{min}', String(Math.round(MAX_VIDEO_SECONDS / 60)))}
@@ -931,7 +995,7 @@ export default function Live() {
           )}
           {guide?.step && (
             <>
-              <p className="mt-3 text-[12px] uppercase tracking-wide text-white/75">
+              <p className="mt-3 text-[13px] uppercase tracking-wide text-white/75">
                 {t('liveStep').replace('{i}', String(guide.index + 1)).replace('{n}', String(guide.total))}
               </p>
               <p aria-live="polite" className="mt-0.5 text-lg font-semibold leading-snug">{guide.text}</p>
@@ -944,7 +1008,7 @@ export default function Live() {
               ) : null}
             </>
           )}
-          <div className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
+          <div className="mt-2 flex flex-wrap gap-1.5 text-[13px]">
             {ctx?.weather_now?.temp_c != null && (
               <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5">
                 <CloudSun className="w-3 h-3" /> {Math.round(ctx.weather_now.temp_c)}° · {ctx.weather_now.rh_pct}%
@@ -970,7 +1034,7 @@ export default function Live() {
         {phase === 'live' && guide?.step && source === 'camera' && (
           <div key={flash} className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border-2 rounded-3xl transition-colors ${
             guide.kind === 'close' ? 'w-[62vw] h-[62vw] max-w-sm max-h-96' : 'w-[88vw] h-[46vh]'
-          } ${flash ? 'animate-[pulse_0.6s_ease-out_1] border-leaf' : 'border-white/50'}`} />
+          } ${flash ? 'motion-safe:animate-[pulse_0.6s_ease-out_1] border-leaf' : 'border-white/50'}`} />
         )}
 
         <div className="absolute inset-x-0 bottom-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black/85 via-black/50 to-transparent space-y-2">
@@ -1001,7 +1065,7 @@ export default function Live() {
             </p>
           )}
           {Object.keys(tally).length > 0 && (
-            <p className="text-center text-[12px] text-white/80">
+            <p className="text-center text-[13px] text-white/80">
               {t('liveSeenSoFar')}: {Object.values(tally).map((x) => `${x.name} ×${x.n}`).join(' · ')}
             </p>
           )}
@@ -1026,6 +1090,12 @@ export default function Live() {
             <Loader2 className="w-8 h-8 animate-spin text-ochre" />
             <p className="text-sm">{t('liveRedial')}</p>
             {source === 'camera' && <p className="text-[13px] text-white/75">{t('liveRedialStay')}</p>}
+            {/* This covers the End button below. Without its own, a farmer on
+                a line that will not come back had no way out but to wait for
+                every redial to fail. */}
+            <button onClick={endRedial} className="mt-2 min-h-[48px] px-6 rounded-full bg-ember text-white font-medium flex items-center gap-2">
+              <X className="w-4 h-4" /> {t('liveEnd')}
+            </button>
           </div>
         )}
         {(phase === 'starting' || phase === 'finishing') && (
@@ -1044,7 +1114,7 @@ export default function Live() {
 
         {ask && (
           <div className="absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] rounded-3xl bg-leaf-deep p-4 shadow-2xl">
-            <p className="text-[12px] uppercase tracking-wide text-cream/75">{t('liveAnswer')}</p>
+            <p className="text-[13px] uppercase tracking-wide text-cream/75">{t('liveAnswer')}</p>
             <p className="mt-1 text-lg font-semibold leading-snug">{ask.question}</p>
             <div className="mt-2 grid grid-cols-2 gap-2 text-[13px] leading-snug">
               {ask.candidates.map((c) => (
@@ -1237,7 +1307,7 @@ function SummaryView({ s, onAgain, onDone }: {
                 <li key={x.target} className="rounded-[18px] bg-[#f5f7f1] p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[15px] font-semibold">{x.name}</span>
-                    {x.case && <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[13px] font-medium text-sky-800">~{x.case.eta_minutes} {t('minutes')}</span>}
+                    {x.case && <AnswerByChip kase={x.case} />}
                   </div>
                   {x.moments && x.moments.length > 0 && (
                     <p className="mt-1 text-[13px] text-soil-dark/75">{t('liveSeenAt')}: {x.moments.map(clock).join(' · ')}</p>
@@ -1294,7 +1364,7 @@ function SummaryView({ s, onAgain, onDone }: {
             <PanelHead icon={Video} title={t('liveReadTitle')}
               sub={t('liveReadLine').replace('{k}', String(readable)).replace('{n}', String(marks.length))} />
             <Timeline marks={marks} length={0} light className="mt-4" />
-            <div className="mt-1 flex justify-between text-[12px] text-soil-dark/70 tabular-nums">
+            <div className="mt-1 flex justify-between text-[13px] text-soil-dark/70 tabular-nums">
               <span>0:00</span><span>{clock(Math.max(...marks.map(([at]) => at)))}</span>
             </div>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-soil-dark/80">
@@ -1327,7 +1397,7 @@ function SummaryView({ s, onAgain, onDone }: {
               {w?.temp_c != null ? (
                 <>
                   <p className="mt-1 text-[24px] font-semibold tabular-nums">{Math.round(w.temp_c)}°C</p>
-                  <p className="text-[13px] text-soil-dark/75">{w.rh_pct}% · {w.text ?? ''}{w.rain_mm_1h ? ` · ${w.rain_mm_1h} mm` : ''}</p>
+                  <p className="text-[13px] text-soil-dark/75">{w.rh_pct}% · {w.text ?? ''}{w.rain_mm_1h ? ` · ${w.rain_mm_1h} ${t('unitMm')}` : ''}</p>
                 </>
               ) : <p className="mt-1 text-[15px] text-soil-dark/70">—</p>}
             </div>
@@ -1335,7 +1405,7 @@ function SummaryView({ s, onAgain, onDone }: {
               <p className={tileHead}>{t('liveNext')}</p>
               {c.forecast ? (
                 <>
-                  <p className="mt-1 text-[15px]"><span className="text-[20px] font-semibold tabular-nums">{c.forecast.rain_mm} mm</span> {t('liveRain')}</p>
+                  <p className="mt-1 text-[15px]"><span className="text-[20px] font-semibold tabular-nums">{c.forecast.rain_mm} {t('unitMm')}</span> {t('liveRain')}</p>
                   <p className="text-[13px] text-soil-dark/75">{c.forecast.t_min != null ? `${Math.round(c.forecast.t_min)}–${Math.round(c.forecast.t_max ?? 0)}°C` : ''}</p>
                 </>
               ) : <p className="mt-1 text-[15px] text-soil-dark/70">—</p>}
@@ -1351,6 +1421,9 @@ function SummaryView({ s, onAgain, onDone }: {
               {moist && (
                 <p className="mt-1.5 text-[13px] text-soil-dark/75">
                   <Droplets className="-mt-0.5 mr-1 inline h-3.5 w-3.5" />{t('liveMoisture')} {moist.value_pct}%
+                  {/* A weather model's 0-1 cm figure is not a reading from this
+                      field, and the tile says which one it is. */}
+                  {' · '}{t(moist.how === 'measured' ? 'how_measured' : 'how_modelled')}
                 </p>
               )}
             </div>

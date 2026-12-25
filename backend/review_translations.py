@@ -5,7 +5,8 @@
 corrections back.
 
     ../.venv/bin/python review_translations.py --export ta          # -> reviews/ta.csv
-    ../.venv/bin/python review_translations.py --import reviews/ta.csv
+    ../.venv/bin/python review_translations.py --import reviews/ta.csv --reviewer "S. Murugan" \
+        --native-speaker-approved
     ../.venv/bin/python review_translations.py --safety ta          # -> reviews/ta_safety.csv
 
 --safety is for the lines where a wrong word can hurt someone: the spray check's
@@ -34,7 +35,7 @@ import json
 import sys
 from pathlib import Path
 
-from app.i18n import MACHINE, MEMORY_DIR, NATIVE_NAMES, same_placeholders
+from app.i18n import MACHINE, MEMORY_DIR, NATIVE_NAMES, is_native_review, same_placeholders
 
 ROOT = Path(__file__).resolve().parents[1]
 UI_DIR = ROOT / "frontend" / "landing" / "src" / "locales"
@@ -65,7 +66,22 @@ def export(lang: str) -> Path:
     return path
 
 
-def apply(csv_path: Path, reviewer: str = "native speaker") -> None:
+def apply(csv_path: Path, reviewer: str, *, attested: bool = False) -> None:
+    """Write a returned sheet's corrections into the memory files.
+
+    Only a person's review marks a line reviewed. A sheet that an AI filled in
+    (its name in --reviewer) still lands its corrections, which are usually
+    better than the raw machine line, but the lines stay unreviewed: a
+    pesticide warning keeps showing in English until a native speaker signs.
+
+    A name check alone is beaten by typing any name, so the import must also
+    state that the person named read the lines (`attested`,
+    --native-speaker-approved). Without it the corrections land and nothing is
+    marked reviewed.
+
+    A line a person has approved is theirs: a sheet nobody signed does not
+    change it, or the machine's new wording would stand under their name."""
+    native = attested and is_native_review(reviewer)
     lang = csv_path.stem.removesuffix("_safety")
     if lang not in MACHINE:
         sys.exit(f"{csv_path}: expected a file named <lang>.csv, one of {MACHINE}")
@@ -92,19 +108,36 @@ def apply(csv_path: Path, reviewer: str = "native speaker") -> None:
                 refused += 1
                 continue
             where = row["where"]
+            strings = kb.setdefault("strings", {})
+            held = strings.get(english) if where == "kb" else ui.get(where.removeprefix("ui:"))
+            if not native and english in reviewed and fix != held:
+                print(f"  refused (a native speaker approved this line, and nobody signed this change): {english[:60]}…")
+                refused += 1
+                continue
             if where == "kb":
-                kb.setdefault("strings", {})[english] = fix
+                strings[english] = fix
             elif where.startswith("ui:"):
                 key = where[3:]
                 if ui_src.get(key) != english:
                     print(f"  skipped (the English changed since the export): {key}")
                     continue
                 ui[key] = fix
-            reviewed.add(english)
-            by[english] = reviewer
+                # The mark is on the English sentence, and the server may say
+                # that sentence too, in the machine's words: what was approved
+                # is this wording, so it is what the mark must stand for.
+                if native and english in strings and english not in reviewed:
+                    strings[english] = fix
+            if native:
+                reviewed.add(english)
+                by[english] = reviewer
             changed += 1
-    kb["reviewed"] = sorted(reviewed)
-    kb["reviewed_by"] = dict(sorted(by.items()))  # who approved each line, so an AI pass is never taken for a native one
+    if reviewed:
+        kb["reviewed"] = sorted(reviewed)
+        kb["reviewed_by"] = dict(sorted(by.items()))  # who approved each line: only a person counts (app.i18n.reviewed)
+    if not attested:
+        print("  no --native-speaker-approved: corrections written, nothing marked reviewed")
+    elif not native:
+        print(f"  {reviewer!r} is not a person: corrections written, nothing marked reviewed")
     kb_path.write_text(json.dumps(kb, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     ui_path.write_text(json.dumps(dict(sorted(ui.items())), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{lang}: {changed} corrections applied, {refused} refused, {len(reviewed)} lines reviewed in total")
@@ -115,9 +148,17 @@ SAFETY_UI = ("neverSafeNote",)
 
 
 def safety_strings() -> list[str]:
-    from app.engine.labelcheck import CLASS_WORDS, PROBLEM_KIND, TITLES, VERDICTS  # noqa: PLC0415
+    """Every line the spray check can show, frames and the words that fill them.
 
-    return [d["en"] for group in (TITLES, VERDICTS, CLASS_WORDS, PROBLEM_KIND) for d in group.values()]
+    The card's own warnings that a CAUTION verdict quotes ("whitefly resurges
+    after both") are among them: with only the frame on the sheet, a reviewed
+    frame around an unreviewable warning could never show in the language."""
+    from app.engine.labelcheck import CLASS_WORDS, PROBLEM_KIND, TITLES, VERDICTS  # noqa: PLC0415
+    from app.kb import get_kb  # noqa: PLC0415
+
+    lines = [d["en"] for group in (TITLES, VERDICTS, CLASS_WORDS, PROBLEM_KIND) for d in group.values()]
+    lines += [c["avoid"] for adv in get_kb().advisories.values() for c in adv.get("spray_cautions") or []]
+    return list(dict.fromkeys(lines))
 
 
 def export_safety(lang: str) -> Path:
@@ -138,6 +179,10 @@ def export_safety(lang: str) -> Path:
             got = machine_translate(en, lang)
             if got:
                 strings[en] = got
+                if en in reviewed:  # a mark whose line was lost is no approval of this one
+                    reviewed.discard(en)
+                    kb["reviewed"] = sorted(reviewed)
+                    (kb.get("reviewed_by") or {}).pop(en, None)
         rows.append(("kb", en, strings.get(en, "")))
     kb_path.write_text(json.dumps(kb, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     rows += [(f"ui:{k}", ui_src[k], ui.get(k, "")) for k in SAFETY_UI if k in ui_src]
@@ -161,8 +206,13 @@ def main() -> None:
     ap.add_argument("--export", metavar="LANG", help=f"one of {', '.join(MACHINE)}")
     ap.add_argument("--import", dest="import_", metavar="CSV", help="a reviewed CSV to apply")
     ap.add_argument("--safety", metavar="LANG", help="the pesticide warnings, with back-translations")
-    ap.add_argument("--reviewer", default="native speaker",
-                    help="who approved this file, recorded per line (e.g. 'Claude, AI review — not native')")
+    ap.add_argument("--reviewer", help="the name of the native speaker who approved this file, recorded per "
+                                       "line; required with --import. An AI's name, or a role with no name "
+                                       "(\"native speaker\"), writes the corrections but marks nothing reviewed")
+    ap.add_argument("--native-speaker-approved", action="store_true",
+                    help="confirm that the person named in --reviewer, a native speaker, read and approved every "
+                         "line this sheet corrects or marks ok. Not an AI pass, not a back-translation check. "
+                         "Without it the corrections are written and nothing is marked reviewed")
     args = ap.parse_args()
     if args.safety:
         if args.safety not in MACHINE:
@@ -173,7 +223,9 @@ def main() -> None:
             sys.exit(f"{args.export} is hand-authored or unknown; machine-translated: {', '.join(MACHINE)}")
         export(args.export)
     elif args.import_:
-        apply(Path(args.import_), args.reviewer)
+        if not args.reviewer:
+            ap.error("--import needs --reviewer NAME: who approved these lines")
+        apply(Path(args.import_), args.reviewer, attested=args.native_speaker_approved)
     else:
         ap.error("give --export LANG or --import CSV")
 

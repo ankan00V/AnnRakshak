@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ankan Ghosh
 // All rights reserved.
 
-import { Ban, BadgeCheck, BookOpen, ChevronDown, CookingPot, FlaskConical, GraduationCap, Info, LandPlot, Leaf, ListChecks, Microscope, Phone, PhoneCall, Radio, ShieldAlert, Sprout } from 'lucide-react'
+import { AlertTriangle, Ban, BadgeCheck, BookOpen, ChevronDown, CookingPot, FlaskConical, GraduationCap, Info, LandPlot, Leaf, ListChecks, Microscope, Phone, PhoneCall, Radio, ShieldAlert, Sprout } from 'lucide-react'
 import type { Advisory, HomemadeOption, IcarTech, LadderRung, OrganicOption } from '../../api/types'
 import { ListenButton, Pill } from '../../ui/kit'
 import { useFarmer } from '../FarmerContext'
@@ -59,11 +59,12 @@ export default function AdvisoryView({ advisory }: { advisory: Advisory }) {
         <ul className="mt-4 space-y-2.5">
           {advisory.what_to_avoid.map((a, i) => (
             <li key={i} className="flex gap-2.5 text-[15px] font-medium leading-snug text-soil-dark">
-              <span aria-hidden className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[12px] font-bold text-[#9a2f17]">✕</span>
+              <span aria-hidden className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[13px] font-bold text-[#9a2f17]">✕</span>
               {a}
             </li>
           ))}
         </ul>
+        {advisory.in_english && <p className="mt-3 text-[13px] leading-snug text-soil-dark/70">{t('adviceInEnglish')}</p>}
       </section>
 
       <section className={`${PANEL} p-5 lg:p-6`}>
@@ -148,7 +149,7 @@ function Rung({ rung, n }: { rung: LadderRung; n: number }) {
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-semibold text-soil-dark/70">
           <span>{n}. {t(tier.key)}</span>
           {rung.backing === 'recommended' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#e3efd9] px-2 py-0.5 text-[11px] font-semibold text-[#2f6a39]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#e3efd9] px-2 py-0.5 text-[13px] font-semibold text-[#2f6a39]">
               <BadgeCheck className="h-3 w-3" aria-hidden /> {t('chipRecommended')}
             </span>
           )}
@@ -156,7 +157,7 @@ function Rung({ rung, n }: { rung: LadderRung; n: number }) {
         {rung.tier !== 'chemical' ? (
           <>
             <p className="mt-0.5 text-[15px] leading-snug">{rung.action}</p>
-            {rung.source && <p className="mt-1 text-[12px] text-soil-dark/60">{t('homemadeSource')}: {rung.source}</p>}
+            {rung.source && <p className="mt-1 text-[13px] text-soil-dark/75">{t('homemadeSource')}: {rung.source}</p>}
           </>
         ) : (
           <>
@@ -175,7 +176,10 @@ function ChemDetails({ rung }: { rung: LadderRung }) {
   const { t } = useFarmer()
   return (
     <div className="mt-0.5 space-y-1.5">
-      {rung.use === 'seed' && <Pill tone="neutral" className="!text-[12px]">{t('useSeed')}</Pill>}
+      {rung.use === 'seed' && <Pill tone="neutral" className="!text-[13px]">{t('useSeed')}</Pill>}
+      {rung.hazard && <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#9a2f17]">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden /> {rung.hazard.label}
+      </p>}
       {rung.dose && <p className="text-[14px]">{rung.dose}</p>}
       {rung.for_field && (
         <p className="text-[13px] rounded-lg bg-cream px-2 py-1.5">
@@ -229,7 +233,8 @@ function Ladder({ advisory, nonChem, chem }: { advisory: Advisory; nonChem: Ladd
 
       <Stage n={3} tone="rust" title={t('stepChemical')} sub={chem.length ? t('stepChemicalSub') : ''} last
         foot={chem.length > 0
-          ? <Note icon={ShieldAlert}>{chem[0].label_rule}</Note>
+          // The strongest care any product here calls for, not the first one's.
+          ? <Note icon={ShieldAlert}>{(chem.find((r) => r.hazard) ?? chem[0]).label_rule}</Note>
           : advisory.chemical_none
             ? <p className="text-[14px] leading-snug text-soil-dark/85"><span className="font-semibold text-[#9a2f17]">{t('chemicalNoneTitle')}. </span>{advisory.chemical_none}</p>
             : null}>
@@ -288,7 +293,7 @@ function Backing({ kind, source }: { kind: 'registered' | 'recommended' | 'natur
   }[kind]
   const Icon = look.icon
   return (
-    <span title={source} className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${look.cls}`}>
+    <span title={source} className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[13px] font-semibold ${look.cls}`}>
       <Icon className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{look.label}</span>
     </span>
   )
@@ -327,7 +332,7 @@ function Row({ icon: Icon, iconCls, title, field, rest, dose, badge, extra }: {
         {/* The standard dose, then the same thing for this farmer's own field. */}
         {dose && (
           <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-soil-dark/55">{t('doseNormal')}</span>
+            <span className="text-[13px] font-semibold uppercase tracking-wide text-soil-dark/75">{t('doseNormal')}</span>
             {short
               ? <span className="rounded-lg bg-cream px-2.5 py-1 text-[14px] font-semibold tabular-nums text-soil-dark ring-1 ring-soil-dark/[0.06]">{dose}</span>
               : <span className="text-[14px] font-medium leading-snug text-soil-dark/90">{dose}</span>}
@@ -338,7 +343,7 @@ function Row({ icon: Icon, iconCls, title, field, rest, dose, badge, extra }: {
             <LandPlot className="mt-0.5 h-4 w-4 shrink-0 text-[#2f6a39]" aria-hidden /> <span className="tabular-nums">{field}</span>
           </p>
         )}
-        {rest && <p className="mt-0.5 text-[13px] leading-snug text-soil-dark/60">{rest}</p>}
+        {rest && <p className="mt-0.5 text-[13px] leading-snug text-soil-dark/75">{rest}</p>}
         {badge && <div className="mt-2">{badge}</div>}
         {extra}
       </div>
@@ -352,7 +357,7 @@ function StepRow({ rung }: { rung: LadderRung }) {
   const [head, rest] = lead(rung.action)
   return (
     <Row icon={tier.icon} iconCls={tier.tone} title={head} rest={rest}
-      badge={rung.backing === 'recommended' ? <Backing kind="recommended" source={rung.source} /> : <span className="text-[12px] text-soil-dark/55">{t(tier.key)}</span>} />
+      badge={rung.backing === 'recommended' ? <Backing kind="recommended" source={rung.source} /> : <span className="text-[13px] text-soil-dark/75">{t(tier.key)}</span>} />
   )
 }
 
@@ -361,7 +366,7 @@ function ProductRow({ o }: { o: OrganicOption }) {
   const Icon = o.kind === 'botanical' ? Leaf : o.kind === 'pheromone' ? Radio : Microscope
   return (
     <Row icon={Icon} iconCls="bg-[#eef3d6] text-[#55631a]" title={o.product} dose={o.dose}
-      badge={<span className="flex flex-wrap gap-1"><Backing kind="registered" /><span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[11px] font-semibold text-soil-dark/70">{t(USE_KEY[o.use])}</span></span>}
+      badge={<span className="flex flex-wrap gap-1"><Backing kind="registered" /><span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[13px] font-semibold text-soil-dark/70">{t(USE_KEY[o.use])}</span></span>}
       field={o.for_field}
       rest={[o.timing, o.waiting].filter(Boolean).join(' ')} />
   )
@@ -395,8 +400,11 @@ function ChemRow({ rung }: { rung: LadderRung }) {
     <Row icon={FlaskConical} iconCls="bg-[#f9dcd5] text-[#9a2f17]" title={rung.product ?? ''} dose={rung.dose}
       badge={<span className="flex flex-wrap gap-1">
         <Backing kind="registered" />
-        {rung.use === 'seed' && <span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[11px] font-semibold text-soil-dark/70">{t('useSeed')}</span>}
-        {!rung.verified && <span className="rounded-full bg-[#fbf0d8] px-2 py-0.5 text-[11px] font-semibold text-[#7a5410]">{t('dosePending')}</span>}
+        {rung.hazard && <span className="inline-flex items-center gap-1 rounded-full bg-[#9a2f17] px-2 py-0.5 text-[13px] font-semibold text-white">
+          <AlertTriangle className="h-3 w-3" aria-hidden /> {rung.hazard.label}
+        </span>}
+        {rung.use === 'seed' && <span className="rounded-full bg-soil-dark/[0.05] px-2 py-0.5 text-[13px] font-semibold text-soil-dark/70">{t('useSeed')}</span>}
+        {!rung.verified && <span className="rounded-full bg-[#fbf0d8] px-2 py-0.5 text-[13px] font-semibold text-[#7a5410]">{t('dosePending')}</span>}
       </span>}
       field={rung.for_field}
       rest={[rung.waiting, rung.timing].filter(Boolean).join(' ')} />
@@ -416,7 +424,7 @@ function IcarOption({ o }: { o: IcarTech }) {
   const { t } = useFarmer()
   return (
     <li className="rounded-[20px] bg-[#f5f7f1] p-4">
-      <Pill tone="leaf" className="!text-[12px]">{t(ICAR_TYPE_KEY[o.type])}</Pill>
+      <Pill tone="leaf" className="!text-[13px]">{t(ICAR_TYPE_KEY[o.type])}</Pill>
       <p className="mt-2 text-[15px] leading-snug">{o.summary}</p>
       {o.link_reason && (
         <p className="mt-1 text-[13px] text-soil-dark/75"><span className="font-medium">{t('icarWhy')}: </span>{o.link_reason}</p>
@@ -436,7 +444,7 @@ function IcarOption({ o }: { o: IcarTech }) {
             <Phone className="w-4 h-4" aria-hidden /> {t('icarCall')} <span className="tabular-nums">{o.institute.phone}</span>
           </a>
         )}
-        {o.lead_time_days && <Pill tone="ochre" className="!text-[12px]">{t('icarLead').replace('{n}', String(o.lead_time_days))}</Pill>}
+        {o.lead_time_days && <Pill tone="ochre" className="!text-[13px]">{t('icarLead').replace('{n}', String(o.lead_time_days))}</Pill>}
       </div>
     </li>
   )

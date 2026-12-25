@@ -52,7 +52,7 @@ export default function ReportSheet({ onSend, onCancel, busy }: {
   const [shrinking, setShrinking] = useState(false)
   const alive = useRef(true)
   const shown = useRef<string | null>(null)
-  shown.current = preview
+  useEffect(() => { shown.current = preview }, [preview])
   useEffect(() => () => {
     alive.current = false
     if (shown.current) URL.revokeObjectURL(shown.current)

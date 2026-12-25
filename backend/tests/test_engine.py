@@ -1,17 +1,22 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The guarantees the product rests on, tested at the function level."""
 
+import contextlib
 import copy
 import io
 from datetime import date, datetime, timedelta
 
 import pytest
 
+from app import clock
 from app import config
 from app.config import FLOOR, GATE, MARGIN, PRIOR_MAX_BIAS
 from app.engine import advisory, assign, doubt, gate, labelcheck, prior, risk, vision
 from app.engine.gate import Prediction, TopK, decide
 from app.engine.weather import Day, Window
-from app.kb import KB, get_kb, validate
+from app.kb import get_kb, validate
 
 kb = get_kb()
 _REAL_MODEL = vision._real_model
@@ -83,40 +88,178 @@ def test_gate_sends_an_unfamiliar_crop_photo_to_an_expert_not_back_to_the_farmer
     assert (d.outcome, d.reason) == ("escalate", "UNFAMILIAR_PHOTO")
 
 
-def test_vegetation_decides_retake_versus_expert_for_an_unfamiliar_photo():
-    from PIL import Image
+class FakeModel:
+    """A Classifier with no weights: says what it is told, with both photo
+    screens loaded unless a test takes one away. Each test sets what the
+    photo reads as."""
 
-    from app.config import CLEARLY_VEGETATION
-    from app.engine import vision
+    version, temperature = "test-0", 1.0
+    preds = [("maize_fall_armyworm", 0.25), ("maize_aphid", 0.23)]
+    fam = 0.1
+    familiar_min = 0.5
+    other = False
+    bank = other_bank = object()
 
-    class Unfamiliar:
-        version, temperature = "test-0", 1.0
+    def __init__(self, **kw):
+        for k, v in kw.items():
+            setattr(self, k, v)
 
-        def analyse(self, img, k=3, with_heatmap=True):
-            return [("maize_fall_armyworm", 0.25), ("maize_aphid", 0.23)], {"grid": []}, 0.1
+    @property
+    def screens_ready(self):
+        return self.bank is not None and self.other_bank is not None
 
-        def survey(self, imgs, k=3):  # no part of it is familiar either
-            return [([("maize_fall_armyworm", 0.25), ("maize_aphid", 0.23)], 0.1) for _ in imgs]
+    def look(self, img, k=3, with_heatmap=True):
+        from app.engine.model import Reading
+        return Reading(self.preds, self.fam, None, {"grid": [[0.0]]} if with_heatmap else None)
 
-        def is_familiar(self, fam):
-            return False
+    def survey(self, imgs, k=3):  # no part of it is familiar either
+        return [(self.preds, self.fam) for _ in imgs]
 
-    vision._real_model.cache_clear()
+    def is_familiar(self, fam):
+        return fam is not None and fam >= self.familiar_min
+
+    def other_plant(self, feat, fam):
+        return self.other
+
+
+@contextlib.contextmanager
+def serving(model):
+    vision._loaded.cache_clear()
     try:
-        vision._real_model = lambda: Unfamiliar()  # type: ignore[assignment]
-        leafy = Image.new("RGB", (64, 64), (70, 130, 50))
-        assert vision.vegetation_fraction(leafy) >= CLEARLY_VEGETATION
-        buf = io.BytesIO()
-        leafy.save(buf, format="JPEG")
-        assert vision.classify(buf.getvalue(), "maize").oos_reason == "UNFAMILIAR_PHOTO"
-
-        grey = Image.new("RGB", (64, 64), (128, 128, 128))
-        buf = io.BytesIO()
-        grey.save(buf, format="JPEG")
-        assert vision.classify(buf.getvalue(), "maize").oos_reason == "NOT_A_CROP_PHOTO"
+        vision._real_model = lambda: model  # type: ignore[assignment]
+        yield
     finally:
         vision._real_model = _REAL_MODEL
-        vision._real_model.cache_clear()
+        vision._loaded.cache_clear()
+
+
+def _jpeg(im) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
+
+def test_vegetation_decides_retake_versus_expert_for_an_unfamiliar_photo():
+    from app.config import CLEARLY_VEGETATION
+    from tests.photos import leaf
+
+    with serving(FakeModel(fam=0.35)):  # unfamiliar, but as familiar as a plant photo gets
+        leafy = leaf(size=(64, 64))
+        assert vision.vegetation_fraction(leafy) >= CLEARLY_VEGETATION
+        assert vision.classify(_jpeg(leafy), "maize").oos_reason == "UNFAMILIAR_PHOTO"
+        assert vision.classify(_jpeg(leaf(size=(64, 64), grey=True)), "maize").oos_reason == "NOT_A_CROP_PHOTO"
+
+
+def test_green_that_is_not_a_plant_is_sent_back_not_to_an_expert():
+    """Green cloth, a painted wall, a phone screen showing green: plenty of
+    plant colour and unfamiliar to the model, so they used to land in the
+    district's expert queue as 'unfamiliar crop photos'. One flat hue is not a
+    plant; a leaf photo the model finds unfamiliar still goes to an expert."""
+    import numpy as np
+    from PIL import Image
+
+    from app.config import MIN_HUE_SPREAD
+    from tests.photos import leaf
+
+    weave = np.sign(np.sin(np.arange(160) / 2))
+    cloth = np.clip(np.array([40, 150, 60]) + 45 * weave[None, :, None] * weave[:, None, None], 0, 255)
+    gradient = np.zeros((120, 120, 3), dtype="uint8")
+    gradient[..., 1] = np.linspace(90, 220, 120, dtype="uint8")[None, :]
+    cloth_im = Image.fromarray(cloth.astype("uint8"))
+    assert vision.hue_spread(cloth_im) < MIN_HUE_SPREAD <= vision.hue_spread(leaf())
+    with serving(FakeModel(fam=0.35)):  # unfamiliar
+        assert vision.classify(_jpeg(cloth_im), "rice").oos_reason == "NOT_A_CROP_PHOTO"
+        # No detail at all: what a phone sees when it never focused.
+        assert vision.classify(_jpeg(Image.new("RGB", (120, 120), (40, 160, 60))), "rice").oos_reason == "BLURRY"
+        assert vision.classify(_jpeg(Image.fromarray(gradient)), "rice").oos_reason == "BLURRY"
+    for reason in ("NOT_A_CROP_PHOTO", "BLURRY"):
+        assert run_gate(topk(("rice_brown_spot", 0.9), out_of_scope=True, oos_reason=reason)).outcome == "retake"
+
+
+def test_hue_spread_tells_one_flat_green_from_a_leaf():
+    from PIL import Image
+
+    from tests.photos import leaf
+
+    assert vision.hue_spread(Image.new("RGB", (64, 64), (40, 160, 60))) < 0.1
+    assert vision.hue_spread(Image.new("RGB", (64, 64), (128, 128, 128))) == 0.0  # no colour to measure
+    assert vision.hue_spread(leaf()) > 5
+
+
+def test_cloth_of_exactly_one_hue_is_sent_back_not_queued_for_an_expert():
+    """Every pixel on one hue makes the mean direction's length come out a hair
+    over 1 in floating point, and the spread came out NaN. NaN is never below
+    the bar, so a sharp green cloth of one dye reached the district's expert
+    queue as an 'unfamiliar crop photo' instead of going back for a retake."""
+    import numpy as np
+    from PIL import Image
+
+    from app.config import MIN_HUE_SPREAD
+
+    weave = np.sign(np.sin(np.arange(160) / 2))
+    shade = 1 + 0.3 * weave[None, :, None] * weave[:, None, None]   # light and dark, one hue
+    cloth = Image.fromarray(np.clip(np.array([58, 130, 40]) * shade, 0, 255).astype("uint8"))
+    assert len(np.unique(np.asarray(cloth.convert("HSV"))[..., 0])) == 1
+    for im in (cloth, Image.new("RGB", (64, 64), (58, 130, 40))):
+        spread = vision.hue_spread(im)
+        assert spread == spread and 0.0 <= spread < MIN_HUE_SPREAD   # a number, and a small one
+    png = io.BytesIO()
+    cloth.save(png, format="PNG")   # lossless: a JPEG would add hues of its own
+    with serving(FakeModel(fam=0.35)):  # unfamiliar
+        assert vision.classify(png.getvalue(), "rice").oos_reason == "NOT_A_CROP_PHOTO"
+
+
+def test_a_blurred_photo_is_retaken_not_read():
+    """Out of focus, the model's mistakes pile onto a few classes at high
+    confidence. The same leaf, sharp, is read; blurred, the farmer is asked to
+    hold steady and take it again — even though the model would have answered."""
+    from tests.photos import leaf
+
+    with serving(FakeModel(preds=[("rice_brown_spot", 0.97), ("rice_blast", 0.01)], fam=0.9)):
+        sharp = vision.classify(_jpeg(leaf(size=(640, 480))), "rice")
+        assert not sharp.out_of_scope
+        blurred = vision.classify(_jpeg(leaf(size=(640, 480), blur=12)), "rice")
+        assert (blurred.out_of_scope, blurred.oos_reason) == (True, "BLURRY")
+    d = run_gate(blurred)
+    assert (d.outcome, d.reason) == ("retake", "BLURRY")
+
+
+def test_the_stub_refuses_a_blurred_photo_too():
+    """The image checks are real in both modes: the labelled stub never turns
+    a smear into a canned scenario."""
+    from tests.photos import leaf
+
+    blurred = vision.classify(_jpeg(leaf(size=(640, 480), blur=12)), "rice")
+    assert blurred.is_stub and blurred.oos_reason == "BLURRY"
+
+
+def test_another_plant_is_sent_back_before_it_can_be_advised():
+    """A weed, a bean or a tomato leaf the model finds perfectly familiar still
+    gets no disease name: it is nearer the photos of other plants than our
+    crops, and the farmer is asked for a leaf of their own crop."""
+    from tests.photos import leaf
+
+    cotton_wilt = [("cotton_wilt", 0.97), ("cotton_healthy", 0.01)]
+    with serving(FakeModel(preds=cotton_wilt, fam=0.9, other=True)):
+        t = vision.classify(_jpeg(leaf()), "cotton")
+    assert (t.out_of_scope, t.oos_reason) == (True, "OTHER_PLANT")
+    assert run_gate(t, crop="cotton").outcome == "retake"
+    with serving(FakeModel(preds=cotton_wilt, fam=0.9)):
+        assert not vision.classify(_jpeg(leaf()), "cotton").out_of_scope
+
+
+@pytest.mark.parametrize("missing", ["bank", "other_bank"])
+def test_a_missing_photo_screen_sends_every_photo_to_an_expert(missing):
+    """Without a screen nothing tells a weed or a face from a crop photo. The
+    model used to answer anyway (familiarity said yes to everything); now no
+    photo is answered by the model alone, and it is not a retake either — the
+    farmer's photo may be fine."""
+    from tests.photos import leaf
+
+    with serving(FakeModel(preds=[("rice_brown_spot", 0.97), ("rice_blast", 0.01)], fam=0.9, **{missing: None})):
+        t = vision.classify(_jpeg(leaf()), "rice")
+    assert t.oos_reason == "PHOTO_CHECKS_MISSING"
+    assert (run_gate(t).outcome, run_gate(t).reason) == ("escalate", "PHOTO_CHECKS_MISSING")
 
 
 def test_an_unfamiliar_wide_photo_marks_the_part_to_photograph_up_close():
@@ -125,42 +268,30 @@ def test_an_unfamiliar_wide_photo_marks_the_part_to_photograph_up_close():
     # a green canopy. That part is marked for a close-up. It does not answer for
     # the photo, which still goes to an expert: read from a part, held-out
     # photos were advised wrongly more often than rightly.
-    from PIL import Image
-
-    from app.engine import vision
+    from tests.photos import leaf
 
     familiar_part = 4  # the middle of the 3x3 grid of half-size squares
 
-    class WideShot:
-        version, temperature = "test-0", 1.0
-
-        def analyse(self, img, k=3, with_heatmap=True):
-            return [("rice_bacterial_leaf_blight", 0.5), ("rice_false_smut", 0.3)], {"grid": [[0.0]]}, 0.2
+    class WideShot(FakeModel):
+        preds = [("rice_bacterial_leaf_blight", 0.5), ("rice_false_smut", 0.3)]
+        fam = 0.4
 
         def survey(self, imgs, k=3):
             return [([("rice_false_smut", 0.9)], 0.8 if i == familiar_part else 0.3) for i in range(len(imgs))]
 
-        def is_familiar(self, fam):
-            return fam >= 0.5
-
-    vision._real_model.cache_clear()
-    try:
-        vision._real_model = lambda: WideShot()  # type: ignore[assignment]
-        field = Image.new("RGB", (200, 200), (70, 130, 50))
-        buf = io.BytesIO()
-        field.save(buf, format="JPEG")
-        topk = vision.classify(buf.getvalue(), "rice")
+    with serving(WideShot()):
+        topk = vision.classify(_jpeg(leaf(size=(200, 200))), "rice")
         assert (topk.out_of_scope, topk.oos_reason) == (True, "UNFAMILIAR_PHOTO")
         assert topk.predictions[0].target == "rice_bacterial_leaf_blight"  # the whole photo's, not the part's
         assert topk.heatmap["closer_region"] == [0.25, 0.25, 0.75, 0.75]
-    finally:
-        vision._real_model = _REAL_MODEL
-        vision._real_model.cache_clear()
 
 
 def test_gate_healthy_is_advise_without_treatment():
-    d = run_gate(topk(("rice_healthy", 0.9), ("rice_brown_spot", 0.05)))
+    d = run_gate(topk(("rice_healthy", 0.95), ("rice_brown_spot", 0.03)))
     assert (d.outcome, d.reason) == ("advise", "HEALTHY")
+    # Sure enough for most answers is not sure enough to say nothing is wrong.
+    d = run_gate(topk(("rice_healthy", 0.9), ("rice_brown_spot", 0.05)))
+    assert (d.outcome, d.reason) == ("escalate", "HEALTHY_BELOW_GATE")
 
 
 @pytest.mark.parametrize("c1", [i / 20 for i in range(21)])
@@ -200,6 +331,45 @@ def test_prior_cap_cannot_cross_a_band():
     low = prior.apply_prior(topk(("rice_brown_spot", FLOOR - 0.01), ("rice_false_smut", 0.0)),
                             {"rice_brown_spot": (999, 0)})
     assert run_gate(low).outcome == "escalate"
+
+
+@pytest.mark.parametrize(("crop", "pair", "was"), [
+    # Below its own 0.95 bar: an expert's, or the look-alike question.
+    ("soybean", (("soybean_yellow_mosaic", 0.91), ("soybean_healthy", 0.03)), {"escalate", "clarify"}),
+    # Below the global gate: an expert's.
+    ("maize", (("maize_common_rust", 0.67), ("maize_healthy", 0.05)), {"escalate"}),
+    # Two guesses 0.12 apart: a question, not a clear call.
+    ("rice", (("rice_brown_spot", 0.80), ("rice_bacterial_leaf_blight", 0.68)), {"clarify", "escalate"}),
+])
+def test_history_never_carries_a_photo_across_a_bar(crop, pair, was):
+    """Ten net confirmations in the district add the full nudge (+0.05). That
+    used to lift 0.91 over a 0.95 bar and 0.67 over the 0.70 gate, turning an
+    expert's case into direct advice; the gate now judges the model's own
+    confidence, so history changes nothing about how sure the app is."""
+    tk = topk(*pair)
+    before = run_gate(tk, crop=crop)
+    after = run_gate(prior.apply_prior(tk, {pair[0][0]: (10, 0)}), crop=crop)
+    assert before.outcome in was
+    assert (after.outcome, after.reason) == (before.outcome, before.reason)
+    assert after.confidence == pytest.approx(pair[0][1])  # what the photo showed, not the nudge
+
+
+def test_history_against_a_label_still_makes_the_gate_careful():
+    """A label experts keep correcting is pushed down, and that is kept: it
+    can only send a photo to a person, never towards a confident answer."""
+    tk = topk(("rice_brown_spot", 0.72), ("rice_false_smut", 0.05))
+    assert run_gate(tk).outcome == "advise"
+    corrected = run_gate(prior.apply_prior(tk, {"rice_brown_spot": (0, 10)}))
+    assert (corrected.outcome, corrected.reason) == ("escalate", "BELOW_GATE")
+
+
+def test_history_may_reorder_two_close_guesses_but_not_settle_them():
+    """The nudge decides which of two close guesses is asked about first; the
+    question is still asked."""
+    tk = topk(("rice_bacterial_leaf_blight", 0.47), ("rice_brown_spot", 0.45))
+    biased = prior.apply_prior(tk, {"rice_brown_spot": (10, 0)})
+    assert biased.predictions[0].target == "rice_brown_spot"
+    assert run_gate(biased).reason in ("AMBIGUOUS", "AMBIGUOUS_NO_CUE")
 
 
 def test_prior_is_reported():
@@ -265,6 +435,60 @@ def test_dose_scales_with_field_area():
     assert q2 == pytest.approx(2 * q1)
 
 
+def _safety_lines(card: dict) -> list[str]:
+    """Every line of an advice card that names a pesticide or a preparation,
+    gives a dose or says what not to spray."""
+    keys = ("timing", "label_rule", "waiting", "dose", "for_field", "name")
+    out = list(card["what_to_avoid"])
+    for r in [*(r for r in card["ladder"] if r["tier"] == "chemical"), *card["organic"], *card["homemade"]]:
+        out += [r[k] for k in keys if r.get(k)] + list(r.get("recipe") or [])
+        if r.get("hazard"):
+            out.append(r["hazard"]["label"])
+    return out + ([card["chemical_none"]] if card.get("chemical_none") else [])
+
+
+@pytest.mark.parametrize("target", ["cotton_whitefly", "rice_blast", "soybean_tobacco_caterpillar"])
+def test_the_advice_cards_pesticide_lines_in_a_machine_language_are_reviewed_or_english(monkeypatch, target):
+    """Krishi's answers kept pesticide lines to reviewed translations; the
+    advice card its "open advice" button leads to still gave Tamil farmers
+    the machine's "Do not spray ..." and every dose. With nothing approved,
+    the card's safety lines are the English card's, and it says so."""
+    from app import i18n
+    monkeypatch.setattr(advisory, "lookup_reviewed", lambda en, lang: None)
+    ta = advisory.compose(kb, target, "ta", area_acres=2)
+    en = advisory.compose(kb, target, "en", area_acres=2)
+    assert _safety_lines(ta) == _safety_lines(en)
+    assert ta["in_english"] and not en["in_english"]
+    assert i18n.lookup(en["what_to_avoid"][0], "ta")  # there is a machine one, unused
+    # The rest is the ordinary translation: what the problem is.
+    assert ta["name"] != en["name"]
+
+
+def test_the_advice_card_uses_a_line_once_every_part_of_it_is_approved(monkeypatch):
+    """A dose line is a template and a unit: both approved, it is shown in the
+    language; the unit alone unapproved, the whole line is the English, never
+    a Tamil sentence with an English unit in it."""
+    approved = lambda en, lang: f"«{en}»"  # noqa: E731
+    monkeypatch.setattr(advisory, "lookup_reviewed", approved)
+    card = advisory.compose(kb, "cotton_whitefly", "ta", area_acres=2)
+    assert not card["in_english"] and card["what_to_avoid"][0].startswith("«Do not spray")
+    chem = next(r for r in card["ladder"] if r["tier"] == "chemical")
+    assert chem["for_field"].startswith("«For your 2 acre field") and "«ml»" in chem["for_field"]
+
+    monkeypatch.setattr(advisory, "lookup_reviewed", lambda en, lang: None if en == "ml" else approved(en, lang))
+    card = advisory.compose(kb, "cotton_whitefly", "ta", area_acres=2)
+    chem = next(r for r in card["ladder"] if r["tier"] == "chemical")
+    assert card["in_english"] and chem["for_field"] == "For your 2 acre field: about 400 ml in 400 litres of water."
+    assert card["what_to_avoid"][0].startswith("«Do not spray")
+
+
+def test_the_advice_card_in_hindi_and_marathi_is_their_own_words():
+    for lang in ("hi", "mr"):
+        card = advisory.compose(kb, "cotton_whitefly", lang, area_acres=2)
+        assert not card["in_english"]
+        assert card["what_to_avoid"][0] == kb.advisories["cotton_whitefly"]["what_to_avoid"][0][lang]
+
+
 # --- label check -----------------------------------------------------------
 
 ENDORSE = ("safe", "approved", "you can use", "सुरक्षित", "सुरक्षित आहे")
@@ -312,6 +536,30 @@ def test_every_registration_says_where_it_was_read():
             assert all(kb.targets[t]["crop"] == reg["crop"] for t in reg["targets"]), (ing, reg)
 
 
+def test_registrations_agree_with_the_register_text():
+    """registrations.json is read by hand, and reading by hand missed two
+    cotton rows in the middle of chlorpyrifos 20% EC's block: the spray check
+    told a farmer a registered cotton use was "not listed for Cotton". When the
+    register text is present (data/raw is not committed), the diff script must
+    find nothing: no crop the register lists that we do not, none we list that
+    it does not, and every `line` where the product's block starts."""
+    import importlib.util
+
+    script = config.BACKEND_DIR.parent / "data" / "check_registrations.py"
+    spec = importlib.util.spec_from_file_location("check_registrations", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    if not mod.RAW.exists():
+        pytest.skip("the CIB&RC register text (data/raw/cibrc) is not on this machine")
+    assert mod.check() == []
+
+
+def test_a_registered_cotton_use_of_chlorpyrifos_is_not_refused():
+    chk = lambda q, t: labelcheck.check(kb, q, "cotton", t, "en")["code"]  # noqa: E731
+    assert chk("chlorpyrifos", "cotton_aphid") == "NO_OBJECTION_FOUND"
+    assert chk("chlorpyrifos", "cotton_jassid") == "NOT_FOR_TARGET"
+
+
 # --- risk ------------------------------------------------------------------
 
 def _window(days, rh, tmin, tmax, rain=0.0, start=date(2026, 9, 1)):
@@ -340,6 +588,65 @@ def test_missing_reading_breaks_a_run():
     w = _window(6, 90, 23, 31)
     w.days[2] = Day(w.days[2].on, None, 23, 31, 0)
     assert not _score("rice_brown_spot", w, "flowering", 80).fired
+
+
+def test_a_missing_calendar_day_breaks_a_run():
+    """A day the source had nothing for is a hole, not a neighbour: 27, 28,
+    then 30 Nov to 2 Dec is a run of three, not five."""
+    days = [Day(date(2026, 11, 27) + timedelta(i), 90, 23, 31, 0) for i in range(6) if i != 2]
+    run, first, last = risk.longest_run(days, kb.rules["rice_brown_spot"]["weather"])
+    assert (run, first.on, last.on) == (3, date(2026, 11, 30), date(2026, 12, 2))
+
+
+def test_sensor_days_from_a_fortnight_ago_do_not_join_this_week():
+    """merge_sensor appends older sensor days to the window; two of them and
+    three of this week's are two spells, not five."""
+    old = [Day(date(2026, 11, 18), 95, 23, 31, 0, True), Day(date(2026, 11, 19), 95, 23, 31, 0, True)]
+    week = [Day(date(2026, 11, 28) + timedelta(i), 95, 23, 31, 0) for i in range(3)]
+    assert risk.longest_run(old + week, kb.rules["rice_brown_spot"]["weather"])[0] == 3
+
+
+def test_a_forecast_spell_is_told_as_a_forecast():
+    """Five humid days that have not happened yet are 'expected', not 'stayed'."""
+    s = _score("rice_brown_spot", _window(5, 90, 23, 31, start=date(2026, 9, 16)), "flowering", 80)
+    assert s.fired and "is expected to stay above" in s.reason["en"]
+    assert "stayed" not in s.reason["en"] and "अनुमान" in s.reason["hi"] and "अंदाज" in s.reason["mr"]
+
+
+def test_a_spell_running_through_today_says_it_continues():
+    s = _score("rice_brown_spot", _window(5, 90, 23, 31, start=date(2026, 9, 12)), "flowering", 80)
+    assert s.fired and "has stayed above" in s.reason["en"] and "continuing to 16 Sep" in s.reason["en"]
+
+
+def test_a_spell_that_is_over_is_told_in_the_past():
+    s = _score("rice_brown_spot", _window(5, 90, 23, 31, start=date(2026, 9, 8)), "flowering", 80)
+    assert s.fired and s.reason["en"].startswith("Humidity stayed above")
+
+
+def test_a_current_spell_beats_an_equally_long_one_that_is_over():
+    """Three humid days last week and three in the forecast: the warning is
+    about the three that are coming."""
+    w = kb.rules["rice_blast"]["weather"]
+    past = [Day(date(2026, 9, 8) + timedelta(i), 95, 24, 27, 0) for i in range(3)]
+    dry = [Day(date(2026, 9, 11) + timedelta(i), 50, 24, 27, 0) for i in range(4)]
+    ahead = [Day(date(2026, 9, 15) + timedelta(i), 95, 24, 27, 0) for i in range(3)]
+    run, first, _ = risk.longest_run(past + dry + ahead, w, date(2026, 9, 14))
+    assert (run, first.on) == (3, date(2026, 9, 15))
+
+
+def test_leaf_curl_does_not_fire_in_saturated_air():
+    """Its whitefly multiplies in hot, drier weather: the rule caps humidity
+    at 75%, and a monsoon week at 100% is not that weather."""
+    w = kb.rules["cotton_leaf_curl"]["weather"]
+    assert not risk.favourable(Day(date(2026, 9, 1), 100, 25, 35, 0), w)
+    assert risk.favourable(Day(date(2026, 9, 1), 60, 25, 35, 0), w)
+
+
+def test_every_weather_condition_a_rule_names_is_one_the_engine_checks():
+    """A condition in the knowledge base that nothing reads is a citation for
+    a check that is never made."""
+    for target, rule in kb.rules.items():
+        assert not risk.unknown_weather_keys(rule.get("weather") or {}), target
 
 
 def test_wrong_stage_never_fires():
@@ -392,6 +699,62 @@ def test_trap_rule_needs_consecutive_nights_over_etl():
     assert risk.score_traps("cotton_pink_bollworm", rule, over, d).fired
     gap = over[:1] + [{"recorded_on": d - timedelta(1), "count": 3, "traps": 3, "nights": 1}] + over[2:]
     assert not risk.score_traps("cotton_pink_bollworm", rule, gap, d).fired
+
+
+def test_trap_readings_of_another_kind_or_from_the_future_do_not_count():
+    """The pink bollworm ETL is per pheromone trap. A light trap catches far
+    more of everything, so its count says nothing against that line; and a
+    reading dated after today is not a night that has happened."""
+    rule = kb.rules["cotton_pink_bollworm"]
+    d = date(2026, 9, 14)
+    light = [{"recorded_on": d - timedelta(i), "count": 300, "traps": 1, "nights": 1, "trap_type": "light"}
+             for i in range(3)]
+    assert not risk.score_traps("cotton_pink_bollworm", rule, light, d).fired
+    ahead = [{"recorded_on": d + timedelta(i), "count": 30, "traps": 1, "nights": 1, "trap_type": "pheromone"}
+             for i in range(1, 4)]
+    assert not risk.score_traps("cotton_pink_bollworm", rule, ahead, d).fired
+
+
+def test_two_readings_of_one_night_are_pooled_not_overwritten():
+    """Two rows covering one night used to keep whichever came last: a quiet
+    second trap could hide a night over the line, or a busy one invent it.
+    Catches and traps add up, and the night is judged on the pooled rate."""
+    rule = kb.rules["cotton_pink_bollworm"]  # ETL 8 moths per trap per night, three nights
+    d = date(2026, 9, 14)
+    busy = [{"recorded_on": d - timedelta(i), "count": 30, "traps": 3, "nights": 1, "trap_type": "pheromone"}
+            for i in range(3)]                                 # 10 per trap-night
+    quiet = [{"recorded_on": d - timedelta(1), "count": 0, "traps": 1, "nights": 1, "trap_type": "pheromone"}]
+    # Pooled, the middle night is 30 moths over 4 traps: 7.5, under the line.
+    assert risk.score_traps("cotton_pink_bollworm", rule, busy, d).fired
+    assert not risk.score_traps("cotton_pink_bollworm", rule, busy + quiet, d).fired
+    # And the order the rows arrive in no longer decides it.
+    assert not risk.score_traps("cotton_pink_bollworm", rule, quiet + busy, d).fired
+    # A three-night reading spreads its catch over its nights.
+    week = [{"recorded_on": d, "count": 90, "traps": 1, "nights": 3, "trap_type": "pheromone"}]
+    assert risk.score_traps("cotton_pink_bollworm", rule, week, d).detail["streak"] == 3
+
+
+def _trap_nights(count, *, traps=1, device=None, d=date(2026, 9, 14)):
+    return {"recorded_on": d, "count": count, "traps": traps, "nights": 3, "device_id": device}
+
+
+@pytest.mark.parametrize("devices", [(1, 2), (None, None), (1, None)])
+def test_several_traps_on_one_night_are_all_their_moths_over_all_their_trap_nights(devices):
+    """Whichever was read last used to speak for the whole field."""
+    rule, d = kb.rules["cotton_pink_bollworm"], date(2026, 9, 14)
+    full, empty = _trap_nights(60, device=devices[0]), _trap_nights(0, device=devices[1])
+    for order in ([full, empty], [empty, full]):
+        s = risk.score_traps("cotton_pink_bollworm", rule, order, d)
+        assert s.fired and s.detail["rate"] == 10
+    # Weighted by traps, not an average of two averages: 60 moths, 12 trap-nights.
+    assert not risk.score_traps("cotton_pink_bollworm", rule,
+                                [full, _trap_nights(0, traps=3, device=devices[1])], d).fired
+
+
+def test_a_trap_that_sends_a_night_again_corrects_itself():
+    rule, d = kb.rules["cotton_pink_bollworm"], date(2026, 9, 14)
+    s = risk.score_traps("cotton_pink_bollworm", rule, [_trap_nights(0, device=1), _trap_nights(30, device=1)], d)
+    assert s.fired and s.detail["rate"] == 10
 
 
 # --- routing a case to an officer -------------------------------------------
@@ -460,6 +823,31 @@ def test_leaf_and_straw_colours_pass_the_vegetation_check(rgb):
     assert vegetation_fraction(Image.new("RGB", (64, 64), rgb)) >= MIN_VEGETATION_FRACTION
 
 
+def _leafy_jpeg() -> bytes:
+    """A sharp, textured leaf: one flat green is what an unfocused phone sees,
+    and the photo path rightly sends that back as blurred before any gate."""
+    from tests.photos import leaf_jpeg
+
+    return leaf_jpeg()
+
+
+@pytest.mark.parametrize("crop", sorted(kb.crops))
+@pytest.mark.parametrize("scenario,outcome", [("clear", "advise"), ("torn", "clarify"), ("unsure", "escalate")])
+def test_the_stub_shows_every_gate_band_for_every_crop(monkeypatch, crop, scenario, outcome):
+    """Without trained weights the labelled stub stands in, and it has to be
+    able to show all three answers on every crop the app offers. A cotton field
+    handed rice guesses failed the crop check on every photo, so half the crops
+    could only ever be "sent to an expert"."""
+    monkeypatch.setattr(vision, "_real_model", lambda: None)
+    tk = vision.classify(_leafy_jpeg(), crop, scenario)
+    assert tk.is_stub
+    assert {gate.crop_of(p.target) for p in tk.predictions} == {crop}
+    # Every guess is something the app can name: a target, or the crop's healthy class.
+    assert all(p.target in kb.targets or gate.is_healthy(p.target) for p in tk.predictions)
+    d = run_gate(tk, crop)
+    assert d.outcome == outcome, (crop, scenario, d.reason)
+
+
 def test_a_lab_trained_class_must_clear_its_own_higher_bar():
     # rice_blast is named less reliably than the rest, so ml/tune_gate.py gave it
     # a bar of its own. Read it rather than restate it: re-measuring the table is
@@ -467,6 +855,10 @@ def test_a_lab_trained_class_must_clear_its_own_higher_bar():
     bar = config.gate_for("rice_blast")
     assert bar > config.GATE, "this test needs a class that carries its own bar"
     under, over = round(bar - 0.05, 2), min(round(bar + 0.02, 2), 0.99)
+    # Over its bar, blast is one no bar makes reliable: asked about first, for
+    # that reason and not for the bar's (the next test has the rest of it).
+    d = run_gate(topk(("rice_blast", over), ("rice_brown_spot", 0.01)))
+    assert (d.outcome, d.reason) == ("clarify", "LOOKALIKE_CONFIRM")
 
     d = run_gate(topk(("rice_blast", under), ("rice_brown_spot", 0.05)))
     assert (d.outcome, d.reason) == ("clarify", "LAB_CLASS_CONFIRM") and d.cue_id
@@ -475,11 +867,17 @@ def test_a_lab_trained_class_must_clear_its_own_higher_bar():
     # above its bar it is advised, unless it is one no bar makes reliable
     # (asked about below, in test_a_class_no_bar_makes_reliable_...)
     steady = next(t for t in config.TARGET_GATE if not config.lookalike_for(t)
+                  and t not in config.FEW_TEST_PHOTOS
                   and kb.targets[t]["tier"] == "diagnosable" and t in kb.advisories)
-    assert run_gate(topk((steady, 0.99), ("rice_leaf_folder", 0.005)), crop=steady.split("_")[0]).outcome == "advise"
+    # Just above and just below its own bar, not only at 0.99: a bar read as
+    # one global number, or compared the wrong way round, would pass at 0.99.
+    edge = config.gate_for(steady)
+    crop = steady.split("_")[0]
+    assert run_gate(topk((steady, edge + 0.01), (f"{crop}_healthy", 0.005)), crop=crop).outcome == "advise"
+    assert run_gate(topk((steady, edge - 0.01), (f"{crop}_healthy", 0.005)), crop=crop).outcome != "advise"
     # a class on the global gate is unaffected by any of it
-    plain = next(t for t in ("rice_false_smut", "rice_skipper", "soybean_healthy")
-                 if config.gate_for(t) == config.GATE)
+    plain = next(t for t in ("rice_false_smut", "rice_leaf_folder", "rice_brown_spot")
+                 if config.gate_for(t) == config.GATE and t not in config.FEW_TEST_PHOTOS)
     assert run_gate(topk((plain, 0.75), ("rice_blast", 0.05))).outcome == "advise"
 
 
@@ -533,8 +931,28 @@ def test_familiarity_rejects_what_is_far_from_every_training_photo():
     near = clf.familiarity(torch.tensor([1.0, 0.05, 0.0]))
     far = clf.familiarity(torch.tensor([0.0, 0.0, 1.0]))
     assert clf.is_familiar(near) and not clf.is_familiar(far)
-    clf.bank = None
-    assert clf.is_familiar(clf.familiarity(torch.tensor([0.0, 0.0, 1.0])))  # no bank: no opinion
+    clf.bank = clf.familiar_min = None
+    # No bank: no evidence the photo is the kind the model knows. It used to
+    # count as familiar (the gate failed open); now it does not.
+    assert not clf.is_familiar(clf.familiarity(torch.tensor([1.0, 0.05, 0.0])))
+
+
+def test_the_other_plant_screen_compares_both_neighbourhoods():
+    import torch
+
+    from app.engine.model import Classifier
+    clf = Classifier.__new__(Classifier)
+    clf.bank = torch.nn.functional.normalize(torch.tensor([[1.0, 0, 0], [0.9, 0.1, 0]]), dim=1)
+    clf.familiar_k = 2
+    clf.other_bank = torch.nn.functional.normalize(torch.tensor([[0.0, 1.0, 0], [0.1, 0.9, 0]]), dim=1)
+    clf.other_k, clf.other_margin = 2, 0.0
+    crop_like, weed_like = torch.tensor([1.0, 0.05, 0.0]), torch.tensor([0.05, 1.0, 0.0])
+    assert not clf.other_plant(crop_like, clf.familiarity(crop_like))
+    assert clf.other_plant(weed_like, clf.familiarity(weed_like))
+    clf.other_margin = 2.0  # no photo is that much nearer other plants
+    assert not clf.other_plant(weed_like, clf.familiarity(weed_like))
+    clf.other_bank = None
+    assert clf.other_plant(crop_like, clf.familiarity(crop_like))  # no bank: fails closed
 
 
 def test_translation_memory_refuses_broken_placeholders(tmp_path, monkeypatch):
@@ -777,7 +1195,7 @@ def test_a_farm_with_no_state_still_reads():
 
 
 def _wet_week(rain_per_day: float, rh: float = 92.0) -> Window:
-    return Window([Day(date.today() - timedelta(6 - i), rh, 23, 30, rain_per_day) for i in range(7)], "test", None)
+    return Window([Day(clock.today() - timedelta(6 - i), rh, 23, 30, rain_per_day) for i in range(7)], "test", None)
 
 
 DOWNY = {"stages": ["nursery"], "weather": {"rh_min": 85, "days": 3, "rain_total_min": 40}}
@@ -845,7 +1263,7 @@ def test_every_chemical_rung_rests_on_a_registered_use():
             reg = rung.get("registration")
             assert rung.get("verified") and reg, (target, rung["ingredient"])
             assert reg["source"].startswith("CIB&RC Major Uses of Pesticides"), target
-            names = {"rice": ("rice", "paddy"), "maize": ("maize",), "cotton": ("cotton",), "soybean": ("soybean",)}
+            names = {"rice": ("rice", "paddy"), "maize": ("maize", "corn"), "cotton": ("cotton",), "soybean": ("soybean",)}
             assert any(n in reg["crop"].lower() for n in names[crop]), (target, reg["crop"])
             if rung.get("dose_per_litre") is None:
                 continue
@@ -872,7 +1290,7 @@ def test_every_organic_option_rests_on_a_registered_use():
     registered amount per hectare."""
     import re
     acre = 0.4047
-    names = {"rice": ("rice", "paddy"), "maize": ("maize",), "cotton": ("cotton",), "soybean": ("soybean",)}
+    names = {"rice": ("rice", "paddy"), "maize": ("maize", "corn"), "cotton": ("cotton",), "soybean": ("soybean",)}
     seen = 0
     for target, adv in kb.advisories.items():
         crop = target.split("_")[0]
@@ -995,7 +1413,7 @@ def test_every_pest_and_disease_gives_an_organic_route_and_a_chemical_answer():
     # chemical, field practice and natural control or an organic product. Chemical:
     # a product CIB&RC registers for that crop and pest, or a plain statement
     # that India registers none, never an empty space.
-    for target, adv in kb.advisories.items():
+    for target in kb.advisories:
         if kb.targets[target].get("kind") not in ("pest", "disease", "virus"):
             continue
         a = advisory.compose(kb, target, "en", 1.0)
@@ -1083,6 +1501,16 @@ def test_a_pest_name_comes_from_the_glossary_not_the_machine_memory():
     assert lookup("Rice hispa", "hi") is None  # Hindi is authored in the KB, never looked up
 
 
+def test_the_services_misspelt_letters_are_put_right():
+    """Bhashini ends an Odia sentence with a vertical bar, splits the Odia
+    "what" with a quotation mark, and writes the Punjabi letter rra as two."""
+    from app.i18n import house_spelling
+
+    assert house_spelling('ଏହା କ "ଣ | ଦେଖନ୍ତୁ |', "od") == "ଏହା କଣ। ଦେଖନ୍ତୁ।"
+    assert house_spelling("ਖਡ਼੍ਹਾ", "pa") == "ਖੜ੍ਹਾ"
+    assert house_spelling("a | b", "ta") == "a | b"
+
+
 def test_a_translation_that_loops_is_refused():
     """A Malayalam line came back with "nitrogen" forty-five times."""
     from app.i18n import runaway
@@ -1100,3 +1528,349 @@ def test_reference_photos_come_only_from_sets_whose_licence_allows_showing_them(
         assert p["licence"] in allowed and p["url"].startswith("https://"), (tid, p)
         assert not p["path"].startswith(("paddy_640", "hf_640", "local_640", "confirmed")), (tid, p)
         assert ".." not in p["path"], (tid, p)
+
+
+# --- the chemical rungs rest on their own register rows (3 Dec 2026) -------------
+
+def test_every_chemical_rung_names_its_target_in_its_own_register_row():
+    """A bare 'Bollworm' row is the American bollworm and a bare 'Leaf blight'
+    covers no disease it does not name (registrations.json's own rule), yet
+    profenofos and thiodicarb carried pink bollworm and mancozeb carried both
+    maize leaf blights on exactly those rows. Each rung's target is now in the
+    register row of its own product, on its own crop: named there, or the
+    virus whose vector the row names."""
+    for target, adv in kb.advisories.items():
+        crop = kb.targets[target]["crop"]
+        for r in adv["ladder"]:
+            if r["tier"] != "chemical":
+                continue
+            rows = [g for g in kb.registrations.get(r["ingredient"], []) if g["crop"] == crop]
+            assert any(target in g["targets"] for g in rows), (target, r["ingredient"])
+
+
+def test_pink_bollworm_and_maize_leaf_blight_use_products_that_name_them():
+    chem = lambda t: [r["ingredient"] for r in kb.advisories[t]["ladder"] if r["tier"] == "chemical"]  # noqa: E731
+    assert chem("cotton_pink_bollworm") == ["spinetoram_11_7sc", "cypermethrin_10ec"]
+    assert "mancozeb_75wp" not in chem("maize_turcicum_leaf_blight") + chem("maize_maydis_leaf_blight")
+    assert set(chem("maize_maydis_leaf_blight")) == {"mefentrifluconazole_pyraclostrobin_sc", "hexaconazole_zineb_wp"}
+
+
+def test_a_pest_with_one_chemical_spray_has_no_other_registered_or_says_why():
+    """Fall armyworm had one insecticide and a card that says never to repeat
+    the same one, while the register carries spinetoram for it (dropped as
+    "not registered on maize"; it is). A pest left with one spray must have no
+    other non-organic insecticide on the register for it, or say why."""
+    for target, adv in kb.advisories.items():
+        if kb.targets[target]["kind"] != "pest":
+            continue
+        crop = kb.targets[target]["crop"]
+        sprays = {r["ingredient"] for r in adv["ladder"] if r["tier"] == "chemical" and r.get("use", "spray") == "spray"}
+        if len(sprays) != 1:
+            continue
+        others = {i for i, regs in kb.registrations.items() for g in regs
+                  if g["crop"] == crop and target in g["targets"] and g.get("use") != "seed"
+                  and kb.pesticides[i]["class"] == "insecticide" and not kb.pesticides[i].get("organic")} - sprays
+        assert not others or adv.get("one_chemical_why"), (target, sorted(others))
+    faw = [r for r in kb.advisories["maize_fall_armyworm"]["ladder"] if r["tier"] == "chemical"]
+    spinetoram = next(r for r in faw if r["ingredient"] == "spinetoram_11_7sc")
+    assert spinetoram["registration"]["waiting_days"] == 32 and spinetoram["dose_per_litre"] == 0.5
+
+
+def test_every_spray_tells_the_farmer_its_waiting_period_or_to_read_the_label():
+    """Mancozeb on maize, copper hydroxide on false smut and chlorpyrifos on
+    rice hispa had no waiting period in the register, and the card said
+    nothing in its place, which reads as "no restriction"."""
+    for lang in ("en", "hi", "mr"):
+        for target in kb.advisories:
+            for r in advisory.compose(kb, target, lang, 1.0)["ladder"]:
+                if r["tier"] == "chemical" and r["use"] == "spray":
+                    assert r.get("waiting"), (target, r["product"], lang)
+    hispa = next(r for r in advisory.compose(kb, "rice_hispa", "en")["ladder"] if r["tier"] == "chemical")
+    assert "label" in hispa["waiting"] and "register gives none" in hispa["waiting"]
+    mr = next(r for r in advisory.compose(kb, "rice_hispa", "mr")["ladder"] if r["tier"] == "chemical")
+    assert "लेबल" in mr["waiting"]
+
+
+def test_a_moderately_hazardous_product_gets_stronger_care_and_comes_after_the_rest():
+    """Profenofos and chlorpyrifos, WHO class II organophosphates of the kind
+    behind the 2017 Yavatmal poisonings, reached the farmer with the same
+    'wear gloves and a mask' as neem."""
+    for ing, p in kb.pesticides.items():
+        if not ing.startswith("_") and not p.get("organic"):
+            assert "who_class" in p, ing
+    hispa = next(r for r in advisory.compose(kb, "rice_hispa", "hi")["ladder"] if r["tier"] == "chemical")
+    assert hispa["hazard"]["who_class"] == "II" and "WHO" in hispa["hazard"]["label"]
+    assert "ज़हर" in hispa["label_rule"] and hispa["label_rule"] != advisory.tr(advisory.LABEL_RULE, "hi")
+    pbw = [r for r in advisory.compose(kb, "cotton_pink_bollworm", "en")["ladder"] if r["tier"] == "chemical"]
+    assert [r["ingredient"] for r in pbw] == ["spinetoram_11_7sc", "cypermethrin_10ec"]
+    assert "hazard" not in pbw[0] and pbw[1]["hazard"]["who_class"] == "II"
+    assert "poison" in pbw[1]["label_rule"] and "poison" not in pbw[0]["label_rule"]
+    # The card never calls the rest harmless: nothing is said for them.
+    assert all("hazard" not in r for r in pbw[:1])
+    for target in kb.advisories:
+        chem = [r for r in advisory.compose(kb, target, "en")["ladder"] if r["tier"] == "chemical"]
+        flags = ["hazard" in r for r in chem]
+        assert flags == sorted(flags), target
+
+
+def test_a_product_who_has_not_classed_sends_the_farmer_to_the_pack_triangle_and_never_comes_first():
+    """Pyraclostrobin and mefentrifluconazole are not in WHO's 2019 list. They
+    got neem's "wear gloves and a mask" and sorted with the low-hazard
+    products, as if unclassed meant harmless. Their line now says WHO has not
+    classed them and points to the colour triangle on the pack, and a known
+    low-hazard product goes before them."""
+    unclassed = {i for i, p in kb.pesticides.items()
+                 if not i.startswith("_") and not p.get("organic") and p.get("who_class") is None
+                 and p.get("class") != "herbicide"}
+    assert {"pyraclostrobin_20wg", "mefentrifluconazole_pyraclostrobin_sc"} <= unclassed
+    seen = 0
+    for target in kb.advisories:
+        for lang in ("en", "hi", "mr"):
+            chem = [r for r in advisory.compose(kb, target, lang)["ladder"] if r["tier"] == "chemical"]
+            ranks = [2 if "hazard" in r else 1 if r["ingredient"] in unclassed else 0 for r in chem]
+            assert ranks == sorted(ranks), (target, lang)
+            for r in chem:
+                if r["ingredient"] in unclassed:
+                    seen += 1
+                    assert r["label_rule"] == advisory.tr(advisory.LABEL_RULE_UNCLASSED, lang)
+                    assert "WHO" in r["label_rule"] and "hazard" not in r
+    assert seen
+    blight = [r for r in advisory.compose(kb, "maize_turcicum_leaf_blight", "en")["ladder"] if r["tier"] == "chemical"]
+    assert "triangle" in next(r for r in blight if r["ingredient"] == "mefentrifluconazole_pyraclostrobin_sc")["label_rule"]
+
+
+def test_yellow_mosaic_whitefly_is_not_fought_with_a_pyrethroid():
+    """Soybean yellow mosaic's only chemical was half bifenthrin, while the
+    cotton cards say whitefly resurges after pyrethroids. Flonicamid is
+    registered on soybean whitefly and is neither."""
+    chem = [r for r in kb.advisories["soybean_yellow_mosaic"]["ladder"] if r["tier"] == "chemical"]
+    assert chem and not any("pyrethroid" in kb.pesticides[r["ingredient"]].get("families", []) for r in chem)
+    assert {r["ingredient"] for r in chem} == {"flonicamid_50wg", "thiamethoxam_30fs"}
+    timing = next(r for r in kb.advisories["cotton_whitefly"]["ladder"] if r.get("ingredient") == "pyriproxyfen_10ec")["timing"]
+    assert "nymphs" in timing["en"] and "hoppers" not in timing["en"]
+
+
+def test_every_biological_step_is_sourced_and_no_card_gives_two_doses_for_one_product():
+    """31 of 38 biological steps had no source; rice blast's said Pseudomonas
+    1% WP at 10 g a litre beside the registered 0.5% WP option at 2 g."""
+    seen = 0
+    for target, adv in kb.advisories.items():
+        registered = {(o["ingredient"], o.get("use")) for o in adv.get("organic", [])}
+        for r in adv["ladder"]:
+            if r["tier"] != "biological":
+                continue
+            seen += 1
+            assert r.get("source") and r.get("backing") == "recommended", (target, r["action"]["en"])
+            for ing in r.get("ingredients", []):
+                assert (ing, r.get("use")) not in registered, (target, ing)
+    assert seen >= 20
+    bad = copy.deepcopy(kb)
+    bad.advisories["rice_blast"]["ladder"].insert(1, {
+        "tier": "biological", "action": {"en": "Spray Pseudomonas fluorescens at 10 g per litre."}})
+    errors = validate(bad)
+    assert any("no source" in e for e in errors) and any("not which product" in e for e in errors)
+
+
+def test_natural_farming_fungal_recipes_stay_off_diseases_the_protocol_cannot_reach():
+    """Sonthastra and sour buttermilk, which the protocol gives 'for fungus',
+    were on false smut, both rusts and banded leaf and sheath blight."""
+    for target in ("rice_false_smut", "soybean_rust", "maize_common_rust",
+                   "maize_banded_leaf_sheath_blight", "rice_sheath_blight"):
+        preps = {h["prep"] for h in kb.advisories[target].get("homemade", [])}
+        assert not preps & {"sonthastra", "khatti_lassi"}, target
+    blast = next(h for h in advisory.compose(kb, "rice_blast", "en")["homemade"] if h["prep"] == "sonthastra")
+    assert "not been tested on this disease" in blast["timing"]
+
+
+def test_a_risk_rule_states_the_numbers_it_fires_on():
+    """Sheath blight's rule fired at 90% humidity and 27 °C under a source
+    sentence that says 95% and 28–32 °C, and blast's tested a daily mean of
+    22–28 °C under a source about night temperatures of 20–26 °C. Every
+    number a weather rule fires on is now in its source or its basis, and the
+    basis says why it differs."""
+    from app.kb import rule_numbers_unstated
+
+    sheath = kb.rules["rice_sheath_blight"]["weather"]
+    assert (sheath["rh_min"], sheath["t_min"], sheath["t_max"]) == (95, 28, 32)
+    assert "night" in kb.rules["rice_blast"]["basis"]
+    for target, rule in kb.rules.items():
+        assert rule_numbers_unstated(rule) == [], target
+    bad = copy.deepcopy(kb)
+    bad.rules["rice_sheath_blight"]["weather"]["rh_min"] = 90
+    assert any("rh_min 90 is in neither" in e for e in validate(bad))
+
+
+def test_rice_maize_and_soybean_traps_can_raise_an_alert():
+    """Only the two cotton bollworms had a trap rule, so rice, maize and
+    soybean farmers set the traps their advice told them to, typed in the
+    catch, and nothing could ever happen. Rice stem borers now have the IPM
+    package's weekly level; fall armyworm and tobacco caterpillar, whose
+    sources give no trap threshold, raise a watch at the first catch."""
+    today = date(2026, 8, 10)
+
+    def reading(days_ago, count, traps=2, nights=1):
+        return {"recorded_on": today - timedelta(days=days_ago), "count": count, "traps": traps, "nights": nights}
+
+    ysb = kb.rules["rice_yellow_stem_borer"]
+    below = risk.score_traps("rice_yellow_stem_borer", ysb, [reading(i, 6) for i in range(7)], today)
+    assert not below.fired and below.detail["week_total"] == 21
+    over = risk.score_traps("rice_yellow_stem_borer", ysb, [reading(i, 8) for i in range(7)], today)
+    assert over.fired and over.level == "high" and "25" in over.reason["en"] and "28" in over.reason["en"]
+    assert "{" not in over.reason["mr"] and over.reason["mr"] != over.reason["en"]
+
+    faw = kb.rules["maize_fall_armyworm"]
+    name = kb.targets["maize_fall_armyworm"]["names"]
+    none = risk.score_traps("maize_fall_armyworm", faw, [reading(0, 0)], today, target_name=name)
+    first = risk.score_traps("maize_fall_armyworm", faw, [reading(0, 3)], today, target_name=name)
+    assert not none.fired and first.fired and first.level == "medium" and first.detail["arrival"]
+    # A device that sends the night again corrects itself; two traps add up.
+    sent = [reading(0, 12) | {"device_id": 5}, reading(0, 0) | {"device_id": 5}]
+    assert not risk.score_traps("maize_fall_armyworm", faw, sent, today, target_name=name).fired
+    both = risk.score_traps("maize_fall_armyworm", faw, [*sent, reading(0, 2) | {"device_id": 6}, reading(0, 3)],
+                            today, target_name=name)
+    assert both.detail["caught"] == 5
+    assert "arrived" in first.reason["en"] and name["en"] in first.reason["en"]
+    assert name["hi"] in first.reason["hi"]
+
+    for target in ("rice_yellow_stem_borer", "rice_white_stem_borer", "maize_fall_armyworm",
+                   "soybean_tobacco_caterpillar", "cotton_pink_bollworm"):
+        assert kb.target_view(target, "en")["trap"], target
+    bad = copy.deepcopy(kb)
+    bad.rules["rice_yellow_stem_borer"]["trap"]["etl_per_trap_week"] = 30
+    assert any("trap level 30 is in no source" in e for e in validate(bad))
+
+
+def test_maharashtras_other_major_pests_and_diseases_are_covered():
+    """Rice gall midge, cotton thrips, mealybug and grey mildew, and soybean
+    stem fly, anthracnose and charcoal rot had no advisory, risk rule or field
+    check. They are inspection-tier problems now: found by walking the field,
+    not by a photo, each on its crop's national IPM package and a register row
+    that names it."""
+    added = {"rice_gall_midge": "PACHOR", "cotton_thrips": "THRITB", "cotton_mealybug": "PHENSO",
+             "cotton_grey_mildew": "RAMUGO", "soybean_stem_fly": "MEAGSO",
+             "soybean_anthracnose": "COLLDU", "soybean_charcoal_rot": "MCPHPH"}
+    for target, code in added.items():
+        t = kb.targets[target]
+        assert t["tier"] == "inspection" and t["eppo"]["code"] == code, target
+        assert all(t["names"].get(x) and t["signature"].get(x) for x in ("en", "hi", "mr")), target
+        assert kb.rules[target]["source"].startswith("NCIPM & DPPQS"), target
+        urls = [c["url"] for c in kb.advisories[target]["citations"]]
+        assert any(u.startswith("https://niphm.gov.in/IPMPackages/") for u in urls), target
+        a = advisory.compose(kb, target, "mr", 1.0)
+        assert [r for r in a["ladder"] if r["tier"] == "chemical"] and not a["chemical_none"], target
+        assert all(r.get("source") for r in a["ladder"] if r["tier"] != "chemical"), target
+    # The spray check knows the products the new cards name.
+    assert labelcheck.check(kb, "sulfoxaflor", "cotton", "cotton_mealybug", "en")["code"] == "NO_OBJECTION_FOUND"
+    assert labelcheck.check(kb, "tebuconazole", "soybean", "soybean_anthracnose", "en")["code"] == "NO_OBJECTION_FOUND"
+
+
+def test_a_maharashtra_field_is_dosed_at_maharashtras_own_seed_rate():
+    """Every seed rate was Punjab's (PAU). Soybean's whole-field seed treatment
+    now follows VNMKV Parbhani's 65 kg a hectare in Maharashtra, and the
+    national IPM package's 65-75 kg elsewhere; rice and maize keep PAU's rate
+    only with a basis saying what Maharashtra source was looked for."""
+    def field(state):
+        a = advisory.compose(kb, "soybean_stem_fly", "en", 2.0, state)
+        return next(r["for_field"] for r in a["ladder"] if r.get("use") == "seed")
+    assert "52 kg of seed" in field("Maharashtra") and "at 26 kg of seed an acre" in field("Maharashtra")
+    assert "52–60 kg of seed" in field("Karnataka") and field(None) == field("Karnataka")
+    assert kb.seed_rate("soybean", "Maharashtra")["source"].startswith("VNMKV Parbhani")
+    assert "PAU" not in kb.seed_rate("soybean")["source"]
+    for crop in ("rice", "maize"):
+        assert "Maharashtra" in kb.seed_rate(crop, "Maharashtra")["basis"], crop
+    bad = copy.deepcopy(kb)
+    del bad.crops["rice"]["seed_kg_per_acre"]["basis"]
+    assert any("rice: the default seed rate does not say why" in e for e in validate(bad))
+    bad.crops["soybean"]["seed_kg_per_acre_by_state"]["Maharashtra"]["source"] = ""
+    assert any("soybean: the Maharashtra seed rate has no amount or no source" in e for e in validate(bad))
+
+
+def test_the_farmers_state_reaches_the_seed_rate_from_every_door():
+    """The card a farmer gets for their own field, the Krishi answer and the
+    tapped chip all pass the field's state, so a Maharashtra farmer is never
+    dosed at another state's rate."""
+    from types import SimpleNamespace
+
+    from app import cropqa
+    farm = SimpleNamespace(crop="soybean", area_acres=2.0, state="Maharashtra")
+    said = cropqa.answer(kb, "chemical for soybean stem fly", "en", farm)
+    tapped = cropqa.from_topic(kb, "crop:soybean_stem_fly:chemical", "en", 2.0, "Maharashtra")
+    for out in (said, tapped):
+        assert out and "26 kg of seed an acre" in " ".join(out["steps"]), out
+
+
+def test_every_citation_points_at_its_document():
+    """86 of 96 citations were bare homepages. Each now links the document it
+    cites (the IPM package PDF, the IRRI or TNAU fact sheet, the DPPQS
+    advisory) or says why it cannot yet: the site did not answer."""
+    bare = 0
+    for tid, adv in kb.advisories.items():
+        for c in adv["citations"]:
+            if not c["url"].split("://", 1)[-1].partition("/")[2].strip("/"):
+                assert "did not answer" in c["link_note"], (tid, c)
+                bare += 1
+    assert bare <= 44
+    rice = [c["url"] for c in kb.advisories["rice_blast"]["citations"]]
+    assert "https://niphm.gov.in/IPMPackages/Rice.pdf" in rice
+    assert not any("AESA-based" in c["title"] for a in kb.advisories.values() for c in a["citations"])
+    bad = copy.deepcopy(kb)
+    bad.advisories["rice_blast"]["citations"][0]["url"] = "https://niphm.gov.in/"
+    assert any("links a homepage, not the document" in e for e in validate(bad))
+
+
+def test_maharashtra_sources_set_the_trap_counts_they_give():
+    """VNMKV Parbhani's leaflets say 5 pheromone traps a hectare to watch for
+    fall armyworm and soybean caterpillars; the cards said 5 an acre, two and a
+    half times as many, with no source."""
+    for target in ("maize_fall_armyworm", "soybean_tobacco_caterpillar"):
+        a = advisory.compose(kb, target, "mr", 1.0)
+        trap = next(r for r in a["ladder"] if "कामगंध" in r["action"])
+        assert "हेक्टरी 5" in trap["action"] and trap["source"].startswith("VNMKV Parbhani"), target
+        assert any("vnmkv.ac.in" in c["url"] for c in a["citations"]), target
+
+
+# --- leaf wetness ----------------------------------------------------------
+#
+# The one measurement no forecast carries and only a device in the canopy can
+# make. It is allowed to raise a warning that the weather already earned, and
+# never to cancel one: a probe sited in the wind, or reading low, must not be
+# able to silence an alert the regional weather stands behind.
+
+def _wet_window(hours, days=5, rh=94, start=date(2026, 9, 1)):
+    """A favourable maize window whose days carry a leaf-wetness reading."""
+    return Window([Day(start + timedelta(i), rh, 23, 28, 0.0, True, leaf_wetness_h=hours)
+                   for i in range(days)], "test", None)
+
+
+def test_leaf_wetness_past_the_sourced_infection_period_raises_the_level():
+    dry = _score("maize_gray_leaf_spot", _window(5, 94, 23, 28), "whorl", 40)
+    wet = _score("maize_gray_leaf_spot", _wet_window(13), "whorl", 40)
+    assert dry.fired and wet.fired
+    assert risk.LEVELS.index(wet.level) == risk.LEVELS.index(dry.level) + 1
+    assert "13 hours of leaf wetness" in wet.reason["en"]
+    assert wet.detail["leaf_wetness_h"] == 13
+
+
+def test_leaf_wetness_below_the_infection_period_changes_nothing():
+    """Short of the threshold the alert stands exactly as the weather left it —
+    the sensor neither raises it nor takes it away."""
+    dry = _score("maize_gray_leaf_spot", _window(5, 94, 23, 28), "whorl", 40)
+    damp = _score("maize_gray_leaf_spot", _wet_window(6), "whorl", 40)
+    assert damp.fired and damp.level == dry.level
+    assert "leaf wetness" not in damp.reason["en"]
+
+
+def test_the_longest_wet_night_counts_not_the_sum_of_several():
+    """Infection happens in one unbroken wet period: four nights of six hours
+    is not one night of twelve, and adding them up would say it was."""
+    w = _window(5, 94, 23, 28)
+    w.days = [Day(d.on, d.rh_max, d.t_min, d.t_max, d.rain_mm, True, leaf_wetness_h=6) for d in w.days]
+    assert "leaf wetness" not in _score("maize_gray_leaf_spot", w, "whorl", 40).reason["en"]
+
+
+def test_a_leaf_wetness_threshold_has_to_name_its_source():
+    """The number raises a farmer's warning a level, so it is held to the same
+    rule as every other number in the knowledge base."""
+    for tid, rule in kb.rules.items():
+        if (rule.get("weather") or {}).get("leaf_wetness_min_h") is not None:
+            assert rule.get("leaf_wetness_source"), tid

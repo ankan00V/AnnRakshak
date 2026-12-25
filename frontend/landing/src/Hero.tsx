@@ -123,10 +123,10 @@ export default function Hero() {
 function FeatureStrip() {
   const { t } = useFarmer()
   const items = [
-    [LeafSolid, t('landFScan'), t('landFScanSub'), 'bg-[#e4eedb]'],
-    [SprayBottleSolid, t('landFSpray'), t('landFSpraySub'), 'bg-[#e4eedb]'],
-    [SunSolid, t('landFWeather'), t('landFWeatherSub'), ''],
-    [BellSolid, t('landFAlerts'), t('landFAlertsSub'), 'bg-[#e4eedb]'],
+    [LeafSolid, t('landFScan'), t('landFScanLine'), 'bg-[#e4eedb]'],
+    [SprayBottleSolid, t('landFSpray'), t('landFSprayStops'), 'bg-[#e4eedb]'],
+    [SunSolid, t('landFWeather'), t('landFWeatherLine'), ''],
+    [BellSolid, t('landFAlerts'), t('landFAlertsLine'), 'bg-[#e4eedb]'],
   ] as const
   return (
     <div className="relative z-20 -mt-6 bg-[#f6f1e6] px-4 md:px-12 lg:-mt-[2px] lg:px-[7vw] lg:pt-[0.6vw]">

@@ -7,8 +7,9 @@ import { api } from '../../api/client'
 import type { CropInfo, Farm } from '../../api/types'
 import { useFarmer } from '../FarmerContext'
 import { FIELD } from '../tokens'
-import { bcp47 } from '../../lib/i18n'
-import { ErrorBox } from '../../ui/kit'
+import { dateLocale } from '../../lib/i18n'
+import { FarmerError } from '../ui'
+import { isoDay } from '../../lib/dates'
 
 /** Every field the farmer holds, with the two controls that keep the list
  *  honest: turn one off when the crop comes off it, and take one away for
@@ -48,7 +49,7 @@ function Row({ farm, crops, onChange }: { farm: Farm; crops: CropInfo[] | null; 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [crop, setCrop] = useState(farm.crop)
-  const [sown, setSown] = useState(() => new Date().toISOString().slice(0, 10))
+  const [sown, setSown] = useState(() => isoDay())
   const fallow = farm.status === 'fallow'
   // Past its crop's season with nobody having said what happened. The field
   // has already stopped counting on its own; what it wants is the answer only
@@ -57,7 +58,7 @@ function Row({ farm, crops, onChange }: { farm: Farm; crops: CropInfo[] | null; 
   // Default the harvest date to the season end rather than today: a field
   // that went quiet months ago did not come off this morning.
   const [cameOff, setCameOff] = useState(
-    () => farm.season_end_on ?? new Date().toISOString().slice(0, 10))
+    () => farm.season_end_on ?? isoDay())
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true)
@@ -92,7 +93,7 @@ function Row({ farm, crops, onChange }: { farm: Farm; crops: CropInfo[] | null; 
                 can see the date is a farmer who can tell us it is wrong. */}
             {!fallow && !over && farm.expected_harvest && farm.expected_harvest.basis !== 'calendar'
               && ` · ${t('profileReadyAround').replace('{on}',
-                   new Date(farm.expected_harvest.on).toLocaleDateString(bcp47(lang),
+                   new Date(farm.expected_harvest.on).toLocaleDateString(dateLocale(lang),
                      { day: 'numeric', month: 'short' }))}`}
             {!!farm.seasons && ` · ${t('seasonCount').replace('{n}', String(farm.seasons))}`}
           </p>
@@ -103,7 +104,7 @@ function Row({ farm, crops, onChange }: { farm: Farm; crops: CropInfo[] | null; 
         </span>
       </div>
 
-      {error && <div className="mt-2.5"><ErrorBox offlineLabel={t('offline')} error={error} /></div>}
+      {error && <div className="mt-2.5"><FarmerError error={error} /></div>}
 
       {readOnly && (
         <p className="mt-2 pl-[14px] text-[13px] leading-relaxed text-soil-dark/70">
@@ -145,7 +146,7 @@ function Row({ farm, crops, onChange }: { farm: Farm; crops: CropInfo[] | null; 
           <label className="mt-2.5 block text-[13px] font-medium text-soil-dark/80 sm:max-w-[16rem]">
             {t('profileCameOffOn')}
             <input type="date" className={FIELD} value={cameOff}
-              max={new Date().toISOString().slice(0, 10)} min={farm.sowing_date}
+              max={isoDay()} min={farm.sowing_date}
               onChange={(e) => setCameOff(e.target.value)} />
           </label>
           <Buttons busy={busy} onCancel={() => setMode(null)} label={t('seasonConfirm')} tone="ochre"
@@ -172,7 +173,7 @@ function Row({ farm, crops, onChange }: { farm: Farm; crops: CropInfo[] | null; 
             </label>
             <label className="block text-[13px] font-medium text-soil-dark/80">
               {t('sowingDateOnly')}
-              <input type="date" className={FIELD} value={sown} max={new Date().toISOString().slice(0, 10)}
+              <input type="date" className={FIELD} value={sown} max={isoDay()}
                 onChange={(e) => setSown(e.target.value)} />
             </label>
           </div>

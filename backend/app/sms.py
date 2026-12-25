@@ -33,14 +33,14 @@ import math
 import re
 import unicodedata
 import uuid
-from datetime import datetime
 
 import httpx
 from sqlalchemy.orm import Session
 
-from app import cache, config
+from app import cache, config, metrics
 from app.kb import tr
 from app.models import SmsLog
+from app import clock
 
 log = logging.getLogger("annrakshak.sms")
 
@@ -232,6 +232,165 @@ def fit(text: str, link: str | None = None, parts: int | None = None) -> tuple[s
 
 
 # --------------------------------------------------------------------------
+# DLT: the fixed wording an Indian operator lets through
+# --------------------------------------------------------------------------
+
+DLT_VAR_MAX = 30
+"""The longest a DLT variable may be (portals allow 40). The fixed words of a message
+are registered once; only these short slots change. Handing the whole
+message over as one variable, as this module once did, is the shape operator
+scrubbing rejects — the provider says 'sent' and the farmer gets nothing."""
+
+DLT_LANGS = ("en", "hi", "mr")
+"""Languages whose fixed wording is written here and registered on DLT. A
+farmer reading another language gets the English template while that
+language's wording is not registered: a message they can partly read, rather
+than one the operator drops."""
+
+DLT = {
+    "otp": ("otp", {
+        "en": "{otp} is your AnnRakshak code. It works for {mins} minutes.",
+        "hi": "{otp} आपका AnnRakshak कोड है। यह {mins} मिनट तक चलेगा।",
+        "mr": "{otp} हा तुमचा AnnRakshak कोड आहे. तो {mins} मिनिटे चालेल.",
+    }),
+    "warning": ("warning", {
+        "en": "AnnRakshak warning for your field: {what}. Details: {link}",
+        "hi": "AnnRakshak: आपके खेत के लिए चेतावनी: {what}। जानकारी: {link}",
+        "mr": "AnnRakshak: तुमच्या शेतासाठी इशारा: {what}. माहिती: {link}",
+    }),
+    "alert": ("warning", {
+        "en": "AnnRakshak: check your field for {what} today. Why and what to look for: {link}",
+        "hi": "AnnRakshak: आज अपने खेत में {what} की जाँच करें। क्यों और क्या देखें: {link}",
+        "mr": "AnnRakshak: आज तुमच्या शेतात {what} तपासा. का आणि काय पाहावे: {link}",
+    }),
+    # The step is the knowledge base's own (advisories.json 'sms_step'),
+    # written to fit the slot: a link opens nothing on a basic phone, so
+    # without it the farmer learnt the disease's name and not what to do.
+    "verdict": ("verdict", {
+        "en": "AnnRakshak: an expert found {what} on your crop. First step: {step}. More: {link} "
+              "Free help: Kisan Call Centre 1800-180-1551",
+        "hi": "AnnRakshak: विशेषज्ञ को आपकी फसल पर {what} मिला। पहला कदम: {step}। पूरी जानकारी: {link} "
+              "मुफ़्त मदद: किसान कॉल सेंटर 1800-180-1551",
+        "mr": "AnnRakshak: तज्ज्ञांना तुमच्या पिकावर {what} आढळले. पहिले पाऊल: {step}. संपूर्ण माहिती: {link} "
+              "मोफत मदत: किसान कॉल सेंटर 1800-180-1551",
+    }),
+    # An expert who could not see the problem in the photo asks for another.
+    "verdict_photo": ("verdict", {
+        "en": "AnnRakshak: an expert could not see the problem clearly in your photo. "
+              "Please send a close photo of the affected leaf, in daylight. {link}",
+        "hi": "AnnRakshak: विशेषज्ञ को आपकी फ़ोटो में समस्या साफ़ नहीं दिखी। "
+              "कृपया दिन की रोशनी में प्रभावित पत्ती की पास से फ़ोटो भेजें। {link}",
+        "mr": "AnnRakshak: तज्ज्ञांना तुमच्या फोटोत समस्या स्पष्ट दिसली नाही. "
+              "कृपया दिवसाच्या उजेडात बाधित पानाचा जवळून फोटो पाठवा. {link}",
+    }),
+    "verdict_none": ("verdict", {
+        "en": "AnnRakshak: an expert looked at your crop and found nothing wrong. {link}",
+        "hi": "AnnRakshak: विशेषज्ञ ने आपकी फसल देखी, कोई रोग या कीट नहीं मिला। {link}",
+        "mr": "AnnRakshak: तज्ज्ञांनी तुमचे पीक पाहिले, कोणताही रोग किंवा कीड आढळली नाही. {link}",
+    }),
+    "verdict_other": ("verdict", {
+        "en": "AnnRakshak: an expert found something else on your crop. Read what they found: {link}",
+        "hi": "AnnRakshak: विशेषज्ञ को आपकी फसल पर कुछ और मिला। उन्हें क्या मिला, यहाँ पढ़ें: {link}",
+        "mr": "AnnRakshak: तज्ज्ञांना तुमच्या पिकावर काहीतरी वेगळे आढळले. त्यांना काय आढळले ते इथे वाचा: {link}",
+    }),
+    # What a plant clinic found in the sample the farmer sent.
+    "lab": ("verdict", {
+        "en": "AnnRakshak: the laboratory found {what} in your sample. First step: {step}. More: {link} "
+              "Free help: Kisan Call Centre 1800-180-1551",
+        "hi": "AnnRakshak: प्रयोगशाला को आपके नमूने में {what} मिला। पहला कदम: {step}। पूरी जानकारी: {link} "
+              "मुफ़्त मदद: किसान कॉल सेंटर 1800-180-1551",
+        "mr": "AnnRakshak: प्रयोगशाळेला तुमच्या नमुन्यात {what} आढळले. पहिले पाऊल: {step}. संपूर्ण माहिती: {link} "
+              "मोफत मदत: किसान कॉल सेंटर 1800-180-1551",
+    }),
+    "lab_none": ("verdict", {
+        "en": "AnnRakshak: the laboratory found no disease or pest in your sample. {link}",
+        "hi": "AnnRakshak: प्रयोगशाला को आपके नमूने में कोई रोग या कीट नहीं मिला। {link}",
+        "mr": "AnnRakshak: प्रयोगशाळेला तुमच्या नमुन्यात कोणताही रोग किंवा कीड आढळली नाही. {link}",
+    }),
+    "lab_other": ("verdict", {
+        "en": "AnnRakshak: the laboratory found something else in your sample. Read what they found: {link}",
+        "hi": "AnnRakshak: प्रयोगशाला को आपके नमूने में कुछ और मिला। उन्हें क्या मिला, यहाँ पढ़ें: {link}",
+        "mr": "AnnRakshak: प्रयोगशाळेला तुमच्या नमुन्यात काहीतरी वेगळे आढळले. त्यांना काय आढळले ते इथे वाचा: {link}",
+    }),
+    "followup": ("followup", {
+        "en": "AnnRakshak: how is your crop now ({what})? Reply 1 if better, 2 if the same, 3 if worse.",
+        "hi": "AnnRakshak: अब आपकी फसल कैसी है ({what})? बेहतर हो तो 1, वैसा ही हो तो 2, बिगड़ा हो तो 3 भेजें।",
+        "mr": "AnnRakshak: आता तुमचे पीक कसे आहे ({what})? बरे असेल तर 1, तसेच असेल तर 2, बिघडले असेल तर 3 पाठवा.",
+    }),
+    "followup_app": ("followup", {
+        "en": "AnnRakshak: how is your crop now ({what})? Tell us in the app: {link}",
+        "hi": "AnnRakshak: अब आपकी फसल कैसी है ({what})? ऐप में बताइए: {link}",
+        "mr": "AnnRakshak: आता तुमचे पीक कसे आहे ({what})? ॲपमध्ये सांगा: {link}",
+    }),
+}
+"""Every message an alert or a code can be, as registered on DLT: name ->
+(the kind it is counted as, its fixed wording per language). The slots are
+the only parts that change, each at most DLT_VAR_MAX characters, except the
+link, which MSG91 shortens. The replies to a farmer's own text (thanks,
+STOP, START) are fixed sentences with no slot but the day count; they are
+added below from TEXT, so the wording a farmer reads is written once."""
+
+for _key in ("options", "stopped", "started", "nothing_pending", "thanks_improved", "thanks_no_change",
+             "thanks_got_worse"):
+    DLT[_key] = ("reply", {lang: "AnnRakshak: " + TEXT[_key][lang] for lang in DLT_LANGS})
+
+
+DLT_TAGS = {"otp": "{#numeric#}", "mins": "{#numeric#}", "days": "{#numeric#}", "link": "{#url#}"}
+"""What a slot holds, as the DLT portals ask for it since January 2026: an
+untyped {#var#} is refused in a new template. Any other slot is words."""
+
+
+def dlt_wording(name: str, lang: str) -> str:
+    """One message as it is typed into the DLT portal (backend/dlt_sheet.py)."""
+    return re.sub(r"{(\w+)}", lambda m: DLT_TAGS.get(m[1], "{#alphanumeric#}"), DLT[name][1][lang])
+
+
+def clip(value: object) -> str:
+    """A DLT variable: one line, at most DLT_VAR_MAX characters, cut at a word."""
+    s = plain(str(value)).replace("\n", " ")
+    if len(s) <= DLT_VAR_MAX:
+        return s
+    head = s[:DLT_VAR_MAX - 1]
+    space = head.rfind(" ")
+    return (head[:space] if space > DLT_VAR_MAX // 2 else head).rstrip(" ,.;:-") + "…"
+
+
+def template_lang(name: str, lang: str) -> str:
+    """The language a templated message actually goes out in: the farmer's,
+    when its wording is registered, else English. The caller fills the slots
+    in this language, so a sentence is never half one language."""
+    if config.SMS_BACKEND != "msg91":
+        return lang  # no template: the free text, in every language the app speaks
+    return lang if lang in DLT_LANGS and config.MSG91_DLT_TEMPLATES.get(f"{name}:{lang}") else "en"
+
+
+def template_id(name: str, lang: str) -> str:
+    """The MSG91 Flow template for this message in this language.
+
+    MSG91_DLT_TEMPLATES names them one by one ("warning:mr": "<id>"); an
+    older setup with one template per kind (MSG91_TEMPLATE_WARNING) is the
+    English fallback, and is used only for the messages that have that one
+    shape (a code, a warning)."""
+    lang = template_lang(name, lang)
+    found = config.MSG91_DLT_TEMPLATES.get(f"{name}:{lang}") or config.MSG91_DLT_TEMPLATES.get(f"{name}:en")
+    if found:
+        return found
+    return config.MSG91_TEMPLATES.get(name, "") if name in ("otp", "warning") else ""
+
+
+def render(name: str, lang: str, variables: dict) -> tuple[str, dict]:
+    """(what the farmer reads, the variables MSG91 is sent) for one template.
+
+    The words are rendered here exactly as the registered template renders
+    them, so the outbox and sms_log show what a phone receives, not a
+    message the operator would have refused."""
+    lang = template_lang(name, lang)
+    text = DLT[name][1][lang]
+    sent = {k: (str(v) if k == "link" else clip(v)) for k, v in variables.items()}
+    return text.format(**{k: sent.get(k, "") for k in re.findall(r"{(\w+)}", text)}), sent
+
+
+# --------------------------------------------------------------------------
 # Numbers
 # --------------------------------------------------------------------------
 
@@ -256,7 +415,9 @@ def enabled(kind: str = "otp") -> bool:
     if backend == "outbox":
         return True
     if backend == "msg91":
-        return bool(config.MSG91_AUTH_KEY and config.SMS_SENDER_ID and config.MSG91_TEMPLATES.get(kind))
+        return bool(config.MSG91_AUTH_KEY and config.SMS_SENDER_ID and (
+            config.MSG91_TEMPLATES.get(kind)
+            or any(template_id(name, "en") for name, (k, _) in DLT.items() if k == kind)))
     if backend == "twilio":
         return bool(config.TWILIO_ACCOUNT_SID and config.TWILIO_AUTH_TOKEN and config.TWILIO_FROM)
     return False
@@ -290,17 +451,24 @@ def _scrub(s: str) -> str:
 def _outbox(to: str, text: str, kind: str, variables: dict) -> tuple[str, str | None]:
     folder = config.DATA_DIR / "sms-outbox"
     folder.mkdir(parents=True, exist_ok=True)
-    name = f"{datetime.now():%Y%m%d-%H%M%S}-{kind}-{uuid.uuid4().hex[:6]}.txt"
+    name = f"{clock.now():%Y%m%d-%H%M%S}-{kind}-{uuid.uuid4().hex[:6]}.txt"
     head = [f"To: {to}", f"Kind: {kind}", f"Segments: {segments(text)}"]
     head += [f"Var-{k}: {v}" for k, v in variables.items()]
     (folder / name).write_text("\n".join(head) + "\n\n" + text + "\n", encoding="utf-8")
     return "outbox", None
 
 
-def _msg91(to: str, text: str, kind: str, variables: dict) -> tuple[str, str | None]:
+def _msg91(to: str, text: str, kind: str, variables: dict, template: str | None, lang: str,
+           receipt: dict) -> tuple[str, str | None]:
+    tid = template_id(template, lang) if template else config.MSG91_TEMPLATES.get(kind, "")
+    if not tid:
+        return "failed", f"no DLT template registered for {template or kind} ({lang})"
     recipient = {"mobiles": re.sub(r"\D", "", to)} | {k: str(v) for k, v in variables.items()}
-    payload = {"template_id": config.MSG91_TEMPLATES[kind], "sender": config.SMS_SENDER_ID,
-               "short_url": "0", "recipients": [recipient]}
+    # MSG91 shortens a link it is sent, so the one slot longer than a DLT
+    # variable allows still fits; whitelisting the short domain is part of
+    # registering the template.
+    payload = {"template_id": tid, "sender": config.SMS_SENDER_ID,
+               "short_url": "1" if variables.get("link") else "0", "recipients": [recipient]}
     r = httpx.post(config.MSG91_FLOW_URL, json=payload, timeout=config.SMS_TIMEOUT_S,
                    headers={"authkey": config.MSG91_AUTH_KEY, "accept": "application/json"})
     if r.status_code >= 400:
@@ -311,6 +479,10 @@ def _msg91(to: str, text: str, kind: str, variables: dict) -> tuple[str, str | N
         return "failed", "msg91 answered with something that is not JSON"
     if str(body.get("type", "")).lower() == "error":
         return "failed", f"msg91: {_scrub(str(body.get('message', '')))}"
+    # MSG91's request id: the delivery report that follows names it, and is
+    # what turns this 'sent' into delivered or failed (routers/sms.report).
+    if body.get("message"):
+        receipt["provider_ref"] = str(body["message"])[:60]
     return "sent", None
 
 
@@ -329,14 +501,29 @@ def _twilio(to: str, text: str) -> tuple[str, str | None]:
     return "sent", None
 
 
-def send(to: str, text: str, *, kind: str, variables: dict | None = None) -> tuple[str, str | None]:
+def message(text: str, template: str | None, lang: str, variables: dict | None) -> tuple[str, dict]:
+    """(the words, the variables) a message really goes out with.
+
+    On MSG91 a templated message is the registered wording with its short
+    slots filled (render); anywhere else it is `text`, which can say more —
+    the first step of a treatment, the reason for a warning — because no
+    operator holds it to a template."""
+    if template and config.SMS_BACKEND == "msg91":
+        return render(template, lang, variables or {})
+    return text, dict(variables or {})
+
+
+@metrics.counts_outbound("sms")
+def send(to: str, text: str, *, kind: str, variables: dict | None = None, template: str | None = None,
+         lang: str = "en", receipt: dict | None = None) -> tuple[str, str | None]:
     """Returns (status, error): ('sent'|'outbox', None), ('limited', why) or
     ('failed', why). Never raises: a provider that is down must not turn a
     sign-in or a verdict into a 500.
 
-    `text` is the whole message as the farmer reads it. `variables` are what a
-    DLT template is filled with (config.MSG91_TEMPLATES); without them the
-    template gets the whole text as `text`."""
+    `text` is the whole message as the farmer reads it — on MSG91, already the
+    rendered template (message()). `template` names the DLT template
+    (DLT) and `variables` fill its short slots. `receipt`, when given, is
+    filled with the provider's id for the message, for the delivery report."""
     if kind not in KINDS:
         return "failed", f"unknown kind {kind!r}"
     if not enabled(kind):
@@ -344,12 +531,14 @@ def send(to: str, text: str, *, kind: str, variables: dict | None = None) -> tup
     if cache.hit(f"sms:to:{_key(to)}", 3600) > config.SMS_MAX_PER_NUMBER_PER_HOUR:
         log.warning("sms %s to %s held back: hourly limit for this number", kind, mask(to))
         return "limited", "too many messages to this number this hour"
-    variables = {"text": text} | (variables or {})
+    # A template's slots are its variables and nothing else: the whole text
+    # as one more variable is what DLT scrubbing refuses.
+    variables = dict(variables or {}) if template else {"text": text} | (variables or {})
     try:
         if config.SMS_BACKEND == "outbox":
-            status, err = _outbox(to, text, kind, variables)
+            status, err = _outbox(to, text, kind, variables | ({"template": template} if template else {}))
         elif config.SMS_BACKEND == "msg91":
-            status, err = _msg91(to, text, kind, variables)
+            status, err = _msg91(to, text, kind, variables, template, lang, receipt if receipt is not None else {})
         else:
             status, err = _twilio(to, text)
     except (httpx.HTTPError, OSError) as e:
@@ -360,13 +549,13 @@ def send(to: str, text: str, *, kind: str, variables: dict | None = None) -> tup
 
 def record(db: Session, *, number: str, direction: str, kind: str, status: str, farm_id: int | None = None,
            ref: str | None = None, delivered: bool = False, body: str | None = None,
-           error: str | None = None) -> SmsLog:
+           error: str | None = None, provider_ref: str | None = None) -> SmsLog:
     """One row in sms_log. `delivered` stamps the dedupe key, so that this
     message is never sent again for the same field and moment."""
     row = SmsLog(farm_id=farm_id, direction=direction, kind=kind, number=mask(number),
                  ref=(ref or None) and ref[:80], dedupe_key=(ref[:80] if delivered and ref else None),
                  body=(body or None) and body[:400], status=status, error=(error or None) and error[:200],
-                 at=datetime.now())
+                 provider_ref=provider_ref, at=clock.now())
     db.add(row)
     db.flush()
     return row

@@ -37,7 +37,7 @@ export const STATUS_PILL = {
 } as const
 
 /** A text box or select on a farmer's screen: large, tinted, green when in use. */
-export const FIELD = 'mt-1.5 w-full min-h-[48px] rounded-2xl bg-[#f5f7f1] px-4 text-[16px] ring-1 ring-soil-dark/10 placeholder:text-soil-dark/55 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]'
+export const FIELD = 'mt-1.5 w-full min-h-[48px] rounded-2xl bg-[#f5f7f1] px-4 text-[16px] ring-1 ring-soil-dark/10 placeholder:text-soil-dark/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]'
 /** The label above one. */
 export const LABEL = 'block text-[14px] font-medium text-soil-dark/80'
 /** A press that shows at once: on a slow phone the next screen can be a second

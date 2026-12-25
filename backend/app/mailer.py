@@ -23,9 +23,8 @@ import re
 import smtplib
 import ssl
 import uuid
-from datetime import datetime
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formatdate, make_msgid, parseaddr
 from pathlib import Path
 
 from app.kb import tr
@@ -39,6 +38,7 @@ from app.config import (
     SMTP_SECURITY,
     SMTP_USER,
 )
+from app import clock, metrics
 
 OUTBOX = DATA_DIR / "outbox"
 EMBLEM = Path(__file__).parent / "assets" / "emblem-192.png"
@@ -71,6 +71,14 @@ T = {
     "w_irrigate_why": {"en": "{deficit} mm short this week, no useful rain ahead",
                        "hi": "इस हफ़्ते {deficit} मिमी पानी कम, आगे काम की बारिश नहीं",
                        "mr": "या आठवड्यात {deficit} मिमी पाणी कमी, पुढे उपयोगी पाऊस नाही"},
+    "w_dry": {"en": "Dry spell — save moisture", "hi": "सूखा दौर — नमी बचाएँ", "mr": "कोरडा खंड — ओलावा टिकवा"},
+    "w_dry_why": {"en": "{deficit} mm short this week: hoe lightly and mulch",
+                  "hi": "इस हफ़्ते {deficit} मिमी पानी कम: हल्की गुड़ाई करें, मल्च बिछाएँ",
+                  "mr": "या आठवड्यात {deficit} मिमी पाणी कमी: हलकी कोळपणी करा, आच्छादन करा"},
+    "w_rain_due": {"en": "Rain is coming", "hi": "बारिश आने वाली है", "mr": "पाऊस येत आहे"},
+    "w_rain_due_why": {"en": "{deficit} mm short now; useful rain in the next 3 days",
+                       "hi": "अभी {deficit} मिमी कमी; अगले 3 दिनों में काम की बारिश",
+                       "mr": "सध्या {deficit} मिमी कमी; पुढील 3 दिवसांत उपयोगी पाऊस"},
     "w_hold_rain": {"en": "Hold irrigation", "hi": "सिंचाई रोकें", "mr": "पाणी देणे थांबवा"},
     "w_hold_rain_why": {"en": "Useful rain is on the way", "hi": "काम की बारिश आने वाली है",
                         "mr": "उपयोगी पाऊस येणार आहे"},
@@ -94,6 +102,11 @@ T = {
     "soil_line": {"en": "Soil pH {ph}, {band}", "hi": "मिट्टी: pH (सामू) {ph}, {band}",
                   "mr": "माती: सामू (pH) {ph}, {band}"},
     "moisture": {"en": "moisture {pct}%", "hi": "नमी {pct}%", "mr": "ओलावा {pct}%"},
+    # A map or a model is not a measurement, and the email says which it is:
+    # the pH of a 250 m soil map and a modelled 0-1 cm moisture read like a
+    # reading taken on the farmer's own field without it.
+    "estimate": {"en": "estimate", "hi": "अनुमान", "mr": "अंदाज"},
+    "other_fields": {"en": "Your other fields", "hi": "आपके दूसरे खेत", "mr": "तुमची इतर शेते"},
     "open_field": {"en": "Open my field", "hi": "मेरा खेत खोलें", "mr": "माझे शेत उघडा"},
     "sources": {"en": "Live weather from {source}. Advice from ICAR and IMD. For any product, its label decides.",
                 "hi": "ताज़ा मौसम {source} से। सलाह ICAR और IMD से। किसी भी दवा के लिए उसका लेबल ही मान्य है।",
@@ -122,6 +135,20 @@ T = {
                   "mr": "कोणालाही सांगू नका. AnnRakshak किंवा KVK कडून कोणीही तो कधीही मागणार नाही."},
     "otp_ignore": {"en": "Didn't ask for it? Ignore this email.", "hi": "आपने नहीं माँगा? इस ईमेल को अनदेखा करें।",
                    "mr": "तुम्ही मागितला नाही? हा ईमेल दुर्लक्षित करा."},
+    "newdev_subject": {"en": "New sign-in to your AnnRakshak officer account",
+                       "hi": "आपके AnnRakshak अधिकारी खाते में नए डिवाइस से साइन-इन",
+                       "mr": "तुमच्या AnnRakshak अधिकारी खात्यात नवीन डिव्हाइसवरून साइन-इन"},
+    "newdev_title": {"en": "Your account was opened from a new device",
+                     "hi": "आपका खाता एक नए डिवाइस से खोला गया",
+                     "mr": "तुमचे खाते नवीन डिव्हाइसवरून उघडले गेले"},
+    "newdev_when": {"en": "When: {when}", "hi": "कब: {when}", "mr": "केव्हा: {when}"},
+    "newdev_browser": {"en": "Browser: {browser}", "hi": "ब्राउज़र: {browser}", "mr": "ब्राउझर: {browser}"},
+    "newdev_ok": {"en": "If this was you, there is nothing to do.",
+                  "hi": "अगर यह आप थे, तो कुछ करने की ज़रूरत नहीं है।",
+                  "mr": "हे तुम्हीच असाल तर काही करण्याची गरज नाही."},
+    "newdev_not_you": {"en": "If it was not you, tell your district office today: this account can open farmers' cases.",
+                       "hi": "अगर यह आप नहीं थे, तो आज ही अपने ज़िला कार्यालय को बताएँ: यह खाता किसानों के मामले खोल सकता है।",
+                       "mr": "हे तुम्ही नसाल तर आजच तुमच्या जिल्हा कार्यालयाला कळवा: हे खाते शेतकऱ्यांची प्रकरणे उघडू शकते."},
 }
 
 
@@ -258,8 +285,9 @@ def lights(d: dict, lang: str) -> list[tuple[str, str, str, str]]:
     wb = w.get("water") or {}
     if wb.get("available"):
         v = wb["verdict"]
-        color = {"irrigate": RED, "hold_rain": GREEN, "ok": GREEN, "stop_stage": GREY}.get(v, GREY)
-        why = t(f"w_{v}_why", lang, deficit=_n(wb.get("deficit"))) if v in ("irrigate", "hold_rain", "ok", "stop_stage") else ""
+        color = {"irrigate": RED, "dry": AMBER, "hold_rain": GREEN, "rain_due": GREEN, "ok": GREEN,
+                 "stop_stage": GREY}.get(v, GREY)
+        why = t(f"w_{v}_why", lang, deficit=_n(wb.get("deficit"))) if f"w_{v}_why" in T else ""
         rows.append((color, t("water", lang), t(f"w_{v}", lang), why))
 
     rain_after = next((a for a in w["advisories"] if a["rule"] == "rain_after_spray"), None)
@@ -283,6 +311,27 @@ def lights(d: dict, lang: str) -> list[tuple[str, str, str, str]]:
     return rows
 
 
+def _estimate(how: str | None, lang: str) -> str:
+    """' (estimate)' unless the value was measured on the field or read off
+    the farmer's own Soil Health Card."""
+    return "" if how in ("measured", "card") else f' ({t("estimate", lang)})'
+
+
+def _others(others: list[dict], lang: str) -> str:
+    """The farmer's other standing fields, one line each: a dot and the most
+    urgent thing about it. One email in the morning, not one per field."""
+    if not others:
+        return ""
+    rows = "".join(
+        f'<tr><td width="20" valign="top" style="padding:7px 0 0 4px"><div style="width:10px;height:10px;'
+        f'border-radius:5px;background:{o["color"]}"></div></td>'
+        f'<td style="padding:4px 0;font-size:14px;line-height:1.4;color:{INK}"><b>{_e(o["label"])}</b><br>'
+        f'<span style="color:{MUTED}">{_e(o["verdict"])}</span></td></tr>' for o in others)
+    return (f'<tr><td style="padding:12px 22px 0"><div style="font-size:11px;font-weight:700;color:#8a7d6e">'
+            f'{_e(t("other_fields", lang))}</div><table role="presentation" cellpadding="0" cellspacing="0" '
+            f'style="margin-top:4px">{rows}</table></td></tr>')
+
+
 def digest(d: dict, lang: str) -> tuple[str, str, str]:
     """(subject, text, html) for the morning summary. `d` from notify.digest_data()."""
     f, w = d["farm"], d["weather"]
@@ -298,16 +347,20 @@ def digest(d: dict, lang: str) -> tuple[str, str, str]:
     now_line = t("now_line", lang, temp=_n(cur.get("temp")), rh=_n(cur.get("rh")), wind=_n(cur.get("wind")))
     soil = []
     if d.get("ph"):
-        soil.append(t("soil_line", lang, ph=d["ph"]["value"], band=d["ph"]["band"]))
+        soil.append(t("soil_line", lang, ph=d["ph"]["value"], band=d["ph"]["band"])
+                    + _estimate(d["ph"].get("how"), lang))
     if d.get("moisture_pct") is not None:
-        soil.append(t("moisture", lang, pct=_n(d["moisture_pct"])))
+        soil.append(t("moisture", lang, pct=_n(d["moisture_pct"])) + _estimate(d.get("moisture_how"), lang))
     soil_line = " · ".join(soil)
+    others = d.get("others") or []
 
-    body = (_title(greet, where) + _rows(rows, lang)
+    body = (_title(greet, where) + _rows(rows, lang) + _others(others, lang)
             + _days(d["days3"]) + _small([now_line, soil_line]) + _button(d["app_url"], t("open_field", lang)))
     text = [greet, where, ""]
     for _, label, verdict, why in rows:
         text += [f"{label}: {verdict}"] + [f"  {x}" for x in why.split("\n") if x]
+    if others:
+        text += ["", t("other_fields", lang)] + [f"  {o['label']}: {o['verdict']}" for o in others]
     text += ["", "  ".join(f"{x['label']} {_n(x.get('tmax'))}°/{_n(x.get('tmin'))}° {_n(x.get('rain'), 1)} mm"
                            for x in d["days3"][:3]), now_line, soil_line, "",
              f"{t('open_field', lang)}: {d['app_url']}", "", f"{t('unsubscribe', lang)}: {d['unsubscribe_url']}"]
@@ -340,8 +393,11 @@ def alert(d: dict, advs: list[dict], lang: str) -> tuple[str, str, str]:
                f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:4px">{do}</table>' if do else "")
             + '</div></td></tr>')
         text += [a["title"], a["text"]] + [f"-> {x}" for x in a["do"][:3]] + [""]
-    cur = d["weather"]["current"]
-    now_line = t("now_line", lang, temp=_n(cur.get("temp")), rh=_n(cur.get("rh")), wind=_n(cur.get("wind")))
+    # The weather line only when there is weather: an officer's advisory or a
+    # high-risk alert still goes when the weather service is down.
+    cur = (d.get("weather") or {}).get("current")
+    now_line = t("now_line", lang, temp=_n(cur.get("temp")), rh=_n(cur.get("rh")),
+                 wind=_n(cur.get("wind"))) if cur else ""
     body = _title(greet) + "".join(cards) + _small([now_line]) + _button(d["app_url"], t("open_field", lang))
     text += [now_line, "", f"{t('open_field', lang)}: {d['app_url']}", "", f"{t('unsubscribe', lang)}: {d['unsubscribe_url']}"]
     return subject, _plain(text), _shell(subject, body, _footer(d, lang), advs[0]["text"], lang)
@@ -381,6 +437,17 @@ def otp_message(code: str, purpose: str, mins: int, lang: str) -> tuple[str, str
     return subject, _plain(text), _shell(subject, body, _e(t("otp_ignore", lang)), f"{code} · {valid}", lang)
 
 
+def new_device_message(when: str, browser: str, lang: str) -> tuple[str, str, str]:
+    """An officer signed in from a browser the account has not used before."""
+    subject, title = t("newdev_subject", lang), t("newdev_title", lang)
+    lines = [t("newdev_when", lang, when=when), t("newdev_browser", lang, browser=browser)]
+    ok, not_you = t("newdev_ok", lang), t("newdev_not_you", lang)
+    body = (_title(title) + _small(lines)
+            + f'<tr><td style="padding:12px 22px 22px;font-size:14px;line-height:1.5;color:{INK}">'
+              f'{_e(ok)}<br><br><b>{_e(not_you)}</b></td></tr>')
+    return subject, _plain([title, "", *lines, "", ok, not_you]), _shell(subject, body, _e(ok), title, lang)
+
+
 # --------------------------------------------------------------------------
 # Delivery
 # --------------------------------------------------------------------------
@@ -392,6 +459,7 @@ def valid_address(addr: str) -> bool:
     return bool(EMAIL_RE.match(addr or "")) and len(addr) <= 200
 
 
+@metrics.counts_outbound("email")
 def send(to: str, subject: str, text: str, html_body: str, *, unsubscribe_url: str | None = None) -> tuple[str, str | None]:
     """Returns (status, error): ('sent'|'outbox', None) or ('failed', reason). Never raises."""
     msg = EmailMessage()
@@ -399,7 +467,9 @@ def send(to: str, subject: str, text: str, html_body: str, *, unsubscribe_url: s
     msg["To"] = to
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain="annrakshak.in")
+    # The domain the email comes from, as a mail server would stamp it: an id
+    # at a domain that is not the sender's is one more reason to call it spam.
+    msg["Message-ID"] = make_msgid(domain=parseaddr(EMAIL_FROM)[1].rpartition("@")[2] or "localhost")
     if unsubscribe_url:
         msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
@@ -422,7 +492,7 @@ def send(to: str, subject: str, text: str, html_body: str, *, unsubscribe_url: s
                 server.send_message(msg)
             return "sent", None
         OUTBOX.mkdir(parents=True, exist_ok=True)
-        name = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.eml"
+        name = f"{clock.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.eml"
         (OUTBOX / name).write_bytes(bytes(msg))
         return "outbox", None
     except (smtplib.SMTPException, OSError) as e:

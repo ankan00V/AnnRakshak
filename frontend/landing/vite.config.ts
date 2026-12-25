@@ -7,6 +7,7 @@ import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
+import { localePreloadScript } from './src/lib/localePreload.ts'
 
 // A local certificate, when one has been made. Two reasons to bother in dev:
 // Safari rewrites http://localhost to https and then cannot connect to a plain
@@ -85,7 +86,11 @@ function precache(): Plugin {
     },
     closeBundle() {
       const manifestPath = join(outDir, '.vite', 'manifest.json')
+      // closeBundle runs even when bundling failed. With no manifest there is
+      // nothing to list; stepping aside lets the real error be the one reported.
+      if (!existsSync(manifestPath)) return
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, ManifestChunk>
+      preloadLocale(outDir, manifest)   // before the hash below: it changes index.html
       const seen = new Set<string>()
       const walk = (key: string, into: Set<string>) => {
         if (seen.has(key)) return
@@ -155,6 +160,29 @@ function precache(): Plugin {
   }
 }
 
+/** Put the language-table preload (src/lib/localePreload.ts) into the built
+ *  index.html, with this build's file name for each table a farmer can
+ *  choose. "Can choose" is read from LANGS in i18n.ts: a table for a language
+ *  that is switched off (Odia) is never what a phone has stored. */
+function preloadLocale(outDir: string, manifest: Record<string, ManifestChunk>) {
+  const i18n = readFileSync(fileURLToPath(new URL('./src/lib/i18n.ts', import.meta.url)), 'utf8')
+  const choosable = new Set([...i18n.matchAll(/\{ code: '(\w+)', label:/g)].map((m) => m[1]))
+  const key = /export const LANG_KEY = '([^']+)'/.exec(i18n)?.[1]
+  const files: Record<string, string> = {}
+  for (const [src, c] of Object.entries(manifest)) {
+    const lang = /^src\/locales\/(\w+)\.json$/.exec(src)?.[1]
+    if (lang && choosable.has(lang)) files[lang] = `/${c.file}`
+  }
+  if (!key || Object.keys(files).length === 0) {
+    throw new Error('index.html: no language tables or no LANG_KEY found; the locale preload was not written')
+  }
+  const htmlPath = join(outDir, 'index.html')
+  const html = readFileSync(htmlPath, 'utf8')
+  const tag = `<script>${localePreloadScript(files, key)}</script>`
+  if (!html.includes('</title>')) throw new Error('index.html: no </title> to put the locale preload after')
+  writeFileSync(htmlPath, html.replace('</title>', `</title>\n    ${tag}`))
+}
+
 export default defineConfig({
   // Absolute, not './'. A relative base resolves against the current URL's
   // directory, so a cold load of a two-level route — /signup/expert,
@@ -175,7 +203,12 @@ export default defineConfig({
     // requests whose Host header isn't localhost unless it is allow-listed.
     allowedHosts: ['annrakshak.test', '.slim.show'],
     proxy: {
-      '/api': { target: API, ws: true }, // ws: the live field walk streams frames over a WebSocket
+      // ws: the live field walk streams frames over a WebSocket. xfwd: append
+      // the address Vite saw to X-Forwarded-For, so behind the demo's tunnel
+      // the API can be told who called (ANNRAKSHAK_TRUST_PROXY=2: tunnel and
+      // Vite) instead of seeing every visitor as 127.0.0.1. Undeclared, the
+      // API ignores the header and counts nothing by a loopback address.
+      '/api': { target: API, ws: true, xfwd: true },
       '/media': API,
       '/samples': API,
       '/health': API,

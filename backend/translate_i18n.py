@@ -26,11 +26,12 @@ Two checks, both learned the hard way (app/i18n.py):
   * a sentence that stands a placeholder next to a unit must come back with
     the markers in the order they went out. Reordering is usually the
     translator doing its job, but here it strands the pairing: "{crop}
-    kilometres away", "{water} litres" where the dose should be. Five such
-    sentences shuffle in every phrasing we have tried, in both engines, so in
-    the seven machine languages they stay English on purpose. A farmer reading
-    an English dose is a farmer who can still ask; a farmer reading the wrong
-    one is not.
+    kilometres away", "{water} litres" where the dose should be. A
+    sentence that shuffles in both engines is left out and shows in English
+    here: a farmer reading an English dose can still ask, one reading the wrong
+    dose cannot. The few that always shuffle were translated with stand-in
+    numbers in place of the placeholders, and kept only where every number
+    came back beside its own unit; they are in the memory now.
 """
 
 from __future__ import annotations
@@ -119,6 +120,12 @@ KB_FILES = ["crops.json", "targets.json", "advisories.json", "homemade.json", "c
 MODULES = ["app.services", "app.notify", "app.mailer", "app.live", "app.office", "app.engine.advisory", "app.engine.risk",
            "app.engine.fieldnow", "app.engine.livescan", "app.routers.weather", "app.auth", "app.routers.auth",
            "app.krishi", "app.cropqa", "app.live", "app.sms", "app.report"]
+REVIEW_ONLY = ["app.engine.labelcheck"]
+"""Modules whose lines are collected but never sent to a machine: the spray
+check's pesticide warnings. They are kept in each memory file so the job knows
+them (a memory file once lost every reviewed warning because nothing here named
+the module), and they reach a farmer only once a reviewer has approved them
+(review_translations.py --safety, app.i18n.lookup_reviewed)."""
 NOTE = ("Machine translated from the approved English (engines under 'models'); placeholders checked. "
         "Pending review by a native speaker — correct any line in place, the job never overwrites an existing entry.")
 
@@ -139,16 +146,45 @@ def _walk(o, out: set[str]) -> None:
             _walk(v, out)
 
 
-def backend_strings() -> list[str]:
-    out: set[str] = set()
-    for f in KB_FILES:
-        _walk(json.loads((KB_DIR / f).read_text(encoding="utf-8")), out)
-    for m in MODULES:
+def _module_strings(modules: list[str], out: set[str]) -> None:
+    for m in modules:
         mod = importlib.import_module(m)
         for name, val in vars(mod).items():
             if name.isupper():
                 _walk(val, out)
+
+
+def backend_strings() -> list[str]:
+    """Every English line the backend shows, the review-only ones included."""
+    out: set[str] = set()
+    for f in KB_FILES:
+        _walk(json.loads((KB_DIR / f).read_text(encoding="utf-8")), out)
+    _module_strings(MODULES + REVIEW_ONLY, out)
     return sorted(s for s in out if s)
+
+
+def review_only_strings() -> set[str]:
+    """The lines that are never machine translated (REVIEW_ONLY)."""
+    out: set[str] = set()
+    _module_strings(REVIEW_ONLY, out)
+    return {s for s in out if s}
+
+
+def stale(have: dict, kb_src: list[str]) -> list[str]:
+    """Memory lines whose English the app no longer shows, for --prune.
+
+    Measured against everything the backend shows, the spray check's warnings
+    included. A clean-up once measured against the machine-translated modules
+    only, and deleted every Tamil, Telugu and Punjabi spray verdict as
+    "no longer used" — the lines a native speaker is asked to approve."""
+    live = set(kb_src)
+    return sorted(s for s in have if s not in live)
+
+
+def to_translate(kb_src: list[str], have: dict) -> list[str]:
+    """What the machine is asked for: what is missing, never a pesticide warning."""
+    held = review_only_strings()
+    return [s for s in kb_src if s not in have and s not in held]
 
 
 UI_LINE = re.compile(r"""^\s{2}(['"]?)([\w+.\-]+)\1:\s*(['"])((?:\\.|(?!\3).)*)\3,?\s*$""")
@@ -177,31 +213,60 @@ def _save(path: Path, text: str) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def api_model() -> str:
-    """The model the voice layer's translate() actually used: Bhashini first
-    when its key is set, Sarvam otherwise (app/voice.py) — recorded as such."""
-    from app import bhashini  # noqa: PLC0415
+def api_models() -> set[str]:
+    """The models the voice layer's translate() may have used: Bhashini when
+    its key is set, and Sarvam, which is asked for the lines Bhashini fails or
+    breaks (app/voice.py). Both are recorded, since either may have written a line."""
+    from app import voice  # noqa: PLC0415
     from app.config import BHASHINI_TRANSLATE_SERVICE  # noqa: PLC0415
-    return f"bhashini:{BHASHINI_TRANSLATE_SERVICE}" if bhashini.enabled() else SARVAM_TRANSLATE_MODEL
+    names = {"bhashini": f"bhashini:{BHASHINI_TRANSLATE_SERVICE}", "sarvam": SARVAM_TRANSLATE_MODEL}
+    return {names[p] for p in voice._providers()}
 
 
-def write(lang: str, kb_path: Path, ui_path: Path, kb: dict, ui: dict, engine) -> None:
+def write(lang: str, kb_path: Path, ui_path: Path, kb: dict, ui: dict, engine, translated: bool = True,
+          forget: frozenset[str] = frozenset()) -> None:
+    """Save one language. `forget` is lines a prune removed: their review
+    marks go with them, or the file would claim a reviewed line it no longer
+    holds (and the "every reviewed line has its translation" test fails)."""
     old = load(kb_path)
     models = set(old.get("models") or ([old["model"]] if old.get("model") else []))
-    models.add(INDICTRANS2 if engine else api_model())
+    if translated:  # a prune translates nothing, so it names no engine
+        models |= {INDICTRANS2} if engine else api_models()
     strings = dict(sorted(kb.items()))
     updated = old.get("updated") if old.get("strings") == strings else date.today().isoformat()
     out = {"_note": NOTE, "models": sorted(models), "source": "en", "updated": updated, "strings": strings}
-    if old.get("reviewed"):  # lines a native speaker has corrected (review_translations.py)
-        out["reviewed"] = old["reviewed"]
+    # A native speaker's marks are carried over as review_translations.py wrote
+    # them, for the lines that still read as they were approved. This job never
+    # adds one: what it writes is a machine's line, and a machine line is never
+    # "reviewed" (app.i18n.reviewed). So a marked line that had gone missing and
+    # was translated again here loses its mark: nobody has read the new wording.
+    before = old.get("strings") or {}
+    kept = {x for x in old.get("reviewed") or [] if x not in forget and before.get(x) == strings.get(x)}
+    reviewed = [x for x in old.get("reviewed") or [] if x in kept]
+    by = {x: who for x, who in (old.get("reviewed_by") or {}).items() if x in kept}
+    if reviewed:
+        out["reviewed"] = reviewed
+    if by:
+        out["reviewed_by"] = by
     _save(kb_path, json.dumps(out, ensure_ascii=False, indent=1) + "\n")
     _save(ui_path, json.dumps(dict(sorted(ui.items())), ensure_ascii=False, indent=1) + "\n")
+
+
+def prune(lang: str, kb_path: Path, ui_path: Path, kb_src: list[str]) -> int:
+    """Drop the memory lines the app no longer shows, and their review marks."""
+    have = load(kb_path).get("strings", {})
+    gone = stale(have, kb_src)
+    write(lang, kb_path, ui_path, {k: v for k, v in have.items() if k not in gone}, load(ui_path), None,
+          translated=False, forget=frozenset(gone))
+    return len(gone)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lang", default=",".join(MACHINE))
     ap.add_argument("--count", action="store_true", help="only count what would be sent")
+    ap.add_argument("--prune", action="store_true",
+                    help="drop memory lines whose English the backend no longer shows (spray verdicts kept)")
     ap.add_argument("--beams", type=int, default=4,
                     help="indictrans2 beam search width; 2 is about twice as fast, slightly rougher")
     ap.add_argument("--engine", choices=("api", "sarvam", "indictrans2"), default="api",
@@ -224,7 +289,10 @@ def main() -> None:
         kb_path, ui_path = MEMORY_DIR / f"{lang}.json", UI_OUT / f"{lang}.json"
         kb_have = load(kb_path).get("strings", {})
         ui_have = load(ui_path)
-        kb_todo = [s for s in kb_src if s not in kb_have]
+        if args.prune:
+            print(f"{lang}: {prune(lang, kb_path, ui_path, kb_src)} lines the app no longer shows, removed")
+            continue
+        kb_todo = to_translate(kb_src, kb_have)
         ui_todo = {k: v for k, v in ui_src.items() if k not in ui_have}
         chars = sum(map(len, kb_todo)) + sum(map(len, ui_todo.values()))
         print(f"{lang}: {len(kb_todo)} backend + {len(ui_todo)} UI strings to translate ({chars} chars)")
@@ -234,9 +302,10 @@ def main() -> None:
         texts = sorted(set(kb_todo) | set(ui_todo.values()))
         named = {x: glossary_name(x, lang) for x in texts if glossary_name(x, lang)}  # a bare term: its word
         texts = [x for x in texts if x not in named]
-        report = lambda i, n: print(f"  {lang}: {i}/{n}", flush=True)  # noqa: E731
+        report = lambda i, n, lang=lang: print(f"  {lang}: {i}/{n}", flush=True)  # noqa: E731
 
-        def save(partial: dict[str, str]) -> None:
+        def save(partial: dict[str, str], *, lang=lang, kb_path=kb_path, ui_path=ui_path,
+                 kb_have=kb_have, kb_todo=kb_todo, ui_have=ui_have, ui_todo=ui_todo) -> None:
             write(lang, kb_path, ui_path, kb_have | {s: partial[s] for s in kb_todo if s in partial},
                   ui_have | {k: partial[v] for k, v in ui_todo.items() if v in partial}, engine)
 

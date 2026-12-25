@@ -3,51 +3,59 @@
 
 import { useState } from 'react'
 import {
-  AlertTriangle, ArrowRight, BookOpen, Bug, CalendarCheck, CalendarDays, Camera, Check, ChevronDown, ChevronRight,
-  Clock, CloudRain, Droplet, Droplets, FlaskConical, Leaf, Loader2, MapPin, ShieldCheck, Sparkles, Video, Wheat, Wind,
+  AlertTriangle, ArrowRight, ArrowRightLeft, BookOpen, Bug, CalendarCheck, CalendarDays, Camera, Check, ChevronDown, ChevronRight,
+  Clock, CloudRain, Droplet, Droplets, FlaskConical, Leaf, Loader2, MapPin, ShieldCheck, Sparkles, Stethoscope, Video, Wheat, Wind,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
 import ReportSheet from '../components/ReportSheet'
 import type { AlertView, CropInfo, Farm, Lang, ProblemView, WeatherView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
 import { useReadOnlyFarm } from '../components/DemoNotice'
 import SeasonSwitch from '../components/SeasonSwitch'
 import { fieldPhoto } from '../fieldPhoto'
-import { Card, ErrorBox } from '../../ui/kit'
+import { Card } from '../../ui/kit'
 import { HomeSkeleton } from '../components/Skeletons'
 import LastKnown from '../components/LastKnown'
 import LocationAsk from '../components/LocationAsk'
 import ProblemRow from '../components/ProblemRow'
 import { askKrishi } from '../../krishi/bus'
-import { PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
-import { PANEL, RISK, wmoKey } from '../tokens'
+import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
+import { PANEL, RISK, SECONDARY, wmoKey } from '../tokens'
 import { TourButton } from '../tour/Tour'
 import { useFarmer } from '../FarmerContext'
+import { WeatherAge } from '../components/WeatherSource'
+import { fieldState, type FieldState } from '../fieldState'
+import { useHome } from '../useHome'
 
 export default function Home() {
   const { farmId, lang, t } = useFarmer()
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const crops = useAsync(() => api.crops(lang), [lang], ['crops', lang].join(':'))
   // The same request, and the same cache entry, as the weather screen's.
   const weather = useAsync(() => api.weather(farmId!, lang), [farmId, lang], ['weather', farmId!, lang].join(':'))
   // Questions answered on this screen. They leave at once; the reload that
   // confirms it runs behind them, and is not something to make a farmer watch.
   const [answered, setAnswered] = useState<number[]>([])
+  // Two questions first, so the field and the quick actions stay in view; the
+  // rest open here in place, never on another screen.
+  const [allDue, setAllDue] = useState(false)
+  // The farmer's fields, from the request and cache the field list shares:
+  // with more than one, changing field is said in words, not only by a chevron.
+  const farms = useAsync(() => api.farms(lang), [lang], ['farms', lang].join(':'))
 
   if (home.loading && !home.data) return <HomeSkeleton />
   // Only with nothing at all to show does the error become the screen. Where
   // this phone kept the last home payload the farmer gets their own field back
   // and the error is one line above it, which in a place with no signal is
   // worth more to them than a page that is empty but correct.
-  if (home.error && !home.data) return <ErrorBox offlineLabel={t('offline')} error={home.error} onRetry={home.reload} retryLabel={t('retry')} />
+  if (home.error && !home.data) return <FarmerError error={home.error} onRetry={home.reload} />
   const d = home.data!
   const w = weather.data
   const lastKnown = home.error ? <LastKnown at={home.savedAt} onRetry={home.reload} /> : null
   const crop = crops.data?.find((c) => c.id === d.farm.crop)
   const openAlerts = d.alerts.filter((a) => a.outcome === null || a.outcome === 'snoozed')
-  const waiting = d.problems.filter((p) => p.case?.status === 'open').length
   const due = d.followups_due.filter((f) => !answered.includes(f.id))
 
   // The field's own lifecycle: close the season when the crop comes off, and
@@ -78,7 +86,7 @@ export default function Home() {
             <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-soil-dark via-soil-dark/45 to-soil-dark/10" />
           </div>
           <div className="relative -mt-8 p-5 md:p-7">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ochre/20 px-2.5 py-1 text-[12px] font-semibold text-ochre">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-ochre/20 px-2.5 py-1 text-[13px] font-semibold text-[#f2c27a]">
               <Wheat className="w-3.5 h-3.5" aria-hidden /> {t('seasonRestingShort')}
             </span>
             {/* h2: the shell's greeting is this screen's one h1. */}
@@ -97,7 +105,7 @@ export default function Home() {
   }
 
   const stageName = crop?.stages.find((s) => s.key === d.farm.stage)?.name ?? d.farm.stage_name
-  const attention = waiting > 0 || openAlerts.some((a) => a.level === 'high')
+  const state = fieldState(d.problems, openAlerts)
   const recent = d.problems.filter((p) => p.gate_outcome !== 'retake')
 
   return (
@@ -106,17 +114,22 @@ export default function Home() {
       {location}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="space-y-6 min-w-0">
-          <FieldCard farm={d.farm} stages={crop?.stages ?? []} attention={attention} />
+          <FieldCard farm={d.farm} stages={crop?.stages ?? []} state={state} several={(farms.data?.length ?? 0) > 1} />
           {due.length > 0 && (
             <section className="space-y-3">
-              {due.slice(0, 2).map((f) => (
+              {(allDue ? due : due.slice(0, 2)).map((f) => (
                 <FollowUp key={f.id} id={f.id} name={f.name} dueOn={f.due_on}
                   onDone={() => { setAnswered((a) => [...a, f.id]); home.reload() }} />
               ))}
+              {!allDue && due.length > 2 && (
+                <button onClick={() => setAllDue(true)} className={`${SECONDARY} w-full`}>
+                  {t('moreFollowups').replace('{n}', String(due.length - 2))}
+                </button>
+              )}
             </section>
           )}
           <QuickActions />
-          <div className="lg:hidden"><WeatherPanel v={w} loading={weather.loading && !w} /></div>
+          <div className="lg:hidden"><WeatherPanel v={w} loading={weather.loading && !w} error={weather.error} savedAt={weather.savedAt} onRetry={weather.reload} /></div>
           <FieldChecks alerts={openAlerts} stage={stageName} />
           {d.model.is_stub && (
             <p className="flex items-center gap-1.5 text-[13px] text-soil-dark/75">
@@ -125,7 +138,7 @@ export default function Home() {
           )}
         </div>
         <aside className="space-y-6 min-w-0">
-          <div className="hidden lg:block"><WeatherPanel v={w} loading={weather.loading && !w} /></div>
+          <div className="hidden lg:block"><WeatherPanel v={w} loading={weather.loading && !w} error={weather.error} savedAt={weather.savedAt} onRetry={weather.reload} /></div>
           <SeasonCard farm={d.farm} />
           <RecentProblems problems={recent} />
           {season}
@@ -138,7 +151,9 @@ export default function Home() {
 
 /** The field: its photograph, its name and age, how it is doing, and where it
  *  is in its season. */
-function FieldCard({ farm, stages, attention }: { farm: Farm; stages: CropInfo['stages']; attention: boolean }) {
+function FieldCard({ farm, stages, state, several }: {
+  farm: Farm; stages: CropInfo['stages']; state: FieldState; several: boolean
+}) {
   const { t } = useFarmer()
   const navigate = useNavigate()
   const photo = fieldPhoto(farm)
@@ -162,18 +177,23 @@ function FieldCard({ farm, stages, attention }: { farm: Farm; stages: CropInfo['
                 running under the status pill. -my keeps the row's height. */}
             <button onClick={() => navigate('/app/fields')}
               aria-label={`${farm.village || farm.district}, ${farm.area_acres} ${t('acres')} — ${t('switchFarm')}`}
-              className="-my-2.5 flex min-h-[44px] min-w-0 items-center gap-1.5 py-2.5 pr-2 text-left text-[14px] font-medium leading-tight drop-shadow active:opacity-80 sm:text-[15px]">
-              <MapPin className="h-4 w-4 shrink-0" aria-hidden />
-              {/* Wraps to a second line rather than cutting: "Bhandāra • 2 a…"
-                  beside the status pill at 360 px dropped the field's size. */}
-              <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">{farm.village || farm.district} • {farm.area_acres}{'\u00a0'}{t('acres')}</span>
-              <ChevronDown className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
+              className="-my-2.5 flex min-h-[44px] min-w-0 flex-col items-start gap-1.5 py-2.5 pr-2 text-left text-[14px] font-medium leading-tight drop-shadow active:opacity-80 sm:text-[15px]">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden />
+                {/* Wraps rather than cutting: "Bhandāra • 2 a…"
+                    beside the status pill at 360 px dropped the field's size. */}
+                <span className="min-w-0 line-clamp-3 [overflow-wrap:anywhere]">{farm.village || farm.district} • {farm.area_acres}{'\u00a0'}{t('acres')}</span>
+                <ChevronDown className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
+              </span>
+              {/* With several fields the way to the others is said in words: a
+                  place name with a chevron was not read as a control. */}
+              {several && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[14px] font-semibold text-leaf-deep shadow-sm drop-shadow-none">
+                  <ArrowRightLeft className="h-4 w-4" aria-hidden /> {t('switchFarm')}
+                </span>
+              )}
             </button>
-            <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-[13px] font-semibold shadow-sm sm:px-3.5 sm:py-1.5 sm:text-[14px] ${
-              attention ? 'bg-white text-[#8a5a17]' : 'bg-white text-leaf-deep'}`}>
-              {attention ? <AlertTriangle className="h-4 w-4 text-ochre" aria-hidden /> : <Leaf className="h-4 w-4 text-[#4b8b3b]" aria-hidden />}
-              {attention ? t('statusAttention') : t('statusHealthy')}
-            </span>
+            <StatusPill state={state} />
           </div>
           <div className="pb-3">
             <h2 className="font-instrument-serif text-[42px] leading-none drop-shadow-sm lg:text-[52px]">{farm.crop_name}</h2>
@@ -198,8 +218,8 @@ function FieldCard({ farm, stages, attention }: { farm: Farm; stages: CropInfo['
                     {done && <Check className="h-4 w-4" strokeWidth={3} aria-hidden />}
                     {!done && !here && <span className="h-2.5 w-2.5 rounded-full bg-soil-dark/20" />}
                   </span>
-                  <span className={`mt-2 text-[12px] leading-tight sm:text-[14px] ${
-                    here ? 'rounded-full bg-[#e3efd9] px-2.5 py-1 font-semibold text-leaf-deep' : 'text-soil-dark/80'}`}>
+                  <span className={`mt-2 text-[13px] leading-tight [overflow-wrap:anywhere] sm:text-[14px] ${
+                    here ? 'max-w-[calc(100%+16px)] rounded-xl bg-[#e3efd9] px-1 py-1 font-semibold text-leaf-deep sm:px-2.5' : 'max-w-full px-0.5 text-soil-dark/80'}`}>
                     {s.name}
                   </span>
                 </li>
@@ -212,7 +232,27 @@ function FieldCard({ farm, stages, attention }: { farm: Farm; stages: CropInfo['
   )
 }
 
-/** The four things a farmer comes to the app to do. */
+/** How the field is doing, in one word and one colour: the largest claim on
+ *  Home, so it says no more than the app knows (see fieldState). */
+function StatusPill({ state }: { state: FieldState }) {
+  const { t } = useFarmer()
+  const look = {
+    attention: { Icon: AlertTriangle, icon: 'text-ochre', text: 'text-[#8a5a17]', key: 'statusAttention' },
+    treating: { Icon: Stethoscope, icon: 'text-[#9a6210]', text: 'text-[#7a4f12]', key: 'statusTreating' },
+    healthy: { Icon: Leaf, icon: 'text-[#4b8b3b]', text: 'text-leaf-deep', key: 'statusHealthy' },
+    quiet: { Icon: ShieldCheck, icon: 'text-[#4b8b3b]', text: 'text-leaf-deep', key: 'statusQuiet' },
+  }[state]
+  return (
+    <span data-state={state} className={`inline-flex max-w-[52%] shrink-0 items-center gap-1.5 rounded-2xl bg-white px-3 py-1 text-[13px] font-semibold leading-tight shadow-sm sm:px-3.5 sm:py-1.5 sm:text-[14px] ${look.text}`}>
+      <look.Icon className={`h-4 w-4 ${look.icon}`} aria-hidden />
+      {t(look.key)}
+    </span>
+  )
+}
+
+/** The things a farmer comes to the app to do, and the trap count every
+ *  crop's advice now asks for: it sat under the Alerts tab with no way in
+ *  from here. */
 function QuickActions() {
   const { t } = useFarmer()
   // White cards that sit off the cream page, each led by its own colour so
@@ -233,7 +273,7 @@ function QuickActions() {
         <h2 className="text-[22px] font-semibold tracking-tight text-soil-dark">{t('qaTitle')}</h2>
         <p className="text-[15px] text-soil-dark/75">{t('qaSub')}</p>
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
         <Link to="/app/scan" data-tour="scan"
           className={`${tile} bg-gradient-to-br from-[#3a7d45] to-[#24552d] text-white shadow-[0_14px_28px_-14px_rgba(29,74,44,0.85)] hover:shadow-[0_18px_32px_-14px_rgba(29,74,44,0.9)]`}>
           <span className="flex items-start justify-between">
@@ -245,8 +285,8 @@ function QuickActions() {
         <Link to="/app/live" data-tour="live" className={card}>
           <span className="flex items-start justify-between">
             <span className={`${badge} bg-[#fde5df] text-[#b5381c]`}><Video className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#c2401f] px-2 py-0.5 text-[12px] font-bold tracking-wide text-white">
-              <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden />LIVE
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#c2401f] px-2 py-0.5 text-[13px] font-bold tracking-wide text-white">
+              <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden />{t('liveBadge')}
             </span>
           </span>
           <span className={label}>{t('qaLive')}</span>
@@ -265,6 +305,14 @@ function QuickActions() {
           </span>
           <span className={label}>{t('qaAdvice')}</span>
         </button>
+        <Link to="/app/alerts#traps" className={`${card} col-span-2 min-h-[88px] flex-row items-center lg:col-span-1 lg:min-h-[136px] lg:flex-col lg:items-stretch`}>
+          <span className="flex items-start justify-between lg:w-full">
+            <span className={`${badge} bg-[#efe6d6] text-[#6b4a1c]`}><Bug className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
+            <span className="hidden lg:flex">{go}</span>
+          </span>
+          <span className={`${label} flex-1 lg:flex-none`}>{t('trig_trap')}</span>
+          <span className="lg:hidden">{go}</span>
+        </Link>
       </div>
     </section>
   )
@@ -323,12 +371,24 @@ function FieldChecks({ alerts, stage }: { alerts: AlertView[]; stage: string }) 
 }
 
 const dayLabel = (iso: string, lang: Lang) =>
-  new Date(iso + 'T00:00:00').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' })
+  new Date(iso + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
 
 /** The weather at the field: now, the one thing it means, and the days ahead. */
-function WeatherPanel({ v, loading }: { v: WeatherView | null | undefined; loading: boolean }) {
+function WeatherPanel({ v, loading, error, savedAt, onRetry }: {
+  v: WeatherView | null | undefined; loading: boolean; error: Error | null; savedAt: number | null; onRetry: () => void
+}) {
   const { t, lang } = useFarmer()
-  if (!v) return loading ? <div className={`${PANEL} h-[360px] motion-safe:animate-pulse`} /> : null
+  if (!v && loading) return <div className={`${PANEL} h-[360px] motion-safe:animate-pulse`} />
+  // A panel that quietly vanishes reads as "no weather worth mentioning";
+  // the farmer is told it could not be fetched, and can ask again.
+  if (!v) {
+    return (
+      <section data-tour="weather" className={`${PANEL} p-4 sm:p-5`}>
+        <PanelHead icon={CloudRain} title={t('weatherUnavailable')} />
+        {error && <div className="mt-3"><FarmerError error={error} onRetry={onRetry} /></div>}
+      </section>
+    )
+  }
   const c = v.current
   const urgent = v.advisories.find((a) => a.rule !== 'spray_window' && a.severity !== 'info')
   // Dry days ahead, counted from tomorrow, for the line under the warning.
@@ -343,26 +403,28 @@ function WeatherPanel({ v, loading }: { v: WeatherView | null | undefined; loadi
   const stat = (Icon: typeof Droplets, value: string, label: string) => (
     <div className="flex flex-col items-center gap-0.5 px-2.5 text-center sm:px-3">
       <Icon className="h-5 w-5 text-sky-700" aria-hidden />
-      <span className="whitespace-nowrap text-[16px] font-semibold tabular-nums">{value}</span>
+      <span className="text-[16px] font-semibold leading-tight tabular-nums sm:whitespace-nowrap">{value}</span>
       <span className="text-[13px] text-soil-dark/75">{label}</span>
     </div>
   )
   return (
     <section data-tour="weather" className={`${PANEL} p-4 sm:p-5`}>
+      {error && <div className="mb-3"><LastKnown at={savedAt} onRetry={onRetry} /></div>}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="flex items-center gap-3">
           <SkyIcon code={c.code} night={c.is_day === 0} className="h-14 w-14" />
           <div>
             <p className="text-[40px] font-semibold leading-none tabular-nums">{c.temp != null ? Math.round(c.temp) : '–'}<span className="align-top text-[22px]">°C</span></p>
-            <p className="mt-1 text-[15px] text-soil-dark/85">{t(wmoKey(c.code))}</p>
+            {c.code != null && <p className="mt-1 text-[15px] text-soil-dark/85">{t(wmoKey(c.code))}</p>}
           </div>
         </div>
         <div className="grid grid-cols-3 divide-x divide-soil-dark/10 rounded-2xl bg-[#f5f7f1] py-2 sm:flex sm:bg-transparent sm:py-0">
           {stat(Droplets, `${c.rh ?? '–'}%`, t('humidity'))}
           {stat(CloudRain, `${c.prob_3h ?? '–'}%`, t('wRain'))}
-          {stat(Wind, `${c.wind ?? '–'} km/h`, t('wWind'))}
+          {stat(Wind, `${c.wind ?? '–'} ${t('unitKmh')}`, t('wWind'))}
         </div>
       </div>
+      <WeatherAge v={v} tone="panel" />
       {urgent && (
         <Link to="/app/weather" className="mt-4 flex items-center gap-3 rounded-2xl bg-[#fbf0dc] p-3.5 transition-colors hover:bg-[#f8e8cc]">
           <Droplet className="h-7 w-7 shrink-0 text-ochre" fill="currentColor" aria-hidden />
@@ -384,7 +446,7 @@ function WeatherPanel({ v, loading }: { v: WeatherView | null | undefined; loadi
       <div className="mt-3 grid grid-cols-5 gap-1.5 sm:gap-2">
         {v.daily.slice(0, 5).map((day) => (
           <div key={day.on} className="flex min-w-0 flex-col items-center gap-1.5 rounded-2xl bg-[#f5f7f1] px-0.5 py-3">
-            <span className="text-center text-[12px] leading-tight text-soil-dark/80">{dayLabel(day.on, lang)}</span>
+            <span className="text-center text-[13px] leading-tight text-soil-dark/80">{dayLabel(day.on, lang)}</span>
             <SkyIcon code={day.code} night={false} className="h-7 w-7" />
             <span className="text-[16px] font-semibold tabular-nums">{day.tmax != null ? Math.round(day.tmax) : '–'}°</span>
             <span className="text-[13px] text-soil-dark/70 tabular-nums">{day.tmin != null ? Math.round(day.tmin) : '–'}°</span>
@@ -413,7 +475,7 @@ function SeasonCard({ farm }: { farm: Farm }) {
   const from = new Date(on.getTime() - spread * 86400000)
   const to = new Date(on.getTime() + spread * 86400000)
   const fmt = (dt: Date, withMonth: boolean) =>
-    dt.toLocaleDateString(bcp47(lang), withMonth ? { day: 'numeric', month: 'short' } : { day: 'numeric' })
+    dt.toLocaleDateString(dateLocale(lang), withMonth ? { day: 'numeric', month: 'short' } : { day: 'numeric' })
   const window = from.getMonth() === to.getMonth() ? `${fmt(from, false)} – ${fmt(to, true)}` : `${fmt(from, true)} – ${fmt(to, true)}`
   return (
     <section className={`${PANEL} p-5`}>
@@ -467,8 +529,8 @@ function RecentProblems({ problems }: { problems: ProblemView[] }) {
   )
 }
 
-export function FollowUp({ id, name, dueOn, onDone, row = false }: {
-  id: number; name: string | null; dueOn: string; onDone: () => void; row?: boolean
+export function FollowUp({ id, name, dueOn, onDone }: {
+  id: number; name: string | null; dueOn: string; onDone: () => void
 }) {
   const { t, lang } = useFarmer()
   const [busy, setBusy] = useState<string | null>(null)
@@ -526,39 +588,7 @@ export function FollowUp({ id, name, dueOn, onDone, row = false }: {
   const choices = ([['improved', t('improved'), 'bg-leaf text-cream'], ['no_change', t('noChange'), 'bg-white border border-soil-dark/20'], ['got_worse', t('gotWorse'), 'bg-ember text-cream']] as const)
   // Two treatments of the same disease give two cards with the same name on
   // them. Without the date a farmer cannot tell which one they are answering.
-  const when = new Date(dueOn + 'T00:00:00').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' })
-  if (row) {
-    return (
-      <div className="flex items-center gap-6 px-5 py-4">
-        <p className="flex-1 min-w-0 font-semibold truncate">
-          {name ?? t('followupDue')}
-          <span className="ml-2 font-normal text-soil-dark/75">{when}</span>
-        </p>
-        {done ? (
-          <p role="status" className={`text-sm ${escalated ? 'text-ember' : 'text-leaf-deep'}`}>{msg}</p>
-        ) : readOnly ? (
-          <p className="text-[13px] text-soil-dark/75 shrink-0">{t('demoReadOnlyShort')}</p>
-        ) : (
-          <>
-          {failed && <p role="alert" className="shrink-0 text-sm text-ember">{msg}</p>}
-          <div className="grid grid-cols-3 gap-2 w-[22rem] shrink-0">
-            {choices.map(([r, label, cls]) => (
-              <button key={r} onClick={() => choose(r)} disabled={busy !== null} className={`min-h-[44px] rounded-xl text-sm font-medium active:brightness-95 ${cls}`}>
-                {busy === r ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : label}
-              </button>
-            ))}
-          </div>
-          </>
-        )}
-        {reporting && (
-          <div className="basis-full">
-            <ReportSheet busy={busy !== null} onCancel={() => setReporting(false)}
-              onSend={(ev) => void send('got_worse', ev)} />
-          </div>
-        )}
-      </div>
-    )
-  }
+  const when = new Date(dueOn + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
   return (
     <Card className="p-4 border-ochre/40 bg-ochre/5">
       <div className="flex items-baseline justify-between gap-3">

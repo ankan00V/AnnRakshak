@@ -36,8 +36,13 @@ SOURCE = {"BI": "CIB&RC Major Uses of Pesticides — Bio-insecticides, as on 30.
 PRODUCTS = {
     "azadirachtin_0_15ec": {"name": "Azadirachtin 0.15% EC (neem, 1500 ppm)", "class": "insecticide",
                             "organic": True, "kind": "botanical",
-                            "aliases": ["azadirachtin", "neem", "neem oil", "nimbecidine", "नीम", "नीम तेल",
-                                        "कडुनिंब", "निंबोळी"]},
+                            # Not "neem oil" or "नीम तेल": that is the oil a farmer
+                            # presses or buys loose, a preparation made at home
+                            # (homemade.json), and checking it as this registered
+                            # EC vetoed the neem oil spray our own advice gives.
+                            "aliases": ["azadirachtin", "azadirachtin 0.15", "neem", "neem ec", "1500 ppm",
+                                        "neem 1500 ppm", "neem oil 1500 ppm", "nimbecidine", "नीम",
+                                        "कडुनिंब", "ॲझाडिरॅक्टिन", "एज़ाडिरेक्टिन"]},
     "azadirachtin_5": {"name": "Azadirachtin 5% (neem extract concentrate)", "class": "insecticide",
                        "organic": True, "kind": "botanical",
                        "aliases": ["azadirachtin 5", "azadirachtin 5%", "neem extract concentrate"]},
@@ -63,6 +68,14 @@ PRODUCTS = {
     "trichoderma_viride_1wp": {"name": "Trichoderma viride 1% WP", "class": "fungicide",
                                "organic": True, "kind": "bio-agent",
                                "aliases": ["trichoderma", "trichoderma viride", "ट्राइकोडर्मा", "ट्रायकोडर्मा"]},
+    # No option row: Trichoderma harzianum 2% WP is named by the national IPM
+    # package for maize (seed treatment, banded leaf and sheath blight), not by
+    # the register on our crops. Listed so the spray check knows the name the
+    # card uses and answers that it is a seed treatment.
+    "trichoderma_harzianum_2wp": {"name": "Trichoderma harzianum 2% WP", "class": "fungicide",
+                                  "organic": True, "kind": "bio-agent",
+                                  "aliases": ["trichoderma harzianum", "ट्राइकोडर्मा हार्जियानम",
+                                              "ट्रायकोडर्मा हर्जियानम"]},
     "bacillus_subtilis_2as": {"name": "Bacillus subtilis 2% AS", "class": "fungicide",
                               "organic": True, "kind": "bio-agent",
                               "aliases": ["bacillus subtilis", "बैसिलस सबटिलिस", "बॅसिलस सबटिलिस"]},
@@ -258,9 +271,8 @@ def main() -> None:
     unknown = set(O) - set(adv)
     if unknown:
         raise SystemExit(f"organic options for targets that do not exist: {sorted(unknown)}")
-    note = adv["_note"].split(" 'organic' lists")[0]
-    adv["_note"] = note + (
-        " 'organic' lists the bio-pesticides and neem products registered for that crop and pest in the "
+    adv.setdefault("_provenance", {})["organic_options"] = (
+        "'organic' lists the bio-pesticides and neem products registered for that crop and pest in the "
         "CIB&RC Major Uses lists for bio-insecticides and bio-fungicides (data/organic_options.py), each with "
         "the registration it rests on; a target with none registered has no 'organic' list.")
     (KB / "advisories.json").write_text(json.dumps(adv, indent=1, ensure_ascii=False) + "\n")

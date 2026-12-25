@@ -11,11 +11,25 @@ structural promise should hold at the last step, not just the first.
 Chemical rungs also carry a quantity worked out for the farm's own area, which
 replaces a separate "dosage calculator": the dose, the water volume and the
 product amount come from one place.
+
+A line that names a pesticide or a preparation, gives a dose or says what not
+to spray is a safety line. In the seven machine-translated languages it is
+shown translated only once a native speaker has approved every part of it
+(app.i18n.lookup_reviewed), otherwise whole in English, and the card says so
+(`in_english`). Krishi's own pest answers kept to this rule; the advice card
+its "open advice" button leads to still showed the machine translation of
+"Do not spray ..." and every dose.
 """
 
 from __future__ import annotations
 
+from typing import Callable, TypeVar
+
+from app.engine import labelcheck
+from app.i18n import AUTHORED, lookup_reviewed
 from app.kb import KB, TIER_ORDER, tr, trl
+
+T = TypeVar("T")
 
 UNIT_WORDS = {
     "g": {"en": "g per litre of water", "hi": "ग्राम प्रति लीटर पानी", "mr": "ग्रॅम प्रति लिटर पाणी"},
@@ -31,11 +45,43 @@ LABEL_RULE = {
     "hi": "छपे लेबल का पालन करें। दस्ताने और मास्क पहनें; बच्चों और पशुओं को दूर रखें।",
     "mr": "छापील लेबलचे पालन करा. हातमोजे व मास्क वापरा; मुले व जनावरे दूर ठेवा.",
 }
+# For a product WHO classes as moderately hazardous or worse (data/who_hazard.py):
+# the kind of organophosphate and pyrethroid behind the 2017 Yavatmal spraying
+# poisonings. It used to get the same line as neem.
+LABEL_RULE_HAZARD = {
+    "en": "Follow the printed label. This is a poison: cover your whole body while mixing and spraying — long sleeves, full trousers, shoes, gloves and a mask. Do not eat, drink or smoke; spray with the wind behind you; bathe and change your clothes after. Keep children and animals away.",
+    "hi": "छपे लेबल का पालन करें। यह ज़हर है: घोल बनाते और छिड़कते समय पूरा शरीर ढकें — पूरी बाँह के कपड़े, पूरी पतलून, जूते, दस्ताने और मास्क। खाएँ, पिएँ या धूम्रपान न करें; हवा की दिशा में पीठ करके छिड़कें; बाद में नहाएँ और कपड़े बदलें। बच्चों और पशुओं को दूर रखें।",
+    "mr": "छापील लेबलचे पालन करा. हे विष आहे: द्रावण बनवताना व फवारताना संपूर्ण अंग झाका — पूर्ण बाह्यांचे कपडे, पूर्ण पँट, बूट, हातमोजे व मास्क. खाऊ, पिऊ किंवा धूम्रपान करू नका; वाऱ्याच्या दिशेला पाठ करून फवारा; नंतर आंघोळ करून कपडे बदला. मुले व जनावरे दूर ठेवा.",
+}
+# For a product none of whose actives WHO's 2019 list classes (pyraclostrobin,
+# mefentrifluconazole): nothing is known either way, so the farmer is sent to
+# the colour triangle the Insecticides Rules put on every Indian pack, which is
+# the formulation's own class. It used to get neem's line, and sort first.
+LABEL_RULE_UNCLASSED = {
+    "en": "Follow the printed label. WHO has not classed this chemical: look at the coloured triangle on the pack — if it is red or yellow, cover your whole body while mixing and spraying. Wear gloves and a mask; keep children and animals away.",
+    "hi": "छपे लेबल का पालन करें। WHO ने इस रसायन की श्रेणी तय नहीं की है: डिब्बे पर बना रंगीन त्रिकोण देखें — लाल या पीला हो तो घोल बनाते और छिड़कते समय पूरा शरीर ढकें। दस्ताने और मास्क पहनें; बच्चों और पशुओं को दूर रखें।",
+    "mr": "छापील लेबलचे पालन करा. WHO ने या रसायनाचा वर्ग ठरवलेला नाही: डब्यावरचा रंगीत त्रिकोण पाहा — लाल किंवा पिवळा असेल तर द्रावण बनवताना व फवारताना संपूर्ण अंग झाका. हातमोजे व मास्क वापरा; मुले व जनावरे दूर ठेवा.",
+}
+HAZARD = {
+    "Ia": {"en": "Extremely hazardous (WHO class Ia)", "hi": "अत्यंत खतरनाक (WHO श्रेणी Ia)", "mr": "अत्यंत धोकादायक (WHO वर्ग Ia)"},
+    "Ib": {"en": "Highly hazardous (WHO class Ib)", "hi": "बहुत खतरनाक (WHO श्रेणी Ib)", "mr": "अतिशय धोकादायक (WHO वर्ग Ib)"},
+    "II": {"en": "Moderately hazardous (WHO class II)", "hi": "मध्यम खतरनाक (WHO श्रेणी II)", "mr": "मध्यम धोकादायक (WHO वर्ग II)"},
+}
+"""Shown only for the classes that call for more than the usual care. Nothing
+is said for the rest: "unlikely to present acute hazard" would read as
+"safe", which the app never says about a pesticide."""
 # The registered waiting period: the days between the last spray and harvest.
 WAIT = {
     "en": "Last spray at least {days} days before harvest.",
     "hi": "आखिरी छिड़काव कटाई से कम से कम {days} दिन पहले करें।",
     "mr": "शेवटची फवारणी काढणीच्या किमान {days} दिवस आधी करा.",
+}
+# A spray whose register row gives no waiting period ("-"). Saying nothing
+# read as "no restriction", and chlorpyrifos on rice near harvest is not that.
+WAIT_LABEL = {
+    "en": "Waiting period before harvest: the register gives none for this use. Read the printed label before spraying near harvest.",
+    "hi": "कटाई से पहले की प्रतीक्षा अवधि: रजिस्टर में इस उपयोग के लिए नहीं दी गई। कटाई के पास छिड़कने से पहले छपा लेबल पढ़ें।",
+    "mr": "काढणीपूर्वीचा प्रतीक्षा कालावधी: नोंदवहीत या वापरासाठी दिलेला नाही. काढणीजवळ फवारण्यापूर्वी छापील लेबल वाचा.",
 }
 # Organic options: a spray per acre with no registered water volume, a seed
 # treatment, and a seedling root dip.
@@ -126,7 +172,56 @@ CHEM_NONE = {
 }
 
 
-def _qty(amount, unit: str, area: float, lang: str) -> str:
+class Say:
+    """tr() for one language. With `reviewed`, for a safety line: in a
+    machine-translated language only what a native speaker approved, and
+    `short` is set when any part had no approved translation."""
+
+    def __init__(self, lang: str, reviewed: bool = False):
+        self.lang = lang
+        self.reviewed = reviewed and lang not in AUTHORED
+        self.short = False
+
+    def __call__(self, text: dict | str | None) -> str:
+        if not self.reviewed:
+            return tr(text, self.lang)
+        if text is None:
+            return ""
+        if isinstance(text, str):
+            return text  # a name or a number: the same in every language
+        if text.get(self.lang):
+            return text[self.lang]
+        en = text.get("en", "")
+        got = lookup_reviewed(en, self.lang) if en else ""
+        if got is None:
+            self.short = True
+            return en
+        return got
+
+    def lines(self, texts: dict | None) -> list[str]:
+        if not self.reviewed:
+            return trl(texts, self.lang)
+        if not texts:
+            return []
+        if texts.get(self.lang):
+            return list(texts[self.lang])
+        return [self({"en": x}) for x in texts.get("en", [])]
+
+
+def _safe(lang: str, english: list[bool], build: Callable[[Say], T]) -> T:
+    """A safety line (or one option's lines), built with `build`: in `lang`
+    when every part of it is in a hand-written language or approved by a
+    native speaker, else all of it in English, and `english` says so. Never
+    half of each: an English unit inside a Tamil sentence reads as neither."""
+    say = Say(lang, reviewed=True)
+    out = build(say)
+    if say.short:
+        english[0] = True
+        return build(Say("en"))
+    return out
+
+
+def _qty(amount, unit: str, area: float, lang: str | Say) -> str:
     """An amount (or a range) for `area` acres, in the unit a farmer buys it in."""
     lo, hi = (amount if isinstance(amount, list) else [amount, amount])
     a, u = _big(lo * area, unit)
@@ -134,7 +229,8 @@ def _qty(amount, unit: str, area: float, lang: str) -> str:
     if _big(hi * area, unit)[1] != u:  # a range that crosses a unit boundary stays in the small unit
         a, b, u = lo * area, hi * area, unit
     n = _num(a) if a == b else f"{_num(a)}–{_num(b)}"
-    return f"{n} {tr(UNIT_SHORT[u], lang)}"
+    say = lang if isinstance(lang, Say) else Say(lang)
+    return f"{n} {say(UNIT_SHORT[u])}"
 
 
 def _num(x: float) -> str:
@@ -142,18 +238,20 @@ def _num(x: float) -> str:
     return f"{x:.0f}" if x >= 100 or float(x).is_integer() else f"{x:.1f}".rstrip("0").rstrip(".")
 
 
-def _seed_field(kb: KB, crop: str, per_kg: dict, lang: str, area: float | None) -> dict:
-    """A seed treatment for the farmer's whole sowing, at PAU's seed rate. Cotton has
-    no single rate (a hybrid pouch to 4 kg), so it stays per kg."""
-    rate = (kb.crops.get(crop) or {}).get("seed_kg_per_acre")
+def _seed_field(kb: KB, crop: str, per_kg: dict, say: Say, area: float | None,
+                state: str | None = None) -> dict:
+    """A seed treatment for the farmer's whole sowing, at the seed rate of the
+    farmer's own state where we hold one (kb.seed_rate). Cotton has no single
+    rate (a hybrid pouch to 4 kg), so it stays per kg."""
+    rate = kb.seed_rate(crop, state)
     if not area or not rate:
         return {}
     r = rate["amount"]
     lo, hi = (r if isinstance(r, list) else [r, r])
     seed = _num(lo * area) if lo == hi else f"{_num(lo * area)}–{_num(hi * area)}"
-    qty = _qty([per_kg["amount"] * lo, per_kg["amount"] * hi], per_kg["unit"], area, lang)
+    qty = _qty([per_kg["amount"] * lo, per_kg["amount"] * hi], per_kg["unit"], area, say)
     rate_s = _fmt(lo) if lo == hi else f"{_fmt(lo)}–{_fmt(hi)}"
-    return {"for_field": tr(FIELD_SEED, lang).format(area=_fmt(area), seed=seed, qty=qty, rate=rate_s)}
+    return {"for_field": say(FIELD_SEED).format(area=_fmt(area), seed=seed, qty=qty, rate=rate_s)}
 
 
 class LadderOrderError(ValueError):
@@ -173,8 +271,13 @@ def _big(qty: float, unit: str) -> tuple[float, str]:
     return qty, unit
 
 
-def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> dict:
+def compose(kb: KB, target: str, lang: str, area_acres: float | None = None,
+            state: str | None = None) -> dict:
+    """The farmer's card for `target`. `area_acres` turns every dose into the
+    amount for their field; `state` picks that state's own seed rate for a
+    seed treatment."""
     adv = kb.advisories[target]
+    english = [False]  # a safety line had no approved translation: shown in English
     ladder_out = []
     for rung in adv["ladder"]:
         item: dict = {"tier": rung["tier"]}
@@ -185,42 +288,19 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> 
             if rung.get("backing"):
                 item["backing"] = rung["backing"]  # "recommended": ICAR, a university or the government IPM packages
         else:
-            pest = kb.pesticides[rung["ingredient"]]
-            item |= {
-                "ingredient": rung["ingredient"],
-                "product": pest["name"],
-                "class": pest["class"],
-                "timing": tr(rung.get("timing"), lang),
-                "verified": bool(rung.get("verified")),
-                "label_rule": tr(LABEL_RULE, lang),
-            }
-            days = (rung.get("registration") or {}).get("waiting_days")
-            if days:
-                item["waiting"] = tr(WAIT, lang).format(days=days)
-            item["use"] = rung.get("use", "spray")
-            if rung.get("per_kg_seed"):
-                sd = rung["per_kg_seed"]
-                water = tr(SEED_WATER, lang).format(ml=_fmt(sd["water_ml"])) if sd.get("water_ml") else ""
-                item["dose"] = tr(SEED_TREATMENT, lang).format(
-                    n=_fmt(sd["amount"]), unit=tr(UNIT_SHORT[sd["unit"]], lang), water=water)
-                item |= _seed_field(kb, kb.targets[target]["crop"], sd, lang, area_acres)
-            elif rung.get("dose_per_litre") is not None and rung.get("dose_unit"):
-                item |= _spray_dose(rung, lang, area_acres)
-            else:
-                item["dose"] = tr(rung.get("dose_basis"), lang)
-                if rung.get("per_acre") and area_acres:
-                    a = rung["per_acre"]
-                    item["for_field"] = tr(FIELD_HOME, lang).format(
-                        area=_fmt(area_acres), qty=_qty(a["amount"], a["unit"], area_acres, lang), water="")
+            item |= _safe(lang, english, lambda say, rung=rung: _chemical(kb, target, rung, say, area_acres, state))
         ladder_out.append(item)
+    ladder_out = _less_hazardous_first(kb, ladder_out)
 
     order = [TIER_ORDER[r["tier"]] for r in ladder_out]
-    organic = [_organic(kb, o, lang, area_acres, kb.targets[target]["crop"]) for o in adv.get("organic", [])]
+    organic = [_safe(lang, english, lambda say, o=o: _organic(kb, o, say, area_acres, kb.targets[target]["crop"], state))
+               for o in adv.get("organic", [])]
     # A per-litre home spray is scaled at the water this advisory's own
     # registered sprays use for an acre, and says so.
     water = next((r.get("water_l_per_acre") for r in [*adv.get("organic", []), *adv["ladder"]]
                   if r.get("water_l_per_acre")), None)
-    homemade = [_homemade(kb, h, lang, area_acres, water) for h in adv.get("homemade", [])]
+    homemade = [_safe(lang, english, lambda say, h=h: _homemade(kb, h, say, area_acres, water))
+                for h in adv.get("homemade", [])]
     if order != sorted(order):
         raise LadderOrderError(f"{target}: ladder not chemical-last at composition")
 
@@ -233,39 +313,100 @@ def compose(kb: KB, target: str, lang: str, area_acres: float | None = None) -> 
         "name": tr(t["names"], lang),
         "signature": tr(t["signature"], lang),
         "what_to_check": tr(adv["what_to_check"], lang),
-        "what_to_avoid": [tr(x, lang) for x in adv["what_to_avoid"]],
+        "what_to_avoid": [_safe(lang, english, lambda say, x=x: say(x)) for x in adv["what_to_avoid"]],
         "ladder": ladder_out,
         # Registered bio-pesticides and neem products, before any chemical.
         "organic": organic,
         # Neem preparations made at home, where a government IPM source names them.
         "homemade": homemade,
         # A pest or disease no pesticide is registered for: said, not left blank.
-        "chemical_none": tr(CHEM_NONE, lang)
+        "chemical_none": _safe(lang, english, lambda say: say(CHEM_NONE))
         if pest_or_disease and not any(r["tier"] == "chemical" for r in ladder_out) else None,
         "expert_trigger": tr(adv["expert_trigger"], lang),
         "citations": adv["citations"],
         # ICAR-released products and tools for this problem, with who to call.
-        "icar_options": [kb.tech_view(x, lang) for x in kb.technologies_for(target=target, audience="farmer")],
+        # A biocontrol the register does not carry for this crop and problem
+        # is left out: the farmer's spray check would veto it (labelcheck.split_by_register).
+        "icar_options": [kb.tech_view(x, lang) for x in
+                         labelcheck.split_by_register(kb, kb.technologies_for(target=target, audience="farmer"),
+                                                      target)[0]],
+        # Some pesticide, dose or what-not-to-spray line is the English: no
+        # native speaker has approved its translation into `lang` yet.
+        "in_english": english[0],
     }
 
 
-def _spray_dose(rung: dict, lang: str, area_acres: float | None) -> dict:
+def _chemical(kb: KB, target: str, rung: dict, say: Say, area_acres: float | None, state: str | None) -> dict:
+    """A chemical rung: the product, its care line, waiting period and dose,
+    and the amount for the farm's own area."""
+    pest = kb.pesticides[rung["ingredient"]]
+    hazard = pest.get("who_class") if pest.get("who_class") in HAZARD else None
+    item: dict = {
+        "ingredient": rung["ingredient"],
+        "product": pest["name"],
+        "class": pest["class"],
+        "timing": say(rung.get("timing")),
+        "verified": bool(rung.get("verified")),
+        "label_rule": say(LABEL_RULE_HAZARD if hazard
+                          else LABEL_RULE_UNCLASSED if pest.get("who_class") is None else LABEL_RULE),
+    }
+    if hazard:
+        item["hazard"] = {"who_class": hazard, "label": say(HAZARD[hazard])}
+    days = (rung.get("registration") or {}).get("waiting_days")
+    item["use"] = rung.get("use", "spray")
+    if days:
+        item["waiting"] = say(WAIT).format(days=days)
+    elif item["use"] == "spray":
+        item["waiting"] = say(WAIT_LABEL)
+    if rung.get("per_kg_seed"):
+        sd = rung["per_kg_seed"]
+        water = say(SEED_WATER).format(ml=_fmt(sd["water_ml"])) if sd.get("water_ml") else ""
+        item["dose"] = say(SEED_TREATMENT).format(n=_fmt(sd["amount"]), unit=say(UNIT_SHORT[sd["unit"]]), water=water)
+        item |= _seed_field(kb, kb.targets[target]["crop"], sd, say, area_acres, state)
+    elif rung.get("dose_per_litre") is not None and rung.get("dose_unit"):
+        item |= _spray_dose(rung, say, area_acres)
+    else:
+        item["dose"] = say(rung.get("dose_basis"))
+        if rung.get("per_acre") and area_acres:
+            a = rung["per_acre"]
+            item["for_field"] = say(FIELD_HOME).format(
+                area=_fmt(area_acres), qty=_qty(a["amount"], a["unit"], area_acres, say), water="")
+    return item
+
+
+def _less_hazardous_first(kb: KB, ladder: list[dict]) -> list[dict]:
+    """Among the chemical rungs, a product WHO classes as moderately hazardous
+    or worse goes after the ones it does not: a farmer reads the first product
+    as the one to buy. One WHO has not classed goes between: not known to be
+    hazardous, and not known not to be either. Otherwise the order is the
+    card's own."""
+    def rank(r: dict) -> int:
+        if "hazard" in r:
+            return 2
+        return 1 if kb.pesticides[r["ingredient"]].get("who_class") is None else 0
+
+    chem = sorted((r for r in ladder if r["tier"] == "chemical"), key=rank)
+    return [r for r in ladder if r["tier"] != "chemical"] + chem
+
+
+def _spray_dose(rung: dict, say: Say, area_acres: float | None) -> dict:
     """Dose per litre, and the amount and water for the farm's own area."""
     dose, unit = rung["dose_per_litre"], rung["dose_unit"]
-    out = {"dose": f"{_fmt(dose)} {tr(UNIT_WORDS[unit], lang)}"}
+    out = {"dose": f"{_fmt(dose)} {say(UNIT_WORDS[unit])}"}
     water = rung.get("water_l_per_acre")
     if area_acres and water:
         litres = water * area_acres
         qty = dose * litres
         shown, shown_unit = _big(qty, unit)
-        out["for_field"] = tr(FOR_AREA, lang).format(
-            area=_fmt(area_acres), qty=_fmt(shown), unit=tr(UNIT_SHORT[shown_unit], lang), water=_fmt(litres)
+        out["for_field"] = say(FOR_AREA).format(
+            area=_fmt(area_acres), qty=_fmt(shown), unit=say(UNIT_SHORT[shown_unit]), water=_fmt(litres)
         )
         out["quantity"] = {"amount": round(qty, 1), "unit": unit, "water_l": round(litres)}
     return out
 
 
-def _organic(kb: KB, o: dict, lang: str, area_acres: float | None, crop: str | None = None) -> dict:
+def _organic(kb: KB, o: dict, say: Say, area_acres: float | None, crop: str | None = None,
+             state: str | None = None) -> dict:
     prod = kb.pesticides[o["ingredient"]]
     reg = o.get("registration") or {}
     item: dict = {
@@ -273,72 +414,73 @@ def _organic(kb: KB, o: dict, lang: str, area_acres: float | None, crop: str | N
         "product": prod["name"],
         "kind": prod.get("kind", "bio-agent"),
         "use": o["use"],
-        "timing": tr(o.get("timing"), lang),
+        "timing": say(o.get("timing")),
         "source": reg.get("source"),
         "backing": "registered",  # every organic product rests on its CIB&RC row
     }
     if reg.get("waiting_days"):
-        item["waiting"] = tr(WAIT, lang).format(days=reg["waiting_days"])
+        item["waiting"] = say(WAIT).format(days=reg["waiting_days"])
     if o["use"] == "root_dip":
         unit = o["dose_unit"]
-        item["dose"] = tr(ROOT_DIP, lang).format(
-            n=_fmt(o["dose_per_litre"]), unit=tr(UNIT_SHORT[unit], lang), minutes=o["minutes"])
+        item["dose"] = say(ROOT_DIP).format(
+            n=_fmt(o["dose_per_litre"]), unit=say(UNIT_SHORT[unit]), minutes=o["minutes"])
     elif o["use"] == "seed":
         s = o["per_kg_seed"]
-        item["dose"] = tr(PER_KG_SEED, lang).format(n=_fmt(s["amount"]), unit=tr(UNIT_SHORT[s["unit"]], lang))
+        item["dose"] = say(PER_KG_SEED).format(n=_fmt(s["amount"]), unit=say(UNIT_SHORT[s["unit"]]))
         if crop:
-            item |= _seed_field(kb, crop, s, lang, area_acres)
+            item |= _seed_field(kb, crop, s, say, area_acres, state)
     elif o.get("per_acre"):
         a = o["per_acre"]
-        unit = tr(UNIT_SHORT[a["unit"]], lang)
+        unit = say(UNIT_SHORT[a["unit"]])
         if o["use"] == "dispenser":
-            item["dose"] = tr(DISPENSER, lang).format(n=_fmt(a["amount"]))
+            item["dose"] = say(DISPENSER).format(n=_fmt(a["amount"]))
         else:
-            item["dose"] = tr(PER_ACRE, lang).format(n=_fmt(a["amount"]), unit=unit)
+            item["dose"] = say(PER_ACRE).format(n=_fmt(a["amount"]), unit=unit)
         if area_acres:
             qty = a["amount"] * area_acres
             shown, shown_unit = _big(qty, a["unit"])
-            item["for_field"] = tr(FOR_AREA_DRY, lang).format(
-                area=_fmt(area_acres), qty=_fmt(shown), unit=tr(UNIT_SHORT[shown_unit], lang))
+            item["for_field"] = say(FOR_AREA_DRY).format(
+                area=_fmt(area_acres), qty=_fmt(shown), unit=say(UNIT_SHORT[shown_unit]))
             item["quantity"] = {"amount": round(qty, 1), "unit": a["unit"], "water_l": None}
     else:
-        item |= _spray_dose(o, lang, area_acres)
+        item |= _spray_dose(o, say, area_acres)
     return item
 
 
-def _homemade(kb: KB, h: dict, lang: str, area: float | None = None, water: float | None = None) -> dict:
+def _homemade(kb: KB, h: dict, lang: str | Say, area: float | None = None, water: float | None = None) -> dict:
+    say = lang if isinstance(lang, Say) else Say(lang)
     prep = kb.homemade[h["prep"]]
     for_field = None
     per_acre = h.get("per_acre") or prep.get("per_acre")
     if area and per_acre:
         if per_acre.get("batches"):
-            for_field = tr(FIELD_BATCH, lang).format(area=_fmt(area), n=_fmt(area * per_acre["batches"]))
+            for_field = say(FIELD_BATCH).format(area=_fmt(area), n=_fmt(area * per_acre["batches"]))
         else:
             w = per_acre.get("water_l")
-            for_field = tr(FIELD_HOME, lang).format(
-                area=_fmt(area), qty=_qty(per_acre["amount"], per_acre["unit"], area, lang),
-                water=tr(FIELD_WATER, lang).format(w=_num(w * area)) if w else "")
+            for_field = say(FIELD_HOME).format(
+                area=_fmt(area), qty=_qty(per_acre["amount"], per_acre["unit"], area, say),
+                water=say(FIELD_WATER).format(w=_num(w * area)) if w else "")
     elif area and water and h.get("per_litre"):
         pl = h["per_litre"]
-        for_field = tr(FIELD_LITRE, lang).format(
+        for_field = say(FIELD_LITRE).format(
             area=_fmt(area), wa=_fmt(water), w=_num(water * area),
-            qty=_qty(pl["amount"] * water, pl["unit"], area, lang))
+            qty=_qty(pl["amount"] * water, pl["unit"], area, say))
     if h.get("dose") or prep.get("dose"):
         # Written out where the source gives it per acre rather than per litre:
         # the natural-farming preparations, and PAU's neem extract.
-        dose = tr(h.get("dose") or prep["dose"], lang)
+        dose = say(h.get("dose") or prep["dose"])
     else:
         n = h["per_litre"]["amount"]
         if h["per_litre"]["unit"] == "g":
-            dose = tr(HOME_KERNEL, lang).format(n=_fmt(n), tank=_fmt(n * 10))
+            dose = say(HOME_KERNEL).format(n=_fmt(n), tank=_fmt(n * 10))
         else:
-            dose = tr(HOME_OIL, lang).format(n=_fmt(n), d=_fmt(h.get("detergent_ml_per_litre", 2)), tank=_fmt(n * 10))
+            dose = say(HOME_OIL).format(n=_fmt(n), d=_fmt(h.get("detergent_ml_per_litre", 2)), tank=_fmt(n * 10))
     return {
         "prep": h["prep"],
-        "name": tr(prep["name"], lang),
+        "name": say(prep["name"]),
         "dose": dose,
-        "timing": tr(h["timing"], lang),
-        "recipe": trl(prep["recipe"], lang),
+        "timing": say(h["timing"]),
+        "recipe": say.lines(prep["recipe"]),
         "source": h["source"],
         "recipe_source": prep.get("recipe_source"),
         "for_field": for_field,

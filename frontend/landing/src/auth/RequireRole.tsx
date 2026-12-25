@@ -49,7 +49,7 @@ function WrongRole({ want }: { want: Role }) {
         <ShieldAlert className="w-10 h-10 text-ochre mx-auto" />
         <div>
           <p className="font-semibold">{t('authWrongRole').replace('{role}', roleName(want))}</p>
-          <p className="mt-1 text-sm text-soil-dark/60">
+          <p className="mt-1 text-sm text-soil-dark/75">
             {t('authWrongRoleSub').replace('{name}', `${me!.name} · ${roleName(me!.role)}`)}
           </p>
         </div>

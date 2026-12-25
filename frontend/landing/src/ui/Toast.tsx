@@ -18,7 +18,12 @@ export const useToast = () => useContext(Ctx)
  *  An officer moving somebody else's cases or setting one aside should not have
  *  to hunt for grey text to learn whether it worked — and a mis-click on a
  *  queue of forty should cost one press, not an apology. */
-export function Toasts({ children }: { children: ReactNode }) {
+export function Toasts({ children, undoLabel = 'Undo', dismissLabel = 'Dismiss' }: {
+  children: ReactNode
+  /** The two words on every toast, in the reader's language. */
+  undoLabel?: string
+  dismissLabel?: string
+}) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const next = useRef(1)
 
@@ -50,10 +55,10 @@ export function Toasts({ children }: { children: ReactNode }) {
             {t.undo && (
               <button onClick={async () => { drop(t.id); await t.undo?.() }}
                 className="flex items-center gap-1 rounded-full bg-cream/15 px-2.5 py-1 text-xs font-medium hover:bg-cream/25">
-                <Undo2 className="w-3 h-3" /> Undo
+                <Undo2 className="w-3 h-3" /> {undoLabel}
               </button>
             )}
-            <button onClick={() => drop(t.id)} aria-label="Dismiss" className="text-cream/60 hover:text-cream">
+            <button onClick={() => drop(t.id)} aria-label={dismissLabel} className="text-cream/60 hover:text-cream">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>

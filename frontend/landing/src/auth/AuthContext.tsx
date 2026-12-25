@@ -3,9 +3,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, UNAUTHORIZED } from '../api/client'
+import { noteTrusted } from './trusted'
 import type { Me } from '../api/types'
 import { clearCache } from '../lib/hooks'
 import { LANG_KEY } from '../lib/i18n'
+import { clearOutbox, dropExpired } from '../lib/outbox'
+import { forgetPush, pushEndpoint, pushFarm } from '../lib/push'
 
 interface AuthState {
   me: Me | null
@@ -49,6 +52,48 @@ function remember(me: Me | null) {
   }
 }
 
+/** What a phone keeps of an account outside the screen — notifications on the
+ *  lock screen, photographs waiting for signal — that the person now signing
+ *  in may not see. A family or village phone changes hands: the push belongs
+ *  to the browser, not to whoever is signed in, and a waiting photo is someone
+ *  else's field. `farms` are the fields that stay (none, on a log-out). */
+function leaveOnly(farms: number[]) {
+  void dropOthersPush(farms)
+  void clearOutbox((q) => farms.includes(q.farmId)).catch(() => undefined)
+}
+
+/** What the screens kept: the answers, the name, the field that was open. */
+function forgetScreens() {
+  clearCache()
+  remember(null)
+  demoTab(false)
+  try {
+    localStorage.removeItem('ar.farm')
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Everything this phone holds of an account that has just been erased. The
+ *  same as a log-out leaves, and waited for: the farmer is told their details
+ *  are gone, and the photographs waiting for signal are on this phone alone.
+ *  They used to stay until somebody else signed in. */
+export async function forgetAccountHere(): Promise<void> {
+  forgetScreens()
+  noteTrusted(null)   // not in forgetScreens: leaving the demo keeps the owner's
+  await Promise.allSettled([clearOutbox(), forgetPush()])
+}
+
+/** Stop the lock-screen alerts unless they are for one of `farms`. A browser
+ *  that turned notifications on before it remembered whose field they were
+ *  for has a subscription and no farm: nobody can say it is this farmer's,
+ *  so it goes too, and they turn it back on in one tap. */
+async function dropOthersPush(farms: number[]) {
+  const theirs = pushFarm()
+  const others = theirs != null ? !farms.includes(theirs) : (await pushEndpoint()) != null
+  if (others) await forgetPush()
+}
+
 function recalled(): Me | null {
   try {
     const raw = localStorage.getItem(ME_KEY)
@@ -67,10 +112,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // takes the account away the moment the server says it is not signed in.
   const [me, setMe] = useState<Me | null>(recalled)
   const [loading, setLoading] = useState(() => recalled() === null)
+  // A photo past its three days goes whether or not anybody is signed in: the
+  // outbox that would drop it only runs once somebody is.
+  useEffect(() => { void dropExpired().catch(() => undefined) }, [])
   const [signedOut, setSignedOut] = useState(false)
   // Bumped by sign-in and log-out: an answer to /me asked before either is
   // about a session that no longer exists and must not overwrite the new one.
   const epoch = useRef(0)
+  // Who is signed in, for the expiry listener below, which is set up once.
+  const signedIn = useRef(me)
+  useEffect(() => { signedIn.current = me }, [me])
 
   useEffect(() => {
     const asked = epoch.current
@@ -112,7 +163,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    // An expired session takes the screens' data, but not the lock-screen
+    // alerts or the photographs waiting for signal: a farmer's warnings must
+    // not stop because a cookie ran out, nor their photos be lost with it.
+    // Those wait for the next sign-in, which keeps them if it is the same
+    // farmer and drops them if it is not (leaveOnly). Only a log-out ends
+    // them at once.
     const expired = () => {
+      // Nobody signed in: there is no session to end, and its data went when
+      // it did. Clearing again would only make every screen still up ask
+      // again (lib/hooks.ts), and a screen whose request is the 401 would ask
+      // round in a loop.
+      if (signedIn.current === null) return
       setMe(null)
       remember(null)
       clearCache()   // same reasoning as above: the session is gone, so is its data
@@ -127,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearCache()
     remember(m)
     demoTab(m.is_demo)
+    leaveOnly(m.farm_ids ?? [])
     try {
       // The farmer app reads these when it opens: their language, and their field
       // when they have exactly one (several: they pick).
@@ -147,17 +210,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // somebody wait for, and it must not depend on the network answering.
     epoch.current += 1
     setLoading(false)
-    clearCache()
-    remember(null)
-    demoTab(false)
-    try {
-      localStorage.removeItem('ar.farm')
-    } catch {
-      /* private mode */
-    }
+    // Signing out ends one tap here too. Leaving the demo does not: the trust
+    // is the phone's owner's, and the server keeps it as well.
+    if (!signedIn.current?.is_demo) noteTrusted(null)
+    forgetScreens()
     setSignedOut(true)
     setMe(null)
-    await api.logout().catch(() => undefined)
+    // The push address is read on the phone and handed to the log-out itself,
+    // which drops it while the session can still prove the farm is theirs;
+    // the browser then stops listening whatever the server says.
+    const endpoint = await pushEndpoint()
+    void clearOutbox().catch(() => undefined)
+    await Promise.allSettled([api.logout(endpoint), forgetPush()])
   }, [])
 
   const update = useCallback((m: Me) => {

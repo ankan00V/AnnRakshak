@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ankan Ghosh
 // All rights reserved.
 
+import { useState } from 'react'
 import {
   Check, ChevronDown, CloudFog, CloudRain, CloudSun, Droplets, ListChecks, MapPin,
   Satellite, ShieldCheck, Snowflake, SprayCan, Sprout, Sun, Sunrise, Sunset, Wind, Zap,
@@ -8,14 +9,19 @@ import {
 import { api } from '../../api/client'
 import type { Lang, WeatherAdvisory, WeatherDay, WeatherHour, WeatherView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { ErrorBox, ListenButton } from '../../ui/kit'
+import { ListenButton } from '../../ui/kit'
 import { WeatherSkeleton } from '../components/Skeletons'
 import LastKnown from '../components/LastKnown'
-import { bcp47 } from '../../lib/i18n'
+import { dateLocale } from '../../lib/i18n'
+import { useReadOnlyFarm } from '../components/DemoNotice'
+import { farmerMessage } from '../errors'
 import { useFarmer } from '../FarmerContext'
-import { PanelHead, PestPhoto, PhotoCurve, SkyIcon, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
 import { PANEL, RISK, wmoKey } from '../tokens'
 import SprayTimes from '../components/SprayTimes'
+import { WeatherAge } from '../components/WeatherSource'
+import { sourceParts } from '../weatherSource'
+import { useHome } from '../useHome'
 
 type T = ReturnType<typeof useFarmer>['t']
 
@@ -42,10 +48,10 @@ function dayLabel(on: string, lang: Lang): string {
   today.setHours(0, 0, 0, 0)
   const diff = Math.round((d.getTime() - today.getTime()) / 864e5)
   if (diff === 0 || diff === 1) {
-    const s = new Intl.RelativeTimeFormat(bcp47(lang), { numeric: 'auto' }).format(diff, 'day')
+    const s = new Intl.RelativeTimeFormat(dateLocale(lang), { numeric: 'auto' }).format(diff, 'day')
     return s.charAt(0).toUpperCase() + s.slice(1)
   }
-  return d.toLocaleDateString(bcp47(lang), { weekday: 'short', day: 'numeric' })
+  return d.toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric' })
 }
 
 const hhmm = (iso: string) => iso.slice(11, 16)
@@ -58,7 +64,7 @@ export default function Weather() {
   // A forecast kept on this phone still tells a farmer what the week looked
   // like when it was fetched, and `fetched_at` dates it. The error takes the
   // screen only when there is nothing kept.
-  if (w.error && !w.data) return <ErrorBox offlineLabel={t('offline')} error={w.error} onRetry={w.reload} retryLabel={t('retry')} />
+  if (w.error && !w.data) return <FarmerError error={w.error} onRetry={w.reload} />
   const v = w.data!
   const advice = v.advisories.filter((a) => a.rule !== 'spray_window')
 
@@ -78,7 +84,7 @@ export default function Weather() {
         </div>
         <aside className="min-w-0 space-y-6">
           <div className="hidden lg:block"><SprayTimes v={v} /></div>
-          <WaterPanel v={v} />
+          <WaterPanel v={v} onWatered={w.reload} />
           <SatellitePanel />
         </aside>
       </div>
@@ -115,7 +121,8 @@ function NowPanel({ v }: { v: WeatherView }) {
                 <MapPin className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="truncate">{v.location.district}</span>
               </p>
-              <p className="mt-0.5 pl-[22px] text-[13px] opacity-90">{t('updatedAt').replace('{t}', hhmm(v.fetched_at))}</p>
+              <WeatherAge v={v} />
+              <p className="mt-0.5 pl-[22px] text-[13px] opacity-80">{sourceParts(v, t).join(' · ')}</p>
             </div>
             {speech && <ListenButton text={speech} lang={lang} label={t('listen')} stopLabel={t('stop')} tone="light" />}
           </div>
@@ -125,7 +132,8 @@ function NowPanel({ v }: { v: WeatherView }) {
                 {c.temp != null ? Math.round(c.temp) : '–'}<span className="align-top text-[28px]">°C</span>
               </p>
               <div className="pb-1">
-                <p className="font-instrument-serif text-[28px] leading-none drop-shadow-sm lg:text-[32px]">{t(wmoKey(c.code))}</p>
+                {/* An old copy has no "now": no sky is named rather than a guessed one. */}
+                {c.code != null && <p className="font-instrument-serif text-[28px] leading-none drop-shadow-sm lg:text-[32px]">{t(wmoKey(c.code))}</p>}
                 {c.feels != null && <p className="mt-1 text-[15px] drop-shadow">{t('feelsLike').replace('{v}', String(Math.round(c.feels)))}</p>}
               </div>
             </div>
@@ -147,8 +155,8 @@ function NowPanel({ v }: { v: WeatherView }) {
       <div className="grid grid-cols-2 gap-y-2 divide-soil-dark/10 px-2 pb-3 pt-1 sm:grid-cols-4 sm:divide-x">
         {stat(Droplets, `${c.rh ?? '–'}%`, t('humidity'))}
         {stat(CloudRain, `${c.prob_3h ?? '–'}%`, t('wxRainNext'))}
-        {stat(Wind, `${c.wind ?? '–'} km/h`, [t('wWind'), compass(c.wdir, t)].filter(Boolean).join(' · '))}
-        {stat(CloudSun, `${today?.rain ?? 0} mm`, t('wxRainToday'))}
+        {stat(Wind, `${c.wind ?? '–'} ${t('unitKmh')}`, [t('wWind'), compass(c.wdir, t)].filter(Boolean).join(' · '))}
+        {stat(CloudSun, `${today?.rain ?? 0} ${t('unitMm')}`, t('wxRainToday'))}
       </div>
     </section>
   )
@@ -237,7 +245,7 @@ function ToDoPanel({ v, items }: { v: WeatherView; items: WeatherAdvisory[] }) {
       {v.seasonal.length > 0 && (
         <div className="mt-6 rounded-[20px] bg-[#f5f7f1] p-4">
           <p className="text-[15px] text-soil-dark/85">
-            {t('kccSeasonal').replace('{month}', new Date().toLocaleDateString(bcp47(lang), { month: 'long' })).replace('{district}', v.location.district)}
+            {t('kccSeasonal').replace('{month}', new Date().toLocaleDateString(dateLocale(lang), { month: 'long' })).replace('{district}', v.location.district)}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {v.seasonal.map((s) => (
@@ -267,7 +275,7 @@ function HoursPanel({ hours }: { hours: WeatherHour[] }) {
             </span>
             <SkyIcon code={h.code} night={h.is_day === 0} className="h-7 w-7" />
             <span className="text-[17px] font-semibold tabular-nums">{deg(h.temp)}</span>
-            <span className={`flex items-center gap-0.5 text-[12px] tabular-nums ${(h.prob ?? 0) >= 20 ? 'text-sky-700' : 'text-soil-dark/70'}`}>
+            <span className={`flex items-center gap-0.5 text-[13px] tabular-nums ${(h.prob ?? 0) >= 20 ? 'text-sky-700' : 'text-soil-dark/70'}`}>
               <Droplets className="h-3 w-3" aria-hidden />{h.prob ?? 0}%
             </span>
           </li>
@@ -296,12 +304,12 @@ function DaysPanel({ days }: { days: WeatherDay[] }) {
                 <SkyIcon code={d.code} night={false} className="h-8 w-8 shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-[16px] font-semibold">{dayLabel(d.on, lang)}</span>
-                  <span className="block truncate text-[13px] text-soil-dark/70">{t(wmoKey(d.code))}</span>
+                  <span className="block text-[13px] leading-tight text-soil-dark/70">{t(wmoKey(d.code))}</span>
                 </span>
               </div>
               <p className={`text-right text-[14px] sm:order-last ${wet ? 'font-medium text-sky-700' : 'text-soil-dark/70'}`}>
                 {wet
-                  ? <span className="inline-flex items-center gap-1"><Droplets className="h-4 w-4" aria-hidden />{d.prob ?? 0}% · {d.rain ?? 0} mm</span>
+                  ? <span className="inline-flex items-center gap-1"><Droplets className="h-4 w-4" aria-hidden />{d.prob ?? 0}% · {d.rain ?? 0} {t('unitMm')}</span>
                   : t('wxNoRain')}
               </p>
               <div className="col-span-2 flex items-center gap-2 text-[14px] tabular-nums sm:col-span-1">
@@ -316,13 +324,45 @@ function DaysPanel({ days }: { days: WeatherDay[] }) {
           )
         })}
       </ul>
+      <MonthRain />
     </section>
   )
 }
 
+/** This month's rain beside the normal for the farmer's part of the state:
+ *  whether the season is running dry, in one sentence. The server has always
+ *  sent it with the home screen, and no screen showed it. */
+function MonthRain() {
+  const text = useHome().data?.rain_context?.text
+  if (!text) return null
+  return (
+    <p className="mt-2 flex items-start gap-2.5 border-t border-soil-dark/[0.07] pt-4 text-[15px] leading-snug text-soil-dark/85 text-pretty">
+      <CloudRain className="h-5 w-5 shrink-0 text-sky-700" aria-hidden />
+      <span>{text} <span className="whitespace-nowrap text-[13px] text-soil-dark/70">IMD 1901–2015</span></span>
+    </p>
+  )
+}
+
 /** Does the crop need water: what it drank this week against what rain gave. */
-function WaterPanel({ v }: { v: WeatherView }) {
-  const { t } = useFarmer()
+function WaterPanel({ v, onWatered }: { v: WeatherView; onWatered: () => void }) {
+  const { t, farmId, lang } = useFarmer()
+  const readOnly = useReadOnlyFarm() !== null
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  /** Watering is the one thing the weather cannot tell us: without it the app
+   *  went on asking for water the day after the farmer gave it. */
+  const watered = async (undo: boolean) => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      await api.logWatering(farmId!, undo)
+      onWatered()
+    } catch (e) {
+      setFailed(farmerMessage(e, t, lang))
+    } finally {
+      setBusy(false)
+    }
+  }
   const w = v.water
   const ph = v.soil?.ph
   const sat = v.sat_rain
@@ -334,14 +374,14 @@ function WaterPanel({ v }: { v: WeatherView }) {
     <div>
       <div className="flex items-baseline justify-between text-[14px]">
         <span className="text-soil-dark/80">{label}</span>
-        <span className="font-semibold tabular-nums">{Math.round(mm)} mm</span>
+        <span className="font-semibold tabular-nums">{Math.round(mm)} {t('unitMm')}</span>
       </div>
       <div className="mt-1.5 h-3 rounded-full bg-soil-dark/[0.08]">
         <div className={`h-3 rounded-full ${cls}`} style={{ width: `${Math.max(mm > 0 ? 4 : 0, (mm / top) * 100)}%` }} />
       </div>
     </div>
   )
-  const need = w.verdict === 'irrigate'
+  const need = w.verdict === 'irrigate' || w.verdict === 'dry'
   return (
     <section className={`${PANEL} p-2`}>
       <div className="relative h-[110px] overflow-hidden rounded-[22px] bg-leaf-deep">
@@ -358,15 +398,30 @@ function WaterPanel({ v }: { v: WeatherView }) {
                 {t(`wv_${w.verdict}`)}
               </p>
             )}
-            <div className="mt-4 space-y-3">
-              {bar(t('weekUsed'), used, 'bg-ochre')}
-              {bar(t('weekRain'), rain, 'bg-sky-500')}
-            </div>
+            {!w.since_watering && (
+              <div className="mt-4 space-y-3">
+                {bar(t('weekUsed'), used, 'bg-ochre')}
+                {bar(t('weekRain'), rain, 'bg-sky-500')}
+              </div>
+            )}
             {!!w.deficit && (
               <p className="mt-3 text-[15px]">
-                {t('shortfall')}: <b className="tabular-nums">{Math.round(w.deficit)} mm</b>
+                {t('shortfall')}: <b className="tabular-nums">{Math.round(w.deficit)} {t('unitMm')}</b>
               </p>
             )}
+            {w.can_water && !readOnly && (w.watered_today ? (
+              <p role="status" className="mt-4 flex min-h-[52px] items-center justify-between gap-3 rounded-full bg-sky-50 pl-5 pr-2 text-[16px] font-semibold text-sky-900">
+                <span className="flex items-center gap-2"><Check className="h-5 w-5" aria-hidden />{t('waterLogged')}</span>
+                <button onClick={() => void watered(true)} disabled={busy}
+                  className="min-h-[44px] rounded-full px-4 text-[14px] font-medium underline underline-offset-2 disabled:opacity-60">{t('undoTap')}</button>
+              </p>
+            ) : (
+              <button onClick={() => void watered(false)} disabled={busy}
+                className="mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-leaf-deep px-5 text-[16px] font-semibold text-cream disabled:opacity-60">
+                <Droplets className="h-5 w-5" aria-hidden />{t('waterLog')}
+              </button>
+            ))}
+            {failed && <p role="alert" className="mt-2 text-[14px] text-ember">{failed}</p>}
           </>
         )}
         {sat && (
@@ -374,7 +429,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
             <span className="flex items-center gap-2 text-[14px] text-sky-950/80">
               <Satellite className="h-4 w-4 shrink-0" aria-hidden />{t('satRainTitle')}
             </span>
-            <span className="shrink-0 text-[17px] font-semibold tabular-nums text-sky-900">{sat.mm} mm</span>
+            <span className="shrink-0 text-[17px] font-semibold tabular-nums text-sky-900">{sat.mm} {t('unitMm')}</span>
           </p>
         )}
         {ph && (
@@ -395,7 +450,7 @@ function WaterPanel({ v }: { v: WeatherView }) {
 
 const GREEN = {
   sparse: 'bg-[#f6e6c4] text-[#7a4f12]', low: 'bg-[#eef3d6] text-[#55631a]',
-  moderate: 'bg-[#dcebd0] text-[#2f5a24]', dense: 'bg-[#4b8b3b] text-white',
+  moderate: 'bg-[#dcebd0] text-[#2f5a24]', dense: 'bg-[#2f6a39] text-white',
 } as const
 
 /** How green the field looked from the satellite, and whether that is falling. */
@@ -404,7 +459,7 @@ function SatellitePanel() {
   const s = useAsync(() => api.satellite(farmId!), [farmId], ['satellite', farmId!].join(':'))
   const d = s.data?.available && s.data.latest ? s.data : null
   if (!d) return null
-  const date = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString(bcp47(lang), { day: 'numeric', month: 'short' })
+  const date = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
   const series = d?.series ?? []
   const W = 300, H = 48
   const xs = (i: number) => (series.length > 1 ? (i / (series.length - 1)) * (W - 8) + 4 : W / 2)
@@ -425,6 +480,13 @@ function SatellitePanel() {
             </svg>
           )}
           <p className="text-[14px] text-soil-dark/75">{t('satLastClear').replace('{date}', date(d.latest.on))}</p>
+          {/* Which satellite, and how coarse: a small field is a handful of
+              Landsat's 30 m squares, some of them the neighbours'. */}
+          {d.sensor && d.pixel_m && (
+            <p className="text-[13px] text-soil-dark/65">
+              {t('satSeenBy').replace('{sat}', d.sensor).replace('{m}', String(d.pixel_m)).replace('{ha}', String(d.polygon_ha ?? ''))}
+            </p>
+          )}
           {d.drop && <p className="rounded-[20px] bg-[#fdf0ed] p-3.5 text-[15px] font-medium text-[#9a2f17]">{t('satDrop')}</p>}
           {(d.age_days ?? 0) > 20 && <p className="rounded-[20px] bg-sky-50 p-3.5 text-[14px] text-sky-950/80">{t('satCloudy')}</p>}
         </div>

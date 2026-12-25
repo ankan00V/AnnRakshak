@@ -66,7 +66,7 @@ export default function District() {
             {t('landDistrictTitle')}
           </h2>
           <p className="mt-4 text-[15px] leading-relaxed text-[#3d4a40] text-pretty lg:mt-[1.1vw] lg:text-[clamp(13px,0.98vw,17px)]">
-            {t('landDistrictSub')}
+            {t('landDistrictSpread')}
           </p>
           <p className="mt-5 border-t border-black/10 pt-3 text-[13px] text-[#55615a] lg:mt-[1.3vw] lg:text-[clamp(12px,0.85vw,15px)]">
             {t('landDistrictNote')}

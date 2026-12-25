@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { LANGS } from './i18n'
+import { LANGS, makeT } from './i18n'
 
 const SOURCES = import.meta.glob('../**/*.{ts,tsx}', {
   eager: true, query: '?raw', import: 'default',
@@ -41,6 +41,15 @@ for (const [path, src] of Object.entries(SOURCES)) {
  *  farmer who chose Tamil simply reads English. Nothing else catches that. */
 const SHIPPING = LANGS.map((l) => l.code).filter((c) => c !== 'en')
 
+/** The {name}s in a line, each once, in order: what the screen will fill in.
+ *  Said twice is allowed (a language may need the crop in both halves); lost,
+ *  or renamed by a translator ({crop} into {फसल}), is not. */
+const holes = (line: string) => [...new Set(line.match(/\{[^{}]*\}/g) ?? [])].sort()
+const en = makeT('en')
+
+/** Every locale file, Odia's included: it is kept for the day it is offered. */
+const FILES = Object.entries(TABLES).map(([path, table]) => [path.replace(/^.*\/|\.json$/g, ''), table] as const)
+
 describe('every string the app offers exists in every language it offers', () => {
   it('read the English table and the screens', () => {
     expect(english.size).toBeGreaterThan(600)
@@ -58,5 +67,27 @@ describe('every string the app offers exists in every language it offers', () =>
       const missing = [...english].filter((k) => !table[k]?.trim()).sort()
       expect(missing, `${code} falls back to English for these`).toEqual([])
     })
+  }
+
+  it('has lines with placeholders to compare', () => {
+    expect([...english].filter((k) => holes(en(k)).length).length).toBeGreaterThan(100)
+  })
+
+  // A dropped {crop} is a sentence about no crop, and a renamed one is shown
+  // to the farmer with its braces on. The backend refuses such a line in its
+  // own memory (test_translation_memory_refuses_broken_placeholders).
+  it.each(FILES)('fills the same blanks in %s as in English', (_code, table) => {
+    const broken = Object.entries(table)
+      .filter(([k, said]) => english.has(k) && holes(said).join() !== holes(en(k)).join())
+      .map(([k, said]) => `${k}: ${holes(en(k)).join(' ') || 'none'} became ${holes(said).join(' ') || 'none'}`)
+    expect(broken).toEqual([])
+  })
+})
+
+it('keeps the three scan steps apart in every language', () => {
+  // The screen splits this line on "|"; two languages had lost the marks and
+  // showed one run-on step.
+  for (const [path, table] of Object.entries(TABLES)) {
+    expect((table.scanSteps ?? '').split('|').length, path).toBe(3)
   }
 })

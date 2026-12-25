@@ -53,6 +53,7 @@ TAG = "organic_practices"
 RICE = "NCIPM & DPPQS, Integrated Pest Management Package for Rice"
 MAIZE = "NCIPM & DPPQS, Integrated Pest Management Package for Maize"
 SOY = "NCIPM & DPPQS, Integrated Pest Management Package for Soybean"
+COTTON = "NCIPM & DPPQS, Integrated Pest Management Package for Cotton"
 IRRI = "IRRI Rice Knowledge Bank, False smut"
 PAU = "PAU Ludhiana, Package of Practices for Crops of Punjab, Kharif 2026"
 PAU_ORGANIC = f"{PAU} (organic farming chapter)"
@@ -72,10 +73,77 @@ SUPERSEDED = {
         "Avoid excess nitrogen; drag a rope across the crop to shake the larvae out of the folds.",
     ],
     "maize_stem_borer": ["Release Trichogramma chilonis cards (about 1 lakh per hectare) from 10 days after sowing."],
-    "cotton_pink_bollworm": ["Install pheromone traps at 5 per hectare from 45 days after sowing to watch moth numbers."],
+    "cotton_pink_bollworm": [
+        "Install pheromone traps at 5 per hectare from 45 days after sowing to watch moth numbers.",
+        "Release Trichogramma bactrae egg parasitoids at 1.5 lakh per hectare; use pheromone-based mating disruption where available.",
+    ],
+    # The hand-written biological steps (3 Dec 2026). 31 of 38 had no source,
+    # several named a product and dose the same card's registered organic
+    # option contradicted (Pseudomonas 1% WP at 10 g a litre for blast, where
+    # the registered product is 0.5% WP), and several named a use the register
+    # does not carry, so the spray check said "do not spray" to the card's own
+    # advice (Metarhizium on maize fall armyworm, Trichoderma on maize leaf
+    # blight). Each is taken out: where a registered organic product covers it,
+    # that product's row is what the farmer reads; where an IPM package names a
+    # step, the sourced step below replaces it; where neither does, nothing.
+    "rice_blast": ["Spray Pseudomonas fluorescens 1% WP at 10 g per litre at first symptoms."],
+    "rice_brown_spot": ["Next season, coat the seed with Trichoderma viride at 4 g per kg or Pseudomonas fluorescens at 10 g per kg."],
+    "rice_bacterial_leaf_blight": ["Spray Pseudomonas fluorescens 1% WP at 10 g per litre to slow the spread."],
+    "rice_sheath_blight": ["Mix Pseudomonas fluorescens or Trichoderma into the soil, and spray at 10 g per litre."],
+    "rice_brown_planthopper": ["Protect spiders, mirid bugs and water striders — avoid broad-spectrum sprays early in the season."],
+    "rice_skipper": ["Protect natural enemies: avoid broad-spectrum sprays early in the season."],
+    "rice_hispa": ["Leave the natural enemies alone — small wasps parasitise the eggs and grubs, and a reduviid bug eats the adults."],
+    "rice_bacterial_leaf_streak": ["Next season, coat the seed with Pseudomonas fluorescens at 10 g per kg and soak-dry before sowing."],
+    "rice_bacterial_panicle_blight": ["Next season, coat the seed with Pseudomonas fluorescens at 10 g per kg; there is no proven spray once panicles are hit."],
+    "rice_downy_mildew": ["Next season, coat the seed with Trichoderma viride at 4 g per kg and raise the nursery on a well-drained bed."],
+    "maize_turcicum_leaf_blight": ["Spray Trichoderma harzianum at 5 g per litre at first lesions."],
+    "maize_gray_leaf_spot": ["Spray Trichoderma harzianum at 5 g per litre at the first spots."],
+    "maize_banded_leaf_sheath_blight": ["Mix Pseudomonas fluorescens or Trichoderma into the soil at sowing next season."],
+    "maize_fall_armyworm": ["Spray Metarhizium anisopliae at 5 g per litre, or neem (azadirachtin 1500 ppm) at 5 ml per litre, into the whorl."],
+    "maize_aphid": ["Spray neem oil at 5 ml per litre on heavy colonies; conserve ladybird beetles."],
+    "cotton_american_bollworm": ["Spray HaNPV at 250 larval equivalents per hectare in the evening, or neem seed kernel extract 5%."],
+    "cotton_whitefly": ["Spray neem oil at 5 ml per litre, or Lecanicillium lecanii at 5 g per litre in humid weather."],
+    "cotton_jassid": ["Spray neem oil at 5 ml per litre; conserve lacewings and ladybird beetles."],
+    "cotton_aphid": ["Spray neem seed kernel extract 5% or Lecanicillium lecanii at 5 g per litre."],
+    "cotton_leaf_curl": ["Spray neem oil 1500 ppm at 5 ml per litre against whitefly."],
+    "cotton_bacterial_blight": ["Spray Pseudomonas fluorescens at 5 g per litre at the first spots."],
+    "cotton_wilt": ["Drench the soil around nearby plants with Trichoderma viride at 5 g per litre; treat next season's seed with 4 g per kg."],
+    "cotton_alternaria_leaf_spot": ["Spray Pseudomonas fluorescens at 5 g per litre when the first spots appear."],
+    "soybean_tobacco_caterpillar": ["Spray SlNPV at 250 larval equivalents per hectare or Bacillus thuringiensis in the evening."],
+    "soybean_frogeye_leaf_spot": ["Treat next season's seed with Trichoderma viride at 5 g per kg."],
+    "soybean_septoria_brown_spot": ["Coat the seed with Trichoderma viride at 5 g per kg before sowing."],
+    "soybean_target_spot": ["Treat next season's seed with Trichoderma viride at 5 g per kg."],
+    "soybean_cercospora_leaf_blight": ["Treat next season's seed with Trichoderma viride at 5 g per kg."],
+    "soybean_downy_mildew": ["Treat next season's seed with Trichoderma viride at 5 g per kg."],
+    "soybean_bacterial_blight": ["Treat next season's seed with Pseudomonas fluorescens at 10 g per kg."],
 }
 
-STEPS: dict[str, list[tuple[str, dict, str]]] = {
+# A biological step that names a bio-pesticide says which product (its
+# pesticides.json id) and how it is used, so the spray check can answer about
+# it: a seed treatment is not a spray on the standing crop.
+SEED_TRICHO_PSEUDO = {"use": "seed", "ingredients": ["trichoderma_viride_1wp", "pseudomonas_0_5wp"]}
+SEED_PSEUDO = {"use": "seed", "ingredients": ["pseudomonas_0_5wp"]}
+
+RICE_SEED = {
+    "en": "Next season, coat the seed with Trichoderma or Pseudomonas fluorescens at 10 g per kg of seed.",
+    "hi": "अगले मौसम में बीज पर प्रति किलो बीज 10 ग्राम ट्राइकोडर्मा या स्यूडोमोनास फ्लोरेसेंस लगाएँ।",
+    "mr": "पुढील हंगामात बियाण्यावर प्रति किलो बियाण्यास 10 ग्रॅम ट्रायकोडर्मा किंवा स्युडोमोनास फ्लुरोसन्स लावा.",
+}
+SOY_SEED = {
+    "en": "Next season, treat the seed with Trichoderma viride at 5 g per kg of seed before sowing. If you buy it, check that the label names soybean.",
+    "hi": "अगले मौसम में बुवाई से पहले प्रति किलो बीज 5 ग्राम ट्राइकोडर्मा विरिडी से बीज उपचार करें। खरीदें तो देखें कि लेबल पर सोयाबीन लिखा हो।",
+    "mr": "पुढील हंगामात पेरणीपूर्वी प्रति किलो बियाण्यास 5 ग्रॅम ट्रायकोडर्मा व्हिरिडी लावून बीजप्रक्रिया करा. विकत घेतल्यास लेबलवर सोयाबीन लिहिले आहे का ते पाहा.",
+}
+RICE_ENEMIES = f"{RICE} (conservation of natural enemies)"
+COTTON_BORDER = ("biological", {
+    "en": "Grow two rows of maize, sorghum or cowpea along the field border: they shelter the lacewings, ladybird beetles, spiders and predatory bugs that eat the pest.",
+    "hi": "खेत की मेड़ पर मक्का, ज्वार या लोबिया की दो कतारें लगाएँ: इनमें वे क्राइसोपा, लेडीबर्ड भृंग, मकड़ियाँ और शिकारी बग पलते हैं जो इस कीट को खाते हैं।",
+    "mr": "शेताच्या बांधावर मका, ज्वारी किंवा चवळीच्या दोन ओळी लावा: त्यात या किडीला खाणारे क्रायसोपा, लेडीबर्ड भुंगे, कोळी आणि भक्षक ढेकूण आसरा घेतात.",
+}, f"{COTTON} (conservation of predators)")
+SOY_SEED_STEP = ("biological", SOY_SEED, f"{SOY} (seed treatment for seed-borne disease)",
+                 {"use": "seed", "ingredients": ["trichoderma_viride_1wp"]})
+
+STEPS: dict[str, list[tuple]] = {
     "rice_false_smut": [
         ("cultural", {
             "en": "Alternate wetting and drying instead of keeping the field flooded, keep nitrogen moderate, and after harvest clear the infected panicles and stubble from the field.",
@@ -86,7 +154,7 @@ STEPS: dict[str, list[tuple[str, dict, str]]] = {
             "en": "Next season, soak the seed in hot water at 52 °C for 10 minutes, or coat it with Pseudomonas fluorescens at 10 g per kg of seed.",
             "hi": "अगले मौसम में बीज को 52 °C गर्म पानी में 10 मिनट भिगोएँ, या प्रति किलो बीज 10 ग्राम स्यूडोमोनास फ्लोरेसेंस से उपचारित करें।",
             "mr": "पुढील हंगामात बियाणे 52 °C गरम पाण्यात 10 मिनिटे भिजवा, किंवा प्रति किलो बियाण्यास 10 ग्रॅम स्युडोमोनास फ्लुरोसन्स लावा.",
-        }, f"{IRRI}; {RICE} (seed treatment for seed-borne disease)"),
+        }, f"{IRRI}; {RICE} (seed treatment for seed-borne disease)", SEED_PSEUDO),
     ],
     "rice_tungro": [
         ("cultural", {
@@ -131,7 +199,7 @@ STEPS: dict[str, list[tuple[str, dict, str]]] = {
             "en": "Next season, coat the seed with Trichoderma harzianum 2% WP at 20 g per kg of seed.",
             "hi": "अगले मौसम में प्रति किलो बीज 20 ग्राम ट्राइकोडर्मा हार्जियानम 2% WP से बीज उपचार करें।",
             "mr": "पुढील हंगामात प्रति किलो बियाण्यास 20 ग्रॅम ट्रायकोडर्मा हर्जियानम 2% WP लावा.",
-        }, MAIZE),
+        }, MAIZE, {"use": "seed", "ingredients": ["trichoderma_harzianum_2wp"]}),
     ],
     "maize_turcicum_leaf_blight": [
         ("cultural", {
@@ -226,6 +294,159 @@ STEPS: dict[str, list[tuple[str, dict, str]]] = {
 }
 
 
+# Sourced steps in place of the unsourced ones (SUPERSEDED): the natural
+# enemies, seed treatments and field practice the IPM packages name for each
+# problem, so no pest or disease is left with fewer than two organic steps.
+SOURCED_STEPS: dict[str, list[tuple]] = {
+    # The seven inspection-tier problems added on 3 Dec 2026, each from the
+    # national IPM package for its crop.
+    "rice_gall_midge": [
+        ("cultural", {
+            "en": "Plough in the stubble and ratoon of the last crop, and clear grassy weeds and wild rice from the bunds: the midge breeds on them.",
+            "hi": "पिछली फसल के ठूँठ और फुटाव जोतकर मिला दें, और मेड़ों से घास वाले खरपतवार और जंगली धान साफ़ करें: मिज उन्हीं पर पलती है।",
+            "mr": "मागील पिकाचे खुंट व फुटवे नांगरून गाडा, आणि बांधावरील गवताळ तण व रानटी भात काढा: गादमाशी त्यावरच वाढते.",
+        }, RICE),
+        ("cultural", {
+            "en": "Gall-midge-resistant varieties named in the national IPM package include Ratnagiri 3, Phalguna, Vikram, Shakti, Suraksha, Abhaya and Kavya. Plant early, within the same 3 weeks as your neighbours, and drain the field for 5 to 7 days if the midge appears.",
+            "hi": "राष्ट्रीय IPM पैकेज में गॉल मिज-प्रतिरोधी किस्मों में रत्नागिरी 3, फाल्गुना, विक्रम, शक्ति, सुरक्षा, अभया और काव्या हैं। जल्दी, पड़ोसियों के साथ एक ही 3 हफ़्तों में रोपें, और मिज दिखे तो खेत का पानी 5 से 7 दिन निकाल दें।",
+            "mr": "राष्ट्रीय IPM पॅकेजमधील गादमाशी-प्रतिकारक वाणांमध्ये रत्नागिरी 3, फाल्गुना, विक्रम, शक्ती, सुरक्षा, अभया आणि काव्या आहेत. लवकर, शेजाऱ्यांसोबत त्याच 3 आठवड्यांत लावा, आणि गादमाशी दिसल्यास शेतातील पाणी 5 ते 7 दिवस काढून टाका.",
+        }, f"{RICE} (cultural practices and resistant varieties)"),
+        ("biological", {
+            "en": "Protect the spiders and the small parasitic wasps the IPM package lists, Platygaster among them: no broad-spectrum sprays early in the season.",
+            "hi": "मकड़ियों और IPM पैकेज में बताए छोटे परजीवी ततैयों (इनमें प्लैटिगैस्टर भी) को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
+            "mr": "कोळी आणि IPM पॅकेजमध्ये दिलेल्या लहान परोपजीवी गांधीलमाश्या (त्यात प्लॅटिगॅस्टरही) वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका.",
+        }, RICE_ENEMIES),
+    ],
+    "cotton_thrips": [
+        ("cultural", {
+            "en": "Keep the field and its borders free of weeds from before sowing, and keep it weeded for the first 8 to 9 weeks: thrips live on weeds in the off-season and move onto the seedlings.",
+            "hi": "बुवाई से पहले से खेत और मेड़ों को खरपतवार-मुक्त रखें, और पहले 8 से 9 हफ़्ते निराई करते रहें: जब फसल नहीं होती, थ्रिप्स खरपतवारों पर रहते हैं और फिर छोटे पौधों पर आ जाते हैं।",
+            "mr": "पेरणीपूर्वीपासून शेत व बांध तणमुक्त ठेवा, आणि पहिले 8 ते 9 आठवडे खुरपणी करत राहा: फुलकिडे बिगरहंगामात तणांवर राहतात आणि रोपांवर येतात.",
+        }, f"{COTTON} (cultural practices)"),
+        ("biological", {
+            "en": "Protect the predatory mites, predatory thrips and minute pirate bugs that eat thrips; a few rows of French bean on the border draw the predatory thrips in.",
+            "hi": "थ्रिप्स खाने वाले शिकारी माइट, शिकारी थ्रिप्स और छोटे पाइरेट बग को बचाएँ; मेड़ पर फ्रेंच बीन की कुछ कतारें शिकारी थ्रिप्स को खींचती हैं।",
+            "mr": "फुलकिडे खाणारे भक्षक कोळी (माइट), भक्षक फुलकिडे आणि लहान पायरेट ढेकूण वाचवा; बांधावर घेवड्याच्या (फ्रेंच बीन) काही ओळी भक्षक फुलकिड्यांना आकर्षित करतात.",
+        }, f"{COTTON} (natural enemies)"),
+    ],
+    "cotton_mealybug": [
+        ("cultural", {
+            "en": "Before and through the season, uproot and bury the weeds and host plants on the field borders and roadsides where the mealybug lives: Congress grass (Parthenium), Indian mallow (Abutilon), Datura, Sida and coat buttons (Tridax).",
+            "hi": "मौसम से पहले और पूरे मौसम में, मेड़ों और सड़क किनारे के वे खरपतवार और पौधे उखाड़कर गाड़ दें जिन पर मिलीबग रहता है: गाजर घास (पार्थेनियम), कंघी (अबूटिलॉन), धतूरा, बला (सिडा) और कोट बटन (ट्राइडैक्स)।",
+            "mr": "हंगामापूर्वी व संपूर्ण हंगामात, बांध व रस्त्याकडेची ती तणे व झाडे उपटून गाडा ज्यांवर पिठ्या ढेकूण राहतो: गाजर गवत (पार्थेनियम), पेटारी (अबुटिलॉन), धोतरा, चिकणा (सिडा) आणि एकदांडी (ट्रायडॅक्स).",
+        }, f"{COTTON} (Annexure VIII, management of Phenacoccus solenopsis)"),
+        ("biological", {
+            "en": "Protect the Aenasius wasp that parasitises mealybugs, and the ladybird beetles (the mealybug destroyer) and hover flies that eat them.",
+            "hi": "मिलीबग पर परजीवी एनेसियस ततैया, और उन्हें खाने वाले लेडीबर्ड भृंग (मिलीबग डिस्ट्रॉयर) व होवर मक्खियों को बचाएँ।",
+            "mr": "पिठ्या ढेकणावर परोपजीवी एनासियस गांधीलमाशी, आणि त्यांना खाणारे लेडीबर्ड भुंगे (मिलीबग डिस्ट्रॉयर) व होवर माश्या वाचवा.",
+        }, f"{COTTON} (natural enemies)"),
+    ],
+    "cotton_grey_mildew": [
+        ("cultural", {
+            "en": "After the last picking, remove the crop residue and plough deep to bury what is left; rotate with a cereal next season.",
+            "hi": "आखिरी चुनाई के बाद फसल के अवशेष हटाएँ और बचे हिस्से दबाने के लिए गहरी जुताई करें; अगले मौसम में अनाज फसल लें।",
+            "mr": "शेवटच्या वेचणीनंतर पिकाचे अवशेष काढा आणि उरलेले गाडण्यासाठी खोल नांगरट करा; पुढील हंगामात तृणधान्य घ्या.",
+        }, f"{COTTON} (grey mildew management)"),
+        ("cultural", {
+            "en": "Where it comes every year, grow a tolerant variety named in the national IPM package: Suvin, Sujata, Laxmi, Sangam or Varalaxmi.",
+            "hi": "जहाँ यह हर साल आता है, वहाँ राष्ट्रीय IPM पैकेज में बताई सहनशील किस्म लगाएँ: सुविन, सुजाता, लक्ष्मी, संगम या वरलक्ष्मी।",
+            "mr": "जिथे हा दरवर्षी येतो तिथे राष्ट्रीय IPM पॅकेजमधील सहनशील वाण घ्या: सुविन, सुजाता, लक्ष्मी, संगम किंवा वरलक्ष्मी.",
+        }, f"{COTTON} (grey mildew management)"),
+    ],
+    "soybean_stem_fly": [
+        ("cultural", {
+            "en": "Stem-fly-tolerant varieties named in the national IPM package: JS 335, NRC 12, NRC 37, MACS 124, MAUS 2 and MAUS 47.",
+            "hi": "राष्ट्रीय IPM पैकेज में बताई तना मक्खी-सहनशील किस्में: JS 335, NRC 12, NRC 37, MACS 124, MAUS 2 और MAUS 47।",
+            "mr": "राष्ट्रीय IPM पॅकेजमधील खोडमाशी-सहनशील वाण: JS 335, NRC 12, NRC 37, MACS 124, MAUS 2 आणि MAUS 47.",
+        }, f"{SOY} (resistant and tolerant varieties)"),
+        ("cultural", {
+            "en": "Sow on time at the recommended seed rate (65 to 75 kg a hectare), and after harvest clear the stubble and plough deep in summer.",
+            "hi": "समय पर, सिफ़ारिश की गई बीज दर (65 से 75 किलो प्रति हेक्टेयर) से बोएँ, और कटाई के बाद ठूँठ हटाकर गर्मी में गहरी जुताई करें।",
+            "mr": "वेळेवर, शिफारस केलेल्या बियाणे दराने (हेक्टरी 65 ते 75 किलो) पेरा, आणि काढणीनंतर खुंट काढून उन्हाळ्यात खोल नांगरट करा.",
+        }, f"{SOY} (cultural practices)"),
+    ],
+    "soybean_anthracnose": [
+        ("cultural", {
+            "en": "Varieties named in the national IPM package for anthracnose and pod blight: JS 80-21, NRC 12, PK 472, Pusa 37 and Bragg.",
+            "hi": "राष्ट्रीय IPM पैकेज में एन्थ्रेक्नोज़ और फली झुलसा के लिए बताई किस्में: JS 80-21, NRC 12, PK 472, पूसा 37 और ब्रैग।",
+            "mr": "राष्ट्रीय IPM पॅकेजमधील अँथ्रॅक्नोज व शेंगा करपासाठीचे वाण: JS 80-21, NRC 12, PK 472, पुसा 37 आणि ब्रॅग.",
+        }, f"{SOY} (resistant and tolerant varieties)"),
+        ("cultural", {
+            "en": "After harvest, clear the infected stubble and plough deep in summer; pull out and destroy badly infected plants during the season.",
+            "hi": "कटाई के बाद संक्रमित ठूँठ हटाएँ और गर्मी में गहरी जुताई करें; मौसम में बुरी तरह संक्रमित पौधे उखाड़कर नष्ट करें।",
+            "mr": "काढणीनंतर बाधित खुंट काढा आणि उन्हाळ्यात खोल नांगरट करा; हंगामात जास्त बाधित झाडे उपटून नष्ट करा.",
+        }, f"{SOY} (cultural practices)"),
+        SOY_SEED_STEP,
+    ],
+    "soybean_charcoal_rot": [
+        ("cultural", {
+            "en": "Charcoal-rot-resistant varieties named in the national IPM package: MACS 13, JS 97-52, JS 71-05, NRC 2 and NRC 37.",
+            "hi": "राष्ट्रीय IPM पैकेज में बताई चारकोल सड़न-प्रतिरोधी किस्में: MACS 13, JS 97-52, JS 71-05, NRC 2 और NRC 37।",
+            "mr": "राष्ट्रीय IPM पॅकेजमधील खोडकूज-प्रतिकारक वाण: MACS 13, JS 97-52, JS 71-05, NRC 2 आणि NRC 37.",
+        }, f"{SOY} (resistant and tolerant varieties)"),
+        ("cultural", {
+            "en": "After harvest, clear the infected stubble and plough deep in summer.",
+            "hi": "कटाई के बाद संक्रमित ठूँठ हटाएँ और गर्मी में गहरी जुताई करें।",
+            "mr": "काढणीनंतर बाधित खुंट काढा आणि उन्हाळ्यात खोल नांगरट करा.",
+        }, f"{SOY} (cultural practices)"),
+        SOY_SEED_STEP,
+    ],
+    "cotton_wilt": [("cultural", {
+        "en": "Plough deep in summer and leave the field open to the sun. For nitrogen use calcium ammonium nitrate rather than urea or ammonium sulphate, and give potash.",
+        "hi": "गर्मी में गहरी जुताई करके खेत को धूप में खुला छोड़ें। नाइट्रोजन के लिए यूरिया या अमोनियम सल्फेट के बजाय कैल्शियम अमोनियम नाइट्रेट दें, और पोटाश दें।",
+        "mr": "उन्हाळ्यात खोल नांगरट करून शेत उन्हात उघडे ठेवा. नत्रासाठी युरिया किंवा अमोनियम सल्फेटऐवजी कॅल्शियम अमोनियम नायट्रेट वापरा, आणि पालाश द्या.",
+    }, f"{COTTON} (Fusarium wilt management)")],
+    "soybean_bacterial_blight": [("cultural", {
+        "en": "After harvest, clear the infected stubble and plough deep in summer; through the season, pull out and destroy badly infected plants.",
+        "hi": "कटाई के बाद संक्रमित ठूँठ हटाएँ और गर्मी में गहरी जुताई करें; मौसम भर बुरी तरह संक्रमित पौधे उखाड़कर नष्ट करें।",
+        "mr": "काढणीनंतर बाधित खुंट काढून टाका आणि उन्हाळ्यात खोल नांगरट करा; हंगामभर जास्त बाधित झाडे उपटून नष्ट करा.",
+    }, f"{SOY} (cultural practices)")],
+    "rice_brown_planthopper": [
+        ("biological", {
+            "en": "Protect the spiders, mirid bugs and water bugs that eat the hoppers: no broad-spectrum sprays early in the season.",
+            "hi": "फुदकों को खाने वाली मकड़ियों, मिरिड बग और पानी के बग को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
+            "mr": "तुडतुड्यांना खाणारे कोळी, मिरिड ढेकूण आणि पाण्यातील ढेकूण वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका.",
+        }, RICE_ENEMIES),
+    ],
+    "rice_skipper": [("biological", {
+        "en": "Protect the spiders, dragonflies, damselflies and small wasps that eat the caterpillars: no broad-spectrum sprays early in the season.",
+        "hi": "इल्लियों को खाने वाली मकड़ियों, ड्रैगनफ्लाई, डैमसेलफ्लाई और छोटे ततैयों को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
+        "mr": "अळ्यांना खाणारे कोळी, चतुर, टाचणी आणि लहान गांधीलमाश्या वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका.",
+    }, RICE_ENEMIES)],
+    "rice_hispa": [("biological", {
+        "en": "Protect the Bracon wasps that parasitise the hispa grubs, and the spiders: no broad-spectrum sprays early in the season.",
+        "hi": "हिस्पा की सुंडियों पर परजीवी ब्रेकॉन ततैयों और मकड़ियों को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
+        "mr": "हिस्पाच्या अळ्यांवर जगणाऱ्या परोपजीवी ब्रॅकॉन गांधीलमाश्या आणि कोळी वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका.",
+    }, RICE_ENEMIES)],
+    "rice_bacterial_leaf_streak": [("biological", RICE_SEED, f"{RICE} (seed treatment for seed-borne disease)", SEED_TRICHO_PSEUDO)],
+    "rice_bacterial_panicle_blight": [("biological", RICE_SEED, f"{RICE} (seed treatment for seed-borne disease)", SEED_TRICHO_PSEUDO)],
+    "rice_downy_mildew": [("biological", RICE_SEED, f"{RICE} (seed treatment for seed-borne disease)", SEED_TRICHO_PSEUDO)],
+    "maize_aphid": [("biological", {
+        "en": "Leave the ladybird beetles, lacewings and hover flies on the plants: one adult ladybird eats about 50 aphids a day.",
+        "hi": "पौधों पर लेडीबर्ड भृंग, क्राइसोपा और होवर मक्खियों को रहने दें: एक वयस्क लेडीबर्ड दिन में लगभग 50 माहू खाता है।",
+        "mr": "झाडांवरील लेडीबर्ड भुंगे, क्रायसोपा आणि होवर माश्यांना राहू द्या: एक प्रौढ लेडीबर्ड दिवसाला सुमारे 50 मावा खातो.",
+    }, f"{MAIZE} (natural enemies)")],
+    "cotton_pink_bollworm": [COTTON_BORDER],
+    "cotton_american_bollworm": [COTTON_BORDER],
+    "cotton_whitefly": [COTTON_BORDER],
+    "cotton_jassid": [COTTON_BORDER],
+    "cotton_aphid": [COTTON_BORDER],
+    "cotton_leaf_curl": [COTTON_BORDER],
+    "soybean_tobacco_caterpillar": [("biological", {
+        "en": "Protect the spiders, ladybird beetles, lacewings, praying mantids and dragonflies that eat the caterpillars: use broad-spectrum insecticides as little as possible.",
+        "hi": "इल्लियों को खाने वाली मकड़ियों, लेडीबर्ड भृंग, क्राइसोपा, प्रेइंग मैंटिस और ड्रैगनफ्लाई को बचाएँ: व्यापक असर वाले कीटनाशक कम से कम डालें।",
+        "mr": "अळ्यांना खाणारे कोळी, लेडीबर्ड भुंगे, क्रायसोपा, प्रार्थना कीटक (मँटिस) आणि चतुर वाचवा: अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके शक्य तितकी कमी वापरा.",
+    }, f"{SOY} (biological control)")],
+    "soybean_frogeye_leaf_spot": [SOY_SEED_STEP],
+    "soybean_septoria_brown_spot": [SOY_SEED_STEP],
+    "soybean_target_spot": [SOY_SEED_STEP],
+    "soybean_cercospora_leaf_blight": [SOY_SEED_STEP],
+    "soybean_downy_mildew": [SOY_SEED_STEP],
+}
+for _tid, _steps in SOURCED_STEPS.items():
+    STEPS.setdefault(_tid, []).extend(_steps)
+
+
 def backing(source: str) -> str | None:
     """Recommended when ICAR, an agricultural university or the ICAR-NCIPM and
     DPPQS packages stand behind it; IRRI alone is none of those."""
@@ -243,8 +464,12 @@ def main() -> None:
                            and (r.get("action") or {}).get("en") not in gone]
     for tid, steps in STEPS.items():
         ladder = adv[tid]["ladder"]
-        for tier, action, source in steps:
-            rung = {"tier": tier, "action": action, "source": source, "added_by": TAG}
+        for tier, action, source, *extra in steps:
+            rung = {"tier": tier, "action": action, "source": source, "added_by": TAG, **(extra[0] if extra else {})}
+            # A seed treatment for the next sowing is not something to stock
+            # for this season's outbreak; the office's indent reads this.
+            if tier == "biological" and action["en"].startswith("Next season"):
+                rung["when"] = "next_season"
             if backing(source):
                 rung["backing"] = backing(source)
             # keep the ladder in order: after the last rung of the same or an earlier tier

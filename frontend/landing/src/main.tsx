@@ -10,12 +10,15 @@ import './index.css'
 import App from './App.tsx'
 import { loadLocale, savedLang } from './lib/i18n'
 import ErrorBoundary from './ui/ErrorBoundary'
+import { reportUncaught } from './lib/crashReport'
 
 /** Every language but English is its own chunk. Fetching it before the first
  *  render means a Hindi farmer's Home is drawn in Hindi, not in English and
  *  then again in Hindi a moment later. A slow link must not hold the screen
  *  blank, though: past ~1.5 s we draw anyway, and FarmerContext redraws when
- *  the strings land (the same load, shared). */
+ *  the strings land (the same load, shared). The table is usually here already:
+ *  the built index.html starts it downloading beside this bundle
+ *  (lib/localePreload.ts), so this await is for the arrival, not the request. */
 async function boot() {
   const lang = savedLang()
   if (lang !== 'en') {
@@ -41,16 +44,20 @@ async function boot() {
 function shareFirstLoad() {
   if (!('serviceWorker' in navigator)) return
   void navigator.serviceWorker.ready.then((reg) => {
-    const send = () => {
-      const urls = performance.getEntriesByType('resource')
-        .map((e) => e.name)
-        .filter((u) => u.startsWith(location.origin))
-      reg.active?.postMessage({ type: 'precache', urls })
-    }
+    const loaded = () => performance.getEntriesByType('resource')
+      .map((e) => e.name)
+      .filter((u) => u.startsWith(location.origin))
+    const send = () => reg.active?.postMessage({ type: 'precache', urls: loaded() })
     if (document.readyState === 'complete') send()
     else window.addEventListener('load', send, { once: true })
+    // After a deploy a new worker takes over this open page with a cache of
+    // its own: it is told too, or the language it was read in is gone from it.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      void navigator.serviceWorker.ready.then((now) => now.active?.postMessage({ type: 'precache', urls: loaded() }))
+    })
   }).catch(() => undefined)
 }
 
+reportUncaught()
 void boot()
 shareFirstLoad()

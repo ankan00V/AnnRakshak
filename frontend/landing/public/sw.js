@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /* AnnRakshak service worker: the app offline, and Web Push notifications.
  *
  * Offline matters here more than it does in most apps. The farmer opening this
@@ -83,9 +86,37 @@ self.addEventListener('install', (event) => {
   })())
 })
 
+/* The farmer's own language table and script font are in no install list, since
+ * which ones they are depends on the farmer: they came into the old cache by
+ * being used. Deleted with it, the app opened in English the next time the
+ * farmer was in a field with no signal. So they are carried over: the newest
+ * table kept for each language (a deploy renames it), and every font. */
+const TABLE = /^\/assets\/(bn|gu|hi|kn|ml|mr|od|pa|ta|te)-[\w-]+\.js$/
+
+async function carryOver(names) {
+  const shell = await caches.open(SHELL)
+  const tables = new Map()
+  for (const name of names) {
+    const cache = await caches.open(name)
+    for (const request of await cache.keys()) {   // oldest first
+      const path = new URL(request.url).pathname
+      const lang = TABLE.exec(path)?.[1]
+      if (lang) tables.set(lang, [cache, path])
+      else if (path.startsWith('/fonts/') && !(await shell.match(path, { ignoreVary: true }))) {
+        await shell.put(path, await cache.match(request, { ignoreVary: true }))
+      }
+    }
+  }
+  for (const [cache, path] of tables.values()) {
+    if (!(await shell.match(path, { ignoreVary: true }))) await shell.put(path, await cache.match(path, { ignoreVary: true }))
+  }
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const old = (await caches.keys()).filter((k) => k.startsWith('annrakshak-') && k !== SHELL)
+    // A phone short of space keeps the app and loses this, never the reverse.
+    await carryOver(old).catch(() => undefined)
     await Promise.all(old.map((k) => caches.delete(k)))
     await self.clients.claim()
   })())
@@ -95,8 +126,17 @@ self.addEventListener('activate', (event) => {
  * worker existed, so the worker never saw them: the farmer's language table
  * and script font above all. main.tsx sends their addresses once the worker is
  * ready, and they are kept like anything else fetched through it. */
+/* Which fields each open window is hearing live (FarmerApp's event stream),
+ * by window id. A push for one of those is already a toast on screen; a push
+ * for any other field, or while that window's stream is down, is shown. */
+const streaming = new Map()
+
 self.addEventListener('message', (event) => {
   const msg = event.data
+  if (msg && msg.type === 'streaming' && Array.isArray(msg.farms) && event.source) {
+    streaming.set(event.source.id, new Set(msg.farms))
+    return
+  }
   if (!msg || msg.type !== 'precache' || !Array.isArray(msg.urls)) return
   const urls = msg.urls
     .map((u) => { try { return new URL(u, self.location.origin) } catch { return null } })
@@ -173,8 +213,12 @@ self.addEventListener('push', (event) => {
   }
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-    const visible = wins.some((w) => w.visibilityState === 'visible')
-    if (visible && data.tag !== 'test') return
+    // Quiet only when a visible window is already showing this field's toast.
+    // "Any window visible" hid a warning for the farmer's other field, which
+    // that window never heard about.
+    const heard = wins.some((w) => w.visibilityState === 'visible'
+      && data.farm != null && streaming.get(w.id)?.has(data.farm))
+    if (heard && data.tag !== 'test') return
     await self.registration.showNotification(data.title || 'AnnRakshak', {
       body: data.body || '',
       icon: '/icon-192.png',
@@ -211,7 +255,7 @@ const OUTBOX_DB = 'annrakshak'
 const OUTBOX_STORE = 'outbox'
 const OUTBOX_TAG = 'ar-outbox'
 const OUTBOX_KEEP_MS = 3 * 24 * 3600 * 1000
-const OUTBOX_LEASE_MS = 120000
+const OUTBOX_LEASE_MS = 240000   // src/lib/outbox.ts LEASE_MS
 
 function outboxReq(req) {
   return new Promise((resolve, reject) => {
@@ -220,19 +264,46 @@ function outboxReq(req) {
   })
 }
 
+/* One connection for the worker, as src/lib/outbox.ts keeps one for the page.
+ * A connection per read and write (several per photo) piled up until the
+ * worker was stopped, and an open one blocks a later version of this database
+ * from upgrading; so it steps aside on versionchange and is opened afresh on
+ * the next use. A failed open is not kept. */
+let outboxConnection = null
+
 function outboxOpen() {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open(OUTBOX_DB, 1)
-    r.onupgradeneeded = () => {
-      if (!r.result.objectStoreNames.contains(OUTBOX_STORE)) r.result.createObjectStore(OUTBOX_STORE, { keyPath: 'id' })
-    }
-    r.onsuccess = () => resolve(r.result)
-    r.onerror = () => reject(r.error)
-  })
+  if (!outboxConnection) {
+    const mine = new Promise((resolve, reject) => {
+      const r = indexedDB.open(OUTBOX_DB, 1)
+      r.onupgradeneeded = () => {
+        if (!r.result.objectStoreNames.contains(OUTBOX_STORE)) r.result.createObjectStore(OUTBOX_STORE, { keyPath: 'id' })
+      }
+      r.onsuccess = () => {
+        const db = r.result
+        const forget = () => { if (outboxConnection === mine) outboxConnection = null }
+        db.onversionchange = () => { db.close(); forget() }
+        db.onclose = forget
+        resolve(db)
+      }
+      r.onerror = () => reject(r.error)
+      r.onblocked = () => reject(new Error('outbox database blocked'))
+    })
+    outboxConnection = mine
+    mine.catch(() => { if (outboxConnection === mine) outboxConnection = null })
+  }
+  return outboxConnection
 }
 
 async function outboxStore(mode) {
-  return (await outboxOpen()).transaction(OUTBOX_STORE, mode).objectStore(OUTBOX_STORE)
+  const used = outboxOpen()
+  const db = await used
+  try {
+    return db.transaction(OUTBOX_STORE, mode).objectStore(OUTBOX_STORE)
+  } catch {
+    // Closed under us since it was opened: open again, once.
+    if (outboxConnection === used) outboxConnection = null
+    return (await outboxOpen()).transaction(OUTBOX_STORE, mode).objectStore(OUTBOX_STORE)
+  }
 }
 
 /* Read and write in one transaction, so this worker and an open app cannot
@@ -244,6 +315,20 @@ async function outboxClaim(id) {
   q.lease = Date.now() + OUTBOX_LEASE_MS
   await outboxReq(s.put(q))
   return q
+}
+
+/* Put a claimed photo back after a send that failed, unless it has gone
+ * meanwhile: a log-out clears the queue while a slow send is on its way, and
+ * writing it back would leave one farmer's field on a shared phone
+ * (src/lib/outbox.ts giveBack). `failed` counts the try against the link. */
+async function outboxGiveBack(q, failed) {
+  q.lease = 0
+  if (failed) {
+    q.tries = (q.tries || 0) + 1
+    q.lastTry = Date.now()
+  }
+  const s = await outboxStore('readwrite')
+  if (await outboxReq(s.get(q.id))) await outboxReq(s.put(q))
 }
 
 async function outboxSend() {
@@ -265,9 +350,7 @@ async function outboxSend() {
       res = await fetch(`/api/farms/${q.farmId}/diagnose`, { method: 'POST', body: fd, credentials: 'include' })
     } catch (e) {
       // Still no connection: give the lease back and let the browser try again.
-      q.lease = 0
-      q.tries = (q.tries || 0) + 1
-      await outboxReq((await outboxStore('readwrite')).put(q))
+      await outboxGiveBack(q, true)
       throw e
     }
     if (res.ok) {
@@ -282,13 +365,19 @@ async function outboxSend() {
           data: { url: `/app/history/${result.problem_id}` },
         })
       }
+    } else if (res.status === 401) {
+      // The session ran out while there was no signal. The photo is still its
+      // farmer's: put it back as it was, not counted as a failed link, and
+      // stop, since the rest would be answered the same. Not thrown either: a
+      // retry of this sync cannot sign anybody in. The app sends it after the
+      // next sign-in, which drops it instead if it is somebody else's.
+      await outboxGiveBack(q, false)
+      return
     } else if (res.status === 408 || res.status === 429 || res.status >= 500) {
-      q.lease = 0
-      q.tries = (q.tries || 0) + 1
-      await outboxReq((await outboxStore('readwrite')).put(q))
+      await outboxGiveBack(q, true)
       throw new Error(`server ${res.status}`)   // the browser retries the sync later
     } else {
-      // Refused for good (signed out, field deleted): sending again changes nothing.
+      // Refused for good (field deleted, photo unreadable): sending again changes nothing.
       await outboxReq((await outboxStore('readwrite')).delete(q.id))
     }
   }
