@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import code from '../../public/sw.js?raw'
 
 /** The caches of one origin, as far as sw.js uses them. */

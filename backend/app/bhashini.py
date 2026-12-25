@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Bhashini (MeitY's language platform) — translation, speech and transcription.
 
 One compute endpoint, three tasks, all authorised by the account's inference

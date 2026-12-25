@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """A farmer's location leaves the server only as a village, and only on the
 terms of the service it goes to.
 

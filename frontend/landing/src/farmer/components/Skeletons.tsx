@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The shape of each farmer screen while its data is on the way.
  *
  *  These mirror the real layouts — same cards, same grid, same order — so the

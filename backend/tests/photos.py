@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Synthetic photos the suite sends through the photo path.
 
 A flat green rectangle used to stand in for a leaf. The photo path now refuses

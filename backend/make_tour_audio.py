@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Voice the app tour and the sign-up help in every language, once, into files.
 
 The tour (frontend/landing/src/farmer/tour) plays one short clip per step:

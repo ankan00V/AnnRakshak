@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Compose a farmer-facing advisory from the knowledge base.
 
 Deterministic: every sentence comes from the KB entry for the target, so there

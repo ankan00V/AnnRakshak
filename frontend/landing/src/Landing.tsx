@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { FarmerProvider } from './farmer/FarmerContext'
 import Hero from './Hero'
 import HelpsYou from './sections/HelpsYou'

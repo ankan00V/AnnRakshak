@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { Loader2, Sprout, Trash2, Wheat } from 'lucide-react'
 import { api } from '../../api/client'

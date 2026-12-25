@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState, type ReactNode } from 'react'
 import {
   Activity, BrainCircuit, CalendarRange, FlaskConical, Gauge, GraduationCap, Megaphone, PhoneCall, Loader2, RefreshCw, ShieldCheck, Stethoscope, Target, TriangleAlert, Users,

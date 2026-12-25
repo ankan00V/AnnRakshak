@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Loader2, MessageSquare, Send, X } from 'lucide-react'
 import { Link } from 'react-router-dom'

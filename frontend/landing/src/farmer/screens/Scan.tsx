@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight, Camera, CloudOff, Focus, Hand, ImagePlus, Loader2, ScanLine, Sun, Video, X,

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Hand the machine-translated languages to a native speaker, and take the
 corrections back.
 

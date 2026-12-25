@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What must be true before this faces a farmer.
 
 `config.start_checks` is the whole of the difference between a laptop and

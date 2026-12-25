@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What a name, a place or a variety may be, at every form that takes one."""
 # ruff: noqa: F811  (the sign-in fixtures are imported from test_auth and used as arguments)
 

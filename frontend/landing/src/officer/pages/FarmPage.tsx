@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { ArrowLeft, MapPin, Phone, Radio, Sprout } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'

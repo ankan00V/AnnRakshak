@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The headers every response carries, whoever is in front of this process.
 
 A header scanner reads these before a judge reads a line of code, and three of

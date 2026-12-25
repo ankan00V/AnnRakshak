@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { dateLocale } from './i18n'
 
 // A Marathi forecast card read '२५ बुध' beside '28°': two digit systems on

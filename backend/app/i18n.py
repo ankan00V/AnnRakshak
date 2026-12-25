@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Languages for farmers across India.
 
 English, Hindi and Marathi are authored by hand in the knowledge base (the

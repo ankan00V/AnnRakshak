@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Traps and probes that post by themselves.
 
 The PS asks for pest-trap and sensor integration. Before this there was no way

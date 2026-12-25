@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The farmer's data report: a document they can read, not a dump.
 
 "Download everything we hold" used to hand back a .json file. A farmer in

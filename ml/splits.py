@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """How photos are divided between training and testing, and what that says.
 
 Kept apart from ml/train.py (which needs torch, scikit-learn and matplotlib)

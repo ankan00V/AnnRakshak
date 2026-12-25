@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What a person's name or a village may be made of, for every form that takes one.
 
 A name is typed by whoever registers and read by other people: an officer reads

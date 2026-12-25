@@ -1,4 +1,7 @@
 #!/bin/zsh
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 # Render every frame in batches, each with a fresh browser, then encode.
 cd "${0:A:h}"
 for i in {1..15}; do

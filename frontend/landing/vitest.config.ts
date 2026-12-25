@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { defineConfig, mergeConfig } from 'vitest/config'
 import base from './vite.config.ts'
 

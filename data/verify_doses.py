@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Check every chemical rung in backend/kb/advisories.json against the CIB&RC
 'Major Uses of Pesticides' lists (Registered under the Insecticides Act, 1968),
 and record the registration each one rests on.

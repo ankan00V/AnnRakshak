@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The confidence gate. Every diagnosis passes through `decide()` and gets
 exactly one outcome: advise, clarify (Doubt Doctor) or escalate (expert).
 

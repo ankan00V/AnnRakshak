@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import Reveal from '../ui/Reveal'
 import { useFarmer } from '../farmer/FarmerContext'
 import FootageBackdrop from '../ui/FootageBackdrop'

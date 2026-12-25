@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """INSAT-3DS satellite rain via MOSDAC: reading a granule, one ingest cycle
 against a stand-in MOSDAC, and observed rain replacing modelled rain."""
 

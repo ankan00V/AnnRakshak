@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Where the farm is (app/geo.py) — used by the sign-up screens.
 
   GET /api/geo/places               every state and district (Government's LGD list)

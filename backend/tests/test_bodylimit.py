@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The body cap holds before anything is parsed or spooled (app.bodylimit)."""
 
 import asyncio

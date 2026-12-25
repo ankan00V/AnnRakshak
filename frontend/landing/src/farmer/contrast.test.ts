@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Farmers read these screens outdoors, on cheap phones, in sunlight. WCAG AA
 // asks 4.5:1 for text this size; these pin the colours that fell short —
 // above all the line saying a diagnosis came from a demo model, which is an

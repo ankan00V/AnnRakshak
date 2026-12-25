@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Voice layer: read advisories aloud, speak instead of type, and translate
 expert notes into the farmer's language. Server-side only — no key ever
 reaches the browser.

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The generators in data/ are how the knowledge base is made, so running them
 must reproduce the committed KB exactly, and running them again must change
 nothing.

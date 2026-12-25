@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One form for every way the same word can be written.
 
 A word is compared in several places: an answer against its evidence, a typed

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What a model-written answer may say (app.grounding), checked directly.
 
 The assistant tests (test_assistant.py) show an answer being thrown away end

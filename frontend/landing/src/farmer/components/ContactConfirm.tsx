@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { api } from '../../api/client'

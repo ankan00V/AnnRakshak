@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Diff backend/kb/registrations.json against the CIB&RC register it was read from.
 
 registrations.json was read by hand from the 'Major Uses of Pesticides' lists

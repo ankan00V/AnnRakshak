@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The browser someone signs in from, as FingerprintJS (MIT) names it.
  *
  *  The id goes to the server, which keeps only a keyed hash of it

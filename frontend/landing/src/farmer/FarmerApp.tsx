@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Bell, Camera, CloudSun, FlaskConical, Headphones, Home as HomeIcon, LandPlot, Search, X } from 'lucide-react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'

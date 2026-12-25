@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 # Nightly copies of everything a district office could not get back: the
 # database (every farmer, case, verdict and alert) and the photographs behind
 # the cases. docker-compose.yml runs this in the `backup` service, on the

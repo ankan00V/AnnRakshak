@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { FRAME_TAG, encodeFrame, packFrame, resetEncoder, unpackFrame } from './frameEncoder'
 import { encode } from './frameWorker'
 

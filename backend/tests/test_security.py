@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Holes found in the security review, each pinned shut.
 
 Every test here failed against the code before its fix. They sit together so

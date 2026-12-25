@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Three cotton sets from Mendeley Data, for the gaps cotton still had.
 
 Cotton was carried by two sources and six classes, and two of the things the

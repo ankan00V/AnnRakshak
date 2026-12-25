@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { AlertTriangle, Bug, CalendarClock, CheckCircle2, ClipboardCheck, CloudRain, Eye, Loader2, Megaphone, Radar, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'

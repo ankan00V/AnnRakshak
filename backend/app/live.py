@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Live field walk: context at the start, persistence and the spoken summary at
 the end. The per-frame logic lives in app.engine.livescan (pure); this module
 touches the database, the weather/soil services and the photo model.

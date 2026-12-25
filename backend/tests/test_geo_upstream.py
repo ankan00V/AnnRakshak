@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The place lookups are open to anyone, so they must not be a free geocoder.
 
 /api/geo/reverse took a point anywhere on the globe, asked two outside

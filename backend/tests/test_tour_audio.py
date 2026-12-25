@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The recorded tour and sign-up help say what the screen says.
 
 ListenButton plays the pre-recorded clip first (ui/kit.tsx), so a clip made

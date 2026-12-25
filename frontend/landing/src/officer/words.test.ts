@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { makeT } from '../lib/i18n'
 import { fill } from './lang'
 import { rereadSaid, type Say } from './words'

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Every pesticide India has a record of, by ingredient and by the trade names
 farmers ask for, into backend/kb/pesticide_names.json.
 

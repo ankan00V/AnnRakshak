@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // Devanagari, Tamil and Malayalam conjuncts at 11-12px are hard to read for
 // older and low-literacy farmers, and some of the smallest text (dose and
 // backing badges) carries safety meaning. 13px is the floor on the farmer's

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { AlertTriangle, Ban, BadgeCheck, BookOpen, ChevronDown, CookingPot, FlaskConical, GraduationCap, Info, LandPlot, Leaf, ListChecks, Microscope, Phone, PhoneCall, Radio, ShieldAlert, Sprout } from 'lucide-react'
 import type { Advisory, HomemadeOption, IcarTech, LadderRung, OrganicOption } from '../../api/types'
 import { ListenButton, Pill } from '../../ui/kit'

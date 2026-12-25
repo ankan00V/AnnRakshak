@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { BadgeCheck, ClipboardList, Crown, Loader2, MapPinned, ShieldOff, UserPlus, Users, UserX, X } from 'lucide-react'

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The inline script that starts a farmer's language table downloading with
  *  the app, not after it.
  *

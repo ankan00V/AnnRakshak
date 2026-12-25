@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { ArrowLeft, Camera, Clock, FlaskConical, History as HistoryIcon, Loader2, Phone, UserCheck, UserRound } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'

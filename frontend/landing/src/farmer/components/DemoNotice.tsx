@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { Link } from 'react-router-dom'
 import { Eye, Sprout } from 'lucide-react'
 import { api } from '../../api/client'

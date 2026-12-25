@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { describe, expect, it } from 'vitest'
 import { OSM_CREDIT, OSM_TILES, mapTiles } from './tiles'
 

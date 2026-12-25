@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Every tunable constant lives here and nowhere else.
 
 The decision thresholds are module constants, not environment settings, so

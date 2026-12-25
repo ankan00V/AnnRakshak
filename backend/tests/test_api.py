@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The farmer → Doubt Doctor → expert → spread loop over HTTP, with the
 network stubbed so tests never depend on a weather API being up."""
 

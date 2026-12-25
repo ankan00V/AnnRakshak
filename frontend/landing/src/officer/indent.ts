@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { IndentLine } from '../api/types'
 import type { OT } from './lang'
 

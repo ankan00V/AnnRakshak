@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The offline tools behind the published model numbers and the served model.
 
 They run on the training machine, not in the app, but they decide what the

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import {
   Check, ChevronDown, CloudFog, CloudRain, CloudSun, Droplets, ListChecks, MapPin,

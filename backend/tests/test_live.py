@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Live field walk: frame quality, guidance, evidence rules and the WebSocket flow."""
 
 import base64

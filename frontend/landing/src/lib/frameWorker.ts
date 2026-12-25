@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The JPEG encoder for live-walk frames, run in a worker.
  *
  *  Encoding a frame with toDataURL on the page's own thread every 650 ms is

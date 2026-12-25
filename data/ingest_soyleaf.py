@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """"An India soyabean leaf dataset" (Mendeley bshkvgbzpt) -> 640 px copies.
 
     .venv/bin/python data/ingest_soyleaf.py "<An India soyabean leaf dataset.zip>"

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Deploy a candidate model for some crops and not others.
 
     .venv/bin/python ml/deploy_candidate.py --crops rice,maize,cotton

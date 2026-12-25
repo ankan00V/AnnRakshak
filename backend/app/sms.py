@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """SMS: the channel that reaches every farmer, smartphone or not.
 
 A sign-in code for a farmer's mobile number, and the three moments worth an

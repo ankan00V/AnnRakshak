@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The trained model itself, when this machine has it.
 
 The rest of the suite forces the labelled stub, so nothing else ever loads the

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What the deployed model and its gate actually do, measured where no choice was made.
 
 Every figure the README and the officer's model card quote used to come from

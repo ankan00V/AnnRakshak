@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Build the machine-translated languages (Bengali, Tamil, Telugu, Kannada,
 Malayalam, Gujarati, Punjabi, Odia) from the approved English.
 

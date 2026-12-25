@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { closeOutboxDb, flush, pendingPhotos, queuePhoto, setStore } from './outbox'
 
 // The outbox on IndexedDB itself, not the in-memory store: one connection for

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { WeatherView } from '../../api/types'
 import { useFarmer } from '../FarmerContext'
 import { ago } from '../weatherSource'

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What the district office can do: issue an advisory, ask for an inspection,
 let an officer in, plan the indent, and see what the model cannot name."""
 

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The server's own log: one parseable line per event, tied to the request.
 
 A pilot is run from these lines. Plain text with no request id could not say

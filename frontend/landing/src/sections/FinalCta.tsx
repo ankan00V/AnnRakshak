@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { FolderGit2, MessageCircleQuestion } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import BrandMark from '../ui/BrandMark'

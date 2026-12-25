@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """How far apart two points on the map are.
 
 On its own because the knowledge base needs it to order plant clinics and

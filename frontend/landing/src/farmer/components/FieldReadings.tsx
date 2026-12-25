@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Bug, CloudRain, Gauge, Loader2, TriangleAlert } from 'lucide-react'

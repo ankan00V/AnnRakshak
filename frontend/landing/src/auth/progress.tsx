@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
 export interface Progress {

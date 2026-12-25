@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Build a demo history by running the REAL flows — nothing is inserted directly.
 
     .venv/bin/python backend/demo_story.py               # reset DB, seed, play the story

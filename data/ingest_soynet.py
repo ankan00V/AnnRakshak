@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """SoyNet (Indian soybean, camera and mobile-phone photos) -> 640 px copies.
 
     .venv/bin/python data/ingest_soynet.py "<SoyNet ....zip>"

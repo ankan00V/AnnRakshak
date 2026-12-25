@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { reportUncaught, resetCrashReports } from './crashReport'
 
 // React's boundary sees only what breaks while drawing. A tap handler, a timer

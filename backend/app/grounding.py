@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What a model-written answer may say: only what the app's own lookups said.
 
 Krishi and Darpan let a language model phrase answers (app.assistant,

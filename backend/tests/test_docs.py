@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The README and docs/INTEGRATIONS.md say what the code says.
 
 They are the first thing read by somebody deciding whether to believe the

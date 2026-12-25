@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Darpan answers an officer about their district, from the district's own rows.
 
 Krishi is the farmers' helper and is not touched by any of this.

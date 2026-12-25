@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What a trap counter or a field probe posts, and the only way in for one.
 
 Everything else in this app is a browser with a session cookie. A device is not

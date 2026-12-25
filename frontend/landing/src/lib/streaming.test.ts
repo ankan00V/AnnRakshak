@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { streamTeller } from './streaming'
 
 /** A page's service worker container: no controller until a worker takes

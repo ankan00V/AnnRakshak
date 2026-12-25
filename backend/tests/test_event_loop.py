@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """No async route does blocking work on the event loop.
 
 An `async def` route runs on the loop itself, so a database query, a model

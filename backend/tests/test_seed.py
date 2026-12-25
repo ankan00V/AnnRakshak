@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The demo seed: fields that are in season whatever the date, neighbours a
 confirmed case can warn, and presenter accounts that sign in like anyone's."""
 

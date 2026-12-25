@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { describe, expect, it } from 'vitest'
 import { LANGS, makeT } from './i18n'
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import 'leaflet/dist/leaflet.css'
 import { Circle, CircleMarker, MapContainer, Rectangle, TileLayer, Tooltip } from 'react-leaflet'
 import { useNavigate } from 'react-router-dom'

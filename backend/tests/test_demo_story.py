@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The demo story: a history written onto the read-only demo line through the
 same functions a farmer's photo and an officer's verdict go through, and
 nowhere else."""

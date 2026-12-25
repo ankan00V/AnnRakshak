@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useState } from 'react'
 import { CalendarCheck, CheckCircle2, Copy, Loader2, Plus, Radio, ShieldCheck, TriangleAlert } from 'lucide-react'
 import type { FarmDevice } from '../../api/types'

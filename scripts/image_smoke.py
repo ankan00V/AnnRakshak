@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One farmer's journey through a running server, as CI runs it against the image.
 
 The unit tests drive the app in-process from a checkout. This drives the built

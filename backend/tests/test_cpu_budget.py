@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """torch is held to the CPUs the container was given, not the host's."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The spray check and the knowledge base behind it: it must answer every
 problem the app knows, in every language, and never contradict the advice the
 app itself gives."""

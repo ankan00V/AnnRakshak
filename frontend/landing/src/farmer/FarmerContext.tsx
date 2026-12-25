@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { DiagnoseResult, Lang, LiveEvent } from '../api/types'
 import { LANG_KEY, LANGS, loadLocale, makeT, bcp47, phoneLang } from '../lib/i18n'

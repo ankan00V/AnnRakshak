@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Recognising the browser someone signs in from.
 
 An officer's account can open farmers' cases across a district, so a sign-in

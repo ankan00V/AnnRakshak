@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One pass of the deployed model over every photo the photo checks are
 measured on, kept so each check can be fitted and reported without running the
 model again.

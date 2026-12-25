@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Keeping the service worker told which fields this window hears live.
  *
  *  A phone notification for a field this window is streaming is already a

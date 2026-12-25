@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """/metrics: the numbers a pilot is run from.
 
 Logs could say what happened to one request but not how the service was doing:

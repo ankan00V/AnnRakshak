@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Start a long training run that outlives the shell that started it.
 
 Three runs have now been lost part-way — one at epoch 9 — because a run started

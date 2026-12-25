@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Ban, ChevronDown, FileSearch, FlaskConical, HelpCircle, Info, Leaf, Loader2, Search, Sparkles, SprayCan } from 'lucide-react'
 import { api } from '../../api/client'

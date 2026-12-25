@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """ASDID: 9,648 soybean field photos from Alabama, eight categories.
 
 Every soybean photo we train on today comes from one Indian dataset

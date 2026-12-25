@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { serverTime } from '../lib/dates'
 import type { AlertView, ProblemView } from '../api/types'
 

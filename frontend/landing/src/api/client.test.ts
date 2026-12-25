@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { ApiError, PATIENT_UPLOAD_TIMEOUT_MS, api } from './client'
 
 // The outbox sends a photo that carries its own reference, so waiting longer

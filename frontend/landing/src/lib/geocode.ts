@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The village at a point, asked from the farmer's own browser.
  *
  *  BigDataCloud's free reverse geocoder is a client-side service: its terms

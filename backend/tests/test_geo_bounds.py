@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """A place name from a geocoder cannot be longer than the farm can hold.
 
 `reverse()` and `search()` return names from someone else's database --

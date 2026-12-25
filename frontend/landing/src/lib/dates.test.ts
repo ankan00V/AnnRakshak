@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { isFutureDay, isoDay, serverTime } from './dates'
 
 describe('days on the phone\'s own calendar', () => {

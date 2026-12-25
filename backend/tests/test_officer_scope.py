@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What an officer may read, and what waits until the work is theirs.
 
 A verified officer may read a case nobody has taken yet, wherever in the state

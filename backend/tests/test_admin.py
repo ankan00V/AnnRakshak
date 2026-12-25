@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The first real supervisor of a district, appointed from the server's shell.
 
 Production never lets an officer's sign-up verify itself, and only a verified

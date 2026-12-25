@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Model architecture, preprocessing, inference and Grad-CAM — shared by
 ml/train.py and the API so training and serving cannot drift apart.
 

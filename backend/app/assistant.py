@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Krishi and Darpan as assistants: they look things up, then answer.
 
 Before this, each question was matched to one kind of answer — the weather, a

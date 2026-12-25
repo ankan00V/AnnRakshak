@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One clock: India's, whatever the host's is set to.
 
 A container runs on UTC; a laptop in Pune runs on IST. Every test here puts the

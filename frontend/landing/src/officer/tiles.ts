@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Where the officers' map gets its tiles, and the credit those tiles ask for.
  *
  *  OSM's public tiles are fine for demos; production sets VITE_MAP_TILE_URL,

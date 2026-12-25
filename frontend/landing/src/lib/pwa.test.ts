@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { describe, expect, it } from 'vitest'
 
 // The page and the manifest as shipped. A relative manifest link resolves

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Lang } from '../api/types'
 import { dateLocale, LANGS, loadLocale, makeT } from '../lib/i18n'

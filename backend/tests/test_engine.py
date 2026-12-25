@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The guarantees the product rests on, tested at the function level."""
 
 import contextlib

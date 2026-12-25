@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { atLevelNotYet, trapRuleLabel } from './traps'
 import { makeT } from './i18n'
 

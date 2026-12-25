@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Fit the photo checks that run before the model is trusted, and say what they cost.
 
 Three numbers decide whether a photo is read at all (backend/app/engine/

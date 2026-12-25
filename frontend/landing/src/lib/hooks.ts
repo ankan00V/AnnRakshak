@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 // The last answer per request, so going back to a screen or a language shows

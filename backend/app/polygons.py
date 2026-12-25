@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Field polygons at the satellite provider, and taking them down again.
 
 Each field with a crop in it has a polygon at AgroMonitoring (engine/satellite.py):

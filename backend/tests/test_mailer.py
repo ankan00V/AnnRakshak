@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Every email, in every language the menu offers.
 
 The summary and the warning used to be checked in Marathi alone, so a language

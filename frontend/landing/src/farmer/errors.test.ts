@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { ApiError } from '../api/client'
 import { makeT } from '../lib/i18n'
 import { farmerMessage } from './errors'

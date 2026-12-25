@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Downscale on the phone before upload: field networks are slow, and every
  *  retry of a photo is paid for out of a farmer's prepaid data.
  *

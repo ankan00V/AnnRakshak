@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Risk scoring: weather favourability, crop stage, trap counts, history.
 
 Pure functions only — no database, no HTTP. The service layer fetches the

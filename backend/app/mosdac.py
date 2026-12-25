@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Rain that actually fell on the field, from ISRO's INSAT-3DS satellite (MOSDAC).
 
 Weather models say what rain *should* have fallen. The INSAT-3DS Hydro-Estimator

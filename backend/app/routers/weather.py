@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Weather for the farmer, and every way a notice reaches them.
 
   GET  /api/farms/{id}/weather                 the weather screen (all parameters, advice, spray window, water)

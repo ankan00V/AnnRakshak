@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The app's one clock: India's wall clock, whatever the host's own is set to.
 
 Every time this app stores or compares is Indian Standard Time, held naive

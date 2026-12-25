@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The figures the landing page quotes, copied from the records they come
  *  from: ml/measured.json (what the deployed model did on test photos, end to
  *  end through the app) and backend/kb/kcc_signals.json. The browser bundle

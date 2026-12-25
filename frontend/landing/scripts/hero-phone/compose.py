@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Puts the captured Scan screen into the phone render.
 
 The render's screen is found as the largest bright region inside the phone,

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { act, render, screen } from '@testing-library/react'
 import type { CaseBrief } from '../api/types'
 import { useNow } from '../lib/hooks'

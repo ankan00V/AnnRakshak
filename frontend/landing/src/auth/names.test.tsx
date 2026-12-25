@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { fireEvent, render, screen } from '@testing-library/react'
 import { makeT } from '../lib/i18n'
 import { FarmerProvider } from '../farmer/FarmerContext'

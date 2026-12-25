@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { Role } from '../api/types'
 
 /** That someone chose to trust this browser, noted in the browser itself.

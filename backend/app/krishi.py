@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Krishi, the in-app helper.
 
 Krishi answers questions about the app itself — how to check a plant, what a

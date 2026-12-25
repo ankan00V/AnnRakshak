@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // English that reached farmers in every language: a "LIVE" badge on the
 // live-walk screens, "mm" and "km/h" after the numbers, the jargon "ETL" in
 // the trap picker, and an English name for the code box a screen reader

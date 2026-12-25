@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """A database that has been upgraded for a year looks like one made today.
 
 The indexes a column grew after its table existed used to be listed by hand,

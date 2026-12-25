@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Expert verdicts -> training data. Every case an agronomist confirmed or
 corrected is a field photo from a farmer's phone with a trustworthy label —
 the data the model most lacks. This exports them for the next training run.

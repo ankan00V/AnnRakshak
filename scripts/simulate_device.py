@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """A trap counter and a canopy probe, in a script — the device end of
 POST /api/device/*.
 

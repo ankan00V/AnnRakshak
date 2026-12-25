@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Crash reports from the app itself.
 
   POST /api/client-errors   {"message", "stack", "component_stack", "route", "build", "lang"}

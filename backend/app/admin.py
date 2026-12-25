@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What only the person running the server may do, from the server's own shell.
 
   python -m app.admin make-supervisor --email dsao.bhandara@maha.gov.in

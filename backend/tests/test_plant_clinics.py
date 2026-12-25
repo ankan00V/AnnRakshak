@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The plant-clinic directory a referral sends a farmer to.
 
 Every entry was copied from the institution's own page on 2026-12-22 and

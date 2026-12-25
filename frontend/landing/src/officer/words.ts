@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Sentences the officer console builds, kept apart from the components
  *  that show them. */
 import type { OT } from './lang'

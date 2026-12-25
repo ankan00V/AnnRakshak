@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { DiagnoseResult } from '../api/types'
 import { BACKOFF_MAX_MS, BACKOFF_MS, EVENT, KEEP_MS, LEASE_MS, backoffMs, clearOutbox, flush, inMemory, keepAfter, pendingPhotos, queuePhoto, setStore, startOutbox, type OutboxChange, type Queued } from './outbox'
 

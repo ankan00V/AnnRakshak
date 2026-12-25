@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Tell the server a screen crashed (backend/app/routers/client_errors.py).
  *
  *  Before this the only record of a crash was the console of a phone in a

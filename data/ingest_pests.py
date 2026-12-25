@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Rice leaf folder photos, from a pest set whose other folders we do not use.
 
 The 29 Sep candidate failed its last deploy check on four photos, and two of

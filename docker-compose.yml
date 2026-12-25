@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 # The whole thing on one machine: HTTPS in front, the app and API, Postgres,
 # Redis, and the nightly backup.
 #

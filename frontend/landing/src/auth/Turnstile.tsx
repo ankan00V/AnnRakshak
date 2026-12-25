@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { useAsync } from '../lib/hooks'
 import { api } from '../api/client'

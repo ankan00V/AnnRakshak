@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Organic steps for the problems whose advisories had too few: sourced field
 practices and natural control, written into the advisories' ladders.
 

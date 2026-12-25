@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Run every held-out TEST photo through the production pipeline (vegetation
 check → deployed classifier → confidence gate, no district prior) and record
 what the app will do with it.

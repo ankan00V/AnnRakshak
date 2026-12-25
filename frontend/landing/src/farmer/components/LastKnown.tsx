@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { WifiOff } from 'lucide-react'
 import { dateLocale } from '../../lib/i18n'
 import { useFarmer } from '../FarmerContext'

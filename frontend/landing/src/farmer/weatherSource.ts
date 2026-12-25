@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { Lang, WeatherView } from '../api/types'
 import { dateLocale } from '../lib/i18n'
 

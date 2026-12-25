@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """SMS: the channel that reaches a farmer with a basic phone.
 
 What a farmer or an officer would notice, end to end: a code that arrives by

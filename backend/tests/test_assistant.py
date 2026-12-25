@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Krishi and Darpan as assistants (app.assistant), with the model scripted.
 
 The model is replaced by a list of replies, so each test says exactly what the

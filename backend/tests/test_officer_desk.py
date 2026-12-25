@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """An officer's desk: placing, taking and moving cases, the verdict and its
 amendment, the audit sample of the model's own advice, and what each screen
 counts."""

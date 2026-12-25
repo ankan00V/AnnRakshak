@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One sweep at a time across every container, and a believable caller address
 behind the proxy.
 

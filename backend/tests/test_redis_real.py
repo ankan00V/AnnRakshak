@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The same hand-overs, through a real Redis server.
 
 tests/test_live_redis.py proves the cross-container logic against a stand-in

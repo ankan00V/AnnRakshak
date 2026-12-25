@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Run every knowledge-base generator in data/, in the one order that works.
 
 The advisories are written by hand and then put through the generators below,

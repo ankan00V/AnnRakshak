@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The numbers the documents quote, counted from the code, the knowledge base
 and the model's own record (ml/measured.json).
 

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The deploy kit: what docker compose up actually puts in front of farmers.
 
 It shipped as the API, Postgres and Redis and nothing else. No HTTPS, so no

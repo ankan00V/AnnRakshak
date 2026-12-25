@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What ml/export_confirmed.py is allowed to learn from.
 
 The bug this exists for: the export took every expert verdict, including the

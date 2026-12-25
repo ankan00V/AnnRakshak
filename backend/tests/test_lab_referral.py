@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Referral to a plant clinic: the sample goes somewhere real, the case waits
 for the answer, and the answer can correct the label it was sent to check.
 

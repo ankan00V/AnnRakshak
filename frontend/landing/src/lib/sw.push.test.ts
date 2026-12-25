@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import code from '../../public/sw.js?raw'
 
 /** The service worker's push handler, run against a fake worker scope.

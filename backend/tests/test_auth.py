@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Role-aware sign-up and sign-in with emailed one-time codes, and who may see
 which farm once signed in."""
 

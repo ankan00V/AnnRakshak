@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Re-read the open queue with the model that is actually deployed.
 
 A case is a request for an expert's time, made by the model that was live when

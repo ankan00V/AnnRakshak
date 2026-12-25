@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Knowledge base: crops, targets, advisories, Doubt Doctor cues, risk rules,
 pesticide registry, and the ICAR technologies linked to them. Loaded once and validated as a whole — a KB with one bad
 entry is refused entirely, because a partially loaded KB silently drops advice

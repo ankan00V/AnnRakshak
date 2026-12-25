@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Krishi, the in-app helper (app/krishi.py).
 
   GET  /api/krishi/hello?lang=&screen=     greeting and suggested questions for this screen

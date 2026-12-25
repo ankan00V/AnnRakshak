@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Re-reading the open queue with the model that is actually deployed.
 
 The bug this exists for: a case is a request for an expert's time, made by the

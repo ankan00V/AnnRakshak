@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** The map's density layer: cases counted into squares of the map.
  *
  *  A district with a few hundred cases drew a few hundred pins on top of one

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { api } from '../api/client'
 import { useAsync } from '../lib/hooks'
 import { useFarmer } from './FarmerContext'

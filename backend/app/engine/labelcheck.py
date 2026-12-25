@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Pesticide label check — veto, never endorse.
 
 The farmer names (or photographs) the product they are about to spray. The

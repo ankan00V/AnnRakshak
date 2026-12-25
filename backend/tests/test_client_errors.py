@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Crash reports from the app (app/routers/client_errors.py)."""
 
 import logging

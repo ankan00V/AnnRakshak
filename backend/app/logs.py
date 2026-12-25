@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What the server writes about itself, in a form a pilot can be run from.
 
 Plain lines were fine on a laptop. On a server they could not answer the

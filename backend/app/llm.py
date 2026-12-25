@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The language model (openai/gpt-oss-20b on Groq): what it may do, and the
 keys it does it with.
 

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The deployed model as one checksummed release: what serves, and proof of it.
 
 The weights used to live on one laptop. Nothing recorded which file the

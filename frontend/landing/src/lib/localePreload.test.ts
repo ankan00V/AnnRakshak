@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { LANG_KEY, phoneLang } from './i18n'
 import { localePreloadScript } from './localePreload'
 

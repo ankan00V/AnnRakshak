@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Taking a field or a person out of the app takes all of them out.
 
 A table added later that points at a field used to be forgotten in one of the

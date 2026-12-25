@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** A day as a date input and the API want it (YYYY-MM-DD), on this phone's
  *  own calendar.
  *

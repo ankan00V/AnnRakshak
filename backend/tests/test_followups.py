@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """One open question per problem.
 
 A problem can be advised more than once — a second opinion, a re-decide after

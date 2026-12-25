@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 // The desktop grid both consoles are laid out on. Below lg none of these
 // classes do anything, so the phone layout is whatever each screen stacks.
 //

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The harvest prediction: heat, not calendar days."""
 import json
 from datetime import date, timedelta

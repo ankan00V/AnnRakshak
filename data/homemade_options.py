@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Neem preparations a farmer makes at home, where a government IPM source
 recommends one for the problem — written into the advisories as `homemade`,
 beside the registered organic products (data/organic_options.py).

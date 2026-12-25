@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** Shared values for the farmer's tab screens (the components are in ui.tsx). */
 
 /** A white card, the shape every block on a tab screen shares. */

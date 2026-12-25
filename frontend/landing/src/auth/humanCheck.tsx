@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import Turnstile from './Turnstile'
 

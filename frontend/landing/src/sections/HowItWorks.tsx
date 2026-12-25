@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { ArrowRight } from 'lucide-react'
 import { useFarmer } from '../farmer/FarmerContext'
 import Reveal from '../ui/Reveal'

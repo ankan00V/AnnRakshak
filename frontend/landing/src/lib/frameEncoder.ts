@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /** A live-walk frame, cut from the camera preview (or a video being read) and
  *  sent to the server as bytes.
  *

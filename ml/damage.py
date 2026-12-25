@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The photos a cheap phone takes in a hurry, made from sharp ones.
 
 One definition, shared by every measurement that asks how the model does on

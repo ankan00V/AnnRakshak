@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Krishi, the in-app helper: finds the right answer for how farmers actually
 ask (English, Hindi, Marathi, and romanised Hinglish / Minglish), answers
 from the farm's own data where the question is about today, and says so

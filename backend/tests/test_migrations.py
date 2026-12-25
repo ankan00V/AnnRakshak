@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The schema changes that only ever run against Postgres.
 
 `init_db` does three things to a database that already exists: adds columns a

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Getting a notice to the farmer: in the open app (Server-Sent Events), on the
 phone when the app is closed (Web Push), by email, and by SMS.
 

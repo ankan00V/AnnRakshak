@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Weather rules, spray windows, water balance, notices and their delivery
 (in-app, phone, email). Weather is synthetic and hour-by-hour so every rule can
 be driven exactly; nothing here touches the network."""

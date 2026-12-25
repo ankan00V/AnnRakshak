@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { api } from '../api/client'
 import type { Lang } from '../api/types'
 

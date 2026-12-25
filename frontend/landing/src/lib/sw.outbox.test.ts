@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import code from '../../public/sw.js?raw'
 import { DB_NAME, KEEP_MS, LEASE_MS, STORE, SYNC_TAG, type Queued } from './outbox'
 

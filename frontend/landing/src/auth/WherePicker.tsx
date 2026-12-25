@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useState } from 'react'
 import { Loader2, LocateFixed, MapPin, Search } from 'lucide-react'
 import { api } from '../api/client'

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What this process serves besides the API: the built app, and the photographs.
 
 Both are production behaviour that no test covered: the single-page app's own

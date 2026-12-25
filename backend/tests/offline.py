@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """No test reaches the internet.
 
 The suite used to make about fifty live calls to Open-Meteo on every run: crop

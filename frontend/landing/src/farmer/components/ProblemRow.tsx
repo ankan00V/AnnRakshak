@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { ChevronRight, CircleCheck, Clock, FlaskConical, HelpCircle, Stethoscope, UserCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { ProblemView } from '../../api/types'

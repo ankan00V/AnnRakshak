@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 /* AnnRakshak service worker: the app offline, and Web Push notifications.
  *
  * Offline matters here more than it does in most apps. The farmer opening this

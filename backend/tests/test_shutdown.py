@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """A restart must not wait on an open stream.
 
 The farmer app holds one SSE stream per open tab. Before this, the stream

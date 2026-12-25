@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """How much a request may send and how long it may take over it, decided before
 any of it lands on disk.
 

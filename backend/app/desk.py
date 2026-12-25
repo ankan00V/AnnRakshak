@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Telling an officer that a case is theirs.
 
 Farmers hear about everything the moment it happens; the officers who have to

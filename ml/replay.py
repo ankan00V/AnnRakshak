@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The app's decision on every photo in ml/reports/scan.npz, without the model.
 
 ml/scan.py stores what the server computes from each held-out photo before any

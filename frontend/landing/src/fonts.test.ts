@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { describe, expect, it } from 'vitest'
 
 // Android ships Noto Sans for every Indian script this app writes in. A face

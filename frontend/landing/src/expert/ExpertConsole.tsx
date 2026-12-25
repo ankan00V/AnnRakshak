@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { useEffect, useMemo, useState } from 'react'
 import {
   Bell, BrainCircuit, Bug, CheckCircle2, Clock, FlaskRound, Hand, HelpCircle, History, Loader2, Lock, MapPin,

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Every value the app can produce fits the column that stores it.
 
 This exists because one did not. `diagnosis.model_version` was VARCHAR(80) and

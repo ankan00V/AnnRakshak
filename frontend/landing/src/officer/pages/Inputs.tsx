@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { CalendarClock, Download, Package, Sprout } from 'lucide-react'
 import { api } from '../../api/client'
 import type { IndentRow } from '../../api/types'

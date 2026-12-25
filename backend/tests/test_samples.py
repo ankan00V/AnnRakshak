@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The sample photos a demo visitor is shown on Scan, and the example result a
 tap on one opens: named in the visitor's language, credited to the dataset
 they really came from, and checked without a word of it saved."""

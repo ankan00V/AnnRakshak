@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { prefersLessMotion, scrollBehavior } from './motion'
 
 // Looping motion on the farmer's screens — dots that bounce, badges that

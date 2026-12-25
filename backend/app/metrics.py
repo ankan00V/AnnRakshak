@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The numbers a district pilot is run from, at GET /metrics.
 
 The JSON log says what happened to one request; these say how the service is

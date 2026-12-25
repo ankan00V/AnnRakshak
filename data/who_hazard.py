@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """The WHO hazard class of every chemical product in backend/kb/pesticides.json.
 
 Source: WHO, *The WHO Recommended Classification of Pesticides by Hazard and

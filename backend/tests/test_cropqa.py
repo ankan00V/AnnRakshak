@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Krishi and Darpan answer questions about pests and diseases from the
 advisories (app.cropqa), and stay out of the way of questions about the app.
 

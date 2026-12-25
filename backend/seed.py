@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Demo farms across Maharashtra's rice, maize, cotton and soybean belts, and
 the presenter accounts a live demonstration is given from.
 

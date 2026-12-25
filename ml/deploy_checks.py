@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """What a candidate model must show before it replaces the deployed one.
 
 The checks used to be two ICAR numbers plus one bar per class the deployed

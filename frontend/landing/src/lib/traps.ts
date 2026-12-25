@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import type { TargetView } from '../api/types'
 import type { TKey } from './i18n'
 

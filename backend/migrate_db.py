@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Copy the AnnRakshak database from one engine to another — in practice the
 local SQLite file to Postgres (Neon).
 

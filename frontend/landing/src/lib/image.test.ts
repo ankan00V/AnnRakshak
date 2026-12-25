@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Ankan Ghosh
+// All rights reserved.
+
 import { photoEdge } from './image'
 
 // Every retry of a photo comes out of a farmer's prepaid data, so the photo is

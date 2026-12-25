@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """An officer is told when a case lands on their desk, and the desk's clock
 runs in office hours: a case escalated in the evening does not move on in the
 night, and its holder hears an hour before it does."""

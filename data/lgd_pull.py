@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """All 785 Indian districts from the Government's Local Government Directory.
 
     .venv/bin/python data/lgd_pull.py     -> backend/kb/india_districts.json
