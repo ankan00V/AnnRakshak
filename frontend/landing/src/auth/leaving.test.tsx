@@ -149,9 +149,15 @@ describe('an answer that arrives after the log-out', () => {
   it('is not written back onto the phone for the next person', async () => {
     let answer: (v: { field: string }) => void = () => {}
     const slow = new Promise<{ field: string }>((resolve) => { answer = resolve })
-    renderHook(() => useAsync(() => slow, [], 'home:7:mr'))
+    // The screen asks again for whoever comes next, and that is another
+    // question: only the first one is answered with Sunita's field.
+    const ask = vi.fn(() => new Promise<{ field: string }>(() => {})).mockReturnValueOnce(slow)
+    renderHook(() => useAsync(ask, [], 'home:7:mr'))
+    // Into the next millisecond, so the two requests never share a time stamp.
+    await new Promise((r) => setTimeout(r, 5))
     act(() => clearCache())                          // the log-out, while /home is still on its way
+    expect(ask).toHaveBeenCalledTimes(2)
     await act(async () => { answer({ field: "Sunita's paddy" }) })
-    expect(Object.keys(localStorage).filter((k) => k.startsWith('ar.last.v1:'))).toEqual([])
+    expect(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k.startsWith('ar.last.v1:'))).toEqual([])
   })
 })
