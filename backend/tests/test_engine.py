@@ -1719,6 +1719,12 @@ def test_rice_maize_and_soybean_traps_can_raise_an_alert():
     none = risk.score_traps("maize_fall_armyworm", faw, [reading(0, 0)], today, target_name=name)
     first = risk.score_traps("maize_fall_armyworm", faw, [reading(0, 3)], today, target_name=name)
     assert not none.fired and first.fired and first.level == "medium" and first.detail["arrival"]
+    # A device that sends the night again corrects itself; two traps add up.
+    sent = [reading(0, 12) | {"device_id": 5}, reading(0, 0) | {"device_id": 5}]
+    assert not risk.score_traps("maize_fall_armyworm", faw, sent, today, target_name=name).fired
+    both = risk.score_traps("maize_fall_armyworm", faw, [*sent, reading(0, 2) | {"device_id": 6}, reading(0, 3)],
+                            today, target_name=name)
+    assert both.detail["caught"] == 5
     assert "arrived" in first.reason["en"] and name["en"] in first.reason["en"]
     assert name["hi"] in first.reason["hi"]
 

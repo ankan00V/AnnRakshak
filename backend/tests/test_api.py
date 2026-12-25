@@ -10,10 +10,11 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import func, select
 
-from app import cache, config, geo, services
+from app import cache, clock, config, geo, services
 from app.db import Base, SessionLocal, engine
 from app.engine import phenology
 from app.engine.weather import Day, Window
+from app import kb as kb_module
 from app.main import app
 from app.models import Advisory, Alert, Case, Diagnosis, Farm, OfficerAction, Problem, Season, User
 from tests.photos import leaf_jpeg
@@ -1325,6 +1326,50 @@ def test_the_picker_says_which_field_is_in_trouble(client):
     assert farms[3]["alert"] is None
 
 
+def test_an_alert_nobody_answered_closes_after_a_day(client):
+    """An alert is "go and look now". One from ten days ago is not a task any
+    more, and a list that only grows teaches a farmer to stop reading it."""
+    with SessionLocal() as db:
+        db.add_all([
+            _alert(1, "rice_blast", "high", 10),                  # ten days, never answered
+            _alert(1, "rice_hispa", "medium", 2),                 # two days, snoozed
+            _alert(1, "rice_brown_spot", "low", 1),               # yesterday: still open
+            _alert(1, "rice_bacterial_leaf_blight", "high", 0),   # today
+            _alert(1, "rice_sheath_blight", "medium", 5),         # answered: stays answered
+        ])
+        db.commit()
+        db.query(Alert).filter(Alert.target == "rice_hispa").update({"outcome": "snoozed"})
+        db.query(Alert).filter(Alert.target == "rice_sheath_blight").update({"outcome": "nothing_found"})
+        db.commit()
+
+    home = client.get("/api/farms/1/home").json()
+    assert {a["target"] for a in home["alerts"]} == {"rice_brown_spot", "rice_bacterial_leaf_blight"}
+    listed = {a["target"]: a["outcome"] for a in client.get("/api/farms/1/alerts").json()}
+    assert "rice_blast" not in listed and "rice_hispa" not in listed, "expired alerts leave the farmer's list"
+    assert listed["rice_sheath_blight"] == "nothing_found", "an answer is history the farmer keeps"
+
+    with SessionLocal() as db:
+        closed = {a.target: a.outcome for a in db.query(Alert).all()}
+    # Kept, and kept as what it was: nobody checked. Not "nothing found".
+    assert closed["rice_blast"] == closed["rice_hispa"] == "expired"
+    assert closed["rice_brown_spot"] is None
+    # A farmer who rings the office can still give the answer afterwards.
+    with SessionLocal() as db:
+        aid = db.query(Alert).filter(Alert.target == "rice_blast").one().id
+    assert client.post(f"/api/alerts/{aid}/outcome", data={"outcome": "nothing_found"}).status_code == 200
+
+
+def test_the_watcher_closes_unanswered_alerts_on_every_farm(client):
+    """The farmer may not open the app at all; the sweep closes them anyway, so
+    no reminder goes out about a warning from last week."""
+    with SessionLocal() as db:
+        db.add_all([_alert(i, "rice_blast", "high", 3) for i in (1, 2, 3)] + [_alert(1, "rice_hispa", "low", 0)])
+        db.commit()
+        assert services.expire_stale_alerts(db) == 3
+        assert services.expire_stale_alerts(db) == 0, "closing twice changes nothing"
+        assert db.query(Alert).filter(Alert.target == "rice_hispa").one().outcome is None
+
+
 def test_the_picker_reads_the_alerts_once_however_many_fields(client):
     """This runs on every landing; it must not walk the farms one at a time."""
     from sqlalchemy import event
@@ -2235,3 +2280,92 @@ def test_a_farmer_says_the_field_was_watered_and_can_take_it_back(client):
     with SessionLocal() as db:
         assert db.get(Farm, 1).irrigated_on is not None
     assert client.post("/api/farms/1/watered", json={"undo": True}).json() == {"watered_on": None}
+
+
+def test_a_rain_only_reading_keeps_what_the_sensor_gave_that_day(client):
+    """The farmer types today's rain; the blank boxes must not erase the
+    humidity and temperatures a sensor already sent for the same day."""
+    today = date.today().isoformat()
+    assert client.post("/api/farms/1/sensor", json=[{"on": today, "rh_max": 94, "t_min": 21, "t_max": 30}]).status_code == 201
+    assert client.post("/api/farms/1/sensor", json=[{"on": today, "rain_mm": 12, "rh_max": None, "t_min": None,
+                                                      "t_max": None}]).status_code == 201
+    got = client.get("/api/farms/1/sensor").json()
+    assert got == [{"on": today, "rain_mm": 12, "t_min": 21, "t_max": 30, "rh_max": 94}]
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    assert client.post("/api/farms/1/sensor", json=[{"on": tomorrow, "rain_mm": 5}]).status_code == 422
+
+
+# --- alerts that close by themselves, beside everything else that reads them ---
+
+def _old_alert(db, **over):
+    a = Alert(**({"farm_id": 1, "target": "rice_blast", "trigger": "weather", "level": "high",
+                  "reason": {"en": "humid week"}, "tasks": {"en": ["Walk the field"]},
+                  "issued_on": clock.today() - timedelta(days=3)} | over))
+    db.add(a)
+    db.flush()
+    return a.id
+
+
+def test_an_alert_closed_without_an_answer_still_takes_one_later(client):
+    """A farmer who rings on the third day has still walked the field."""
+    with SessionLocal() as db:
+        aid = _old_alert(db)
+        db.commit()
+    assert aid not in [a["id"] for a in client.get("/api/farms/1/alerts").json()]
+    with SessionLocal() as db:
+        assert db.get(Alert, aid).outcome == "expired"
+        out = services.record_alert_outcome(db, kb_module.get_kb(), db.get(Alert, aid), "nothing_found", "en")
+        assert out["outcome"] == "nothing_found"
+
+
+def test_a_closed_alert_is_still_evidence_and_is_taken_back_with_a_wrong_verdict(client):
+    """Nobody answering is not the all-clear: the office goes on counting the
+    warning. But when the verdict that raised it is corrected, it goes."""
+    from app import office
+
+    with SessionLocal() as db:
+        problem = Problem(farm_id=1, target="rice_blast", severity="high")
+        db.add(problem)
+        db.flush()
+        case = Case(problem_id=problem.id, status="resolved", reason="BELOW_GATE")
+        db.add(case)
+        db.flush()
+        aid = _old_alert(db, trigger="spread", source_case_id=case.id, outcome="expired")
+        farm = db.get(Farm, 1)
+        farm.status = "growing"
+        db.flush()
+        counted = select(Alert.id).join(Farm, Farm.id == Alert.farm_id).where(Alert.id == aid, *office.signal())
+        assert db.scalar(counted) == aid
+        services._withdraw_spread(db, kb_module.get_kb(), case.id, "rice_blast")
+        assert db.get(Alert, aid).outcome == "withdrawn" and db.scalar(counted) is None
+        db.rollback()
+
+
+def test_the_district_table_counts_the_warnings_the_map_shows(client):
+    """A warning that closes with no answer is still a warning on the officer's
+    side. The table dropped it and the map beside it did not. Last season's and
+    last week's are on neither."""
+    def both():
+        table = client.get("/api/officials/summary").json()["by_district"]
+        pins = client.get("/api/officials/hotspots").json()["active_alerts"]
+        return sum(d.get("active_high_alerts", 0) for d in table), sum(a["level"] == "high" for a in pins)
+
+    with SessionLocal() as db:
+        old = _alert(1, "rice_false_smut", "high", 2)
+        old.season_no = 99
+        checked = _alert(1, "rice_sheath_blight", "high", 1)
+        checked.outcome = "nothing_found"
+        db.add_all([_alert(1, "rice_blast", "high", n) for n in range(5)]
+                   + [_alert(1, "rice_hispa", "high", 20), _alert(1, "rice_brown_spot", "low", 0), old, checked])
+        db.commit()
+    assert both() == (5, 5)
+    with SessionLocal() as db:
+        assert services.expire_stale_alerts(db)
+    assert both() == (5, 5)
+
+
+def test_the_trap_list_says_which_device_counted(client):
+    """The chart needs it: a device sending a night again corrects itself."""
+    assert client.post("/api/farms/1/traps", json={"target": "rice_yellow_stem_borer", "count": 3,
+                                                   "trap_type": "pheromone"}).status_code == 201
+    assert client.get("/api/farms/1/traps").json()[0]["device_id"] is None

@@ -212,10 +212,21 @@ export const api = {
   checkIdentifiers: (body: { email?: string; phone?: string; lang: Lang }) =>
     req<{ free: boolean; field: string | null; message: string | null }>('/api/auth/check', json(body)),
   requestOtp: (body: { role: Role; purpose: 'signup' | 'login'; email?: string; phone?: string;
-    identifier?: string; lang: Lang; turnstile_token?: string | null }) =>
+    identifier?: string; lang: Lang; turnstile_token?: string | null; device?: string }) =>
     req<OtpSent>('/api/auth/otp', json(body)),
-  login: (challengeId: string, code: string, role: Role, lang: Lang) =>
-    req<Me>('/api/auth/login', json({ challenge_id: challengeId, code, role, lang })),
+  login: (challengeId: string, code: string, role: Role, lang: Lang, device?: string) =>
+    req<Me>('/api/auth/login', json({ challenge_id: challengeId, code, role, lang, device })),
+  /** An officer's second way in: a browser they trusted after signing in with a code. */
+  deviceCheck: (device: string, role?: Role) =>
+    req<{ available: boolean; name?: string | null; email?: string | null; who?: string | null }>(
+      '/api/auth/device/check', json({ device, role })),
+  deviceLogin: (device: string, lang: Lang, role?: Role) => req<Me>('/api/auth/device/login', json({ device, lang, role })),
+  myDevices: (device?: string) => req<{
+    devices: { id: number; browser: string; first_seen: string; last_seen: string; trusted_until: string | null; this: boolean }[]
+    recognised: boolean; can_trust: boolean; trust_days: number }>('/api/auth/devices', json({ device })),
+  untrustDevice: (id: number) => req<{ untrusted: boolean }>(`/api/auth/devices/${id}/untrust`, { method: 'POST' }),
+  deviceTrust: (device: string, lang: Lang) =>
+    req<{ trusted: boolean; days: number }>('/api/auth/device/trust', json({ device, lang })),
   signupFarmer: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/farmer', json(body)),
   signupExpert: (body: Record<string, unknown>) => req<Me>('/api/auth/signup/expert', json(body)),
   demoLogin: (role: Role) => req<Me>('/api/auth/demo', json({ role })),
@@ -421,6 +432,8 @@ export const api = {
   outlook: (lang: Lang = 'en') => req<OutlookRow[]>(`/api/officials/outlook?lang=${lang}`),
   pesticideBaseline: () => req<PesticideBaseline>('/api/officials/pesticides'),
   kcc: () => req<KccPanel>('/api/officials/kcc'),
+  sensor: (farmId: number) =>
+    req<{ on: string; rain_mm: number | null; t_min: number | null; t_max: number | null; rh_max: number | null }[]>(`/api/farms/${farmId}/sensor`),
   addSensor: (farmId: number, readings: Record<string, unknown>[]) =>
     req<{ stored: number }>(`/api/farms/${farmId}/sensor`, json(readings)),
   /** Starts the district sweep and answers at once; read its progress with sweepProgress. */

@@ -42,7 +42,9 @@ export function Handset({ children }: { children: ReactNode }) {
   )
 }
 
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase()
+/** "Dr. S. Kale" is SK, not DS: a title is how someone is addressed, not part of their name. */
+const TITLE = /^(shri|smt\.?|kumari|dr\.?|prof\.?|er\.?|mr\.?|mrs\.?|ms\.?)\s+/i
+const initials = (name: string) => name.trim().replace(TITLE, '').split(/\s+/).slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase()
 
 /** Something not yet filled in: a soft bar where the words will be. */
 function Pending({ w = 'w-24', tone = 'bg-white/35' }: { w?: string; tone?: string }) {

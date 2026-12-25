@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,7 @@ from app.db import get_db
 from app.limits import client_ip, limit
 from app.engine import labelcheck, vision
 from app.kb import KB, get_kb, tr
-from app.models import Alert, Farm, FarmDevice, FollowUp, Problem, TrapReading
+from app.models import Alert, Farm, FarmDevice, FollowUp, Problem, SensorReading, TrapReading
 
 # Every /farms/{farm_id}, /problems/{id}, /alerts/{id} and /followups/{id} URL is
 # checked against the signed-in farmer (app.auth.guard); experts may open any farm.
@@ -521,6 +521,7 @@ def get_farm(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb:
 @router.get("/farms/{farm_id}/home")
 def home(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     farm = _farm(db, farm_id)
+    services.expire_stale_alerts(db, [farm.id])
     window = services.weather_for(db, farm)
     # This season only. Everything below is what the crop in the ground needs
     # today; last season's warnings and questions are history, not business.
@@ -545,7 +546,7 @@ def home(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB 
         "farm": services.farm_view(kb, farm, lang),
         "weather": services.weather_summary(window),
         "rain_context": services.rain_context(kb, farm, lang),
-        "alerts": [services.alert_view(kb, a, lang) for a in alerts if a.outcome in (None, "snoozed")],
+        "alerts": [services.alert_view(kb, a, lang) for a in alerts if a.outcome in services.ALERT_OPEN],
         "problems": services.problem_views(db, kb, list(problems), lang),
         "followups_due": [
             {"id": f.id, "problem_id": f.problem_id, "due_on": f.due_on.isoformat(), "name": asked.get(f.problem_id)}
@@ -711,8 +712,12 @@ async def followup(
 @router.get("/farms/{farm_id}/alerts")
 def alerts(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     farm = _farm(db, farm_id)
+    services.expire_stale_alerts(db, [farm.id])
+    # What is waiting for an answer, and what was answered. An alert nobody
+    # answered in time closed as "expired" and is not the farmer's list any more.
     rows = db.scalars(
-        select(Alert).where(Alert.farm_id == farm.id, Alert.season_no == farm.season_no)
+        select(Alert).where(Alert.farm_id == farm.id, Alert.season_no == farm.season_no,
+                            or_(Alert.outcome.is_(None), Alert.outcome != services.ALERT_EXPIRED))
         .order_by(Alert.issued_on.desc(), Alert.id.desc())
     ).all()
     return [services.alert_view(kb, a, lang) for a in rows]
@@ -877,9 +882,9 @@ def list_traps(farm_id: int, db: Session = Depends(get_db)):
     farm = _farm(db, farm_id)
     rows = db.scalars(
         select(TrapReading).where(TrapReading.farm_id == farm.id, TrapReading.season_no == farm.season_no)
-        .order_by(TrapReading.recorded_on.desc())
+        .order_by(TrapReading.recorded_on.desc(), TrapReading.id.desc())
     ).all()
-    return [{"id": r.id, "target": r.target, "trap_type": r.trap_type, "count": r.count, "traps": r.traps,
+    return [{"id": r.id, "device_id": r.device_id, "target": r.target, "trap_type": r.trap_type, "count": r.count, "traps": r.traps,
              "nights": r.nights, "recorded_on": r.recorded_on.isoformat(),
              "per_trap_night": round(r.count / (r.traps * r.nights), 1)} for r in rows]
 
@@ -985,6 +990,19 @@ def revoke_device(farm_id: int, device_id: int, request: Request, db: Session = 
     if not devices.may_stop(me, device, farm):
         raise HTTPException(403, "only the farmer, or the officer who added this device, can stop it")
     return devices.owner_view(db, devices.revoke(db, device, farm, by=me), farm, me)
+
+
+@router.get("/farms/{farm_id}/sensor")
+def list_sensor(farm_id: int, db: Session = Depends(get_db)):
+    """The last week of the farmer's own readings, newest first, so what they
+    typed is there to see the next time rather than vanishing into the risk
+    engine."""
+    farm = _farm(db, farm_id)
+    since = clock.today() - timedelta(days=6)
+    rows = db.scalars(select(SensorReading).where(SensorReading.farm_id == farm.id, SensorReading.on >= since)
+                      .order_by(SensorReading.on.desc())).all()
+    return [{"on": r.on.isoformat(), "rain_mm": r.rain_mm, "t_min": r.t_min, "t_max": r.t_max,
+             "rh_max": r.rh_max} for r in rows]
 
 
 class LabelCheckIn(BaseModel):

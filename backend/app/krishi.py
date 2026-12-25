@@ -764,7 +764,7 @@ def _today(db: Session, kb: KB, farm: Farm, lang: str) -> dict:
     stage, das = kb.stage_of(farm, today)
     steps: list[str] = []
     alerts = db.scalars(select(Alert).where(Alert.farm_id == farm.id, Alert.outcome.is_(None),
-                                            Alert.issued_on >= today - timedelta(days=2))
+                                            Alert.live_since(today - timedelta(days=2)))
                         .order_by(Alert.issued_on.desc(), Alert.id.desc())).all()
     seen: set[str] = set()
     for a in alerts:

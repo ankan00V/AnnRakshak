@@ -5,6 +5,7 @@ import type { Me } from '../api/types'
 import { clearCache, useAsync } from '../lib/hooks'
 import { inMemory, pendingPhotos, queuePhoto, setStore } from '../lib/outbox'
 import { AuthProvider, forgetAccountHere, useAuth } from './AuthContext'
+import { noteTrusted, wasTrusted } from './trusted'
 
 // What a shared phone keeps of a farmer outside the screen: the push
 // subscription on the lock screen, the photographs waiting for signal, and the
@@ -73,11 +74,31 @@ describe('logging out of a shared phone', () => {
   })
 })
 
+describe('one tap on this phone', () => {
+  it('ends when its owner signs out', async () => {
+    noteTrusted('farmer')
+    app()
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+    expect(wasTrusted('farmer')).toBe(false)
+  })
+
+  it('is still theirs after somebody looks round the demo', async () => {
+    noteTrusted('farmer')
+    app({ ...FARMER, id: 9, is_demo: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+    expect(wasTrusted('farmer')).toBe(true)
+  })
+})
+
 describe('an account that has just been erased', () => {
   it('leaves nothing of itself on the phone', async () => {
     await queuePhoto(7, photo(), 'mr')
     localStorage.setItem('ar.farm', '7')
+    noteTrusted('farmer')
     await forgetAccountHere()
+    expect(wasTrusted('farmer')).toBe(false)
     expect(await pendingPhotos()).toHaveLength(0)
     expect(localStorage.getItem('ar.farm')).toBeNull()
     expect(push.forgot).toBe(1)

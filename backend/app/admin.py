@@ -138,9 +138,9 @@ def close_officer(db: Session, email: str, *, apply: bool = False, operator: str
     # No name or address in the line: this is what they asked to have removed.
     office.record(db, actor=None, demo=False, action="close_officer", subject="officer", subject_id=user.id,
                   detail={"via": "python -m app.admin", "operator": operator or _operator(),
-                          "released": done["released"]})
+                          "released": done["cases_released"]})
     db.commit()
-    return plan | {"applied": True, "released": done["released"]}
+    return plan | {"applied": True, "released": done["cases_released"]}
 
 
 def _operator() -> str:

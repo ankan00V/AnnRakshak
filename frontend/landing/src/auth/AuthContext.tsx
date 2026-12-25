@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, UNAUTHORIZED } from '../api/client'
+import { noteTrusted } from './trusted'
 import type { Me } from '../api/types'
 import { clearCache } from '../lib/hooks'
 import { LANG_KEY } from '../lib/i18n'
@@ -76,6 +77,7 @@ function forgetScreens() {
  *  They used to stay until somebody else signed in. */
 export async function forgetAccountHere(): Promise<void> {
   forgetScreens()
+  noteTrusted(null)   // not in forgetScreens: leaving the demo keeps the owner's
   await Promise.allSettled([clearOutbox(), forgetPush()])
 }
 
@@ -205,6 +207,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // somebody wait for, and it must not depend on the network answering.
     epoch.current += 1
     setLoading(false)
+    // Signing out ends one tap here too. Leaving the demo does not: the trust
+    // is the phone's owner's, and the server keeps it as well.
+    if (!signedIn.current?.is_demo) noteTrusted(null)
     forgetScreens()
     setSignedOut(true)
     setMe(null)

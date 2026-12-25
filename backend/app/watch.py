@@ -168,6 +168,9 @@ def cycle(db: Session | None = None, kb: KB | None = None, now: datetime | None 
     now = now or clock.now()
     stats = Counter()
     try:
+        # Alerts nobody answered in time close first, so nothing below reminds
+        # a farmer about a warning from last week.
+        stats["alerts_expired"] = services.expire_stale_alerts(db, today=now.date())
         farms = db.scalars(select(Farm)).all()
         if fetch is agroweather.bundle:
             agroweather.prefetch([(f.lat, f.lon) for f in farms])

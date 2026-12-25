@@ -67,7 +67,7 @@ def farmer_signup(c: TestClient, mail, phone="9876543210", email="ramesh@example
     return c.post("/api/auth/signup/farmer", json=body)
 
 
-def expert_signup(c: TestClient, mail, email="dr.kale@kvk.org.in", phone="9123456780"):
+def expert_signup(c: TestClient, mail, email="dr.kale@kvk.org.in", phone="9123456780", **over):
     r = c.post("/api/auth/otp", json={"role": "expert", "purpose": "signup", "email": email, "phone": phone})
     assert r.status_code == 200, r.text
     return c.post("/api/auth/signup/expert", json={
@@ -80,7 +80,7 @@ def expert_signup(c: TestClient, mail, email="dr.kale@kvk.org.in", phone="912345
         "reporting_contact": "dsao.bhandara@maha.gov.in", "declaration": True,
         "designation": "kvk_scientist", "organisation": "KVK Sakoli, Bhandara", "employee_id": "KVK-BH-0231",
         "qualification": "phd", "experience_years": 12, "districts": ["Bhandara", "Gondia"],
-        "crops": ["rice", "soybean"], "specialities": ["plant_pathology"], "languages": ["mr", "hi", "en"]})
+        "crops": ["rice", "soybean"], "specialities": ["plant_pathology"], "languages": ["mr", "hi", "en"]} | over)
 
 
 def login(c: TestClient, mail, identifier: str, role="farmer"):
@@ -1722,13 +1722,6 @@ def test_the_data_copy_cannot_be_asked_for_over_and_over(client, mail, monkeypat
     assert codes[:3] == [200, 200, 200] and codes[3] == 429
 
 
-def test_an_officer_is_told_who_closes_their_account_rather_than_a_server_error(client, mail):
-    assert expert_signup(client, mail).status_code == 201
-    r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
-    assert r.status_code == 409 and "supervisor" in r.json()["detail"]["message"]
-    assert client.get("/api/auth/me").status_code == 200   # nothing was half-erased
-
-
 def test_a_farmer_cannot_answer_another_farmers_field_check(client, mail):
     """"I found it" opens a case on somebody's field, so it is theirs to say."""
     owner = farmer_signup(client, mail).json()
@@ -1896,3 +1889,534 @@ def test_a_name_saved_before_the_rule_stops_nothing_else(client, mail):
                                         "district": "Bhandara", "village": "Ward 5", "lat": 21.38, "lon": 79.73,
                                         "area_acres": 1})
     assert r.status_code == 201, r.text
+
+
+# --- an officer's browser: FingerprintJS, and one-tap sign-in on a trusted one ---
+
+DEVICE_A = "a" * 32
+DEVICE_B = "b" * 32
+
+
+def officer_login_on(c: TestClient, mail, device: str, identifier="dr.kale@kvk.org.in"):
+    r = c.post("/api/auth/otp", json={"role": "expert", "purpose": "login", "identifier": identifier,
+                                      "device": device})
+    assert r.status_code == 200, r.text
+    return c.post("/api/auth/login", json={"challenge_id": r.json()["challenge_id"], "code": code_of(mail),
+                                           "role": "expert", "device": device})
+
+
+def test_an_officer_is_told_when_their_account_opens_on_a_new_browser(client, mail):
+    from app.models import KnownDevice
+
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200  # first browser: not news
+    assert not [m for m in mail if "New sign-in" in m["subject"]]
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200  # same browser again: not news
+    assert not [m for m in mail if "New sign-in" in m["subject"]]
+    assert officer_login_on(client, mail, DEVICE_B).status_code == 200  # a new one: an email
+    news = [m for m in mail if "New sign-in" in m["subject"]]
+    assert len(news) == 1 and news[0]["to"] == "dr.kale@kvk.org.in"
+    with SessionLocal() as db:
+        rows = db.query(KnownDevice).all()
+        assert len(rows) == 2 and all(r.device_hash not in (DEVICE_A, DEVICE_B) for r in rows)  # hashed, never raw
+
+
+def farmer_login_on(c: TestClient, mail, device: str | None, identifier="ramesh@example.com"):
+    r = c.post("/api/auth/otp", json={"role": "farmer", "purpose": "login", "identifier": identifier,
+                                      "device": device})
+    assert r.status_code == 200, r.text
+    return c.post("/api/auth/login", json={"challenge_id": r.json()["challenge_id"], "code": code_of(mail),
+                                           "role": "farmer", "device": device})
+
+
+def test_a_farmers_browser_is_recorded_only_when_they_trust_it(client, mail):
+    """A farmer's code sign-in records nothing and emails nothing, whatever
+    the screen sends. Ticking "Trust this device" is the one thing that keeps
+    this browser, and then only that one."""
+    from app.models import KnownDevice
+
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert farmer_login_on(client, mail, DEVICE_B).status_code == 200
+    with SessionLocal() as db:
+        assert db.query(KnownDevice).count() == 0
+    assert not [m for m in mail if "New sign-in" in m["subject"]]
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_B}).status_code == 200
+    with SessionLocal() as db:
+        assert db.query(KnownDevice).count() == 1
+
+
+def test_a_trusted_phone_signs_a_farmer_in_with_one_tap(client, mail):
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    r = client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    assert r.status_code == 200 and r.json()["days"] == 30
+    _session_only(client)
+    chk = client.post("/api/auth/device/check", json={"device": DEVICE_A, "role": "farmer"}).json()
+    # Their number is not theirs until a code has reached it, so the address the
+    # code did reach is shown; once the number is proved, the number is.
+    assert chk["available"] is True and chk["who"] == "r•••@example.com"
+    with SessionLocal() as db:
+        who = db.query(User).filter_by(email="ramesh@example.com").one()
+        who.phone, who.pending_phone = who.pending_phone, None
+        db.commit()
+    assert client.post("/api/auth/device/check",
+                       json={"device": DEVICE_A, "role": "farmer"}).json()["who"] == "+91 ••••••3210"
+    r = client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "farmer"})
+    assert r.status_code == 200 and r.json()["role"] == "farmer"
+    # and it lasts only as long as an officer's: signing out forgets it
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/device/check", json={"device": DEVICE_A, "role": "farmer"}).json() \
+        == {"available": False}
+
+
+def test_each_tab_offers_only_its_own_role(client, mail):
+    """A browser a farmer trusted is not offered on the officer tab, and
+    cannot be used from it: the role travels with every one-tap request."""
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    _session_only(client)
+    assert client.post("/api/auth/device/check", json={"device": DEVICE_A, "role": "expert"}).json() \
+        == {"available": False}
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "expert"}).status_code == 401
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "farmer"}).status_code == 200
+
+
+def test_a_farmer_sees_and_stops_their_trusted_phone(client, mail):
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    r = client.post("/api/auth/devices", json={"device": DEVICE_A}).json()
+    assert r["devices"] == [] and r["can_trust"] is True
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    r = client.post("/api/auth/devices", json={"device": DEVICE_A}).json()
+    assert len(r["devices"]) == 1 and r["devices"][0]["this"] and r["devices"][0]["trusted_until"]
+    assert client.post(f"/api/auth/devices/{r['devices'][0]['id']}/untrust").status_code == 200
+    _session_only(client)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "farmer"}).status_code == 401
+
+
+def test_a_farmers_one_tap_session_cannot_trust_again(client, mail):
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    _session_only(client)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A, "role": "farmer"}).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+
+
+def test_a_trusted_browser_signs_an_officer_in_with_one_tap(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/check", json={"device": DEVICE_A}).json() == {"available": False}
+    r = client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    assert r.status_code == 200 and r.json()["days"] == 30
+    token = client.cookies.get("ar_dev")
+    assert token
+    # The session ends (it does, after 24 hours); the trust stays.
+    client.cookies.delete("annrakshak_session") if "annrakshak_session" in client.cookies else None
+    for name in list(client.cookies.keys()):
+        if name != "ar_dev":
+            client.cookies.delete(name)
+    chk = client.post("/api/auth/device/check", json={"device": DEVICE_A}).json()
+    assert chk["available"] is True and chk["email"] == "d•••@kvk.org.in"
+    r = client.post("/api/auth/device/login", json={"device": DEVICE_A})
+    assert r.status_code == 200 and r.json()["role"] == "expert"
+
+
+def test_one_tap_needs_both_the_cookie_and_the_same_browser(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    token = client.cookies.get("ar_dev")
+    # The cookie copied to a different browser: refused.
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_B}).status_code == 401
+    # The right fingerprint without the cookie (anyone can forge one): refused.
+    client.cookies.clear()
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+    # A made-up cookie: refused.
+    client.cookies.set("ar_dev", "not-the-token", path="/api/auth")
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+    # The real pair: allowed.
+    client.cookies.set("ar_dev", token, path="/api/auth")
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 200
+
+
+def test_signing_out_forgets_the_trusted_browser(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    token = client.cookies.get("ar_dev")
+    client.post("/api/auth/logout")
+    client.cookies.set("ar_dev", token, path="/api/auth")  # even if the browser kept the cookie
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+
+
+def test_trust_runs_out_after_thirty_days(client, mail, monkeypatch):
+    from app import auth as auth_mod
+
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    client.post("/api/auth/device/trust", json={"device": DEVICE_A})
+    later = auth_mod.now() + timedelta(days=31)
+    monkeypatch.setattr(auth_mod, "now", lambda: later)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+
+
+def test_an_officers_data_export_lists_their_browsers_but_not_the_hash(client, mail):
+    from app import erasure
+    from app.models import KnownDevice, User
+
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    with SessionLocal() as db:
+        user = db.query(User).filter_by(email="dr.kale@kvk.org.in").one()
+        out = erasure.export_account(db, user)
+        h = db.query(KnownDevice).one().device_hash
+    assert len(out["known_browsers"]) == 1 and h not in str(out)
+
+
+# --- erasing an officer: the person goes, the record of official acts stays ---
+
+def test_an_officer_can_erase_their_account(client, mail):
+    """It used to fail outright: the officer's profile was never removed, so
+    deleting the account broke a foreign key and the officer got a 500."""
+    from app.models import Case, ExpertProfile, KnownDevice, OfficerAction, User, UserSession
+
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    with SessionLocal() as db:
+        me = db.query(User).filter_by(email="dr.kale@kvk.org.in").one()
+        uid = me.id
+        case_id = _real_case()
+        db.get(Case, case_id).assigned_to = uid
+        resolved = Case(problem_id=db.get(Case, case_id).problem_id, status="resolved", reason="BELOW_GATE",
+                        assigned_to=uid)
+        db.add(resolved)
+        other = Case(problem_id=db.get(Case, case_id).problem_id, status="open", reason="BELOW_GATE",
+                     passed_over=[uid, 999])
+        db.add(other)
+        db.add(OfficerAction(actor_id=uid, actor_name="Dr. S. Kale", action="verify_officer"))
+        db.commit()
+        other_id, resolved_id = other.id, resolved.id
+
+    r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["erased"] is True and out["cases_released"] == 1
+    assert out["kept_as_official_record"]["office_actions"] == 1
+
+    with SessionLocal() as db:
+        u = db.get(User, uid)
+        assert u.name == "(erased)" and u.email is None and u.phone is None
+        assert db.get(ExpertProfile, uid) is None
+        assert db.query(UserSession).filter_by(user_id=uid).count() == 0
+        assert db.query(KnownDevice).filter_by(user_id=uid).count() == 0
+        # A farmer's case on their desk goes back to the district's queue.
+        open_case = db.get(Case, case_id)
+        assert open_case.status == "open" and open_case.assigned_to is None
+        # Answered work stays answered, and the office's record keeps its name.
+        assert db.get(Case, resolved_id).assigned_to == uid
+        assert db.get(Case, other_id).passed_over == [999]
+        assert db.query(OfficerAction).filter_by(actor_id=uid).one().actor_name == "Dr. S. Kale"
+    # Signed out, and nothing left to sign in with.
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.post("/api/auth/otp", json={"role": "expert", "purpose": "login",
+                                              "identifier": "dr.kale@kvk.org.in"}).status_code == 404
+
+
+def test_an_erased_officer_can_sign_up_again_with_the_same_address(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert client.post("/api/auth/me/erase", json={"confirm": "DELETE"}).status_code == 200
+    assert expert_signup(client, mail).status_code == 201
+
+
+def test_an_officers_export_carries_their_officer_record(client, mail):
+    from app import erasure, report
+    from app.models import User
+
+    assert expert_signup(client, mail).status_code == 201
+    with SessionLocal() as db:
+        user = db.query(User).filter_by(email="dr.kale@kvk.org.in").one()
+        data = erasure.export_account(db, user)
+    mine = data["officer_profile"]
+    assert mine["employee_id"] == "KVK-BH-0231" and mine["districts"] == ["Bhandara", "Gondia"]
+    assert report.render(data, "en")[:4] == b"%PDF"
+    r = client.get("/api/auth/me/data")
+    assert r.status_code == 200 and r.content[:4] == b"%PDF"
+
+
+def _trusted(client, mail):
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    return client.cookies.get("ar_dev")
+
+
+def _session_only(client):
+    for name in list(client.cookies.keys()):
+        if name != "ar_dev":
+            client.cookies.delete(name)
+
+
+def test_a_one_tap_session_cannot_trust_a_browser_again(client, mail):
+    """Trust comes from a code, never from trust: otherwise a stolen cookie
+    could renew itself for ever."""
+    _trusted(client, mail)
+    _session_only(client)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+
+
+def test_every_one_tap_sign_in_changes_the_secret_and_never_the_expiry(client, mail):
+    from app.models import KnownDevice
+
+    old = _trusted(client, mail)
+    with SessionLocal() as db:
+        until = db.query(KnownDevice).one().trusted_until
+    _session_only(client)
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 200
+    new = client.cookies.get("ar_dev")
+    assert new and new != old
+    with SessionLocal() as db:
+        assert db.query(KnownDevice).one().trusted_until == until
+    # The copy taken before the real sign-in no longer opens anything.
+    client.cookies.set("ar_dev", old, path="/api/auth")
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+
+
+def test_withdrawing_an_officers_verification_ends_one_tap_sign_in(client, mail):
+    from app import office
+    from app.models import User
+
+    token = _trusted(client, mail)
+    with SessionLocal() as db:
+        uid = db.query(User).filter_by(email="dr.kale@kvk.org.in").one().id
+        office.set_verified(db, uid, False)
+    _session_only(client)
+    client.cookies.set("ar_dev", token, path="/api/auth")
+    assert client.post("/api/auth/device/login", json={"device": DEVICE_A}).status_code == 401
+
+
+def test_only_a_session_begun_with_a_code_may_trust_a_browser(client, mail):
+    """Fail closed: a demo session, or one with no record of how it began, is
+    refused as surely as a one-tap one."""
+    from app.models import UserSession
+
+    assert client.post("/api/auth/demo", json={"role": "expert"}).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+    client.post("/api/auth/logout")
+    assert expert_signup(client, mail).status_code == 201
+    assert officer_login_on(client, mail, DEVICE_A).status_code == 200
+    with SessionLocal() as db:
+        for s in db.query(UserSession).filter(UserSession.revoked_at.is_(None)).all():
+            s.via = None   # a session from before the column existed
+        db.commit()
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 403
+
+
+def test_an_officer_sees_and_manages_their_browsers(client, mail):
+    """Their record page lists every browser, marks the one they are on, and
+    lets them stop any of them signing in with one tap."""
+    _trusted(client, mail)
+    officer_login_on(client, mail, DEVICE_B)
+    r = client.post("/api/auth/devices", json={"device": DEVICE_B}).json()
+    assert r["can_trust"] is True and r["recognised"] is True and len(r["devices"]) == 2
+    this = [d for d in r["devices"] if d["this"]]
+    trusted = [d for d in r["devices"] if d["trusted_until"]]
+    assert len(this) == 1 and len(trusted) == 1 and trusted[0]["id"] != this[0]["id"]
+    assert client.post(f"/api/auth/devices/{trusted[0]['id']}/untrust").status_code == 200
+    r = client.post("/api/auth/devices", json={"device": DEVICE_B}).json()
+    assert not [d for d in r["devices"] if d["trusted_until"]]
+    # Nobody else's browser can be touched.
+    assert client.post("/api/auth/devices/99999/untrust").status_code == 404
+
+
+def test_an_officer_gives_a_salutation_and_their_own_words_for_other(client, mail):
+    """Shri, Dr., Prof. ... from a list; a degree or speciality that is not on
+    the list is typed in, and "Other" with nothing typed is refused."""
+    o = client.get("/api/auth/options").json()
+    assert {"shri", "smt", "dr", "prof"} <= {x["id"] for x in o["salutations"]}
+    quals = {q["id"]: q for q in o["qualifications"]}
+    assert len(quals) > 20 and quals["bsc_horti"]["group"] == "Bachelor's" and quals["other"]["group"] is None
+    assert {"nematology", "plant_breeding", "other"} <= {x["id"] for x in o["specialities"]}
+
+    assert expert_signup(client, mail, salutation="sir").status_code == 422
+    assert expert_signup(client, mail, qualification="other").status_code == 422
+    assert expert_signup(client, mail, specialities=["other"]).status_code == 422
+    r = expert_signup(client, mail, salutation="dr", qualification="other",
+                      qualification_other="M.Sc. (Agri) Plant Pathology, IARI",
+                      specialities=["plant_pathology", "other"], speciality_other="Mushroom cultivation")
+    assert r.status_code == 201, r.text
+    p = r.json()["profile"]
+    assert p["salutation_name"] == "Dr." and p["qualification_name"] == "M.Sc. (Agri) Plant Pathology, IARI"
+    assert p["speciality_other"] == "Mushroom cultivation"
+
+
+def test_a_title_given_twice_is_kept_once(client, mail):
+    """Picked from the list and typed into the name as well."""
+    r = expert_signup(client, mail, salutation="dr")
+    assert r.status_code == 201, r.text
+    assert (r.json()["profile"]["salutation_name"], r.json()["name"]) == ("Dr.", "S. Kale")
+
+
+def test_an_officer_may_cover_a_whole_large_state(client, mail):
+    from app import geo
+
+    up = [d["name"] for d in geo.places()["Uttar Pradesh"]["districts"]]
+    assert len(up) > 40
+    assert expert_signup(client, mail, state="Uttar Pradesh", districts=up).status_code == 201
+
+
+def test_an_officer_can_look_back_at_the_cases_they_answered(client, mail):
+    """Resolved, on an officer's own desk, means the verdicts they gave: newest
+    first, each with what it was answered with. One they took from the
+    unassigned pile counts; a colleague's verdict does not."""
+    from app.models import Case, Confirmation
+
+    me = _expert(client, mail, verified=True, supervisor=False)
+    other = _colleague()
+    first, second, still_open = _case_on(None), _case_on(me), _case_on(me)
+    for cid in (first, second):
+        r = client.post(f"/api/cases/{cid}/resolve", json={
+            "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "x"})
+        assert r.status_code == 200, r.text
+    # A colleague's verdict on a case of theirs, and one from before
+    # resolved_by was kept, routed to me.
+    theirs, legacy = _case_on(other), _case_on(me)
+    with SessionLocal() as db:
+        for cid, who in ((theirs, "Colleague"), (legacy, "whoever")):
+            c = db.get(Case, cid)
+            c.status, c.resolved_at = "resolved", datetime.now()
+            db.add(Confirmation(case_id=cid, problem_id=c.problem_id, verdict="confirmed",
+                                final_label="rice_brown_spot", expert_name=who))
+        db.get(Case, theirs).resolved_by = other
+        db.commit()
+
+    rows = client.get("/api/cases?status=resolved").json()
+    ids = [c["id"] for c in rows]
+    assert set(ids) == {first, second, legacy} and still_open not in ids and theirs not in ids
+    # Taking a colleague's name does not bring their answers onto your list.
+    client.patch("/api/auth/me/profile", json={"name": "Colleague"})
+    assert theirs not in [c["id"] for c in client.get("/api/cases?status=resolved").json()]
+    assert ids.index(second) < ids.index(first)          # newest answer first
+    v = next(c for c in rows if c["id"] == first)["verdict"]
+    assert v["verdict"] == "confirmed" and v["final_label"] == "rice_brown_spot" and v["name"]
+    # The one taken from the unassigned pile stays theirs to open.
+    assert client.get(f"/api/cases/{first}").status_code == 200
+
+
+def test_a_verdict_kept_only_by_its_author_counts_as_theirs_and_a_harvest_as_nobodys(client, mail):
+    """Cases answered before the case itself kept who answered. The verdict
+    knew, and a start of the app copies it over; whose desk it was on is not
+    who answered. A case the harvest closed was answered by nobody."""
+    from app.db import init_db
+
+    me = _expert(client, mail, verified=True, supervisor=False)
+    other = _colleague()
+    mine, theirs, cut, amended = _case_on(None), _case_on(me), _case_on(me), _case_on(me)
+    with SessionLocal() as db:
+        # `amended`: mine, put right later by a colleague, whose name it now carries.
+        for cid, who in ((mine, me), (theirs, other), (amended, other)):
+            c = db.get(Case, cid)
+            c.status, c.resolved_at = "resolved", datetime.now()
+            db.add(Confirmation(case_id=cid, problem_id=c.problem_id, verdict="confirmed", expert_user_id=who,
+                                final_label="rice_brown_spot", expert_name="x",
+                                amended_at=datetime.now() if cid == amended else None))
+        db.commit()
+        services.close_season(db, db.get(Farm, db.get(Problem, db.get(Case, cut).problem_id).farm_id))
+        db.commit()
+        assert db.get(Case, cut).status == "resolved"
+    init_db(engine)
+    with SessionLocal() as db:
+        assert [db.get(Case, c).resolved_by for c in (mine, theirs, cut, amended)] == [me, other, None, None]
+    assert {c["id"] for c in client.get("/api/cases?status=resolved&scope=mine").json()} == {mine, amended}
+    gone = client.post("/api/auth/me/erase", json={"confirm": "DELETE"}).json()
+    assert gone["kept_as_official_record"]["cases_answered"] == 2
+
+
+def test_a_reopened_case_belongs_to_whoever_holds_it(client, mail):
+    """The verdict an officer gave stays theirs to read. Once the case is open
+    again and on a colleague's desk it is not theirs to answer or set aside."""
+    me = _expert(client, mail, verified=True, supervisor=False)
+    other = _colleague()
+    cid = _case_on(None)
+    assert client.post(f"/api/cases/{cid}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "x",
+        "notes": "Not sure.", "referred_to_lab": True}).status_code == 200
+    assert client.get(f"/api/cases/{cid}").status_code == 200
+    assert client.post(f"/api/cases/{cid}/referral/withdraw", json={"note": "lost"}).status_code == 200
+    with SessionLocal() as db:
+        c = db.get(Case, cid)
+        assert c.status == "open" and c.resolved_by == me   # the state that let them back in
+        c.assigned_to = other
+        db.commit()
+    assert client.get(f"/api/cases/{cid}").status_code == 404
+    assert client.post(f"/api/cases/{cid}/snooze", json={"hours": 72}).status_code == 404
+    assert client.post(f"/api/cases/{cid}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_brown_spot", "expert_name": "x"}).status_code == 404
+    with SessionLocal() as db:
+        c = db.get(Case, cid)
+        assert c.status == "open" and c.snoozed_until is None and c.assigned_to == other
+
+
+def test_leaving_the_demo_keeps_the_owners_one_tap(client, mail):
+    """Somebody shown the demo on a farmer's phone leaves it, and the farmer's
+    own way back in is still there. Signing out themselves ends it."""
+    assert farmer_signup(client, mail).status_code == 201
+    assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+    assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+    _session_only(client)
+    check = {"device": DEVICE_A, "role": "farmer"}
+    assert client.post("/api/auth/demo", json={"role": "farmer"}).status_code == 200
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.post("/api/auth/device/check", json=check).json()["available"] is True
+    # The same when the demo was left lying until its session ran out.
+    client.post("/api/auth/demo", json={"role": "farmer"})
+    with SessionLocal() as db:
+        db.query(UserSession).filter_by(via="demo").update({"expires_at": datetime.now() - timedelta(days=1)})
+        db.commit()
+    assert client.get("/api/auth/me").status_code == 401
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/device/check", json=check).json()["available"] is True
+    assert client.post("/api/auth/device/login", json=check).status_code == 200
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/device/check", json=check).json() == {"available": False}
+
+
+def test_a_browser_is_not_remembered_for_ever(client, mail):
+    """A farmer's browser is kept because they trusted it, so its record goes
+    with the trust. An officer's stays, to tell a new browser from this one,
+    until it has not been seen for half a year; and the last one longer, or a
+    stranger opening an account nobody uses would look like its first browser."""
+    from app import auth as auth_mod
+    from app.models import KnownDevice
+
+    def kept():
+        with SessionLocal() as db:
+            return db.query(KnownDevice).count()
+
+    assert farmer_signup(client, mail).status_code == 201
+    for how in ("stop", "sign out"):
+        assert farmer_login_on(client, mail, DEVICE_A).status_code == 200
+        assert client.post("/api/auth/device/trust", json={"device": DEVICE_A}).status_code == 200
+        assert kept() == 1
+        if how == "stop":
+            row = client.post("/api/auth/devices", json={"device": DEVICE_A}).json()["devices"][0]
+            assert client.post(f"/api/auth/devices/{row['id']}/untrust").status_code == 200
+        else:
+            client.post("/api/auth/logout")
+        assert kept() == 0, how
+
+    _trusted(client, mail)
+    client.post("/api/auth/logout")
+    assert officer_login_on(client, mail, DEVICE_B).status_code == 200
+    assert kept() == 2
+    with SessionLocal() as db:
+        auth_mod.forget_spent_codes_and_dead_sessions(db, auth_mod.now() + timedelta(days=config.KNOWN_DEVICE_DAYS - 1))
+        assert db.query(KnownDevice).count() == 2
+        auth_mod.forget_spent_codes_and_dead_sessions(db, auth_mod.now() + timedelta(days=config.KNOWN_DEVICE_DAYS + 1))
+        assert db.query(KnownDevice).count() == 1
+    mail.clear()
+    assert officer_login_on(client, mail, "c" * 32).status_code == 200
+    assert [m for m in mail if "New sign-in" in m["subject"]]

@@ -504,7 +504,7 @@ rows."""
 
 KNOWN_DEVICE_DAYS = int(os.environ.get("ANNRAKSHAK_KNOWN_DEVICE_DAYS") or 180)
 """How long a browser stays known to an account after it last signed in there
-(models.KnownDevice): a season and more, since a farmer may sign in once a
+(models.OwnBrowser): a season and more, since a farmer may sign in once a
 sowing. Logging out forgets it at once (auth.forget_device), and the mark opens
 nothing: the code is still needed, and the browser waits out its own wrong
 codes like any other."""
@@ -531,6 +531,15 @@ failure never uses up the allowance above — a relay that is down for the
 morning must not cost the afternoon's storm warning — and the watcher never
 gives up for the day either; it only asks less often."""
 EMAIL_PAUSE_MINUTES = 60
+
+ALERT_OPEN_DAYS = 1
+"""How long an alert waits for the farmer's answer before it closes as
+"expired": the day it was issued and the day after. An alert is "go and look
+now"; one from ten days ago is not a task any more, and a list that only grows
+teaches a farmer to stop reading it. A weather alert waits as long as the
+weather it is about goes on, and closes a day after that (services._keep_open),
+so closing one never loses a warning.
+Officers still see an expired alert counted as no answer, never as nothing found."""
 DIGEST_HOUR = 6
 """Local hour after which the daily farm summary email goes out. It stops at
 the start of the quiet hours: a summary of "your crop today" that could not go

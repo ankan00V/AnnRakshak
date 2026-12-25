@@ -490,7 +490,13 @@ def _trap_week(target: str, trap: dict, nightly: dict[date, float], latest: date
 def _trap_arrival(target: str, readings: list[dict], latest: date, target_name: dict) -> Score:
     """Any moth in the latest reading: they have arrived. Not an action level
     (the sources give none for these pests), so a watch, not a high alert."""
-    caught = sum(r["count"] for r in readings if r["recorded_on"] == latest)
+    counted = {}
+    for n, r in enumerate(readings):
+        if r["recorded_on"] == latest:
+            # A device sending a night again corrects itself, as in score_traps.
+            device = r.get("device_id")
+            counted[("hand", n) if device is None else (device, r.get("trap_type"))] = r["count"]
+    caught = sum(counted.values())
     detail = {"caught": caught, "latest": latest.isoformat(), "arrival": True}
     if caught <= 0:
         return Score(target, False, "low", "trap", detail=detail)

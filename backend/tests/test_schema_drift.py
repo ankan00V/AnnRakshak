@@ -199,3 +199,32 @@ def test_a_boot_that_cannot_get_the_lock_stops_and_says_so(fresh, monkeypatch):
             holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": MIGRATION_LOCK})
             holder.commit()
     init_db()  # and once it is gone, the next boot goes through
+
+
+def test_the_first_known_device_table_becomes_own_browser(tmp_path):
+    """Two features once shared the name known_device. A database made with the
+    cookie marks in it keeps them, in own_browser, and gets the table one-tap
+    sign-in needs: left as it was, trusting a phone answered 500."""
+    from sqlalchemy import inspect, text
+
+    from app.db import init_db, make_engine
+
+    eng = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    init_db(eng)
+    with eng.begin() as conn:
+        conn.execute(text("DROP TABLE known_device"))
+        conn.execute(text("DROP TABLE own_browser"))
+        conn.execute(text("CREATE TABLE known_device (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES "
+                          "app_user (id), token_hash VARCHAR(64) NOT NULL UNIQUE, created_at DATETIME NOT NULL, "
+                          "last_used_at DATETIME NOT NULL)"))
+        conn.execute(text("CREATE INDEX ix_known_device_user_id ON known_device (user_id)"))
+        conn.execute(text("INSERT INTO app_user (id, role, name, lang, email_pref, sms_pref, is_demo, created_at) "
+                          "VALUES (7, 'farmer', 'Asha', 'mr', 'all', 'all', 0, '2026-12-01 09:00:00')"))
+        conn.execute(text("INSERT INTO known_device VALUES (1, 7, 'mark', '2026-12-01 09:00:00', '2026-12-20 09:00:00')"))
+    for _ in range(2):   # and again: a second start changes nothing
+        init_db(eng)
+        with eng.connect() as conn:
+            assert conn.execute(text("SELECT user_id, token_hash, last_used_at FROM own_browser")).all() \
+                == [(7, "mark", "2026-12-20 09:00:00")]
+            assert conn.scalar(text("SELECT count(*) FROM known_device")) == 0
+        assert "device_hash" in {c["name"] for c in inspect(eng).get_columns("known_device")}

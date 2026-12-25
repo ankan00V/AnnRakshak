@@ -701,14 +701,36 @@ def test_darpan_does_not_find_a_farmer_off_the_officers_desk(client, mail):
 # F53: an officer asking to be erased is told who closes the account
 # --------------------------------------------------------------------------
 
-def test_an_officer_asking_to_be_erased_is_told_not_crashed(client, mail):
+def test_an_officer_who_erases_their_account_leaves_no_key_and_no_way_back(client, mail):
+    """The person goes and the official record stays (erasure.close_officer).
+    A trap key they made and a browser's right to sign in go with them, and the
+    office's log says it happened without their address in the line."""
+    from app.models import FarmDevice, KnownDevice, OfficerAction, OwnBrowser
+
     uid = _expert(client, mail, verified=True)
-    r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "officer_record"
-    assert "supervisor" in r.json()["detail"]["message"] or "जिल्हा" in r.json()["detail"]["message"]
     with SessionLocal() as db:
-        assert db.get(User, uid) is not None and db.get(ExpertProfile, uid) is not None
-    assert client.get("/api/auth/me").status_code == 200     # still signed in, nothing half-done
+        assert db.query(OwnBrowser).filter_by(user_id=uid).count() == 1
+        address = db.get(User, uid).email
+        trap = FarmDevice(farm_id=_real_farm(), label="Trap", kind="trap", token_hash="t" * 64,
+                          token_prefix="ark_test", created_by=uid)
+        db.add(trap)
+        db.commit()
+        trap_id = trap.id
+    r = client.post("/api/auth/me/erase", json={"confirm": "DELETE"})
+    assert r.status_code == 200 and "kept_as_official_record" in r.json()
+    with SessionLocal() as db:
+        gone = db.get(User, uid)
+        assert gone.name == "(erased)" and gone.email is None and db.get(ExpertProfile, uid) is None
+        assert not db.query(OwnBrowser).filter_by(user_id=uid).count()
+        assert not db.query(KnownDevice).filter_by(user_id=uid).count()
+        line = db.query(OfficerAction).filter_by(action="close_officer", subject_id=uid).one()
+        assert address not in str(line.detail) and line.actor_id is None
+        # Nor does closing write their name down again, as a badge taken back.
+        lines = db.query(OfficerAction).all()
+        assert sorted(x.action for x in lines) == ["close_officer", "device_ended"]
+        assert db.get(FarmDevice, trap_id).revoked_at is not None
+        assert not any("New Officer" in str(x.detail) for x in lines)
+    assert client.get("/api/auth/me").status_code == 401
 
 
 # --------------------------------------------------------------------------

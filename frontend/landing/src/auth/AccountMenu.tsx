@@ -23,8 +23,9 @@ export function confirmsErase(typed: string, word: string): boolean {
 }
 
 /** Labels for the two things the law gives a farmer over their own data.
- *  Absent, the section is not shown — an officer's account is a different
- *  matter: their cases are a record the district keeps. */
+ *  Absent, the section is not shown. An officer gets it too, with words of
+ *  its own: erasing an officer removes the person and keeps the record of
+ *  their official acts (backend/app/erasure.py:close_officer). */
 export type PrivacyLabels = {
   yourData: string; downloadData: string; deleteAccount: string; deleteWhat: string
   typeToConfirm: string; confirmWord: string; forever: string; cancel: string; done: string
@@ -101,7 +102,7 @@ export default function AccountMenu({ logoutLabel = 'Log out', demoLabel = 'Demo
 
   if (!me) return null
   const initials = me.name.split(/\s+/)
-    .filter((w) => /\p{L}/u.test(w[0] ?? '') && !/^(dr|prof|shri|smt|mr|mrs|ms|km)\.?$/i.test(w))
+    .filter((w) => /\p{L}/u.test(w[0] ?? '') && !/^(dr|prof|er|shri|smt|kumari|mr|mrs|ms|km)\.?$/i.test(w))
     .slice(0, 2).map((w) => w[0]).join('').toUpperCase()
   const org = me.profile?.designation_name ? `${me.profile.designation_name} · ${me.profile.organisation}` : null
   const place = me.profile?.village ? [me.profile.village, me.profile.district].filter(Boolean).join(', ') : null

@@ -78,7 +78,8 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
     every_alert = db.scalars(select(Alert).join(Farm, Farm.id == Alert.farm_id)
                              .where(Farm.is_demo.is_(demo))
                              .options(load_only(Alert.farm_id, Alert.level, Alert.outcome,
-                                                Alert.trigger, Alert.issued_on, Alert.target))).all()
+                                                Alert.trigger, Alert.issued_on, Alert.target,
+                                                Alert.season_no, Alert.still_on))).all()
     # The risk engine's warnings and the office's own broadcasts are two
     # different things to count: one is evidence, the other is the office
     # speaking. Mixed, every advisory sent raised "risk alerts issued".
@@ -119,9 +120,14 @@ def summary(request: Request, lang: str = "en", db: Session = Depends(get_db), k
         if c.status == "open":
             p = db.get(Problem, c.problem_id)
             by_district[farm_by_id[p.farm_id].district]["open_cases"] += 1
+    # Counted as the map counts them (services.unanswered): this week's, on this
+    # season's crop, with no answer yet, whether still open or closed by itself.
+    week_ago = clock.today() - timedelta(days=7)
     for a in alerts:
-        if a.outcome is None and a.level == "high":
-            by_district[farm_by_id[a.farm_id].district]["active_high_alerts"] += 1
+        farm = farm_by_id[a.farm_id]
+        if (a.level == "high" and a.outcome in (None, "snoozed", services.ALERT_EXPIRED)
+                and (a.still_on or a.issued_on) >= week_ago and farm.status == "growing" and a.season_no == farm.season_no):
+            by_district[farm.district]["active_high_alerts"] += 1
 
     answered = [a for a in alerts if a.outcome in ("nothing_found", "found")]
     heard = [a for a in broadcasts if a.outcome in ("nothing_found", "found")]
@@ -286,12 +292,12 @@ def hotspots(request: Request, days: int = Query(45, ge=1, le=365), lang: str = 
     # so they follow the same line as the pins above.
     farms = {f.id: f for f in db.scalars(select(Farm).where(Farm.is_demo.is_(demo))).all()}
     aq = (select(Alert).join(Farm, Farm.id == Alert.farm_id)
-          .where(Alert.outcome.is_(None), Farm.is_demo.is_(demo),
+          .where(services.unanswered(), Farm.is_demo.is_(demo),
                  # The risk engine's warnings, this season, on a crop still in
                  # the ground: an officer must not be sent to a field that was
                  # cut last week, nor to one the office merely broadcast to.
                  *office.signal(),
-                 Alert.issued_on >= clock.today() - timedelta(days=min(days, 7))))
+                 Alert.live_since(clock.today() - timedelta(days=min(days, 7)))))
     if crop:
         aq = aq.where(Farm.crop == crop)
     if target:
@@ -421,7 +427,7 @@ def risk_outlook(request: Request, lang: str = "en",
     farms = {f.id: f for f in db.scalars(select(Farm).where(Farm.is_demo.is_(demo))).all()}
     groups: dict[str, dict] = {}
     for a in db.scalars(select(Alert).join(Farm, Farm.id == Alert.farm_id)
-                        .where(Alert.issued_on >= since, Farm.is_demo.is_(demo),
+                        .where(Alert.live_since(since), Farm.is_demo.is_(demo),
                                # What is standing in the district this week, not what
                                # was standing before the harvest — and the risk
                                # engine's reading, not the office's own broadcasts.

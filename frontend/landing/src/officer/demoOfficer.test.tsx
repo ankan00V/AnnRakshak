@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { Summary } from '../api/types'
 import { clearCache } from '../lib/hooks'
@@ -44,5 +45,25 @@ describe('buttons that write across the district', () => {
     expect(await screen.findByText(/3 .*waiting/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /route|read .*again|re-?read/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /run risk sweep/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('an officer\'s own data', () => {
+  const menu = async (asDemo: boolean) => {
+    demo = asDemo
+    render(<MemoryRouter><OfficerShell /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Dr. Kale' }))
+  }
+
+  it('can be downloaded and erased, saying which official acts stay', async () => {
+    await menu(false)
+    expect(screen.getByRole('link', { name: /download everything/i })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /delete my account/i }))
+    expect(screen.getByText(/open cases on your desk go back to the district queue/i)).toBeInTheDocument()
+  })
+
+  it('is not the demo officer\'s to erase', async () => {
+    await menu(true)
+    expect(screen.queryByRole('button', { name: /delete my account/i })).not.toBeInTheDocument()
   })
 })

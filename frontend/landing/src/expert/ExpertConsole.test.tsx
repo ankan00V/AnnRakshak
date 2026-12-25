@@ -218,3 +218,15 @@ it('offers an ordinary officer everything the demo officer is not', async () => 
   }
   expect(screen.queryByRole('link', { name: /register as an officer/i })).not.toBeInTheDocument()
 })
+
+it('reads back the answer on a resolved case: what, by whom, in which year, and what the model had said', async () => {
+  show('resolved', null)
+  bundle.verdict = { verdict: 'corrected', final_label: 'rice_brown_spot', model_label: 'rice_blast', final_name: 'Brown spot',
+    expert_name: 'Dr. Kale', notes: 'Drain the field.\nSpray in the evening.', referred_to_lab: true, on: '2025-08-14T10:00:00', amended_at: null }
+  expect(await screen.findByText('Brown spot')).toBeInTheDocument()
+  expect(screen.getByText(/corrected by dr\. kale on 14 aug.* 2025/i)).toBeInTheDocument()
+  expect(screen.getByText(/the model said: rice blast/i)).toBeInTheDocument()
+  expect(screen.getByText(/drain the field/i)).toHaveClass('whitespace-pre-line')
+  expect(screen.getByText(/sample referred to a lab/i)).toBeInTheDocument()
+  expect(screen.queryByText('Your decision')).not.toBeInTheDocument()
+})

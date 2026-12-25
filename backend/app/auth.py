@@ -33,13 +33,13 @@ from datetime import datetime, timedelta
 from fastapi import Depends, HTTPException, Request, Response, WebSocket
 from starlette.requests import HTTPConnection
 from sqlalchemy import and_, false, or_, select, true, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app import config, mailer
 from app.kb import tr
 from app.limits import counted_as
 from app.db import get_db, one_at_a_time
-from app.models import Alert, Farm, FollowUp, KnownDevice, OtpChallenge, Problem, User, UserSession
+from app.models import Alert, Farm, FollowUp, KnownDevice, OtpChallenge, OwnBrowser, Problem, User, UserSession
 from app import clock
 
 COOKIE = "ar_session"
@@ -239,7 +239,7 @@ def _place_hash(ip: str | None) -> str | None:
 
 
 KNOWN_DEVICE_COOKIE = "ar_known"
-"""Marks a browser that has signed in to an account before (models.KnownDevice)."""
+"""Marks a browser that has signed in to an account before (models.OwnBrowser)."""
 
 
 def known_device(db: Session, dest: str, token: str | None) -> bool:
@@ -247,7 +247,7 @@ def known_device(db: Session, dest: str, token: str | None) -> bool:
     that `dest` (a number or an email) belongs to."""
     if not token:
         return False
-    row = db.scalar(select(KnownDevice).where(KnownDevice.token_hash == _token_hash(token)))
+    row = db.scalar(select(OwnBrowser).where(OwnBrowser.token_hash == _token_hash(token)))
     if row is None or row.last_used_at < now() - timedelta(days=config.KNOWN_DEVICE_DAYS):
         return False
     owner = db.scalar(select(User.id).where(or_(User.email == dest, User.phone == dest)))
@@ -262,11 +262,11 @@ def remember_device(db: Session, user: User, token: str | None, response: Respon
     left out: every visitor's browser is somebody else's."""
     if user.is_demo:
         return
-    row = (db.scalar(select(KnownDevice).where(KnownDevice.token_hash == _token_hash(token)))
+    row = (db.scalar(select(OwnBrowser).where(OwnBrowser.token_hash == _token_hash(token)))
            if token else None)
     if row is None or row.user_id != user.id:
         token = secrets.token_urlsafe(24)
-        row = KnownDevice(user_id=user.id, token_hash=_token_hash(token), created_at=now(), last_used_at=now())
+        row = OwnBrowser(user_id=user.id, token_hash=_token_hash(token), created_at=now(), last_used_at=now())
         db.add(row)
     row.last_used_at = now()
     response.set_cookie(KNOWN_DEVICE_COOKIE, token, httponly=True, samesite="strict",
@@ -581,7 +581,8 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def start_session(db: Session, user: User, response: Response, user_agent: str | None) -> None:
+def start_session(db: Session, user: User, response: Response, user_agent: str | None,
+                  via: str = "code") -> None:
     """A fresh session. With SINGLE_SESSION the account's other live sessions
     are revoked first: the browser signed in earlier gets a 401 on its next
     call and lands on the sign-in page.
@@ -605,7 +606,8 @@ def start_session(db: Session, user: User, response: Response, user_agent: str |
     lifetime = (timedelta(minutes=config.DEMO_SESSION_MINUTES) if user.is_demo
                 else timedelta(hours=config.SESSION_HOURS))
     db.add(UserSession(user_id=user.id, token_hash=_token_hash(token), created_at=now(),
-                       expires_at=now() + lifetime, user_agent=(user_agent or "")[:200]))
+                       expires_at=now() + lifetime, user_agent=(user_agent or "")[:200],
+                       via=via if via == "device" or not user.is_demo else "demo"))
     user.last_login_at = now()
     # No max_age for a demo: a cookie without one lives only as long as the
     # browser session, which is exactly the rule being asked for here.
@@ -625,10 +627,28 @@ def forget_device(db: Session, user: User | None, token: str | None, response: R
     signs in on, leaves theirs alone."""
     if user is None or not token:
         return
-    row = db.scalar(select(KnownDevice).where(KnownDevice.token_hash == _token_hash(token)))
+    row = db.scalar(select(OwnBrowser).where(OwnBrowser.token_hash == _token_hash(token)))
     if row is not None and row.user_id == user.id:
         db.delete(row)
         response.delete_cookie(KNOWN_DEVICE_COOKIE, path="/api/auth")
+
+
+def session_of(request: Request, db: Session) -> UserSession | None:
+    """The live session behind this request's cookie, if any."""
+    token = request.cookies.get(COOKIE)
+    if not token:
+        return None
+    return db.scalar(select(UserSession).where(UserSession.token_hash == _token_hash(token),
+                                               UserSession.revoked_at.is_(None)))
+
+
+def owner_of(db: Session, token: str | None) -> User | None:
+    """Whose session a cookie was, live or run out. Only for tidying up after
+    it: it signs nobody in (user_from_token does)."""
+    if not token:
+        return None
+    return db.scalar(select(User).join(UserSession, UserSession.user_id == User.id)
+                     .where(UserSession.token_hash == _token_hash(token)))
 
 
 def end_session(db: Session, token: str | None, response: Response) -> None:
@@ -657,8 +677,21 @@ def forget_spent_codes_and_dead_sessions(db: Session, when: datetime | None = No
     sessions = db.query(UserSession).filter(
         or_(UserSession.expires_at < when - timedelta(days=config.DEAD_SESSION_DAYS),
             UserSession.revoked_at < when - timedelta(days=config.DEAD_SESSION_DAYS))).delete(synchronize_session=False)
-    devices = db.query(KnownDevice).filter(
-        KnownDevice.last_used_at < when - timedelta(days=config.KNOWN_DEVICE_DAYS)).delete(synchronize_session=False)
+    devices = db.query(OwnBrowser).filter(
+        OwnBrowser.last_used_at < when - timedelta(days=config.KNOWN_DEVICE_DAYS)).delete(synchronize_session=False)
+    # Browsers known by fingerprint (app.browsers) too: long past any trust. An
+    # officer's last one stays: with none left, a stranger's browser opening an
+    # account nobody has used for months would be the first one it ever had,
+    # and that is the sign-in the warning email matters most for.
+    newer = aliased(KnownDevice)
+    devices += db.query(KnownDevice).filter(
+        KnownDevice.last_seen_at < when - timedelta(days=config.KNOWN_DEVICE_DAYS),
+        or_(KnownDevice.user_id.in_(select(User.id).where(User.role != "expert")),
+            select(newer.id).where(newer.user_id == KnownDevice.user_id,
+                                   or_(newer.last_seen_at > KnownDevice.last_seen_at,
+                                       and_(newer.last_seen_at == KnownDevice.last_seen_at,
+                                            newer.id > KnownDevice.id))).exists()),
+    ).delete(synchronize_session=False)
     db.commit()
     return {"codes_forgotten": codes, "sessions_forgotten": sessions, "devices_forgotten": devices}
 

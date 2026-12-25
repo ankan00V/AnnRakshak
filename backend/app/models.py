@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    or_,
 )
 from sqlalchemy import event
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
@@ -135,14 +136,21 @@ class ExpertProfile(Base):
     __tablename__ = "expert_profile"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), primary_key=True)
+    salutation: Mapped[str | None] = mapped_column(String(10))
+    """Shri, Smt., Dr., Prof. ...: how the officer is addressed. An id from
+    SALUTATIONS in routers/auth.py; null on accounts made before it was asked."""
     designation: Mapped[str] = mapped_column(String(30))
     organisation: Mapped[str] = mapped_column(String(160))
     employee_id: Mapped[str] = mapped_column(String(60))
     qualification: Mapped[str] = mapped_column(String(20))
+    qualification_other: Mapped[str | None] = mapped_column(String(120))
+    """The degree in the officer's own words, when none on the list is theirs."""
     experience_years: Mapped[int] = mapped_column(Integer)
     districts: Mapped[list] = mapped_column(JSON)
     crops: Mapped[list] = mapped_column(JSON)
     specialities: Mapped[list] = mapped_column(JSON)
+    speciality_other: Mapped[str | None] = mapped_column(String(120))
+    """A speciality in the officer's own words, beside "other" in the list."""
     languages: Mapped[list] = mapped_column(JSON)
     verified: Mapped[bool] = mapped_column(default=False)
     """Checked by the district office before this officer reviews anything.
@@ -210,7 +218,7 @@ class OtpChallenge(Base):
     # Hash of the address that asked: wrong codes are counted per device, and a
     # device that clears its cookies is still asking from the same place.
     asked_from: Mapped[str | None] = mapped_column(String(64))
-    # KnownDevice.token_hash of the browser that asked, when the account had
+    # OwnBrowser.token_hash of the browser that asked, when the account had
     # signed in on it before. Such a browser is not counted by its address, so
     # without this its wrong codes were forgotten with its holder cookie.
     known_hash: Mapped[str | None] = mapped_column(String(64))
@@ -227,19 +235,43 @@ class UserSession(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
     user_agent: Mapped[str | None] = mapped_column(String(200))
+    via: Mapped[str | None] = mapped_column(String(10))
+    """How it began: 'code' (a one-time code), 'device' (one tap on a trusted
+    browser) or 'demo'. A one-tap session may not trust a browser again."""
 
 
 class KnownDevice(Base):
-    """A browser that has signed in to this account before.
+    """A browser an officer has signed in from, or a farmer chose to trust, kept as a keyed hash of its
+    FingerprintJS visitor id (app.browsers), never the id itself. A sign-in
+    from one the account has not used before emails the officer."""
+    __tablename__ = "known_device"
+    __table_args__ = (UniqueConstraint("user_id", "device_hash", name="uq_known_device"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), index=True)
+    device_hash: Mapped[str] = mapped_column(String(64))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime)
+    user_agent: Mapped[str | None] = mapped_column(String(200))
+    trust_token_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    """SHA-256 of the secret in the officer's "trust this device" cookie."""
+    trusted_until: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class OwnBrowser(Base):
+    """A browser that has signed in to this account before, known by a cookie.
 
     Wrong sign-in codes from many places slow down new codes for a number
     (auth.issue_otp), and anyone who knows the number can type them. The
     browser its owner already signed in on is exempt from that slowdown, so a
     few rotating addresses cannot keep a farmer out of their own account for
     hours. Only the hash of the browser's cookie is kept; it lets nobody in --
-    the code is still needed -- it only says "this one is the owner's"."""
+    the code is still needed -- it only says "this one is the owner's".
 
-    __tablename__ = "known_device"
+    Not KnownDevice, which is a browser known by its fingerprint and may, once
+    trusted, sign in with one tap (app.browsers)."""
+
+    __tablename__ = "own_browser"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), index=True)
@@ -486,6 +518,10 @@ class Case(Base):
     reason: Mapped[str] = mapped_column(String(REASON_LEN))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    resolved_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"), index=True)
+    """The officer who gave the verdict. Not always the one it was routed to: an
+    unassigned case is answered by whoever takes it. Null on cases resolved
+    before this was kept (see expert.list_cases for how those are found)."""
     assigned_to: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"), index=True)
     """The officer this case was routed to (app.engine.assign). None when the
     district has no verified officer yet: the case stays in everyone's queue
@@ -688,6 +724,14 @@ class Alert(Base):
     notified_at: Mapped[datetime | None] = mapped_column(DateTime)
     """When the phone / in-app notification for this alert went out."""
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    still_on: Mapped[date | None] = mapped_column(Date)
+    """The last day the risk engine found the weather this alert is about still
+    going on (services._keep_open). It stays on the farmer's list that long."""
+
+    @staticmethod
+    def live_since(day: date):
+        """SQL: raised on or since `day`, or raised before it and still going on."""
+        return or_(Alert.issued_on >= day, Alert.still_on >= day)
 
     __table_args__ = (
         # COALESCE: a missing 'en' yields NULL, and a CHECK on NULL passes.

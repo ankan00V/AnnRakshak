@@ -433,7 +433,7 @@ def _district(db, kb, *, demo, args, officer, text):
     rows = _open_cases(db, demo, name)
     since = clock.today() - timedelta(days=7)
     farm_ids = {f.id for f in farms}
-    alerts = [a for a in db.scalars(select(Alert).where(Alert.issued_on >= since)).all()
+    alerts = [a for a in db.scalars(select(Alert).where(Alert.live_since(since))).all()
               if a.farm_id in farm_ids]
     high = [a for a in alerts if a.level == "high"]
     pests = Counter(tr(kb.targets[a.target]["names"], "en") for a in high if a.target in kb.targets)
@@ -760,7 +760,7 @@ def _pest(db, kb, *, demo, args, officer, text):
                           .where(Confirmation.final_label == tid, Problem.farm_id.in_(list(farms) or [-1]),
                                  Confirmation.created_at >= datetime.combine(fortnight, datetime.min.time()))) or 0
     alerts = db.execute(select(Alert.farm_id, Alert.level)
-                        .where(Alert.target == tid, Alert.issued_on > week,
+                        .where(Alert.target == tid, Alert.live_since(week + timedelta(days=1)),
                                Alert.farm_id.in_(list(farms) or [-1]))).all()
     waiting = [c for c, f in _open_cases(db, demo, districts) if f.id in farms and
                db.get(Problem, c.problem_id).target == tid]

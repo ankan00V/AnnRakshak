@@ -20,6 +20,11 @@ const verifyEmail = vi.fn()
 const addPhone = vi.fn()
 const verifyPhone = vi.fn()
 const farms = vi.fn()
+const myDevices = vi.fn()
+const deviceTrust = vi.fn()
+const untrustDevice = vi.fn()
+
+vi.mock('../../auth/device', () => ({ deviceId: async () => 'phone-1' }))
 
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
@@ -30,6 +35,9 @@ vi.mock('../../api/client', async (orig) => {
       me: async () => me,
       farms: (...a: unknown[]) => farms(...a),
       crops: async () => [],
+      myDevices: (...a: unknown[]) => myDevices(...a),
+      deviceTrust: (...a: unknown[]) => deviceTrust(...a),
+      untrustDevice: (...a: unknown[]) => untrustDevice(...a),
       saveProfile: (...a: unknown[]) => saveProfile(...a),
       addEmail: (...a: unknown[]) => addEmail(...a),
       verifyEmail: (...a: unknown[]) => verifyEmail(...a),
@@ -53,6 +61,8 @@ function open() {
   )
 }
 
+const noPhones = { devices: [], recognised: true, can_trust: true, trust_days: 30 }
+
 beforeEach(() => {
   saveProfile.mockReset()
   addEmail.mockReset()
@@ -61,6 +71,9 @@ beforeEach(() => {
   verifyPhone.mockReset()
   farms.mockReset()
   farms.mockResolvedValue([])
+  myDevices.mockReset().mockResolvedValue(noPhones)
+  deviceTrust.mockReset().mockResolvedValue({ trusted: true, days: 30 })
+  untrustDevice.mockReset().mockResolvedValue({ untrusted: true })
   clearCache()
   sessionStorage.clear()
 })
@@ -113,6 +126,9 @@ describe('the farmer profile', () => {
     expect(off).toBeDisabled()
     await userEvent.click(off)
     expect(saveProfile).not.toHaveBeenCalled()
+    // Nor may anybody's phone be trusted to open the account everyone shares.
+    expect(screen.queryByText(t('deviceTitle'))).not.toBeInTheDocument()
+    expect(myDevices).not.toHaveBeenCalled()
   })
 
   it('confirms a number typed at an email sign-up with a text sent to it', async () => {
@@ -140,5 +156,42 @@ describe('the farmer profile', () => {
     const fields = screen.getByText(t('profileStatFields')).parentElement!
     expect(fields).toHaveTextContent('–')
     expect(fields).not.toHaveTextContent('0')
+  })
+})
+
+describe('one-tap sign-in on a farmer\'s phone', () => {
+  const trusted = { ...noPhones, devices: [{ id: 4, browser: 'Chrome on Android', first_seen: '2026-07-01T09:00:00',
+    // Late evening in India: read as UTC it would be named a day late.
+    last_seen: '2026-07-01T09:00:00', trusted_until: '2026-07-31T23:00:00', this: true }] }
+
+  it('trusts this phone, then says until when and how to stop it', async () => {
+    me = farmer({})
+    myDevices.mockResolvedValueOnce(noPhones).mockResolvedValue(trusted)
+    open()
+    await userEvent.click(await screen.findByRole('button', { name: t('deviceTrustHere').replace('{n}', '30') }))
+    expect(deviceTrust).toHaveBeenCalledWith('phone-1', 'en')
+    expect(await screen.findByText(t('deviceUntil').replace('{on}', '31 Jul'))).toBeInTheDocument()
+    myDevices.mockResolvedValue(noPhones)
+    await userEvent.click(screen.getByRole('button', { name: `${t('deviceStop')}: ${t('deviceThis')}` }))
+    expect(untrustDevice).toHaveBeenCalledWith(4)
+    expect(await screen.findByRole('button', { name: t('deviceTrustHere').replace('{n}', '30') })).toBeInTheDocument()
+  })
+
+  it('offers no trust to a session that was not begun with a code', async () => {
+    me = farmer({})
+    myDevices.mockResolvedValue({ ...noPhones, can_trust: false })
+    open()
+    expect(await screen.findByText(t('deviceNeedsCode'))).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('deviceTrustHere').replace('{n}', '30') })).not.toBeInTheDocument()
+  })
+
+  it('says a failed list in the farmer\'s words, with a retry', async () => {
+    me = farmer({})
+    myDevices.mockRejectedValueOnce(new ApiError(500, 'Internal Server Error'))
+    open()
+    expect(await screen.findByText(t('errServer'))).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t('retry') }))
+    expect(await screen.findByRole('button', { name: t('deviceTrustHere').replace('{n}', '30') })).toBeInTheDocument()
+    expect(screen.queryByText(t('errServer'))).not.toBeInTheDocument()
   })
 })

@@ -1315,3 +1315,172 @@ def test_after_a_watering_the_figures_are_not_called_the_weeks():
 
     assert since(today) and since(today - timedelta(days=6))
     assert not since(None) and not since(today - timedelta(days=7))
+
+
+def _days_running(wet, days=14, sown_ago=45, day=(92, 23, 28, 6.0)):
+    """A rice field swept once a day for a fortnight, as the watcher does it:
+    old alerts close, then the risk is read. `wet(d)`: whether day d (0 is the
+    first sweep) was humid. What was sent (day, target), what the risk engine
+    said each day, and the targets the farmer's list had open each day."""
+    from app.engine.weather import Day, Window
+    from app.models import Alert
+
+    start, sent, fired, listed = NOW.date(), [], [], []
+    with SessionLocal() as db:
+        farm = _rice_farm(db, start, sowing_date=start - timedelta(days=sown_ago))
+        try:
+            for n in range(days):
+                today = start + timedelta(days=n)
+                window = Window([Day(today + timedelta(k), *(day if wet(n + k) else (45, 18, 36, 0.0)))
+                                 for k in range(-6, 3)], "test", None)
+                services.expire_stale_alerts(db, [farm.id], today)
+                out = services.run_risk(db, kb, farm, today, window=window)
+                sent += [(n, db.get(Alert, i).target) for i in out["issued"]]
+                fired.append({f["target"] for f in out["fired"] if f["trigger"].startswith("weather")})
+                listed.append([a.target for a in db.query(Alert).filter(
+                    Alert.farm_id == farm.id, Alert.outcome.is_(None), Alert.trigger.like("weather%"))])
+        finally:
+            db.rollback()
+            db.query(Alert).filter(Alert.farm_id == farm.id).delete()
+            db.delete(farm)
+            db.commit()
+    return sent, fired, listed
+
+
+@pytest.mark.parametrize("sown_ago, day", [(45, (92, 23, 28, 6.0)), (60, (92, 19, 25, 6.0)), (100, (92, 23, 28, 6.0)),
+                                           (45, (92, 25, 28, 12.0))])
+def test_a_warning_stays_as_long_as_its_weather_does(sown_ago, day):
+    """An unanswered warning closes after a day, and one spell is warned about
+    once. Together they left the list empty, which reads as the all-clear, for
+    most of a wet fortnight. Now the one card stays: not sent again every few
+    days, not on the list twice, and not in the way of a threat not told yet."""
+    sent, fired, listed = _days_running(lambda d: True, sown_ago=sown_ago, day=day)
+    told = set()
+    for n in range(14):
+        new = {t for d, t in sent if d == n}
+        assert len(new) <= services.MAX_RISK_ALERTS_PER_FARM_PER_DAY
+        told |= new
+        assert (told & fired[n]) <= set(listed[n]), f"day {n}: a danger still there left the list"
+        assert len(listed[n]) == len(set(listed[n])), f"day {n}: one disease on the list twice"
+    dangers = set().union(*fired)
+    assert dangers and dangers <= told, "every danger was told about"
+    for target in dangers:
+        when = [d for d, t in sent if t == target]
+        assert all(b - a >= 8 for a, b in zip(when, when[1:])), (target, when)
+
+
+def test_a_warning_closes_a_day_after_its_weather_ends():
+    sent, _, listed = _days_running(lambda d: d <= 4)
+    assert [d for d, t in sent if t == "rice_blast"] == [0], "a spell that is over is not news again"
+    assert [n for n, on in enumerate(listed) if "rice_blast" in on] == [0, 1, 2, 3, 4, 5]
+
+
+def _wet(today, first, last, day=(92, 19, 25, 6.0)):
+    """The nine-day window seen on `today`, humid from `first` to `last`."""
+    from app.engine.weather import Day, Window
+
+    return Window([Day(today + timedelta(k), *(day if first <= k <= last else (45, 18, 36, 0.0)))
+                   for k in range(-6, 3)], "test", None)
+
+
+@pytest.fixture()
+def rice_field():
+    from app.models import Alert
+
+    with SessionLocal() as db:
+        farm = _rice_farm(db, NOW.date(), sowing_date=NOW.date() - timedelta(days=60))
+        db.commit()
+        try:
+            yield db, farm
+        finally:
+            db.rollback()
+            db.query(Alert).filter(Alert.farm_id == farm.id).delete()
+            db.delete(farm)
+            db.commit()
+
+
+def _blast(db, farm):
+    from app.models import Alert
+
+    return db.query(Alert).filter(Alert.farm_id == farm.id, Alert.target == "rice_blast").order_by(Alert.id).all()
+
+
+def test_a_danger_that_grows_during_the_day_raises_the_mornings_warning(rice_field):
+    """One alert a day for one thing. The second row was refused, and every
+    text, push and email this field had waiting went with it until tomorrow."""
+    db, farm = rice_field
+    today = NOW.date()
+    levels = {}
+    for last in range(-6, 3):
+        score = [s for s in services.risk_scores(db, kb, farm, today, _wet(today, -6, last)) if s.target == "rice_blast"]
+        if score:
+            levels.setdefault(score[0].level, last)
+    assert set(levels) >= {"medium", "high"}, levels
+    services.run_risk(db, kb, farm, today, window=_wet(today, -6, levels["medium"]))
+    (morning,) = _blast(db, farm)
+    assert morning.level == "medium"
+    morning.notified_at = morning.emailed_at = NOW
+    db.commit()
+    out = services.run_risk(db, kb, farm, today, window=_wet(today, -6, levels["high"]))
+    (noon,) = _blast(db, farm)
+    assert noon.id == morning.id and noon.level == "high" and noon.id in out["issued"]
+    assert noon.notified_at is None and noon.emailed_at is None, "the rise is told"
+    assert services.run_risk(db, kb, farm, today, window=_wet(today, -6, levels["high"]))["issued"] == []
+
+
+def test_a_warning_answered_this_morning_is_not_reopened_at_noon(rice_field):
+    db, farm = rice_field
+    today = NOW.date()
+    services.run_risk(db, kb, farm, today, window=_wet(today, -6, -2))
+    (a,) = _blast(db, farm)
+    a.level, a.outcome = "medium", "nothing_found"
+    db.commit()
+    services.run_risk(db, kb, farm, today, window=_wet(today, -6, 2))
+    (a,) = _blast(db, farm)
+    assert (a.level, a.outcome) == ("medium", "nothing_found")
+
+
+def test_a_long_spell_is_one_field_on_every_officer_count(rice_field, monkeypatch):
+    """After nine days a new alert replaces the old one. The old one had been
+    open until yesterday, and the outlook counted the field twice."""
+    from app import office
+    from app.routers import officials
+
+    db, farm = rice_field
+    monkeypatch.setattr(officials, "_demo", lambda *a: False)
+    for n in range(13):
+        today = NOW.date() + timedelta(days=n)
+        monkeypatch.setattr(clock, "today", lambda t=today: t)
+        services.expire_stale_alerts(db, [farm.id], today)
+        services.run_risk(db, kb, farm, today, window=_wet(today, -6, 2))
+        row = next(r for r in officials.risk_outlook(None, "en", db, kb) if r["target"] == "rice_blast")
+        assert (row["farms"], row["high"]) == (1, 1), n
+        stock = next(r for r in office.indent(db, kb, demo=False, today=today) if r["target"] == "rice_blast")
+        assert stock["farms"] == 1, n
+        assert sum(a.outcome is None for a in _blast(db, farm)) == 1, n
+    assert len(_blast(db, farm)) == 2
+
+
+def test_a_warning_comes_back_after_missed_days_and_only_for_this_crop(rice_field, monkeypatch):
+    from app.models import Alert
+
+    db, farm = rice_field
+    today = NOW.date()
+    services.run_risk(db, kb, farm, today, window=_wet(today, 0, 2))
+    later = today + timedelta(days=4)
+    services.expire_stale_alerts(db, [farm.id], later)
+    assert [a.outcome for a in _blast(db, farm)] == ["expired"]
+    # The day's places are taken by others: the card still comes back.
+    monkeypatch.setattr(services, "MAX_RISK_ALERTS_PER_FARM_PER_DAY", 0)
+    _blast(db, farm)[0].level = "low"
+    db.commit()
+    services.run_risk(db, kb, farm, later, window=_wet(later, -4, 2))
+    assert [(a.outcome, a.still_on) for a in _blast(db, farm)] == [(None, later)]
+    monkeypatch.undo()
+    # The same crop sown again is a new crop nobody has been warned about.
+    farm.season_no += 1
+    db.commit()
+    after = later + timedelta(days=1)
+    services.run_risk(db, kb, farm, after, window=_wet(after, -5, 2))
+    assert db.query(Alert).filter(Alert.farm_id == farm.id, Alert.target == "rice_blast",
+                                  Alert.season_no == farm.season_no, Alert.outcome.is_(None)).count() == 1

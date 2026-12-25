@@ -23,7 +23,7 @@ from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
 from app.i18n import LANGS
 from app.models import (Advisory, Alert, Case, Confirmation, Diagnosis, Farm, FarmDevice, FarmerProfile, FollowUp,
-                        KnownDevice, LabReferral, LiveScan, Notice, Observation, Problem, PushSubscription, Season,
+                        LabReferral, LiveScan, Notice, Observation, OwnBrowser, Problem, PushSubscription, Season,
                         SensorReading, SmsLog, TrapReading, User, UserSession)
 
 NOTE = "Sold to the trader in Tumsar"
@@ -170,7 +170,7 @@ def test_a_browser_remembered_as_theirs_is_in_their_copy_without_its_key(farmer)
     the hash is a key, and stays out."""
     first, last = datetime(2026, 7, 1, 9, 30), datetime(2026, 11, 2, 18, 5)
     with SessionLocal() as db:
-        db.add(KnownDevice(user_id=farmer.id, token_hash="k" * 64, created_at=first, last_used_at=last))
+        db.add(OwnBrowser(user_id=farmer.id, token_hash="k" * 64, created_at=first, last_used_at=last))
         db.commit()
     data = _export(farmer)
     remembered = [x for x in data["sign_ins"] if x.get("remembered_browser")]

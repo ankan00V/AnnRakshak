@@ -32,10 +32,10 @@ import csv
 import re
 from collections.abc import Iterable
 
-from sqlalchemy import null, or_, select
+from sqlalchemy import and_, func, null, or_, select
 from sqlalchemy.orm import Session
 
-from app import config, office, polygons, services
+from app import browsers, config, office, polygons, services
 from app.models import (
     ERASED_NAME,
     Advisory,
@@ -58,6 +58,7 @@ from app.models import (
     OfficerAdvisory,
     OfficerPushSubscription,
     OtpChallenge,
+    OwnBrowser,
     Problem,
     PushSubscription,
     Season,
@@ -159,7 +160,8 @@ EXPORTED = {
     "push_subscription": "devices",
     "officer_push_subscription": "devices",
     "user_session": "sign_ins",
-    "known_device": "sign_ins",
+    "own_browser": "sign_ins",
+    "known_device": "known_browsers",
     "officer_action": "officer_actions",
     "officer_advisory": "officer_advisories",
 }
@@ -240,10 +242,11 @@ OFFICERS_ONLY = {
     "officer_action.actor_id": "the office's log of what officers did",
     "officer_advisory.issued_by": "what the office sent out",
     "case.assigned_to": "the desk a case is on",
+    "case.resolved_by": "the officer who gave the verdict",
     "confirmation.expert_user_id": "who gave the verdict",
 }
-"""Columns that name an officer and never a farmer. An officer's account is
-closed, not erased (close_officer: the verdicts are the district's record), so
+"""Columns that name an officer and never a farmer. An officer's account goes
+its own way (close_officer: the verdicts are the district's record), so
 erase_account has nothing to do for them; every other column that names a person must be clear once it has run."""
 
 
@@ -292,9 +295,10 @@ def export_account(db: Session, user: User) -> dict:
                     "consent_given_at": _iso(profile.consent_at)}
         if profile else None,
         "officer_profile": {k: (_iso(v) if hasattr(v, "isoformat") else v) for k, v in (
-            ("designation", officer.designation), ("department", officer.department),
+            ("salutation", officer.salutation), ("designation", officer.designation), ("department", officer.department),
             ("organisation", officer.organisation), ("employee_id", officer.employee_id),
-            ("qualification", officer.qualification), ("experience_years", officer.experience_years),
+            ("qualification", officer.qualification), ("qualification_other", officer.qualification_other),
+            ("speciality_other", officer.speciality_other), ("experience_years", officer.experience_years),
             ("districts", officer.districts), ("crops", officer.crops), ("specialities", officer.specialities),
             ("languages", officer.languages), ("verified", officer.verified), ("supervisor", officer.supervisor),
             ("office_address", officer.office_address), ("block", officer.block), ("state", officer.state),
@@ -396,7 +400,12 @@ def export_account(db: Session, user: User) -> dict:
         # something a person can read, so it stays out, as the push address does.
         + [{"started": _iso(k.created_at), "last_seen": _iso(k.last_used_at), "ended": None,
             "device": None, "remembered_browser": True}
-           for k in _rows(db, KnownDevice, KnownDevice.user_id == user.id)],
+           for k in _rows(db, OwnBrowser, OwnBrowser.user_id == user.id)],
+        # The browsers recognised by their fingerprint (app.browsers): an
+        # officer's, and any a farmer chose to trust. Never the stored hash.
+        "known_browsers": [{"browser": browsers.describe(k.user_agent), "first_seen": _iso(k.first_seen_at),
+                            "last_seen": _iso(k.last_seen_at), "one_tap_until": _iso(k.trusted_until)}
+                           for k in _rows(db, KnownDevice, KnownDevice.user_id == user.id)],
         # An officer's own work, which is about them as much as the fields.
         "officer_actions": [{"action": a.action, "subject": a.subject, "subject_id": a.subject_id,
                              "at": _iso(a.at)} for a in _rows(db, OfficerAction, OfficerAction.actor_id == user.id)],
@@ -406,20 +415,38 @@ def export_account(db: Session, user: User) -> dict:
     }
 
 
-def close_officer(db: Session, user: User) -> dict:
-    """Close an officer's account and take their own details off it.
+def close_officer(db: Session, user: User, *, itself: bool = False) -> dict:
+    """Erase an officer: the person goes, the record of official acts stays.
 
-    The verdicts and advisories stay, with the name that signed them: they are
-    the district's record of who advised a farmer. What goes is everything the
-    office no longer needs of the person: their email, phone, post, employee ID
-    and referee, their sign-ins and their devices. Open cases go back to the
-    queue. Commits."""
+    What goes: name, email, phone, everything they gave at sign-up (post,
+    employee id, office, referee), their sign-ins, browsers and devices. Their
+    address is free again, so they can sign up afresh.
+
+    What happens to their work: a case still waiting on their desk goes back to
+    the queue, since a farmer must not wait on an account that no longer exists,
+    and they are dropped from every "passed over" list.
+
+    What stays: the verdicts they gave, the advisories they issued and the
+    office's audit trail, with the name each was recorded with. These are
+    official acts that reached farmers, and a district has to be able to answer
+    for them. The account row stays too, as a nameless placeholder they point to.
+
+    `itself`: the officer asked for it from their own record, rather than the
+    office from a shell (app.admin, which writes its own line). Commits, and
+    returns what was erased and what was kept, so the officer is told."""
     if user.role != "expert":
         raise ValueError("close_officer closes an officer's account")
-    released = office.set_verified(db, user.id, False)["released"]
+    # The badge goes first: their open cases, their trap keys and any one-tap
+    # way back in go with it (office.set_verified).
+    released = (office.set_verified(db, user.id, False, log=False)["released"]
+                if db.get(ExpertProfile, user.id) is not None else 0)
+    for case in db.scalars(select(Case).where(Case.passed_over.is_not(None))).all():
+        if user.id in (case.passed_over or []):
+            case.passed_over = [x for x in case.passed_over if x != user.id]
     gone_to = [x for x in (user.email, user.phone, user.pending_email, user.pending_phone) if x]
     for model, where in (
         (UserSession, UserSession.user_id == user.id),
+        (OwnBrowser, OwnBrowser.user_id == user.id),
         (KnownDevice, KnownDevice.user_id == user.id),
         (OfficerPushSubscription, OfficerPushSubscription.user_id == user.id),
         (OtpChallenge, OtpChallenge.destination.in_(gone_to)),
@@ -429,18 +456,36 @@ def close_officer(db: Session, user: User) -> dict:
     profile = db.get(ExpertProfile, user.id)
     if profile is not None:
         db.delete(profile)
+
+    def count(model, *where) -> int:
+        return db.scalar(select(func.count(model.id)).where(*where)) or 0
+
+    kept = {
+        "office_actions": count(OfficerAction, OfficerAction.actor_id == user.id),
+        "advisories_issued": count(OfficerAdvisory, OfficerAdvisory.issued_by == user.id),
+        # The verdicts they gave, as "Resolved by me" lists them (routers/expert.py _desk).
+        "cases_answered": count(Case, Case.status == "resolved", or_(
+            Case.resolved_by == user.id,
+            and_(Case.resolved_by.is_(None), Case.assigned_to == user.id,
+                 select(Confirmation.id).where(Confirmation.case_id == Case.id).exists()))),
+    }
+    if itself:
+        # Without a name or an address: this is what they asked to have removed.
+        office.record(db, actor=None, demo=bool(user.is_demo), action="close_officer", subject="officer",
+                      subject_id=user.id, detail={"via": "their own record", "released": released})
     user.name = ERASED_NAME
     user.email = user.phone = user.pending_email = user.pending_phone = None
+    user.email_pref = user.sms_pref = "off"
     db.commit()
-    return {"user_id": user.id, "released": released}
+    return {"cases_released": released, "kept_as_official_record": kept}
 
 
 def erase_account(db: Session, user: User) -> dict:
     """Erase the person. Keep the district's disease record, with nobody in it.
 
     Returns what was removed, so the farmer is told rather than reassured.
-    A farmer's account only: an officer's is the district's record of cases
-    and advisories that point at it (see routers/auth.py erase_me)."""
+    A farmer's account only: an officer's leaves their official acts behind it
+    (close_officer)."""
     if user.role != "farmer":
         raise ValueError("erase_account erases a farmer's account")
     farms = _farms(db, user)
@@ -493,6 +538,7 @@ def erase_account(db: Session, user: User) -> dict:
         (FollowUp, FollowUp.problem_id.in_(problem_ids) if problem_ids else None),
         (Advisory, Advisory.problem_id.in_(problem_ids) if problem_ids else None),
         (UserSession, UserSession.user_id == user.id),
+        (OwnBrowser, OwnBrowser.user_id == user.id),
         (KnownDevice, KnownDevice.user_id == user.id),
         # An officer's browsers, told when a case lands on their desk.
         (OfficerPushSubscription, OfficerPushSubscription.user_id == user.id),

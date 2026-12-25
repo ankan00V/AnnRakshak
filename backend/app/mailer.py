@@ -132,6 +132,20 @@ T = {
                   "mr": "कोणालाही सांगू नका. AnnRakshak किंवा KVK कडून कोणीही तो कधीही मागणार नाही."},
     "otp_ignore": {"en": "Didn't ask for it? Ignore this email.", "hi": "आपने नहीं माँगा? इस ईमेल को अनदेखा करें।",
                    "mr": "तुम्ही मागितला नाही? हा ईमेल दुर्लक्षित करा."},
+    "newdev_subject": {"en": "New sign-in to your AnnRakshak officer account",
+                       "hi": "आपके AnnRakshak अधिकारी खाते में नए डिवाइस से साइन-इन",
+                       "mr": "तुमच्या AnnRakshak अधिकारी खात्यात नवीन डिव्हाइसवरून साइन-इन"},
+    "newdev_title": {"en": "Your account was opened from a new device",
+                     "hi": "आपका खाता एक नए डिवाइस से खोला गया",
+                     "mr": "तुमचे खाते नवीन डिव्हाइसवरून उघडले गेले"},
+    "newdev_when": {"en": "When: {when}", "hi": "कब: {when}", "mr": "केव्हा: {when}"},
+    "newdev_browser": {"en": "Browser: {browser}", "hi": "ब्राउज़र: {browser}", "mr": "ब्राउझर: {browser}"},
+    "newdev_ok": {"en": "If this was you, there is nothing to do.",
+                  "hi": "अगर यह आप थे, तो कुछ करने की ज़रूरत नहीं है।",
+                  "mr": "हे तुम्हीच असाल तर काही करण्याची गरज नाही."},
+    "newdev_not_you": {"en": "If it was not you, tell your district office today: this account can open farmers' cases.",
+                       "hi": "अगर यह आप नहीं थे, तो आज ही अपने ज़िला कार्यालय को बताएँ: यह खाता किसानों के मामले खोल सकता है।",
+                       "mr": "हे तुम्ही नसाल तर आजच तुमच्या जिल्हा कार्यालयाला कळवा: हे खाते शेतकऱ्यांची प्रकरणे उघडू शकते."},
 }
 
 
@@ -418,6 +432,17 @@ def otp_message(code: str, purpose: str, mins: int, lang: str) -> tuple[str, str
               f'background:#fbf3e6;border-radius:12px;padding:10px 14px">&#128274;&nbsp; {_e(never)}</div></td></tr>')
     text = [title, "", code, "", valid, "", never, t("otp_ignore", lang)]
     return subject, _plain(text), _shell(subject, body, _e(t("otp_ignore", lang)), f"{code} · {valid}", lang)
+
+
+def new_device_message(when: str, browser: str, lang: str) -> tuple[str, str, str]:
+    """An officer signed in from a browser the account has not used before."""
+    subject, title = t("newdev_subject", lang), t("newdev_title", lang)
+    lines = [t("newdev_when", lang, when=when), t("newdev_browser", lang, browser=browser)]
+    ok, not_you = t("newdev_ok", lang), t("newdev_not_you", lang)
+    body = (_title(title) + _small(lines)
+            + f'<tr><td style="padding:12px 22px 22px;font-size:14px;line-height:1.5;color:{INK}">'
+              f'{_e(ok)}<br><br><b>{_e(not_you)}</b></td></tr>')
+    return subject, _plain([title, "", *lines, "", ok, not_you]), _shell(subject, body, _e(ok), title, lang)
 
 
 # --------------------------------------------------------------------------

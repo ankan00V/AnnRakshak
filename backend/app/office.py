@@ -32,7 +32,8 @@ from datetime import date, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db import one_at_a_time
+from app import browsers
+from app.db import SALUTATIONS, one_at_a_time
 from app.engine import labelcheck
 from app.kb import KB, SEED_USES, tr, trl
 from app.models import (
@@ -171,7 +172,7 @@ def farms_matching(db: Session, *, crop: str, districts: list[str], demo: bool,
             # otherwise grow with every blunt send.
             select(Alert.farm_id).join(Farm, Farm.id == Alert.farm_id)
             .where(Alert.target == target, *signal(),
-                   Alert.issued_on >= clock.today() - timedelta(days=14))
+                   Alert.live_since(clock.today() - timedelta(days=14)))
         ).all()}
         return [f for f in farms if f.id in alerted]
 
@@ -231,7 +232,7 @@ def advisory_targets(db: Session, kb: KB, *, crop: str, demo: bool, lang: str = 
         # as in the panel beside it.
         select(Alert.target, Alert.farm_id)
         .join(Farm, Farm.id == Alert.farm_id)
-        .where(Alert.issued_on >= since, Farm.crop == crop, Farm.is_demo.is_(demo), *signal())
+        .where(Alert.live_since(since), Farm.crop == crop, Farm.is_demo.is_(demo), *signal())
         .distinct()
     ).all():
         alerted[target] += 1
@@ -504,6 +505,9 @@ def pending_officers(db: Session, *, demo: bool, viewer: User | None = None) -> 
         "user_id": u.id, "name": u.name, "email": u.email, "phone": u.phone,
         "designation": p.designation, "organisation": p.organisation, "employee_id": p.employee_id,
         "qualification": p.qualification, "experience_years": p.experience_years,
+        "qualification_other": p.qualification_other, "salutation": p.salutation,
+        "salutation_name": SALUTATIONS.get(p.salutation or ""),
+        "speciality_other": p.speciality_other,
         "districts": p.districts or [], "crops": p.crops or [],
         "joined": u.created_at.isoformat() if getattr(u, "created_at", None) else None,
         # What the sign-up now asks for, because a supervisor verifying a
@@ -681,7 +685,7 @@ def _release_cases(db: Session, user_id: int, district: str | None = None) -> in
     return len(cases)
 
 
-def _end_keys(db: Session, user_id: int) -> None:
+def _end_keys(db: Session, user_id: int, *, named: bool = True) -> None:
     """Stop this officer's trap and probe keys on fields that are no longer
     their work. Each would stop the next time it was used (devices.end_if_lapsed);
     now, the farmer and the office see it ended when the work did."""
@@ -689,11 +693,11 @@ def _end_keys(db: Session, user_id: int) -> None:
 
     for device in db.scalars(select(FarmDevice).where(FarmDevice.created_by == user_id,
                                                       FarmDevice.revoked_at.is_(None))).all():
-        devices.end_if_lapsed(db, device)
+        devices.end_if_lapsed(db, device, named=named)
 
 
 def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool | None = None,
-                 by: User | None = None) -> dict:
+                 by: User | None = None, log: bool = True) -> dict:
     """Let an officer in, or take the badge back — and say what rank they hold.
 
     Never yourself: an officer who can verify their own account has not been
@@ -711,7 +715,11 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
     neither promotes nor demotes anybody. Taking the badge back always takes
     the rank with it: otherwise an officer sent away and later let back in
     would pick the rank up again on the way, which nobody asked for and nobody
-    would see happen.""" 
+    would see happen.
+
+    `log=False` is for closing an account (erasure.close_officer), which writes
+    its own line: this one carries the name they asked to have removed, and
+    would say a badge was taken back when nobody took it.""" 
     profile = db.get(ExpertProfile, user_id)
     if profile is None:
         raise ValueError("not an officer")
@@ -742,6 +750,7 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
     if not verified:
         profile.supervisor = False   # the badge goes, and the rank with it
         released = _release_cases(db, user_id)
+        browsers.revoke_all(db, user_id)  # and no one-tap way back in
     elif supervisor is not None:
         profile.supervisor = supervisor
     # Saying which act it was, so the record reads as what happened: letting
@@ -754,13 +763,14 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
               else "verify_officer")
     # With no verifier (a script letting someone in) the line goes on the
     # officer's own side: a demo officer's badge is the demo line's business.
-    record(db, actor=by, demo=None if by else subject.is_demo, action=action,
-           subject="officer", subject_id=user_id,
-           detail={"name": subject.name if subject else None, "supervisor": profile.supervisor,
-                   **({"released": released} if released else {})})
+    if log:
+        record(db, actor=by, demo=None if by else subject.is_demo, action=action,
+               subject="officer", subject_id=user_id,
+               detail={"name": subject.name if subject else None, "supervisor": profile.supervisor,
+                       **({"released": released} if released else {})})
     db.commit()
     if not verified:
-        _end_keys(db, user_id)
+        _end_keys(db, user_id, named=log)
     return {"user_id": user_id, "verified": verified, "supervisor": profile.supervisor,
             "released": released}
 
@@ -1062,7 +1072,7 @@ def indent(db: Session, kb: KB, *, demo: bool, days: int = 7, lang: str = "en",
     groups: dict[str, dict] = {}
     for a, farm in db.execute(
             select(Alert, Farm).join(Farm, Farm.id == Alert.farm_id)
-            .where(Alert.issued_on >= since, Farm.is_demo.is_(demo), *signal())).all():
+            .where(Alert.live_since(since), Farm.is_demo.is_(demo), *signal())).all():
         if a.target not in kb.targets:
             continue
         g = groups.setdefault(a.target, {
@@ -1288,7 +1298,7 @@ def weekly_report(db: Session, kb: KB, *, demo: bool) -> str:
             select(Case.status, Case.resolved_at).join(Problem, Problem.id == Case.problem_id)
             .where(Problem.farm_id.in_(ids))
         ).all()
-        alerts = db.scalars(select(Alert).where(Alert.farm_id.in_(ids), Alert.issued_on >= since,
+        alerts = db.scalars(select(Alert).where(Alert.farm_id.in_(ids), Alert.live_since(since),
                                                 Alert.trigger.not_in(OFFICE_TRIGGERS))).all()
         answered = [a for a in alerts if a.outcome in ("found", "nothing_found")]
         w.writerow([
@@ -1420,7 +1430,7 @@ def worklist(db: Session, kb: KB, *, demo: bool, lang: str = "en", viewer: User 
             # The same evidence as the outlook and the indent (signal()), so
             # "building" on this page is the number on theirs.
             select(Alert.target, Alert.farm_id).join(Farm, Farm.id == Alert.farm_id)
-            .where(Alert.issued_on >= since, Alert.level == "high", Farm.is_demo.is_(demo),
+            .where(Alert.live_since(since), Alert.level == "high", Farm.is_demo.is_(demo),
                    *signal())).all():
         if target not in kb.targets:
             continue

@@ -7,15 +7,15 @@ import hmac
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import auth, desk, office, redecide, services
 from app.db import get_db
 from app.kb import KB, get_kb
-from app.models import Case, ExpertProfile, Farm, LabReferral, OfficerPushSubscription, Problem, User
+from app.models import Case, Confirmation, ExpertProfile, Farm, LabReferral, OfficerPushSubscription, Problem, User
 from app.routers.weather import _push_host_allowed
 from app import clock
 
@@ -50,6 +50,7 @@ def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open
                severity: str | None = None, overdue: bool = False, snoozed: bool = False,
                q_text: str | None = None,
                sort: Literal["oldest", "newest", "waiting"] = "oldest",
+               limit: int = Query(300, ge=1, le=1000),
                lang: str = "en",
                request: Request = None, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """What this officer has to answer, narrowed the way they narrow it: one
@@ -61,19 +62,24 @@ def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open
     one another's. A supervisor sees the whole queue, which is what `scope`
     is for; for everybody else it is their own desk whatever they ask for."""
     me = auth.current_user(request, db)
-    q = _desk(select(Case), me, db, scope)
+    q = _desk(select(Case), me, db, scope, answered=status == "resolved")
     if status != "all":
         q = q.where(Case.status == status)
     q = _narrowed(q, district, crop, target, severity, overdue, q_text)
     # A snoozed case is out of the way until its time comes, not gone.
-    q = q.where(*_snoozed(snoozed))
-    # A farmer waiting on a person comes before the office checking its own
-    # model, whichever way the list is sorted. Among the farmers' cases, one
-    # the deployed model would now answer is a one-press confirm: first, so the
-    # farmer waiting on it is not behind the cases that need real work.
-    q = q.order_by((Case.reason == services.AI_AUDIT).asc(),
-                   (Case.reason == redecide.NOW_CONFIDENT_REASON).desc(),
-                   Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
+    if status == "resolved":
+        # A record of answers reads newest first, by when they were given; what
+        # was set aside before it was answered is answered all the same.
+        q = q.order_by(Case.resolved_at.desc().nulls_last(), Case.id.desc()).limit(limit)
+    else:
+        q = q.where(*_snoozed(snoozed))
+        # A farmer waiting on a person comes before the office checking its own
+        # model, whichever way the list is sorted. Among the farmers' cases, one
+        # the deployed model would now answer is a one-press confirm: first, so the
+        # farmer waiting on it is not behind the cases that need real work.
+        q = q.order_by((Case.reason == services.AI_AUDIT).asc(),
+                       (Case.reason == redecide.NOW_CONFIDENT_REASON).desc(),
+                       Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
     cases = db.scalars(q).all()
     # One trip for the briefs, one for the problems and their farms and photos:
     # the queue is read over a remote database, so per-case queries show.
@@ -85,6 +91,14 @@ def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open
             .options(joinedload(Problem.farm), selectinload(Problem.diagnoses))
         ).unique().all()
     } if cases else {}
+    # What each answered case was answered with: the last verdict on it.
+    done = [c.id for c in cases if c.status == "resolved"]
+    verdicts: dict[int, Confirmation] = {}
+    if done:
+        for conf in db.scalars(select(Confirmation).where(Confirmation.case_id.in_(done))
+                               .order_by(Confirmation.id)).all():
+            verdicts[conf.case_id] = conf
+    referrals = services.latest_referrals(db, [c.problem_id for c in cases if c.id in verdicts])
     out = []
     for c in cases:
         problem = problems.get(c.problem_id)
@@ -101,11 +115,13 @@ def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open
             "model_top": services._pred_view(kb, services.gate.Prediction(top["target"], top["confidence"]), lang)
             if top else None,
             "is_stub": last.is_stub if last else None,
+            "resolved_at": c.resolved_at.isoformat() if c.resolved_at else None,
+            "verdict": _verdict_row(kb, verdicts.get(c.id), referrals.get(c.problem_id), lang),
         })
     return out
 
 
-def _desk(q, me, db: Session, scope: str = "all"):
+def _desk(q, me, db: Session, scope: str = "all", *, answered: bool = False):
     """Narrow a query over cases to the ones this account works.
 
     An officer sees the cases the system routed to them and the ones nobody
@@ -113,12 +129,24 @@ def _desk(q, me, db: Session, scope: str = "all"):
     them rather than to nobody. A supervisor sees the whole queue, which is
     what `scope` is for; for everybody else it is their own desk whatever they
     ask for. Every count the console shows goes through here too, so the
-    number on a badge is the number of rows behind it."""
+    number on a badge is the number of rows behind it.
+
+    `answered`: on an officer's own desk that means the verdicts they gave,
+    wherever the case was routed. The few that say no more than whose desk they
+    were on are found by the desk, if there is a verdict at all: a case the
+    harvest closed was answered by nobody. Never by the name on the verdict: a
+    name is a field anyone can edit on their own record, and matching on it
+    would let an officer list a colleague's cases by taking their name."""
     q = q.join(Problem, Problem.id == Case.problem_id).join(Farm, Farm.id == Problem.farm_id)
     if me is not None:
         # Showcase data and real farmers' fields never appear in the same queue.
         q = q.where(Farm.is_demo.is_(me.is_demo))
-    if me is not None and not services.is_supervisor(db, me):
+    boss = me is None or services.is_supervisor(db, me)
+    if answered and me is not None and (not boss or scope == "mine"):
+        return q.where(or_(Case.resolved_by == me.id,
+                           and_(Case.resolved_by.is_(None), Case.assigned_to == me.id,
+                                select(Confirmation.id).where(Confirmation.case_id == Case.id).exists())))
+    if not boss:
         return q.where(or_(Case.assigned_to == me.id, Case.assigned_to.is_(None)))
     if scope == "mine":
         return q.where(or_(Case.assigned_to == (me.id if me else None), Case.assigned_to.is_(None)))
@@ -165,6 +193,24 @@ def counts(request: Request, scope: Literal["mine", "all", "unassigned"] = "all"
         "mine": n(Case.assigned_to == (me.id if me else None)) if me else 0,
         "sla_hours": office.SLA_HOURS,
     }
+
+
+def _verdict_row(kb: KB, conf: Confirmation | None, referral: LabReferral | None, lang: str) -> dict | None:
+    """What a resolved case was answered with, for its row in the list. Once a
+    laboratory has changed the label it is the laboratory's (services.verdict_by)."""
+    if conf is None:
+        return None
+    label = conf.final_label
+    name = services.verdict_name(label, lang) or (
+        services._pred_view(kb, services.gate.Prediction(label, 1.0), lang)["name"] if label else None)
+    # "Something else" says nothing on its own; the note that verdict requires
+    # names what it was.
+    note = next(iter((services.verdict_note(conf, referral) or "").strip().splitlines()), "")
+    if label == services.OTHER_VERDICT and note:
+        name = f"{name}: {note[:60]}{'…' if len(note) > 60 else ''}"
+    return {"verdict": conf.verdict, "final_label": label, "name": name,
+            "by": services.verdict_by(kb, conf, referral, lang),
+            "referred_to_lab": conf.referred_to_lab}
 
 
 def _case_for(request: Request, db: Session, case_id: int) -> Case:

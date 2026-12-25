@@ -4,6 +4,7 @@ import { api } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import DemoNotice from '../components/DemoNotice'
 import { EmailConfirm, PhoneConfirm } from '../components/ContactConfirm'
+import DeviceTrust from '../components/DeviceTrust'
 import FieldManager from '../components/FieldManager'
 import { useFarmer } from '../FarmerContext'
 import { useAsync } from '../../lib/hooks'
@@ -183,6 +184,10 @@ export default function Profile() {
                 value={me.sms_pref ?? 'warnings'} busy={busy || shared} onPick={(v) => save({ sms_pref: v })} />
             </section>
           )}
+
+          {/* One-tap sign-in on a phone they trust: the same as an officer's.
+              A demo account is shared, so nobody's phone may trust it. */}
+          {me && !me.is_demo && <DeviceTrust />}
 
           {/* One switch, not one per field. A farmer who says "stop emailing
               me" should have to say it once. */}

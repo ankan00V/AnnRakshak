@@ -1,13 +1,18 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { FarmDevice, FarmDossier } from '../../api/types'
+import { outcomeWord } from '../../expert/ExpertConsole'
+import { makeT } from '../../lib/i18n'
 import FarmPage from './FarmPage'
+
+const t = makeT('en')
 
 // A key to a trap writes into the farmer's field, so the page offers one only
 // to the officer whose work this field is, and stops only what is theirs.
 
 let mayAdd = true
 let devices: FarmDevice[] = []
+let alerts: Partial<FarmDossier['alerts'][number]>[] = []
 let profile: { supervisor: boolean; districts: string[] }
 
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ me: { id: 1, name: 'Dr. Kale', profile } }) }))
@@ -20,7 +25,7 @@ vi.mock('../../api/client', async (orig) => {
       farmDossier: async () => ({
         farm: { id: 7, farmer_name: 'Sunita', crop_name: 'Rice', district: 'Bhandara', stage_name: 'Tillering',
           das: 40, area_acres: 2, phone: null, phone_held: 'take_case' },
-        may_add_device: mayAdd, open_problems: 0, problems: [], cases: [], alerts: [], inspection_rate: null,
+        may_add_device: mayAdd, open_problems: 0, problems: [], cases: [], alerts, inspection_rate: null,
         found_rate: null, confirmations: [],
       }) as unknown as FarmDossier,
       devices: async () => devices,
@@ -42,7 +47,34 @@ const show = () => render(
 beforeEach(() => {
   mayAdd = true
   devices = []
+  alerts = []
   profile = { supervisor: false, districts: ['Bhandara'] }
+})
+
+describe('a warning nobody answered', () => {
+  const alert = (outcome: string | null) => ({ id: 3, name: 'Blast', trigger: 'weather', level: 'high',
+    issued_on: '2026-12-20', outcome }) as Partial<FarmDossier['alerts'][number]>
+
+  it('says it closed with no answer, and can still be answered when the farmer rings', async () => {
+    alerts = [alert('expired')]
+    show()
+    expect(await screen.findByText('closed, no answer')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('offFoundIt') })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('offNothing') })).toBeInTheDocument()
+  })
+
+  it('is finished with once somebody has looked', async () => {
+    alerts = [alert('nothing_found')]
+    show()
+    expect(await screen.findByText(t('offOutcome_nothing_found'))).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('offFoundIt') })).not.toBeInTheDocument()
+  })
+
+  it('has a word for every answer the server keeps', () => {
+    for (const o of ['open', 'snoozed', 'found', 'nothing_found', 'withdrawn', 'expired']) {
+      expect(outcomeWord(o, t), o).not.toMatch(/offOutcome_/)
+    }
+  })
 })
 
 describe('an officer and the devices in a field', () => {

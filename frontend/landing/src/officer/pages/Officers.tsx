@@ -121,12 +121,13 @@ function Pending({ o, readOnly, onDone }: { o: PendingOfficer; readOnly: boolean
   return (
     <li className="py-3 flex flex-wrap items-center gap-3">
       <span className="flex-1 min-w-0">
-        <span className="block text-sm font-medium">{o.name}</span>
+        <span className="block text-sm font-medium">{[o.salutation_name, o.name].filter(Boolean).join(' ')}</span>
         <span className="block text-[13px] text-soil-dark/70">
           {o.designation.replace(/_/g, ' ')} · {o.organisation} · {o.employee_id}
         </span>
         <span className="mt-1 flex flex-wrap gap-1">
-          <Pill>{o.qualification.replace(/_/g, ' ')}</Pill>
+          <Pill>{o.qualification_other ?? o.qualification.replace(/_/g, ' ')}</Pill>
+          {o.speciality_other && <Pill>{o.speciality_other}</Pill>}
           <Pill>{t('offYears', { n: o.experience_years })}</Pill>
           {o.districts.slice(0, 3).map((d) => <Pill key={d} tone="leaf">{d}</Pill>)}
           {o.districts.length > 3 && <Pill tone="leaf">+{o.districts.length - 3}</Pill>}

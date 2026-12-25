@@ -34,6 +34,8 @@ Both give a mobile number. Where the code goes follows who is signing in:
 
 from __future__ import annotations
 
+import hmac
+import logging
 from datetime import date
 from typing import Annotated, Literal
 
@@ -42,14 +44,15 @@ from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import auth, cache, config, erasure, geo, mailer, names, notify, report, services, sms, turnstile
-from app.db import SUPERVISOR_DESIGNATIONS, get_db
+from app import auth, browsers, cache, config, erasure, geo, mailer, names, notify, report, services, sms, turnstile
+from app.db import SALUTATIONS, SUPERVISOR_DESIGNATIONS, get_db
 from app.i18n import LANGS
 from app.kb import KB, get_kb, tr
 from app.limits import caller, client_ip, limit, place, remote_address
-from app.models import ExpertProfile, Farm, FarmerProfile, PushSubscription, User
+from app.models import ExpertProfile, Farm, FarmerProfile, KnownDevice, PushSubscription, User
 from app import clock
 
+log = logging.getLogger("annrakshak")
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 Role = Literal["farmer", "expert"]
@@ -73,11 +76,56 @@ DEPARTMENTS = {
 """Which service an officer belongs to. A district office verifying a stranger
 asks this first, because where somebody works decides who can vouch for them."""
 
-QUALIFICATIONS = {"diploma": "Diploma in agriculture", "bsc_agri": "B.Sc. (Agri) or equivalent",
-                  "msc_agri": "M.Sc. (Agri)", "phd": "Ph.D.", "other": "Other"}
+QUALIFICATIONS = {
+    # Diplomas, from state agricultural universities and polytechnics
+    "diploma": "Diploma in Agriculture",
+    "diploma_horti": "Diploma in Horticulture",
+    "diploma_allied": "Diploma in Seed / Plant protection / Agri engineering",
+    # Bachelor's: the degrees ICAR's Deans' Committee frames for agricultural
+    # universities, then the general science degrees many extension staff hold
+    "bsc_agri": "B.Sc. (Hons.) Agriculture",
+    "bsc_horti": "B.Sc. (Hons.) Horticulture",
+    "bsc_forestry": "B.Sc. (Hons.) Forestry",
+    "bsc_community": "B.Sc. (Hons.) Community Science / Home Science",
+    "bsc_sericulture": "B.Sc. (Hons.) Sericulture",
+    "bsc_abm": "B.Sc. (Hons.) Agribusiness Management",
+    "btech_agengg": "B.Tech. Agricultural Engineering",
+    "btech_biotech": "B.Tech. Biotechnology",
+    "btech_food": "B.Tech. Food / Dairy Technology",
+    "bfsc": "B.F.Sc. (Fisheries Science)",
+    "bvsc": "B.V.Sc. & A.H. (Veterinary)",
+    "bsc_science": "B.Sc. (Botany, Zoology, Chemistry, Microbiology)",
+    # Master's
+    "msc_agri": "M.Sc. (Agri)",
+    "msc_horti": "M.Sc. (Horticulture)",
+    "msc_forestry": "M.Sc. (Forestry)",
+    "mtech_agengg": "M.Tech. Agricultural Engineering",
+    "mba_agri": "MBA / PGDM (Agribusiness)",
+    "mvsc_mfsc": "M.V.Sc. / M.F.Sc.",
+    "msc_science": "M.Sc. (Botany, Zoology, Microbiology, Biotechnology)",
+    # Doctoral
+    "phd": "Ph.D. (Agricultural sciences)",
+    "phd_science": "Ph.D. (Other sciences)",
+    "other": "Other (type it in)",
+}
+QUALIFICATION_GROUPS = {"Diploma": ["diploma", "diploma_horti", "diploma_allied"],
+                        "Bachelor's": ["bsc_agri", "bsc_horti", "bsc_forestry", "bsc_community", "bsc_sericulture",
+                                       "bsc_abm", "btech_agengg", "btech_biotech", "btech_food", "bfsc", "bvsc",
+                                       "bsc_science"],
+                        "Master's": ["msc_agri", "msc_horti", "msc_forestry", "mtech_agengg", "mba_agri",
+                                     "mvsc_mfsc", "msc_science"],
+                        "Doctorate": ["phd", "phd_science"]}
+
+# The ids case routing reads (engine/assign.SPECIALITY_FOR_KIND) stay as
+# they were: plant_pathology, entomology, agronomy, weed_science.
 SPECIALITIES = {"plant_pathology": "Plant pathology (diseases)", "entomology": "Entomology (pests)",
-                "agronomy": "Agronomy", "soil_science": "Soil science", "extension": "Extension",
-                "weed_science": "Weed science"}
+                "nematology": "Nematology", "agronomy": "Agronomy", "soil_science": "Soil science",
+                "weed_science": "Weed science", "horticulture": "Horticulture",
+                "plant_breeding": "Genetics & plant breeding", "seed_science": "Seed science & technology",
+                "plant_physiology": "Plant physiology", "microbiology": "Agricultural microbiology",
+                "agrometeorology": "Agrometeorology", "agri_engineering": "Agricultural engineering",
+                "extension": "Extension", "agri_economics": "Agricultural economics",
+                "natural_farming": "Organic / natural farming", "other": "Other (type it in)"}
 MESSAGES = {
     "bad_email": {"en": "Enter a valid email address.", "hi": "सही ईमेल पता डालें।", "mr": "योग्य ईमेल पत्ता टाका."},
     "bad_phone": {"en": "Enter a 10-digit Indian mobile number.", "hi": "10 अंकों का भारतीय मोबाइल नंबर डालें।",
@@ -88,21 +136,21 @@ MESSAGES = {
     "phone_taken": {"en": "This mobile number is already registered. Please log in.",
                     "hi": "यह मोबाइल नंबर पहले से पंजीकृत है। कृपया लॉग इन करें।",
                     "mr": "हा मोबाइल नंबर आधीच नोंदणीकृत आहे. कृपया लॉग इन करा."},
+    "device_needs_code": {"en": "To trust this device, sign in with a one-time code first.",
+                          "hi": "इस डिवाइस पर भरोसा करने के लिए पहले एक बार के कोड से साइन-इन करें।",
+                          "mr": "या डिव्हाइसवर विश्वास ठेवण्यासाठी आधी एकदाच्या कोडने साइन-इन करा."},
+    "device_unknown": {"en": "This device can no longer sign you in with one tap. Use a one-time code instead.",
+                       "hi": "यह डिवाइस अब एक टैप से साइन-इन नहीं कर सकता। कृपया एक बार का कोड इस्तेमाल करें।",
+                       "mr": "हे डिव्हाइस आता एका टॅपने साइन-इन करू शकत नाही. कृपया एकदाचा कोड वापरा."},
+    "device_unreadable": {"en": "This browser could not be recognised, so it cannot be trusted. You can keep signing in with a code.",
+                          "hi": "यह ब्राउज़र पहचाना नहीं जा सका, इसलिए इस पर भरोसा नहीं किया जा सकता। आप कोड से साइन-इन करते रहें।",
+                          "mr": "हा ब्राउझर ओळखता आला नाही, त्यामुळे त्यावर विश्वास ठेवता येत नाही. तुम्ही कोडने साइन-इन करत राहा."},
     "no_account": {"en": "No account of this kind with this mobile number or email. Check it, choose "
                          "the other option above (Farmer or Officer), or sign up.",
                    "hi": "इस मोबाइल नंबर या ईमेल से इस तरह का कोई खाता नहीं है। नंबर जाँचें, ऊपर दूसरा "
                          "विकल्प (किसान या अधिकारी) चुनें, या साइन अप करें।",
                    "mr": "या मोबाइल नंबर किंवा ईमेलने या प्रकारचे खाते नाही. नंबर तपासा, वर दुसरा "
                          "पर्याय (शेतकरी किंवा अधिकारी) निवडा, किंवा साइन अप करा."},
-    "officer_erase": {"en": "An officer's account holds the district's record of the cases you answered and the "
-                            "advisories you sent, so it cannot be erased here. Tell your supervisor: the office "
-                            "then closes the account and removes your contact details.",
-                      "hi": "अधिकारी के खाते में आपके जवाब दिए मामलों और भेजी गई सलाहों का जिले का रिकॉर्ड होता है, "
-                            "इसलिए इसे यहाँ से नहीं हटाया जा सकता। अपने पर्यवेक्षक को बताएँ: फिर कार्यालय यह खाता बंद "
-                            "करके आपकी संपर्क जानकारी हटा देता है।",
-                      "mr": "अधिकाऱ्याच्या खात्यात तुम्ही उत्तर दिलेल्या प्रकरणांचा आणि पाठवलेल्या सल्ल्यांचा "
-                            "जिल्ह्याच्या नोंदी असतात, म्हणून ते इथून हटवता येत नाही. तुमच्या पर्यवेक्षकांना सांगा: मग "
-                            "कार्यालय हे खाते बंद करून तुमची संपर्क माहिती काढून टाकते."},
     "no_email": {"en": "This account has no email to send the code to. Call the Kisan Call Centre, 1800-180-1551.",
                  "hi": "इस खाते में कोड भेजने के लिए ईमेल नहीं है। किसान कॉल सेंटर 1800-180-1551 पर फ़ोन करें।",
                  "mr": "या खात्यात कोड पाठवण्यासाठी ईमेल नाही. किसान कॉल सेंटर 1800-180-1551 वर फोन करा."},
@@ -232,9 +280,12 @@ def options(lang: str = "en", kb: KB = Depends(get_kb)):
         "crops": [{"id": c, "name": tr(v["names"], lang)} for c, v in kb.crops.items()],
         "languages": [{"code": c, "name": LANG_NAMES[c]} for c in LANGS],
         "irrigation": list(Irrigation.__args__),
+        "salutations": [{"id": k, "name": v} for k, v in SALUTATIONS.items()],
         "designations": [{"id": k, "name": v} for k, v in DESIGNATIONS.items()],
         "departments": [{"id": k, "name": v} for k, v in DEPARTMENTS.items()],
-        "qualifications": [{"id": k, "name": v} for k, v in QUALIFICATIONS.items()],
+        "qualifications": [{"id": k, "name": v, "group": next((g for g, ids in QUALIFICATION_GROUPS.items()
+                                                               if k in ids), None)}
+                           for k, v in QUALIFICATIONS.items()],
         "specialities": [{"id": k, "name": v} for k, v in SPECIALITIES.items()],
         # `channel` is where a farmer's code goes; `sms` tells the sign-up form
         # whether a mobile number alone is enough, or an email is still needed.
@@ -340,6 +391,8 @@ class OtpIn(BaseModel):
     turnstile_token: str | None = Field(default=None, max_length=2048)
     """What the Cloudflare widget hands back. Checked here because this is the
     call that spends money and reaches a real inbox."""
+    device: str | None = Field(default=None, max_length=64)
+    """An officer's browser, as FingerprintJS names it (app.browsers)."""
     lang: str = "en"
 
 
@@ -433,6 +486,11 @@ def request_otp(body: OtpIn, request: Request, response: Response, db: Session =
     # and the daily wrong-code count behind it. This one only stops a single
     # address spraying codes, and is set for a mobile network's shared address.
     limit(f"otp:ip:{client_ip(request)}", 60, 900)
+    # One browser asking for officer codes again and again is held back even
+    # when it changes network, which the per-address limit alone cannot see.
+    dev = browsers.device_hash(body.device) if body.role == "expert" else None
+    if dev:
+        limit(f"otp:dev:{dev}", 10, 900)
     lang = body.lang if body.lang in LANGS else "en"
     # Both sign-up and login start here, so one check covers both screens.
     passed, why = turnstile.verify(body.turnstile_token, remote_address(request))
@@ -488,10 +546,10 @@ def _check(db: Session, request: Request, body, purpose: str, lang: str):
                           known=request.cookies.get(auth.KNOWN_DEVICE_COOKIE))
 
 
-def _signed_in_here(db: Session, user: User, request: Request, response: Response) -> None:
-    """A session for a sign-in a code has just proved, on a browser the
-    account now knows (auth.remember_device)."""
-    auth.start_session(db, user, response, request.headers.get("user-agent"))
+def _signed_in_here(db: Session, user: User, request: Request, response: Response, *, via: str = "code") -> None:
+    """A session for a sign-in just proved, by a code or by a trusted browser
+    (via="device"), on a browser the account now knows (auth.remember_device)."""
+    auth.start_session(db, user, response, request.headers.get("user-agent"), via=via)
     auth.remember_device(db, user, request.cookies.get(auth.KNOWN_DEVICE_COOKIE), response)
 
 
@@ -564,6 +622,7 @@ class ExpertSignup(BaseModel):
     challenge_id: str
     code: str = Field(min_length=4, max_length=8)
     name: str = Field(min_length=2, max_length=120)
+    salutation: str | None = None
     phone: str = Field(max_length=20)
 
     # The post
@@ -587,15 +646,29 @@ class ExpertSignup(BaseModel):
     reporting_contact: str = Field(min_length=5, max_length=120)
 
     qualification: str
+    qualification_other: str | None = Field(default=None, max_length=120)
     experience_years: int = Field(ge=0, le=60)
-    districts: list[str] = Field(min_length=1, max_length=40)
+    # A whole state is a fair answer, and Uttar Pradesh has 75 districts.
+    districts: list[str] = Field(min_length=1, max_length=100)
     crops: list[str] = Field(min_length=1)
     specialities: list[str] = Field(min_length=1)
+    speciality_other: str | None = Field(default=None, max_length=120)
     languages: list[str] = Field(min_length=1)
+    device: str | None = Field(default=None, max_length=64)
+    """The browser, as FingerprintJS names it (app.browsers)."""
     declaration: bool
     """They put their name to it: the details are true, and farmers' data is
     handled under their office's rules."""
     lang: str = "en"
+
+
+def _untitled(name: str, salutation: str | None) -> str:
+    """The name without the title they also picked: "Dr." and "Dr. S. Kale"
+    would greet them as Dr. Dr. S. Kale."""
+    name, title = name.strip(), SALUTATIONS.get(salutation or "", "")
+    if title and name.lower().startswith(title.lower() + " "):
+        return name[len(title):].strip()
+    return name
 
 
 def _designation_name(designation: str | None) -> str | None:
@@ -627,7 +700,8 @@ def _me(db: Session, user: User) -> dict:
         # `supervisor` travels with the profile so a screen can show the actions
         # this desk may actually take. Without it the console offered every
         # officer the supervisor-only buttons and let the server refuse them.
-        out["profile"] = {"designation": p.designation, "designation_name": _designation_name(p.designation),
+        out["profile"] = {"salutation": p.salutation, "salutation_name": SALUTATIONS.get(p.salutation or ""),
+                          "designation": p.designation, "designation_name": _designation_name(p.designation),
                           "organisation": p.organisation, "districts": p.districts,
                           # The states those districts sit in. The console says
                           # where it is watching, and it used to say Maharashtra
@@ -636,6 +710,8 @@ def _me(db: Session, user: User) -> dict:
                           "specialities": p.specialities, "languages": p.languages, "verified": p.verified,
                           "supervisor": p.supervisor, "experience_years": p.experience_years,
                           "employee_id": p.employee_id, "qualification": p.qualification,
+                          "qualification_name": p.qualification_other or QUALIFICATIONS.get(p.qualification),
+                          "speciality_other": p.speciality_other,
                           "department": p.department, "office_address": p.office_address,
                           "block": p.block, "state": p.state, "pincode": p.pincode,
                           "office_phone": p.office_phone,
@@ -739,22 +815,41 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
                                 (body.qualification, QUALIFICATIONS)) if x not in allowed] \
         + [d for d in body.districts if d not in districts] + [c for c in body.crops if c not in kb.crops] \
         + [s for s in body.specialities if s not in SPECIALITIES] + [x for x in body.languages if x not in LANGS]
+    if body.salutation is not None and body.salutation not in SALUTATIONS:
+        bad.append(body.salutation)
     if bad:
         raise HTTPException(422, _say("pick_lists", lang, items=", ".join(bad[:5])))
+    # "Other" means the officer typed their own; a blank one says nothing a
+    # district office could check.
+    q_other = (body.qualification_other or "").strip() or None
+    s_other = (body.speciality_other or "").strip() or None
+    if body.qualification == "other" and not q_other:
+        raise HTTPException(422, _say("pick_lists", lang, items="qualification_other"))
+    if "other" in body.specialities and not s_other:
+        raise HTTPException(422, _say("pick_lists", lang, items="speciality_other"))
     phone = _phone(body.phone, lang)
     ch = _verified(db, request, body, "signup", "expert")
+    # Officer accounts can open farmers' cases: one browser making many of
+    # them in a day is held back whatever network it is on. After the code, so
+    # that a mistyped one is not counted as an account.
+    dev = browsers.device_hash(body.device)
+    if dev:
+        limit(f"signup:expert:dev:{dev}", 3, 86400)
     if ch.channel != "email":  # an officer's account is their checked work email; codes never go by SMS
         raise HTTPException(400, _say("other_code", lang))
     _unused(db, ch.destination, phone, lang)
     # The code went to the work email, so the number is only what was typed:
     # it waits like a farmer's does, and blocks nobody.
-    user = User(role="expert", name=body.name.strip(), email=ch.destination, pending_phone=phone,
+    user = User(role="expert", name=_untitled(body.name, body.salutation), email=ch.destination, pending_phone=phone,
                 lang=body.lang if body.lang in LANGS else "en")
     db.add(user)
     db.flush()
     state, _ = geo.match_district(body.state, body.districts[0])
-    db.add(ExpertProfile(user_id=user.id, designation=body.designation, organisation=body.organisation.strip(),
+    db.add(ExpertProfile(user_id=user.id, salutation=body.salutation,
+                         designation=body.designation, organisation=body.organisation.strip(),
                          employee_id=body.employee_id.strip(), qualification=body.qualification,
+                         qualification_other=q_other if body.qualification == "other" else None,
+                         speciality_other=s_other if "other" in body.specialities else None,
                          experience_years=body.experience_years, districts=sorted(set(body.districts)),
                          crops=sorted(set(body.crops)), specialities=sorted(set(body.specialities)),
                          languages=sorted(set(body.languages)), verified=config.EXPERT_AUTO_VERIFY,
@@ -785,6 +880,7 @@ def signup_expert(body: ExpertSignup, request: Request, response: Response, db: 
                          supervisor=(config.EXPERT_AUTO_VERIFY
                                      and body.designation in SUPERVISOR_DESIGNATIONS)))
     _signed_in_here(db, user, request, response)
+    browsers.remember(db, user, body.device, request.headers.get("user-agent"))  # the first: known from now on
     db.commit()
     return _me(db, user)
 
@@ -797,6 +893,7 @@ class LoginIn(BaseModel):
     challenge_id: str
     code: str = Field(min_length=4, max_length=8)
     role: Role
+    device: str | None = Field(default=None, max_length=64)
     lang: str = "en"
 
 
@@ -809,8 +906,141 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     if user is None or user.role != ch.role:
         raise HTTPException(404, _say("no_account", body.lang))
     _signed_in_here(db, user, request, response)
+    ua = request.headers.get("user-agent")
+    new_device = user.role == "expert" and browsers.remember(db, user, body.device, ua)
+    db.commit()
+    if new_device and user.email:
+        _tell_new_device(user, ua)
+    return _me(db, user)
+
+
+def _tell_new_device(user: User, user_agent: str | None) -> None:
+    """Email an officer whose account was opened from a browser it has not
+    used before. Sign-in has already happened: this is a warning, not a gate,
+    and a mail server that is down must not undo it."""
+    try:
+        lang = user.lang if user.lang in LANGS else "en"
+        when = auth.now().strftime("%d %b %Y, %H:%M")
+        subject, text, html = mailer.new_device_message(when, browsers.describe(user_agent), lang)
+        mailer.send(user.email, subject, text, html)
+    except Exception:  # noqa: BLE001
+        log.exception("new-device email to user %s failed", user.id)
+
+
+class DeviceIn(BaseModel):
+    device: str | None = Field(default=None, max_length=64)
+    role: Role | None = None
+    lang: str = "en"
+
+
+def _who(user: User) -> str | None:
+    """Whose account a trusted browser opens, masked: a farmer's number (most
+    have no email), an officer's work email."""
+    if user.role == "farmer" and user.phone:
+        return auth.mask("sms", user.phone)
+    return browsers.masked(user.email)
+
+
+@router.post("/device/check")
+def device_check(body: DeviceIn, request: Request, db: Session = Depends(get_db)):
+    """Whether this browser may sign in with one tap, and whose account it is
+    (masked), so the login screen can offer it. The screen sends the tab it is
+    on, so the farmer tab offers only a farmer's account."""
+    limit(f"device:check:ip:{client_ip(request)}", 120, 900)
+    hit = browsers.trusted(db, request.cookies.get(browsers.TRUST_COOKIE), body.device, body.role)
+    if hit is None:
+        return {"available": False}
+    user, _ = hit
+    return {"available": True, "name": user.name.split()[0] if user.name else None,
+            "email": browsers.masked(user.email), "who": _who(user)}
+
+
+@router.post("/device/login")
+def device_login(body: DeviceIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """One-tap sign-in on a browser trusted after a code, for a farmer or an
+    officer. Refused unless the cookie's secret and this browser's fingerprint
+    both match; the one-time code is always there instead."""
+    # Set for a mobile network's shared address, as for codes: what guards this
+    # door is a random secret in a cookie, not the count.
+    limit(f"device:login:ip:{client_ip(request)}", 60, 900)
+    hit = browsers.trusted(db, request.cookies.get(browsers.TRUST_COOKIE), body.device, body.role)
+    if hit is None:
+        raise HTTPException(401, _say("device_unknown", body.lang))
+    user, row = hit
+    _signed_in_here(db, user, request, response, via="device")
+    row.last_seen_at = auth.now()
+    browsers.rotate(row, response)
     db.commit()
     return _me(db, user)
+
+
+@router.post("/device/trust")
+def device_trust(body: DeviceIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """After signing in with a code: let this browser sign in with one tap
+    for the next 30 days. Either role, and only when asked: nothing is
+    trusted, or recorded for a farmer, without the tick."""
+    me = auth.signed_in(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in first")
+    # Trust is granted by a code, never by trust. Only a session that began
+    # with a one-time code may grant it — not one tap (a stolen cookie must not
+    # renew itself), not a demo, and not a session with no record of how it
+    # began (older than this check): those sign in with a code first.
+    session = auth.session_of(request, db)
+    if session is None or session.via != "code":
+        raise HTTPException(403, _say("device_needs_code", body.lang))
+    if not browsers.trust(db, me, body.device, request.headers.get("user-agent"), response):
+        raise HTTPException(422, _say("device_unreadable", body.lang))
+    db.commit()
+    return {"trusted": True, "days": browsers.TRUST_DAYS}
+
+
+@router.post("/devices")
+def my_devices(body: DeviceIn, request: Request, db: Session = Depends(get_db)):
+    """The account's browsers, for the profile page: which one they are on,
+    which may sign them in with one tap and until when, and whether this
+    session may trust this browser (only one begun with a code may). An
+    officer's lists every browser they signed in from; a farmer's, only the
+    ones they chose to trust."""
+    me = auth.signed_in(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in first")
+    here = browsers.device_hash(body.device)
+    rows = db.scalars(select(KnownDevice).where(KnownDevice.user_id == me.id)
+                      .order_by(KnownDevice.last_seen_at.desc())).all()
+    now = auth.now()
+    session = auth.session_of(request, db)
+    return {
+        "devices": [{"id": d.id, "browser": browsers.describe(d.user_agent),
+                     "first_seen": d.first_seen_at.isoformat(), "last_seen": d.last_seen_at.isoformat(),
+                     "trusted_until": d.trusted_until.isoformat() if d.trusted_until and d.trusted_until > now else None,
+                     "this": bool(here) and hmac.compare_digest(d.device_hash, here)} for d in rows],
+        "recognised": here is not None,
+        "can_trust": session is not None and session.via == "code",
+        "trust_days": browsers.TRUST_DAYS,
+    }
+
+
+@router.post("/devices/{device_id}/untrust")
+def untrust_device(device_id: int, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Stop one browser signing this account in with one tap. Their own rows
+    only; anyone else's id is the same 404 as one that does not exist."""
+    me = auth.signed_in(request, db)
+    if me is None:
+        raise HTTPException(401, "sign in first")
+    row = db.get(KnownDevice, device_id)
+    if row is None or row.user_id != me.id:
+        raise HTTPException(404, "not found")
+    browsers.end_trust(db, row, me)
+    db.commit()
+    return {"untrusted": True}
+
+
+@router.post("/device/forget")
+def device_forget(request: Request, response: Response, db: Session = Depends(get_db)):
+    browsers.forget(db, request.cookies.get(browsers.TRUST_COOKIE), response)
+    db.commit()
+    return {"forgotten": True}
 
 
 class DemoIn(BaseModel):
@@ -877,7 +1107,7 @@ def _restore_demo(db: Session, kb: KB, user: User) -> None:
         return
     p.organisation, p.experience_years = "Demo KVK", 10
     p.districts, p.crops = _districts(), list(kb.crops)
-    p.specialities, p.languages = list(SPECIALITIES), ["en", "hi", "mr"]
+    p.specialities, p.languages = [x for x in SPECIALITIES if x != "other"], ["en", "hi", "mr"]
     for field, value in DEMO_OFFICE.items():
         setattr(p, field, value)
 
@@ -912,7 +1142,7 @@ def demo(body: DemoIn, request: Request, response: Response, db: Session = Depen
         else:
             db.add(ExpertProfile(user_id=user.id, designation="kvk_scientist", organisation="Demo KVK",
                                  employee_id="DEMO", qualification="msc_agri", experience_years=10,
-                                 districts=_districts(), crops=list(kb.crops), specialities=list(SPECIALITIES),
+                                 districts=_districts(), crops=list(kb.crops), specialities=[x for x in SPECIALITIES if x != "other"],
                                  languages=["en", "hi", "mr"], verified=True, supervisor=True,
                                  **DEMO_OFFICE))
     else:
@@ -960,6 +1190,7 @@ class ProfileIn(BaseModel):
     districts: list[str] | None = None
     crops: list[str] | None = None
     specialities: list[str] | None = None
+    speciality_other: str | None = Field(default=None, max_length=120)
     languages: list[str] | None = None
     office_address: str | None = Field(default=None, max_length=240)
     block: str | None = Field(default=None, max_length=80)
@@ -1071,6 +1302,10 @@ def update_profile(body: ProfileIn, request: Request, db: Session = Depends(get_
         for f in ("districts", "crops", "specialities", "languages"):
             if sent.get(f):
                 setattr(p, f, sent[f])
+        if "speciality_other" in sent:
+            p.speciality_other = (sent["speciality_other"] or "").strip() or None
+        if "other" not in (p.specialities or []):
+            p.speciality_other = None
         for f in ("organisation", "office_address", "block", "pincode", "office_phone"):
             if f in sent:
                 setattr(p, f, (sent[f] or "").strip() or None if isinstance(sent[f], str) else sent[f])
@@ -1144,6 +1379,7 @@ def verify_email(body: EmailCodeIn, request: Request, db: Session = Depends(get_
     if _by(db, User.email, ch.destination) is not None:   # taken while the code was on its way
         raise HTTPException(409, {"message": _say("email_taken", lang), "field": "email"})
     user.email, user.pending_email = ch.destination, None
+    browsers.revoke_all(db, user.id)  # a new address: browsers trusted under the old one start over
     _carry_to_fields(db, user, "email")
     db.commit()
     return _me(db, user)
@@ -1276,17 +1512,12 @@ def erase_me(body: EraseIn, request: Request, response: Response, db: Session = 
         raise HTTPException(422, "type DELETE to confirm")
     if me.is_demo:
         raise HTTPException(403, "the demo account is shared; it is not anyone's to erase")
-    if me.role != "farmer":
-        # Erasure is written for a farmer: their fields, photographs and
-        # messages. An officer's cases, verdicts and advisories point at their
-        # account and are the district's record, so deleting it failed on
-        # those references with a 500 and erased nothing. Their screen never
-        # offered the button; this says so to anyone who calls the door.
-        lang = me.lang if me.lang in LANGS else "en"
-        raise HTTPException(409, {"code": "officer_record", "message": _say("officer_erase", lang)})
-    removed = erasure.erase_account(db, me)
+    # An officer's account goes too: the person is erased, their official acts
+    # stay (erasure.close_officer), and the answer says which.
+    removed = erasure.close_officer(db, me, itself=True) if me.role == "expert" else erasure.erase_account(db, me)
     response.delete_cookie(auth.COOKIE, path="/")
-    response.delete_cookie(auth.KNOWN_DEVICE_COOKIE, path="/api/auth")   # its row went with the account
+    for mark in (auth.KNOWN_DEVICE_COOKIE, browsers.TRUST_COOKIE):   # their rows went with the account
+        response.delete_cookie(mark, path="/api/auth")
     return {"erased": True, **removed}
 
 
@@ -1314,5 +1545,12 @@ def logout(request: Request, response: Response, body: LogoutIn | None = None,
             db.delete(sub)
     auth.forget_device(db, me, request.cookies.get(auth.KNOWN_DEVICE_COOKIE), response)
     auth.end_session(db, request.cookies.get(auth.COOKIE), response)
+    # Signing out on a shared office computer must not leave a one-tap way
+    # back in: it forgets this browser's trust too. Leaving the demo is not
+    # signing out, an hour later with its session run out included: the trust
+    # belongs to whoever owns the phone.
+    leaving = me or auth.owner_of(db, request.cookies.get(auth.COOKIE))
+    if leaving is None or not leaving.is_demo:
+        browsers.forget(db, request.cookies.get(browsers.TRUST_COOKIE), response)
     db.commit()
     return {"signed_out": True}

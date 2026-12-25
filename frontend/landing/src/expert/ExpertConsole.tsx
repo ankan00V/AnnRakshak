@@ -621,6 +621,8 @@ function VerdictCard({ b, v, mayAmend, onAmended }: {
   const { t, date } = useOT()
   const [amending, setAmending] = useState(false)
   const modelName = v.model_label ? labelName(v.model_label, b.candidate_labels, t) : null
+  // With the year: an officer opens answers from past seasons too.
+  const day = (iso: string | null) => date(iso, { day: 'numeric', month: 'short', year: 'numeric' })
   return (
     <Card className="space-y-3 bg-[#eef6ea] p-5 lg:p-6">
       <h2 className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]">
@@ -630,13 +632,13 @@ function VerdictCard({ b, v, mayAmend, onAmended }: {
         {v.final_name ?? labelName(v.final_label, b.candidate_labels, t)}
       </p>
       <p className="text-[14px] text-soil-dark/80">
-        {t('offVerdictBy', { verdict: t(`offVerdict_${v.verdict}`), name: v.expert_name, date: date(v.on) })}
-        {v.amended_at && <span className="ml-2 rounded-full bg-[#fdf5e6] px-2.5 py-0.5 text-[12px] font-semibold text-[#9a6210]">{t('offAmendedOn', { date: date(v.amended_at) })}</span>}
+        {t('offVerdictBy', { verdict: t(`offVerdict_${v.verdict}`), name: v.expert_name, date: day(v.on) })}
+        {v.amended_at && <span className="ml-2 rounded-full bg-[#fdf5e6] px-2.5 py-0.5 text-[12px] font-semibold text-[#9a6210]">{t('offAmendedOn', { date: day(v.amended_at) })}</span>}
       </p>
       {modelName && v.model_label !== v.final_label && (
         <p className="text-[14px] text-soil-dark/70">{t('offModelSaid', { name: modelName })}</p>
       )}
-      {v.notes && <p className="rounded-xl bg-white/75 p-3 text-[15px] leading-relaxed">“{v.notes}”</p>}
+      {v.notes && <p className="whitespace-pre-line rounded-xl bg-white/75 p-3 text-[15px] leading-relaxed">“{v.notes}”</p>}
       {v.referred_to_lab && (
         <p className="flex items-center gap-1.5 text-[14px] text-soil-dark/80"><FlaskRound className="h-4 w-4" aria-hidden /> {t('offReferredToLab')}</p>
       )}

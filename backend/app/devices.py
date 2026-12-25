@@ -87,19 +87,21 @@ def _office_line(db: Session, device: FarmDevice, farm: Farm, action: str, *, by
                   subject_id=farm.id, detail={"device_id": device.id, "kind": device.kind, **detail})
 
 
-def end_if_lapsed(db: Session, device: FarmDevice) -> FarmDevice:
+def end_if_lapsed(db: Session, device: FarmDevice, *, named: bool = True) -> FarmDevice:
     """Stop an officer's device whose officer no longer works this field.
 
     Stopped for good rather than refused for now: if the case came back to the
     same desk later, a key everybody had been shown as ended would otherwise
-    start writing again with nobody having asked for it."""
+    start writing again with nobody having asked for it. `named=False`: the
+    officer is closing their account, and their name is what they asked to have
+    removed."""
     if device.revoked_at is not None or not _by_an_officer(db, device):
         return device
     farm = db.get(Farm, device.farm_id)
     maker = _maker(db, device)
     if farm is not None and not auth.works_farm(maker, farm, db, live=True):
         device.revoked_at = clock.now()
-        _office_line(db, device, farm, "device_ended", by=None, added_by=maker.name)
+        _office_line(db, device, farm, "device_ended", by=None, **({"added_by": maker.name} if named else {}))
         db.commit()
     return device
 

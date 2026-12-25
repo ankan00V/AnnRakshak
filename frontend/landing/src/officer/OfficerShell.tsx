@@ -5,11 +5,11 @@ import ErrorBoundary from '../ui/ErrorBoundary'
 import { api, ApiError } from '../api/client'
 import type { SweepJob } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import AccountMenu from '../auth/AccountMenu'
+import AccountMenu, { type PrivacyLabels } from '../auth/AccountMenu'
 import { useAsync } from '../lib/hooks'
 import { DemoDataTag } from './panels'
 import Darpan from './Darpan'
-import { OfficerLangPicker, OfficerLangProvider, useOT } from './lang'
+import { OfficerLangPicker, OfficerLangProvider, useOT, type OT } from './lang'
 import { Toasts } from '../ui/Toast'
 import BrandMark from '../ui/BrandMark'
 
@@ -36,6 +36,21 @@ const TABS: { to: string; end?: boolean; icon: typeof Sunrise; label: string;
 const SWEEP_POLL_MS = 1500
 /** Readings missed in a row before the sweep is given up on (a minute or so of no signal). */
 const SWEEP_MISSES = 40
+
+/** The officer's own data, and erasing it. Erasing removes the person — name,
+ *  email, phone, office details, sessions, browsers — and keeps the record of
+ *  official acts (verdicts, advisories, the office audit trail), which a
+ *  district must be able to answer for; a case still waiting on this desk goes
+ *  back to the district queue (backend/app/erasure.py:close_officer). */
+const officerPrivacy = (t: OT): PrivacyLabels => ({
+  yourData: t('yourData'), downloadData: t('downloadData'),
+  deleteAccount: t('deleteAccount'), deleteWhat: t('offPrivacyDelete'),
+  typeToConfirm: t('deleteTypeToConfirm'), confirmWord: t('deleteConfirmWord'),
+  forever: t('deleteForever'), cancel: t('deleteCancel'), done: t('deleteDone'),
+  offline: t('offline'), failed: t('notSaved'),
+  what: t('privacyWhat'), phone: t('offPrivacyContact'), cookie: t('offPrivacyCookie'),
+  noAds: t('privacyNoAds'), server: t('offPrivacyServer'), others: t('offPrivacyOthers'),
+})
 
 export default function OfficerShell() {
   return (
@@ -133,20 +148,20 @@ function Desk() {
     <Toasts undoLabel={t('offUndo')} dismissLabel={t('offDismiss')}>
     <div lang={lang} className="min-h-screen bg-[#1d4a2c] text-soil-dark">
       <header className="fixed inset-x-0 top-0 z-30 bg-[#1d4a2c] text-white">
-        <div className="flex h-16 items-center justify-between gap-3 px-4 lg:px-5">
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="flex h-16 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:px-5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {/* The mark is the only thing inside, so without a name this link
                 reaches a screen reader as "link" and nothing else. */}
             <Link to="/" aria-label="AnnRakshak" className="shrink-0"><BrandMark size={38} /></Link>
             <span className="min-w-0">
-              <span className="block text-[18px] font-semibold leading-tight tracking-tight">AnnRakshak</span>
+              <span className="block truncate text-[16px] font-semibold leading-tight tracking-tight sm:text-[18px]">AnnRakshak</span>
               <span className="block truncate text-[12px] text-white/70">
                 {t('offDistrictOffice')}{states.length ? ` · ${states.join(' · ')}` : ''}
               </span>
             </span>
             {demoData && <DemoDataTag tone="dark" />}
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <OfficerLangPicker />
             {/* A sweep writes alerts on every field it scores; the shared demo
                 officer writes on none (backend auth.refuse_demo). */}
@@ -155,7 +170,8 @@ function Desk() {
               {sweeping ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               <span className="hidden sm:inline">{t('offRunSweep')}</span>
             </button>}
-            <AccountMenu profile={{ to: '/officer/profile', label: t('offMyRecord') }} />
+            <AccountMenu logoutLabel={t('authLogout')} demoLabel={t('offDemoData')} profile={{ to: '/officer/profile', label: t('offMyRecord') }}
+              privacy={officerPrivacy(t)} />
           </div>
         </div>
 

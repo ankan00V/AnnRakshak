@@ -621,7 +621,7 @@
  "offAct_amend_verdict": "ଗୋଟିଏ ନିଷ୍ପତ୍ତି ସଂଶୋଧନ କଲେ",
  "offAct_auto_handover": "ସ୍ୱୟଂକ୍ରିୟ ଭାବେ ହସ୍ତାନ୍ତରିତ ମାମଲା",
  "offAct_bulk_assign": "ଏକାଥରେ ଅନେକ ମାମଲା ବାଣ୍ଟିଲେ",
- "offAct_decline_officer": "ସାଇନ୍ ଅପ୍ କରିବାକୁ ମନା କରିଦେଲେ",
+ "offAct_decline_officer": "ଗୋଟିଏ ସାଇନ୍ ଅପ୍ ନାମଞ୍ଜୁର କଲେ",
  "offAct_device_ended": "ଜଣେ ଅଧିକାରୀଙ୍କ ଡିଭାଇସ୍ କି ଶେଷ ହେଲା",
  "offAct_grant_district": "ଗୋଟିଏ ଜିଲ୍ଲାକୁ ଜଣେ ଅଧିକାରୀଙ୍କୁ ଯୋଡ଼ିଦେଲା",
  "offAct_grant_supervisor": "ଜଣଙ୍କୁ ତତ୍ତ୍ୱାବଧାରକ କଲେ",
@@ -1792,5 +1792,7 @@
  "wxWaterTitle": "ଆପଣଙ୍କ ଫସଲ ପାଇଁ ପାଣି",
  "wxWhy": "ଆମେ ଏହା କାହିଁକି କହୁଛୁ",
  "yes": "ହଁ",
- "yourData": "ଆପଣଙ୍କର ତଥ୍ୟ"
+ "yourData": "ଆପଣଙ୍କର ତଥ୍ୟ",
+ "offOutcome_expired": "ବିନା ଉତ୍ତରରେ ବନ୍ଦ",
+ "offAct_close_officer": "ଜଣେ ଅଧିକାରୀଙ୍କ ଖାତା ବନ୍ଦ କଲେ"
 }

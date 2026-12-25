@@ -112,11 +112,14 @@ export default function FarmPage() {
                     <span className="block text-sm font-medium truncate">{a.name}</span>
                     <span className="block text-[12px] text-soil-dark/70">{date(a.issued_on)} · {triggerWord(a.trigger, t)}</span>
                   </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="flex flex-wrap items-center gap-1.5">
                     <Pill tone={LEVEL[a.level] ?? 'neutral'}>{t(LEVEL_WORD[a.level] ?? a.level)}</Pill>
-                    {a.outcome || demo
-                      ? <Pill tone={a.outcome === 'found' ? 'ember' : a.outcome ? 'leaf' : 'neutral'}>{outcomeWord(a.outcome, t)}</Pill>
-                      : <RecordIt alertId={a.id} onDone={d.reload} />}
+                    {/* Green only for a field somebody checked. One that closed
+                        with no answer can still be answered when the farmer rings. */}
+                    {(a.outcome || demo) && (
+                      <Pill tone={a.outcome === 'found' ? 'ember' : a.outcome === 'nothing_found' ? 'leaf' : 'neutral'}>{outcomeWord(a.outcome, t)}</Pill>
+                    )}
+                    {!demo && (!a.outcome || a.outcome === 'expired') && <RecordIt alertId={a.id} onDone={d.reload} />}
                   </span>
                 </li>
               ))}

@@ -124,12 +124,13 @@ ADDED_COLUMNS = {
              "season_check_on": "DATE", "harvest_seen_on": "DATE",
              "season_no": "INTEGER DEFAULT 1", "sms_pref": "VARCHAR(10)", "irrigated_on": "DATE"},
     "alert": {"season_no": "INTEGER DEFAULT 1", "notified_at": "DATETIME", "emailed_at": "DATETIME",
-              "advisory_id": "INTEGER REFERENCES officer_advisory(id)",
+              "still_on": "DATE", "advisory_id": "INTEGER REFERENCES officer_advisory(id)",
               "problem_id": "INTEGER REFERENCES problem(id)"},
     "case": {"assigned_to": "INTEGER REFERENCES app_user(id)", "assigned_at": "DATETIME",
              "snoozed_until": "DATETIME", "response_due_at": "DATETIME",
              "handovers": "INTEGER DEFAULT 0", "passed_over": "JSON",
-             "model_note": "JSON", "warned_at": "DATETIME"},
+             "model_note": "JSON", "warned_at": "DATETIME",
+             "resolved_by": "INTEGER REFERENCES app_user(id)"},
     "problem": {"season_no": "INTEGER DEFAULT 1", "client_ref": "VARCHAR(64)"},
     "confirmation": {"taught_prior": "BOOLEAN", "expert_user_id": "INTEGER REFERENCES app_user(id)",
                      "notes_lang": "VARCHAR(2)", "notes_i18n": "JSON", "amended_at": "DATETIME",
@@ -151,11 +152,15 @@ ADDED_COLUMNS = {
                        "office_phone": "VARCHAR(20)", "joined_service_on": "DATE",
                        "posted_since": "DATE", "reporting_name": "VARCHAR(120)",
                        "reporting_designation": "VARCHAR(60)", "reporting_contact": "VARCHAR(120)",
-                       "declared_at": "DATETIME", "declined_at": "DATETIME"},
+                       "declared_at": "DATETIME", "declined_at": "DATETIME", "salutation": "VARCHAR(10)",
+                       "qualification_other": "VARCHAR(120)", "speciality_other": "VARCHAR(120)"},
     "sensor_reading": {"season_no": "INTEGER DEFAULT 1", "soil_ph": "FLOAT", "soil_moisture_pct": "FLOAT"},
     "otp_challenge": {"holder_hash": "VARCHAR(64)", "asked_from": "VARCHAR(64)", "known_hash": "VARCHAR(64)"},
     "push_subscription": {"user_id": "INTEGER REFERENCES app_user(id)"},
     "sms_log": {"provider_ref": "VARCHAR(60)"},
+    # One-tap sign-in on a trusted browser (app.browsers).
+    "known_device": {"trust_token_hash": "VARCHAR(64)", "trusted_until": "DATETIME"},
+    "user_session": {"via": "VARCHAR(10)"},
 }
 
 
@@ -379,7 +384,9 @@ def _migrate(conn: Connection) -> None:
     """Bring the database up to the models. Every step is safe to repeat."""
     from sqlalchemy import inspect, text  # noqa: PLC0415
 
+    marks = _take_out_cookie_marks(conn)
     Base.metadata.create_all(bind=conn)
+    _put_back_cookie_marks(conn, marks)
     insp = inspect(conn)
     for table, cols in ADDED_COLUMNS.items():
         have = {c["name"] for c in insp.get_columns(table)}
@@ -389,6 +396,13 @@ def _migrate(conn: Connection) -> None:
             if col not in have:
                 # `case` is a reserved SQL keyword; quote the table name.
                 conn.execute(text(f"ALTER TABLE \"{table}\" ADD COLUMN {col} {typ}"))
+    # Who answered was kept on the verdict before it was kept on the case. Not
+    # an amended one: that carries the supervisor who amended it.
+    conn.execute(text("""UPDATE "case" SET resolved_by = (
+        SELECT max(expert_user_id) FROM confirmation WHERE confirmation.case_id = "case".id AND amended_at IS NULL)
+        WHERE resolved_by IS NULL AND status = 'resolved' AND EXISTS (
+        SELECT 1 FROM confirmation WHERE confirmation.case_id = "case".id AND expert_user_id IS NOT NULL
+        AND amended_at IS NULL)"""))
     _widen_columns(conn, insp)
     _unique_photo_refs(conn)
     _add_indexes(conn)
@@ -398,6 +412,37 @@ def _migrate(conn: Connection) -> None:
     _unlearn_demo_verdicts(conn)
     _forget_unproved_contacts(conn)
     _drop_demo_advisories(conn)
+
+
+def _take_out_cookie_marks(bind) -> list:
+    """Read and remove the first `known_device`, which held cookie marks.
+
+    Two features grew up apart and both named their table known_device: the
+    cookie marks of a browser that has signed in before (now own_browser), and
+    the browsers known by fingerprint that may sign in with one tap. They share
+    no column but the owner, so the old table is told by its token_hash, and
+    adding columns to it could not turn it into the other."""
+    from sqlalchemy import inspect, text  # noqa: PLC0415
+
+    insp = inspect(bind)
+    if not insp.has_table("known_device"):
+        return []
+    have = {c["name"] for c in insp.get_columns("known_device")}
+    if "token_hash" not in have or "device_hash" in have:
+        return []
+    rows = bind.execute(text("SELECT user_id, token_hash, created_at, last_used_at FROM known_device")).all()
+    bind.execute(text("DROP TABLE known_device"))   # its index names are wanted by the new one
+    return rows
+
+
+def _put_back_cookie_marks(bind, rows: list) -> None:
+    from sqlalchemy import text  # noqa: PLC0415
+
+    there = set(bind.scalars(text("SELECT token_hash FROM own_browser"))) if rows else set()
+    for r in rows:
+        if r.token_hash not in there:
+            bind.execute(text("INSERT INTO own_browser (user_id, token_hash, created_at, last_used_at)"
+                              " VALUES (:user_id, :token_hash, :created_at, :last_used_at)"), dict(r._mapping))
 
 
 def _forget_unproved_contacts(bind) -> None:
@@ -425,6 +470,11 @@ def _forget_unproved_contacts(bind) -> None:
 
 # Designation ids that were in use before the sign-up form fixed the vocabulary.
 RENAMED_DESIGNATIONS = {"agriculture_officer": "agri_officer", "agronomist": "private_agronomist"}
+SALUTATIONS = {"shri": "Shri", "smt": "Smt.", "kumari": "Kumari", "dr": "Dr.", "prof": "Prof.",
+               "er": "Er.", "mr": "Mr.", "mrs": "Mrs.", "ms": "Ms."}
+"""How an officer is addressed. Government letters in India use Shri / Smt. /
+Kumari; Dr. and Prof. are how KVK and university scientists are known."""
+
 SUPERVISOR_DESIGNATIONS = ("agri_officer", "kvk_scientist")
 """The posts that carry a supervisor's authority: the Agriculture Officer of a
 taluka or district, and the KVK scientist who heads the subject-matter team.

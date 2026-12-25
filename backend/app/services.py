@@ -29,6 +29,7 @@ from app.config import (
     AI_AUDIT_RATE,
     AI_AUDIT_RATE_UNPROVEN,
     AI_AUDIT_RESPONSE_HOURS,
+    ALERT_OPEN_DAYS,
     CASE_RESPONSE_HOURS,
     FOLLOWUP_DUE_DAYS,
     HANDOVER_WARNING_MINUTES,
@@ -745,6 +746,37 @@ def delete_farm(db: Session, farm: Farm) -> None:
     polygons.after_commit(db)       # and the square around it at the satellite provider
 
 
+ALERT_EXPIRED = "expired"
+ALERT_OPEN = (None, "snoozed")
+"""Outcomes of an alert still waiting for the farmer."""
+
+
+def unanswered():
+    """SQL: nobody has said what they found, whether the alert is still open or
+    closed with no answer. What an officer reads: a farmer who never opened the
+    app is no less at risk the day after tomorrow."""
+    return or_(Alert.outcome.is_(None), Alert.outcome.in_(("snoozed", ALERT_EXPIRED)))
+
+
+def expire_stale_alerts(db: Session, farm_ids: list[int] | None = None, today: date | None = None) -> int:
+    """Close every alert that went unanswered past ALERT_OPEN_DAYS, counted
+    from the last day its weather was still going on (_keep_open).
+
+    Stored, not just hidden: the officer's numbers read "no answer" from it,
+    and it can still be answered afterwards (a farmer ringing the office)."""
+    today = today or clock.today()
+    q = (sql_update(Alert)
+         .where(or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"),
+                func.coalesce(Alert.still_on, Alert.issued_on) < today - timedelta(days=ALERT_OPEN_DAYS))
+         .values(outcome=ALERT_EXPIRED, outcome_at=clock.now())
+         .execution_options(synchronize_session=False))
+    if farm_ids is not None:
+        q = q.where(Alert.farm_id.in_(farm_ids))
+    n = db.execute(q).rowcount or 0
+    db.commit()
+    return n
+
+
 def alert_view(kb: KB, a: Alert, lang: str) -> dict:
     t = kb.targets[a.target]
     return {
@@ -784,7 +816,8 @@ def farm_flags(db: Session, kb: KB, farm_ids: list[int], lang: str,
         return {}
     since = (today or clock.today()) - timedelta(days=PICKER_DAYS)
     rows = db.scalars(
-        select(Alert).where(Alert.farm_id.in_(farm_ids), Alert.issued_on >= since)
+        select(Alert).where(Alert.farm_id.in_(farm_ids), Alert.live_since(since),
+                            or_(Alert.outcome.is_(None), Alert.outcome != ALERT_EXPIRED))
     ).all()
     worst: dict[int, Alert] = {}
     for a in rows:
@@ -797,7 +830,7 @@ def farm_flags(db: Session, kb: KB, farm_ids: list[int], lang: str,
             "level": a.level,
             "name": tr(kb.targets[a.target]["names"], lang) if a.target in kb.targets else a.target,
             "issued_on": a.issued_on.isoformat(),
-            "answered": a.outcome is not None,
+            "answered": a.outcome in ("found", "nothing_found"),
         }
         for fid, a in worst.items()
     }
@@ -978,8 +1011,11 @@ def case_is_visible_to(db: Session, case: Case, user: User | None) -> bool:
     if is_supervisor(db, user):
         return True
     # Unassigned means no officer covers that district yet: it belongs to
-    # whoever can take it rather than to nobody.
-    return case.assigned_to in (None, user.id)
+    # whoever can take it rather than to nobody. A verdict an officer gave
+    # stays theirs to read, wherever the case was routed, until the case is
+    # open again: then it is the work of whoever holds it, and this is the gate
+    # for answering and setting aside as well as for reading.
+    return case.assigned_to in (None, user.id) or (case.status != "open" and case.resolved_by == user.id)
 
 
 def is_supervisor(db: Session, user: User | None) -> bool:
@@ -2438,6 +2474,7 @@ def resolve_case(
         case.status = "pending_lab"
     else:
         case.status, case.resolved_at = "resolved", clock.now()
+    case.resolved_by = expert.id if expert else None
 
     _teach(db, kb, farm, conf)
     # The neighbours were warned the first time; the same verdict given again
@@ -2647,7 +2684,7 @@ def _withdraw_spread(db: Session, kb: KB, case_id: int, target: str) -> int:
     distance, and not taken away. Returns how many were taken back."""
     rows = db.scalars(select(Alert).where(
         Alert.source_case_id == case_id, Alert.target == target, Alert.trigger == "spread",
-        or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"))).all()
+        unanswered())).all()
     withdrawn = 0
     for row in rows:
         farm = db.get(Farm, row.farm_id)
@@ -2825,8 +2862,15 @@ def _spell(reason: dict | None) -> tuple[date, date] | None:
         return None
 
 
-def _already_warned(db: Session, farm: Farm, s: risk.Score, today: date) -> bool:
-    """Whether this farm has already been told about this.
+def _same(farm: Farm, s: risk.Score) -> tuple:
+    """SQL: this season's alerts on this field for the same thing. A crop sown
+    again is a new crop, and nobody has been warned about it yet."""
+    return (Alert.farm_id == farm.id, Alert.season_no == farm.season_no,
+            Alert.target == s.target, Alert.trigger == s.trigger)
+
+
+def _already_warned(db: Session, farm: Farm, s: risk.Score, today: date) -> Alert | None:
+    """The alert that has already told this farm about this, if one has.
 
     A weather alert is about a spell of days, so it is news once per spell: a
     timer of three days let the same spell, still inside the seven-day window,
@@ -2836,27 +2880,66 @@ def _already_warned(db: Session, farm: Farm, s: risk.Score, today: date) -> bool
     if s.trigger in ("weather", "weather+phenology") and s.detail.get("first"):
         first, last = date.fromisoformat(s.detail["first"]), date.fromisoformat(s.detail["last"])
         timer = REISSUE_AFTER_DAYS[s.trigger]
-        for reason, issued_on, level in db.execute(select(Alert.reason, Alert.issued_on, Alert.level).where(
-                Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
-                Alert.issued_on > today - timedelta(days=SPELL_MEMORY_DAYS))).all():
+        for a in db.scalars(select(Alert).where(
+                *_same(farm, s), Alert.issued_on > today - timedelta(days=SPELL_MEMORY_DAYS))
+                .order_by(Alert.issued_on.desc(), Alert.id.desc())).all():
             # A spell that grew from medium to high is news again: only a high
             # alert goes by SMS and email, so silence here meant a farmer on a
             # basic phone never heard about the worst of it.
-            if _LEVEL_RANK.get(level, 0) < _LEVEL_RANK.get(s.level, 0):
+            if _LEVEL_RANK.get(a.level, 0) < _LEVEL_RANK.get(s.level, 0):
                 continue
-            spell = _spell(reason)
+            spell = _spell(a.reason)
             if spell is None:  # an alert from before spells were recorded keeps its old timer
-                if issued_on > today - timedelta(days=timer):
-                    return True
+                if a.issued_on > today - timedelta(days=timer):
+                    return a
             elif spell[0] <= last and first <= spell[1]:
-                return True
-        return False
+                return a
+        return None
     # The moths' arrival is news once a week, not every night they keep coming.
     window_days = ARRIVAL_REISSUE_DAYS if s.detail.get("arrival") else REISSUE_AFTER_DAYS.get(s.trigger, 3)
-    return bool(db.scalar(select(Alert.id).where(
-        Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
-        Alert.issued_on > today - timedelta(days=window_days),
-    )))
+    return db.scalars(select(Alert).where(
+        *_same(farm, s), Alert.issued_on > today - timedelta(days=window_days),
+    ).order_by(Alert.issued_on.desc(), Alert.id.desc())).first()
+
+
+def _close_others(db: Session, farm: Farm, s: risk.Score, keep: int | None) -> None:
+    """One card for one disease: the others about the same thing are spoken for."""
+    for a in db.scalars(select(Alert).where(
+            *_same(farm, s), Alert.id != (keep or 0),
+            or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"))).all():
+        a.outcome, a.outcome_at, a.still_on = ALERT_EXPIRED, clock.now(), None
+
+
+def _keep_open(db: Session, farm: Farm, a: Alert, s: risk.Score, today: date) -> None:
+    """The weather this unanswered alert is about has not ended, so neither has
+    the alert.
+
+    Left to close after a day (expire_stale_alerts) and warned about only once,
+    it was gone from the farmer's list for most of a wet fortnight, and an empty
+    list reads as the all-clear. The same alert stays, rather than a new one
+    every few days: a repeat is another text, and it takes one of the day's
+    places from a threat the farmer has not been told about."""
+    if not s.trigger.startswith("weather") or a.outcome not in (*ALERT_OPEN, ALERT_EXPIRED):
+        return
+    if s.detail.get("last") and date.fromisoformat(s.detail["last"]) >= today:
+        a.still_on = today
+        if a.outcome == ALERT_EXPIRED:   # the sweep missed a day or two
+            a.outcome = a.outcome_at = None
+        _close_others(db, farm, s, a.id)
+
+
+def _no_place_today(db: Session, farm: Farm, s: risk.Score, today: date) -> None:
+    """The day's places are gone, so the card a new alert would have replaced
+    stays, if it is about the weather that is still going on."""
+    a = db.scalars(select(Alert).where(
+        *_same(farm, s), Alert.issued_on > today - timedelta(days=SPELL_MEMORY_DAYS))
+        .order_by(Alert.issued_on.desc(), Alert.id.desc())).first()
+    if a is None or not s.detail.get("first"):
+        return
+    spell = _spell(a.reason)
+    known_to = max(d for d in (a.issued_on, a.still_on, spell and spell[1]) if d)
+    if date.fromisoformat(s.detail["first"]) <= known_to:
+        _keep_open(db, farm, a, s, today)
 
 
 def store_sensor_readings(db: Session, farm: Farm, readings: list[dict]) -> int:
@@ -2866,7 +2949,9 @@ def store_sensor_readings(db: Session, farm: Farm, readings: list[dict]) -> int:
     up after a week without signal posts seven days at once, and the database
     is a network hop away. Only the fields a reading actually carried are
     written, so a probe that reports soil pH alone does not wipe the day's
-    weather with nulls.
+    weather with nulls. A null is "not read today", never "erase": the farmer's
+    form sends a blank box as one, and typing only the rain used to wipe the
+    humidity and temperatures a probe had already given for that day.
 
     A day that has not happened yet is refused outright. A sensor day replaces
     the forecast, so a probe with a wrong clock would otherwise overwrite next
@@ -2886,7 +2971,7 @@ def store_sensor_readings(db: Session, farm: Farm, readings: list[dict]) -> int:
             db.add(row)
             have[r["on"]] = row
         for key, value in r.items():
-            if key != "on":
+            if key != "on" and value is not None:
                 setattr(row, key, value)
     return len(readings)
 
@@ -3021,14 +3106,34 @@ def run_risk(db: Session, kb: KB, farm: Farm, today: date | None = None, window=
     )) or 0
     for s in scores:
         is_calendar = s.trigger != "trap"
-        if is_calendar and calendar_count >= MAX_RISK_ALERTS_PER_FARM_PER_DAY:
+        told = _already_warned(db, farm, s, today)
+        if told is not None:
+            _keep_open(db, farm, told, s, today)
             continue
-        if _already_warned(db, farm, s, today):
+        # One alert a day for one thing on one field (uq_alert_daily). A danger
+        # that grew since this morning raises this morning's alert: a second
+        # row was refused by the database, and with it went every text, push
+        # and email this field had waiting.
+        earlier = db.scalars(select(Alert).where(
+            Alert.farm_id == farm.id, Alert.target == s.target, Alert.trigger == s.trigger,
+            Alert.issued_on == today)).first()
+        if earlier is not None:
+            if earlier.outcome in (*ALERT_OPEN, ALERT_EXPIRED):   # answered today: tomorrow is soon enough
+                if _LEVEL_RANK.get(s.level, 0) > _LEVEL_RANK.get(earlier.level, 0):
+                    earlier.notified_at = earlier.emailed_at = None
+                    issued.append(earlier.id)
+                earlier.level, earlier.reason, earlier.season_no = s.level, s.reason, farm.season_no
+                earlier.outcome = earlier.outcome_at = None
+                _close_others(db, farm, s, earlier.id)
+            continue
+        if is_calendar and calendar_count >= MAX_RISK_ALERTS_PER_FARM_PER_DAY:
+            _no_place_today(db, farm, s, today)
             continue
         a = Alert(
             farm_id=farm.id, target=s.target, trigger=s.trigger, level=s.level, reason=s.reason,
             tasks=kb.rules[s.target]["tasks"], issued_on=today,
         )
+        _close_others(db, farm, s, None)
         db.add(a)
         db.flush()
         issued.append(a.id)
@@ -3189,7 +3294,7 @@ def record_alert_outcome(db: Session, kb: KB, alert: Alert, outcome: str, lang: 
                            .values(outcome=outcome, outcome_at=now)).rowcount
     else:
         taken = db.execute(sql_update(Alert).where(
-            Alert.id == alert.id, or_(Alert.outcome.is_(None), Alert.outcome == "snoozed"),
+            Alert.id == alert.id, unanswered(),   # closed with no answer still takes one: a farmer rings later
         ).values(outcome=outcome, outcome_at=now)).rowcount
     if not taken:
         db.rollback()

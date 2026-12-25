@@ -1,9 +1,10 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
-import { Check, Loader2, MailCheck, MessageSquare } from 'lucide-react'
+import { Check, ChevronDown, Loader2, MailCheck, MessageSquare, Plus, Search, X } from 'lucide-react'
 import type { OtpSent } from '../api/types'
 import { ErrorBox, ListenButton } from '../ui/kit'
 import { useFarmer } from '../farmer/FarmerContext'
 import type { TKey } from '../lib/i18n'
+import { deviceId } from './device'
 import { wentBySms } from './helpers'
 import { usePublishProgress } from './progress'
 
@@ -94,15 +95,161 @@ export function Input({ invalid, className = '', ...rest }: InputHTMLAttributes<
   return <input {...rest} className={`${input} ${invalid ? 'border-ember/60' : 'border-soil-dark/20 focus:border-leaf'} ${className}`} />
 }
 
-export function Select({ value, onChange, children, ...aria }: {
-  value: string; onChange: (v: string) => void; children: ReactNode
+export function Select({ value, onChange, children, invalid, ...aria }: {
+  value: string; onChange: (v: string) => void; children: ReactNode; invalid?: boolean
   'aria-invalid'?: boolean; 'aria-describedby'?: string; 'aria-labelledby'?: string
 }) {
+  // The browser's own arrow and box differ from one engine to the next (Safari
+  // drew a thin grey slab beside these inputs), so the box is drawn here.
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} {...aria}
-      className={`${input} border-soil-dark/20 focus:border-leaf`}>
-      {children}
-    </select>
+    <div className="relative">
+      <select value={value} onChange={(e) => onChange(e.target.value)} {...aria}
+        className={`${input} appearance-none pr-10 ${value === '' ? 'text-soil-dark/70' : 'text-soil-dark'} ${
+          invalid ? 'border-ember/60' : 'border-soil-dark/20 focus:border-leaf'}`}>
+        {children}
+      </select>
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-soil-dark/70" />
+    </div>
+  )
+}
+
+/** Several choices from a list too long to lay out as chips: a box that says
+ *  what is picked, opening onto a list of tick boxes. Closes on a tap outside
+ *  or Escape. */
+export function MultiSelect<T extends string>({ options, value, onChange, placeholder, invalid, ...aria }: {
+  options: { id: T; label: string }[]
+  value: T[]
+  onChange: (v: T[]) => void
+  placeholder: string
+  invalid?: boolean
+  'aria-labelledby'?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const listId = useId()
+  const pickedId = useId()
+  // pointerdown: one listener for a finger and a mouse. Escape hands focus
+  // back to the box it came from.
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      trigger.current?.focus()
+    }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const toggle = (id: T) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id])
+  const picked = options.filter((o) => value.includes(o.id))
+  return (
+    <div ref={box} className="relative">
+      {/* Named by its label and by what is picked, which the label alone would hide. */}
+      <button ref={trigger} type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls={listId} {...aria}
+        aria-labelledby={aria['aria-labelledby'] ? `${aria['aria-labelledby']} ${pickedId}` : undefined}
+        className={`${input} flex items-center gap-2 py-2 text-left ${open ? 'bg-white ring-2 ring-leaf/30' : ''} ${
+          invalid ? 'border-ember/60' : 'border-soil-dark/20'}`}>
+        <span id={pickedId} className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+          {picked.length === 0 && <span className="text-soil-dark/70">{placeholder}</span>}
+          {picked.map((o) => (
+            <span key={o.id} className="inline-flex items-center rounded-lg bg-leaf/10 px-2 py-0.5 text-[14px] font-medium text-leaf-deep">
+              {o.label}
+            </span>
+          ))}
+        </span>
+        <ChevronDown aria-hidden className={`h-5 w-5 shrink-0 text-soil-dark/70 motion-safe:transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul id={listId}
+          className="absolute z-30 mt-1.5 max-h-72 w-full overflow-y-auto rounded-xl border border-soil-dark/15 bg-white p-1.5 shadow-[0_18px_40px_-16px_rgba(43,29,18,0.35)]">
+          {options.map((o) => {
+            const on = value.includes(o.id)
+            return (
+              <li key={o.id}>
+                <button type="button" onClick={() => toggle(o.id)} aria-pressed={on}
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] ${
+                    on ? 'bg-leaf/10 font-medium text-leaf-deep' : 'hover:bg-[#fbf8f1]'}`}>
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border ${
+                    on ? 'border-leaf-deep bg-leaf-deep text-white' : 'border-soil-dark/30 bg-white'}`}>
+                    {on && <Check className="h-3.5 w-3.5" aria-hidden />}
+                  </span>
+                  {o.label}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** Picking many from a long list, with both halves in sight: everything
+ *  that can be picked on one side (searchable), what is picked on the other.
+ *  Side by side once there is room, one above the other on a phone. */
+export function DualList({ all, value, onChange, labels, invalid }: {
+  all: string[]
+  value: string[]
+  onChange: (v: string[]) => void
+  labels: { from: string; picked: string; search: string; addAll: string; clear: string; noMatch: string; none: string }
+  invalid?: boolean
+}) {
+  const { t } = useFarmer()
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const left = all.filter((d) => !value.includes(d) && d.toLowerCase().includes(q))
+  const picked = [...value].sort((a, b) => a.localeCompare(b))
+  const head = 'flex items-center justify-between gap-2 border-b border-soil-dark/10 px-3 py-2 text-[13px] font-semibold text-soil-dark/80'
+  const small = '-my-1 min-h-[44px] rounded-lg px-2.5 text-[13px] font-medium text-leaf-deep hover:bg-leaf/10 disabled:text-soil-dark/45 disabled:hover:bg-transparent'
+  return (
+    <div className={`grid overflow-hidden rounded-2xl border bg-white sm:grid-cols-2 ${invalid ? 'border-ember/60' : 'border-soil-dark/15'}`}>
+      <div className="flex min-h-0 flex-col border-b border-soil-dark/10 sm:border-b-0 sm:border-r">
+        <div className={head}>
+          <span>{labels.from} · {all.length}</span>
+          <button type="button" className={small} disabled={left.length === 0}
+            onClick={() => onChange([...new Set([...value, ...left])])}>{labels.addAll}</button>
+        </div>
+        <label className="relative block px-2 pt-2">
+          <Search aria-hidden className="pointer-events-none absolute left-5 top-1/2 mt-1 h-4 w-4 -translate-y-1/2 text-soil-dark/60" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={labels.search} aria-label={labels.search}
+            className="h-11 w-full rounded-lg bg-[#fbf8f1] pl-9 pr-3 text-[16px] focus:bg-white focus:outline-none focus:ring-2 focus:ring-leaf/30" />
+        </label>
+        <ul className="h-56 overflow-y-auto p-1.5 lg:h-64">
+          {left.map((d) => (
+            <li key={d}>
+              <button type="button" onClick={() => onChange([...value, d])}
+                className="group flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-[15px] hover:bg-leaf/10">
+                <Plus aria-hidden className="h-4 w-4 shrink-0 text-leaf-deep/60 group-hover:text-leaf-deep" />
+                <span className="min-w-0 flex-1 truncate">{d}</span>
+              </button>
+            </li>
+          ))}
+          {left.length === 0 && <li className="px-2.5 py-3 text-[13px] text-soil-dark/75">{q ? labels.noMatch : '—'}</li>}
+        </ul>
+      </div>
+      <div className="flex min-h-0 flex-col bg-[#f6f9f2]">
+        <div className={head}>
+          <span>{labels.picked} · {value.length}</span>
+          <button type="button" className={small} disabled={value.length === 0} onClick={() => onChange([])}>{labels.clear}</button>
+        </div>
+        <ul className="max-h-56 overflow-y-auto p-1.5 sm:h-56 sm:max-h-none lg:h-[18.5rem]">
+          {picked.map((d) => (
+            <li key={d}>
+              <button type="button" onClick={() => onChange(value.filter((x) => x !== d))} aria-label={`${t('authRemoveField')}: ${d}`}
+                className="group flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-[15px] font-medium text-leaf-deep hover:bg-white">
+                <Check aria-hidden className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{d}</span>
+                <X aria-hidden className="h-4 w-4 shrink-0 text-soil-dark/60 group-hover:text-ember" />
+              </button>
+            </li>
+          ))}
+          {picked.length === 0 && <li className="px-2.5 py-3 text-[13px] text-soil-dark/75">{labels.none}</li>}
+        </ul>
+      </div>
+    </div>
   )
 }
 
@@ -214,6 +361,37 @@ export function CodeBoxes({ value, onChange, digits = 6, onComplete, label }: {
         ))}
       </div>
     </div>
+  )
+}
+
+/** "Trust this device", under a form that ends in a code. The browser is read
+ *  only once this is ticked (a farmer's never is otherwise), and one that
+ *  cannot be recognised says so here, not by a one-tap that never appears. */
+export function TrustDevice({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
+  const { t } = useFarmer()
+  const [unreadable, setUnreadable] = useState(false)
+  const tick = (on: boolean) => {
+    onChange(on)
+    setUnreadable(false)
+    if (on) {
+      void deviceId().then((id) => {
+        if (id) return
+        setUnreadable(true)
+        onChange(false)
+      })
+    }
+  }
+  return (
+    <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl bg-[#fbf8f1] p-3 text-[14px] ring-1 ring-soil-dark/10">
+      <input type="checkbox" checked={checked} onChange={(e) => tick(e.target.checked)}
+        className="mt-0.5 h-5 w-5 shrink-0 accent-[#1d4a2c]" />
+      <span>
+        <span className="font-semibold text-soil-dark">{t('authTrustDevice')}</span>
+        <span className="mt-0.5 block text-[13px] text-soil-dark/75" role={unreadable ? 'alert' : undefined}>
+          {t(unreadable ? 'deviceUnreadable' : 'authTrustHint')}
+        </span>
+      </span>
+    </label>
   )
 }
 

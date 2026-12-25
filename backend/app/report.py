@@ -214,6 +214,7 @@ L = {
     "oc_found": {"en": "You found it", "hi": "आपको मिला", "mr": "तुम्हाला आढळले"},
     "oc_nothing_found": {"en": "You found nothing", "hi": "कुछ नहीं मिला", "mr": "काही आढळले नाही"},
     "oc_snoozed": {"en": "Reminded later", "hi": "बाद में याद दिलाया", "mr": "नंतर आठवण केली"},
+    "oc_expired": {"en": "Closed without an answer", "hi": "बिना जवाब बंद हुई", "mr": "उत्तराविना बंद झाला"},
     "oc_withdrawn": {"en": "We took it back", "hi": "हमने वापस ली", "mr": "आम्ही मागे घेतला"},
     "oc_open": {"en": "Not checked yet", "hi": "अभी जाँचा नहीं", "mr": "अजून तपासले नाही"},
     "weather_notices": {"en": "Weather warnings we sent you", "hi": "हमने भेजी मौसम चेतावनियाँ",
@@ -255,11 +256,17 @@ L = {
                 "mr": "ज्या फोनवर इशारे येतात"},
     "added": {"en": "Added", "hi": "कब जोड़ा", "mr": "कधी जोडला"},
     "last_reached": {"en": "Last reached", "hi": "आख़िरी बार पहुँचा", "mr": "शेवटचे पोहोचले"},
+    "known_browsers": {"en": "Browsers the app recognises", "hi": "ऐप जिन ब्राउज़रों को पहचानता है",
+                       "mr": "अ‍ॅप ओळखत असलेले ब्राउझर"},
+    "browser": {"en": "Browser", "hi": "ब्राउज़र", "mr": "ब्राउझर"},
+    "first_seen": {"en": "First used", "hi": "पहली बार", "mr": "पहिल्यांदा"},
+    "one_tap_until": {"en": "One-tap sign-in until", "hi": "एक टैप साइन-इन कब तक", "mr": "एका टॅपने साइन-इन कधीपर्यंत"},
     "sign_ins": {"en": "Where you signed in", "hi": "आपने कहाँ साइन इन किया", "mr": "तुम्ही कुठे साइन इन केले"},
     "started": {"en": "Signed in", "hi": "साइन इन", "mr": "साइन इन"},
     "last_seen": {"en": "Last used", "hi": "आख़िरी उपयोग", "mr": "शेवटचा वापर"},
     "device": {"en": "Device", "hi": "डिवाइस", "mr": "उपकरण"},
     "officer_profile": {"en": "Your officer details", "hi": "आपका अधिकारी विवरण", "mr": "तुमचा अधिकारी तपशील"},
+    "salutation": {"en": "Title", "hi": "संबोधन", "mr": "संबोधन"},
     "designation": {"en": "Post", "hi": "पद", "mr": "पद"},
     "department": {"en": "Department", "hi": "विभाग", "mr": "विभाग"},
     "organisation": {"en": "Office", "hi": "कार्यालय", "mr": "कार्यालय"},
@@ -304,7 +311,7 @@ L = {
 SECTIONS = ("account", "profile", "officer_profile", "farms", "seasons", "problems", "photographs",
             "answers", "advice", "expert_reviews", "laboratory_samples", "followups", "live_walks",
             "field_devices", "trap_readings", "sensor_readings", "alerts", "weather_notices", "sprays", "emails_we_sent", "sms", "devices",
-            "sign_ins", "officer_actions", "officer_advisories")
+            "sign_ins", "known_browsers", "officer_actions", "officer_advisories")
 """Every section of erasure.export_account this report prints, in order."""
 
 
@@ -433,7 +440,7 @@ class _Report(FPDF):
 PAIR_LABELS = ("prepared_for", "prepared_on", "name", "phone", "email", "language", "joined", "last_sign_in",
                "role", "emails_setting", "sms_setting", "state", "district", "taluka", "village", "land",
                "smartphone", "consent", "crop", "variety", "area", "sown", "transplanted", "where", "located_by",
-               "water", "soil", "soil_ph", "status", "harvested", "designation", "department", "organisation",
+               "water", "soil", "soil_ph", "status", "harvested", "salutation", "designation", "department", "organisation",
                "employee_id", "qualification", "experience", "districts", "crops", "specialities", "languages",
                "verified", "supervisor", "office_address", "office_phone", "pincode", "block",
                "in_service_since", "posted_since", "reports_to", "declared")
@@ -830,6 +837,12 @@ def build(data: dict, lang: str = "en", kb: KB | None = None) -> _Report:
         pdf, [_t("started", lang), _t("last_seen", lang), _t("device", lang)], [1.2, 1.2, 4],
         [[_day(x.get("started"), lang), _day(x.get("last_seen"), lang), x.get("device")] for x in rows]))
 
+    _section(pdf, "known_browsers", data.get("known_browsers") or [], lambda rows: _table(
+        pdf, [_t("browser", lang), _t("first_seen", lang), _t("last_seen", lang), _t("one_tap_until", lang)],
+        [2.4, 1.2, 1.2, 1.6],
+        [[x.get("browser"), _day(x.get("first_seen"), lang), _day(x.get("last_seen"), lang),
+          _day(x.get("one_tap_until"), lang)] for x in rows]))
+
     if officer or data.get("officer_actions") or data.get("officer_advisories"):
         _section(pdf, "officer_actions", data.get("officer_actions") or [], lambda rows: _table(
             pdf, [_t("action", lang), _t("at", lang)], [3, 1.2],
@@ -851,20 +864,25 @@ def _verdict(c: dict, say: _Words) -> str:
 
 def _officer(pdf: _Report, o: dict, say: _Words) -> None:
     """An officer's own details, as they gave them at sign-up."""
+    from app.db import SALUTATIONS  # noqa: PLC0415
     from app.routers.auth import DEPARTMENTS, DESIGNATIONS, QUALIFICATIONS, SPECIALITIES  # noqa: PLC0415
 
     lang = say.lang
     _heading(pdf, _t("officer_profile", lang))
     rows = [
+        ("salutation", SALUTATIONS.get(o.get("salutation") or "")),
         ("designation", DESIGNATIONS.get(o.get("designation") or "", o.get("designation"))),
         ("department", DEPARTMENTS.get(o.get("department") or "", o.get("department"))),
         ("organisation", o.get("organisation")),
         ("employee_id", o.get("employee_id")),
-        ("qualification", QUALIFICATIONS.get(o.get("qualification") or "", o.get("qualification"))),
+        ("qualification", o.get("qualification_other")
+         or QUALIFICATIONS.get(o.get("qualification") or "", o.get("qualification"))),
         ("experience", o.get("experience_years")),
         ("districts", ", ".join(o.get("districts") or [])),
         ("crops", ", ".join(say.crop(c) for c in o.get("crops") or [])),
-        ("specialities", ", ".join(SPECIALITIES.get(x, x) for x in o.get("specialities") or [])),
+        ("specialities", ", ".join(
+            o["speciality_other"] if x == "other" and o.get("speciality_other") else SPECIALITIES.get(x, x)
+            for x in o.get("specialities") or [])),
         ("languages", ", ".join(LANG_NAMES.get(x, x) for x in o.get("languages") or [])),
         ("verified", say.yes_no(o.get("verified"))),
         ("supervisor", say.yes_no(o.get("supervisor"))),
