@@ -187,11 +187,11 @@ python3 scripts/simulate_device.py --token ark_... --every 60
 
 ### The directory
 
-35 entries: the Krishi Vigyan Kendra networks of the three state agricultural
-universities whose jurisdictions cover Maharashtra's cropped districts, the
-three universities themselves, and ICAR-CICR Nagpur for cotton. Every entry was
-copied from the institution's own page on 22 December 2026 and carries that
-page in its `source`.
+40 entries: the Krishi Vigyan Kendra networks of Maharashtra's four state
+agricultural universities, the four universities themselves, and ICAR-CICR
+Nagpur for cotton. Every entry was copied from the institution's own page on
+22 December 2026 (the Konkan on 25 December) and carries that page in its
+`source`.
 
 Rules this file keeps, enforced at load (`kb.validate_clinics`):
 
@@ -209,10 +209,12 @@ Rules this file keeps, enforced at load (`kb.validate_clinics`):
   `source` names both pages. Were an address ever missing, the farmer's card
   gives the district and tells them to ring for the way.
 
-Known gap: no lab is listed for the seven Konkan districts. Dr. Balasaheb
-Sawant Konkan Krishi Vidyapeeth's site did not serve a readable contact page,
-and its numbers were only available third-hand. A farmer there is offered the
-nearest listed lab, and the officer can pick any other from the full list.
+The Konkan's four centres (Lanja, Roha, Kosbad Hill, Kirlos) and Dr. Balasaheb
+Sawant Konkan Krishi Vidyapeeth come from the university's own directory of
+telephone numbers, the centres' pages it links to, and
+[ICAR's KVK Telephone Directory](https://icar.org.in/sites/default/files/inline-files/KVK-TELEPHONE-Directory-2020.pdf).
+No centre is published for Thane, Mumbai or Mumbai Suburban: a farmer there is
+offered the same university's nearest one, and the officer can pick any other.
 
 ### Picking the nearest
 

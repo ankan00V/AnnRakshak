@@ -1,9 +1,9 @@
 {
  "_source": {
-  "what": "Where a farmer in Maharashtra can take a plant sample: the Krishi Vigyan Kendra network of the three state agricultural universities whose jurisdiction covers the state's cropped districts, the universities themselves, and the ICAR institute that holds the national cotton mandate.",
-  "read": "Each entry is copied from the institution's own page, named in its 'source'. Nothing here is reconstructed from memory: a KVK with no telephone number published is stored with phone null rather than a guessed one, and the app shows the university behind it instead. The MPKV page lists no street addresses, so for its seventeen centres the address comes from the centre's own site or, where that has none, from ICAR's published list; both are named in 'source'.",
+  "what": "Where a farmer in Maharashtra can take a plant sample: the Krishi Vigyan Kendra networks of the state's four agricultural universities, the universities themselves, and the ICAR institute that holds the national cotton mandate.",
+  "read": "Each entry is copied from the institution's own page, named in its 'source'. Nothing here is reconstructed from memory: a KVK with no telephone number published is stored with phone null rather than a guessed one, and the app shows the university behind it instead. The MPKV page lists no street addresses, so for its seventeen centres the address comes from the centre's own site or, where that has none, from ICAR's published list; both are named in 'source'. The Konkan's four centres were added on 2026-12-25 from Dr. BSKKV's own directory, the centres' pages it links to and ICAR's KVK Telephone Directory 2020.",
   "phones": "Institutional lines only, as published. Officers' personal mobile numbers are deliberately left out even where a site lists them.",
-  "gaps": "No lab is listed for the Konkan districts (Thane, Palghar, Raigad, Ratnagiri, Sindhudurg, Mumbai, Mumbai Suburban): Dr. Balasaheb Sawant Konkan Krishi Vidyapeeth's own site did not serve a contact page that could be read on 2026-12-22, and its numbers were only available third-hand. A farmer there is offered the lab whose district town is closest to theirs instead, and the officer can pick any other.",
+  "gaps": "No Krishi Vigyan Kendra is listed for Thane, Mumbai or Mumbai Suburban: none is published for them. A farmer there is offered the Konkan university's nearest centre, and the officer can pick any other.",
   "sampling": "The sampling steps are written from university plant-clinic submission guidance: Mississippi State University Extension M1562 'How to Collect and Package Plant Disease Specimens for Diagnosis' and the University of Illinois Plant Clinic's 'How to prepare your sample'. They are deliberately generic — what to cut, how to pack it, what to write on it — because no Indian lab publishes a submission form we could point at.",
   "licence": "Public directory information published by Government of Maharashtra agricultural universities and ICAR.",
   "universities": "Each university is also listed as a lab in its own right: its campus is where the plant-pathology department sits, and it is what a district with no Krishi Vigyan Kendra in this directory is offered.",
@@ -80,6 +80,27 @@
     "Parbhani"
    ],
    "source": "https://www.vnmkv.ac.in/about_vnmkv.php (jurisdiction: the eight Marathwada districts; 'Osmanabad' there is Dharashiv in the Local Government Directory) and the telephone in the site footer, read 2026-12-22"
+  },
+  "dbskkv": {
+   "name": {
+    "en": "Dr. Balasaheb Sawant Konkan Krishi Vidyapeeth, Dapoli",
+    "hi": "डॉ. बालासाहेब सावंत कोंकण कृषि विद्यापीठ, दापोली",
+    "mr": "डॉ. बाळासाहेब सावंत कोकण कृषी विद्यापीठ, दापोली"
+   },
+   "district": "Ratnagiri",
+   "address": "Dr. BSKKV, Dapoli, Dist. Ratnagiri 415712, Maharashtra",
+   "phone": "02358-282065",
+   "email": "registrar@dbskkv.ac.in",
+   "districts": [
+    "Thane",
+    "Palghar",
+    "Raigad",
+    "Ratnagiri",
+    "Sindhudurg",
+    "Mumbai",
+    "Mumbai Suburban"
+   ],
+   "source": "https://www.dbskkv.org/university/contact-numbers (telephone) and https://www.dbskkv.org/university/contact-emails (email), read 2026-12-25; its KVK page https://www.dbskkv.org/kvk lists Lanja, Roha, Kosbad Hill and Kirlos"
   }
  },
  "district_towns": {
@@ -165,6 +186,21 @@
    "phone": "02452-223801",
    "email": null,
    "source": "https://www.vnmkv.ac.in/about_vnmkv.php (jurisdiction: the eight Marathwada districts; 'Osmanabad' there is Dharashiv in the Local Government Directory) and the telephone in the site footer, read 2026-12-22"
+  },
+  {
+   "id": "dbskkv",
+   "kind": "sau",
+   "university": "dbskkv",
+   "name": {
+    "en": "Dr. Balasaheb Sawant Konkan Krishi Vidyapeeth, Dapoli",
+    "hi": "डॉ. बालासाहेब सावंत कोंकण कृषि विद्यापीठ, दापोली",
+    "mr": "डॉ. बाळासाहेब सावंत कोकण कृषी विद्यापीठ, दापोली"
+   },
+   "district": "Ratnagiri",
+   "address": "Dr. BSKKV, Dapoli, Dist. Ratnagiri 415712, Maharashtra",
+   "phone": "02358-282065",
+   "email": "registrar@dbskkv.ac.in",
+   "source": "https://www.dbskkv.org/university/contact-numbers (telephone) and https://www.dbskkv.org/university/contact-emails (email), read 2026-12-25"
   },
   {
    "id": "kvk_dhule",
@@ -630,6 +666,66 @@
    "phone": null,
    "email": null,
    "source": "https://www.pdkv.ac.in/?page_id=2217 (read 2026-12-22)"
+  },
+  {
+   "id": "kvk_lanja",
+   "kind": "kvk",
+   "university": "dbskkv",
+   "place": {
+    "en": "Lanja, Ratnagiri",
+    "hi": "लांजा, रत्नागिरी",
+    "mr": "लांजा, रत्नागिरी"
+   },
+   "district": "Ratnagiri",
+   "address": "At Post Deodhe, Tal. Lanja, Dist. Ratnagiri 416712",
+   "phone": "02351-230361",
+   "email": "kvkratnagiri@rediffmail.com",
+   "source": "https://www.dbskkv.org/university/contact-numbers (telephone) and https://www.dbskkv.org/kvk (telephone and email), read 2026-12-25; address from https://icar.org.in/sites/default/files/inline-files/KVK-TELEPHONE-Directory-2020.pdf, which gives the same telephone and email"
+  },
+  {
+   "id": "kvk_roha",
+   "kind": "kvk",
+   "university": "dbskkv",
+   "place": {
+    "en": "Roha, Raigad",
+    "hi": "रोहा, रायगढ़",
+    "mr": "रोहा, रायगड"
+   },
+   "district": "Raigad",
+   "address": "At Post Killa-Dhatav, Tal. Roha, Dist. Raigad 402116",
+   "phone": "02194-263008",
+   "email": "kvk_roha@rediffmail.com",
+   "source": "https://www.dbskkv.org/university/contact-numbers (telephone, read 2026-12-25; the ICAR directory of 2020 has 02194-203108); address and email from https://icar.org.in/sites/default/files/inline-files/KVK-TELEPHONE-Directory-2020.pdf"
+  },
+  {
+   "id": "kvk_kosbad",
+   "kind": "kvk",
+   "university": "dbskkv",
+   "place": {
+    "en": "Kosbad Hill, Dahanu",
+    "hi": "कोसबाड हिल, डहाणू",
+    "mr": "कोसबाड हिल, डहाणू"
+   },
+   "district": "Palghar",
+   "address": "Post Kosbad Hill, Tal. Dahanu, Dist. Palghar 401703",
+   "phone": "02528-241439",
+   "email": "kvkkosbad439@gmail.com",
+   "source": "https://idreamaweb.com/kvkthane.com/contact.php (telephone; the centre's own site, linked from https://www.dbskkv.org/kvk), read 2026-12-25; address and email from https://icar.org.in/sites/default/files/inline-files/KVK-TELEPHONE-Directory-2020.pdf"
+  },
+  {
+   "id": "kvk_kirlos",
+   "kind": "kvk",
+   "university": "dbskkv",
+   "place": {
+    "en": "Kirlos, Malvan",
+    "hi": "किर्लोस, मालवण",
+    "mr": "किर्लोस, मालवण"
+   },
+   "district": "Sindhudurg",
+   "address": "At Post Kirlos, Tal. Malvan, Dist. Sindhudurg 416616",
+   "phone": "02365-280262",
+   "email": "kvksin@rediffmail.com",
+   "source": "https://icar.org.in/sites/default/files/inline-files/KVK-TELEPHONE-Directory-2020.pdf (read 2026-12-25)"
   },
   {
    "id": "cicr_nagpur",

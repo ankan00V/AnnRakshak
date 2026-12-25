@@ -113,14 +113,28 @@ def test_a_directory_whose_lab_can_be_reached_by_nobody_is_refused():
     assert any("nobody can be reached" in e for e in errors)
 
 
-def test_a_district_with_no_university_here_is_sent_to_the_closest_town_not_the_first_name():
-    """The Konkan is in nobody's jurisdiction in this directory. Sorted by name,
-    a rice farmer in Ratnagiri was sent to the cotton institute in Nagpur, at
-    the other end of the state."""
+def test_the_konkan_is_sent_to_its_own_centres():
+    """It had none here: its rice farmers were sent over the ghats to Satara,
+    and before that to the cotton institute in Nagpur."""
     kb = get_kb()
-    assert kb.suggested_lab("Ratnagiri", "rice")["district"] in ("Satara", "Kolhapur", "Sangli")
-    assert kb.suggested_lab("Sindhudurg", "rice")["district"] == "Kolhapur"
-    assert kb.suggested_lab("Thane", "rice")["district"] in ("Pune", "Nashik")
+    for district, lab in {"Raigad": "kvk_roha", "Palghar": "kvk_kosbad", "Sindhudurg": "kvk_kirlos"}.items():
+        assert kb.suggested_lab(district, "rice")["id"] == lab
+    assert {lab["id"] for lab in kb.labs_for("Ratnagiri", "rice")[:2]} == {"dbskkv", "kvk_lanja"}
+    # No centre of their own: the nearest of the same university.
+    for district in ("Thane", "Mumbai", "Mumbai Suburban"):
+        assert kb.suggested_lab(district, "rice")["university"] == "dbskkv"
+
+
+def test_a_district_with_no_university_here_is_sent_to_the_closest_town_not_the_first_name():
+    kb = get_kb()
+    clinics = {**kb.clinics,
+               "universities": {k: u for k, u in kb.clinics["universities"].items() if k != "dbskkv"},
+               "labs": [lab for lab in kb.clinics["labs"] if lab["university"] != "dbskkv"]}
+    without = type(kb)(crops=kb.crops, targets=kb.targets, advisories=kb.advisories, cues=kb.cues,
+                       rules=kb.rules, pesticides=kb.pesticides, clinics=clinics)
+    assert without.suggested_lab("Ratnagiri", "rice")["district"] in ("Satara", "Kolhapur", "Sangli")
+    assert without.suggested_lab("Sindhudurg", "rice")["district"] == "Kolhapur"
+    assert without.suggested_lab("Thane", "rice")["district"] in ("Pune", "Nashik")
 
 
 def test_a_cotton_institute_is_not_offered_for_rice_even_next_door():
@@ -132,7 +146,7 @@ def test_a_cotton_institute_is_not_offered_for_rice_even_next_door():
 
 def test_a_field_outside_the_directorys_districts_is_placed_by_where_it_is():
     """Belagavi, over the border: no town listed, but the field has a position."""
-    assert get_kb().suggested_lab("Belagavi", "rice", (15.85, 74.5))["district"] == "Kolhapur"
+    assert get_kb().suggested_lab("Belagavi", "rice", (15.85, 74.5))["district"] == "Sindhudurg"
 
 
 def test_every_district_has_a_town_and_every_town_is_in_maharashtra():
