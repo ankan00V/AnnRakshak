@@ -167,7 +167,17 @@ def test_the_amounts_in_the_machine_translated_advice_read_as_the_english_does()
     for lang in ("bn", "ta", "te", "kn", "ml", "gu", "pa"):
         lines = json.loads((KB_DIR / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))["strings"]
         differ = [en for en, there in lines.items() if grounding.doses(en) != grounding.doses(there)]
-        assert len(differ) <= 1, (lang, differ)  # Kannada writes one percentage as "ಶೇಕಡ 2"
+        assert not differ, (lang, differ)
+
+
+@pytest.mark.parametrize("said, amounts", [
+    ("65 ರಿಂದ 75 ಕೆಜಿ", {(65.0, "kg"), (75.0, "kg")}),   # "from 65 to 75 kg": the 65 was a bare number
+    ("65 నుంచి 75 కిలోలు", {(65.0, "kg"), (75.0, "kg")}),
+    ("ಶೇಕಡ 2ರಷ್ಟು ಸಿಂಪಡಿಸಿ", {(2.0, "%")}),              # the sign comes before the number here
+    ("শতকরা 2 ভাগ", {(2.0, "%")}),
+])
+def test_a_range_and_a_percentage_are_read_the_way_each_language_writes_them(said, amounts):
+    assert amounts <= grounding.doses(said)
 
 
 # --- which pesticide --------------------------------------------------------------------

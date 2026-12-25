@@ -88,7 +88,7 @@ UNIT_KINDS = {
            "କିଲୋ କି.ଗ୍ରା କେ.ଜି"),
     "l": ("l lt ltr ltrs liter liters litre litres लीटर लिटर लि. ली. লিটার லிட்டர் లీటర లీటర్ ಲೀಟರ್ ಲಿಟರ್ "
           "ലിറ്റർ ലിറ്റര ലിറ്ററ લિટર લીટર ਲੀਟਰ ਲਿਟਰ ଲିଟର"),
-    "%": ("% pct percent per.cent प्रतिशत फीसदी टक्के टक्का শতাংশ சதவீத சதவிகித శాతం శాతా ಪ್ರತಿಶತ ശതമാന ટકા "
+    "%": ("% pct percent per.cent प्रतिशत फीसदी टक्के टक्का शेकडा শতাংশ শতকরা சதவீத சதவிகித శాతం శాతా ಪ್ರತಿಶತ ಶೇಕಡಾ ಶೇಕಡ ಶೇ. ശതമാന ટકા "
           "ਪ੍ਰਤੀਸ਼ਤ ਫੀਸਦੀ ପ୍ରତିଶତ"),
     "ppm": "ppm p.p.m पी.पी.एम পি.পি.এম பி.பி.எம் పి.పి.ఎం ಪಿ.ಪಿ.ಎಂ പി.പി.എം પી.પી.એમ ਪੀ.ਪੀ.ਐਮ ପି.ପି.ଏମ",
     "teaspoon": "tsp teaspoon teaspoons tea.spoon tea.spoons",
@@ -207,7 +207,7 @@ _LOOSELY = (r"(?:" + _either("approx approximately about around nearly roughly o
                              "level flat small big large medium plastic standard whole extra लगभग करीब तकरीबन सुमारे "
                              "अंदाजे साधारण भर भरकर भरून छोटे छोटी छोटा बड़े बड़ी बड़ा मोठे मोठी मोठा लहान")
             + _WORD_END + _GAP + "){0,3}")
-_TO = rf"\s*(?:[{_DASH}~]|to|se|ते|से|থেকে|முதல்|నుండి|ನಿಂದ|മുതൽ|થી|ਤੋਂ|ରୁ)\s*"
+_TO = rf"\s*(?:[{_DASH}~]|to|se|ते|से|থেকে|முதல்|నుండి|నుంచి|ನಿಂದ|ರಿಂದ|മുതൽ|થી|ਤੋਂ|ରୁ)\s*"
 # An amount: a number, or a range ("1–2", "1 to 2"), with a unit after it.
 # Only the lookups may give one. Read from _plain text.
 DOSE = re.compile(rf"(?P<lo>{_N})(?:{_TO}(?P<hi>{_N}))?{_GAP}{_LOOSELY}(?P<unit>{UNITS}){_UNIT_END}")
@@ -218,6 +218,9 @@ _EITHER_DOSE = re.compile(rf"(?P<lo>{_N})\s*{_either('or and या और क�
 # "ml: 60", "(ml) 60": the unit first, as a table or a label has it.
 _UNIT_FIRST = re.compile(rf"{_WORD_START}(?P<unit>{UNITS}){_UNIT_END}(?P<between>[\s{_DASH}()\[\]*_=:.]{{0,6}})"
                          rf"(?P<lo>{_N})(?:{_TO}(?P<hi>{_N}))?(?P<after>\s*\S*)")
+# "ಶೇಕಡ 2ರಷ್ಟು", "শতকরা 2 ভাগ": the word for per cent that stands before its
+# number and never after it.
+_HEADS_ITS_NUMBER = frozenset(_unit_key(u) for u in "ಶೇಕಡಾ ಶೇಕಡ ಶೇ. শতকরা शेकडा".split())
 _NOT_ITS_NUMBER = frozenset(_plain("per a an each every one the in / प्रति हर एक दर").split())
 _RATE = rf"(?:\s*/\s*|\s+{_either('per a an each every प्रति हर दर')}{_WORD_END}\s*)"
 _FIELD_OR_WATER = _either("acre acres hectare hectares ha bigha guntha litre litres liter liters l ltr pump tank "
@@ -392,7 +395,8 @@ def _amounts(text: str, *, answer: bool = False) -> tuple[set[tuple[float, str]]
             return m.group(0)      # "CC0" is a licence
         # Side by side with nothing between them, only a measure that heads
         # its own number: "ml 60 per acre", not "empty the bag 2 times".
-        if not re.search(rf"[{_DASH}:=()\[\]]", m["between"]) and not re.fullmatch(
+        if _unit_key(m["unit"]) not in _HEADS_ITS_NUMBER and not re.search(
+                rf"[{_DASH}:=()\[\]]", m["between"]) and not re.fullmatch(
                 r"\s*(?:per|/|प्रति|[.,;)]*)", m["after"]):
             return m.group(0)
         take(m)

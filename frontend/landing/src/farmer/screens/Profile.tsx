@@ -247,7 +247,7 @@ function Stat({ label, value, loading }: { label: string; value: number | null; 
   return (
     // dt before dd as a description list requires; reversed so the number still sits on top.
     <div className="flex flex-col-reverse rounded-[20px] bg-[#f5f7f1] px-4 py-3">
-      <dt className="mt-1.5 text-[13px] text-soil-dark/75">{label}</dt>
+      <dt className="mt-1.5 text-[13px] leading-tight text-soil-dark/75 [overflow-wrap:anywhere]">{label}</dt>
       <dd className="text-[26px] font-semibold leading-none tabular-nums">
         {loading && value === null ? <span className="inline-block h-6 w-8 motion-safe:animate-pulse rounded bg-soil-dark/10" /> : value ?? '–'}
       </dd>

@@ -152,9 +152,9 @@ export default function Today() {
             ) : (
               <ul className="mt-4 space-y-2">
                 {w.building.map((b) => (
-                  <li key={b.target} className="flex items-center justify-between gap-3 rounded-2xl bg-[#f8f6f0] p-3">
-                    <span className="min-w-0">
-                      <span className="block truncate text-[15px] font-semibold">{b.name}</span>
+                  <li key={b.target} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl bg-[#f8f6f0] p-3">
+                    <span className="min-w-[8.5rem] flex-1">
+                      <span className="block text-[15px] font-semibold leading-snug">{b.name}</span>
                       <Link to={`/officer/queue?target=${b.target}`}
                         className="text-[13px] text-soil-dark/70 hover:text-leaf-deep hover:underline underline-offset-2">
                         {t(`crop_${b.crop}`)} · {tn('offFarmsN', b.farms)}

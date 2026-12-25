@@ -1136,7 +1136,7 @@ export function StatCard({ icon: Icon, tone, value, label, to }: {
         <span className="block text-[28px] font-semibold leading-none tabular-nums">
           {value == null ? <span className="inline-block h-6 w-10 motion-safe:animate-pulse rounded bg-soil-dark/10" /> : value}
         </span>
-        <span className="mt-1 block text-[14px] font-medium leading-snug text-soil-dark/80">{label}</span>
+        <span className="mt-1 block text-[14px] font-medium leading-snug text-soil-dark/80 [overflow-wrap:anywhere]">{label}</span>
       </span>
     </>
   )

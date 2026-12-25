@@ -180,9 +180,9 @@ function FieldCard({ farm, stages, state, several }: {
               className="-my-2.5 flex min-h-[44px] min-w-0 flex-col items-start gap-1.5 py-2.5 pr-2 text-left text-[14px] font-medium leading-tight drop-shadow active:opacity-80 sm:text-[15px]">
               <span className="flex min-w-0 items-center gap-1.5">
                 <MapPin className="h-4 w-4 shrink-0" aria-hidden />
-                {/* Wraps to a second line rather than cutting: "Bhandāra • 2 a…"
+                {/* Wraps rather than cutting: "Bhandāra • 2 a…"
                     beside the status pill at 360 px dropped the field's size. */}
-                <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">{farm.village || farm.district} • {farm.area_acres}{'\u00a0'}{t('acres')}</span>
+                <span className="min-w-0 line-clamp-3 [overflow-wrap:anywhere]">{farm.village || farm.district} • {farm.area_acres}{'\u00a0'}{t('acres')}</span>
                 <ChevronDown className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
               </span>
               {/* With several fields the way to the others is said in words: a
@@ -218,8 +218,8 @@ function FieldCard({ farm, stages, state, several }: {
                     {done && <Check className="h-4 w-4" strokeWidth={3} aria-hidden />}
                     {!done && !here && <span className="h-2.5 w-2.5 rounded-full bg-soil-dark/20" />}
                   </span>
-                  <span className={`mt-2 text-[13px] leading-tight sm:text-[14px] ${
-                    here ? 'rounded-full bg-[#e3efd9] px-2.5 py-1 font-semibold text-leaf-deep' : 'text-soil-dark/80'}`}>
+                  <span className={`mt-2 text-[13px] leading-tight [overflow-wrap:anywhere] sm:text-[14px] ${
+                    here ? 'max-w-[calc(100%+16px)] rounded-xl bg-[#e3efd9] px-1 py-1 font-semibold text-leaf-deep sm:px-2.5' : 'max-w-full px-0.5 text-soil-dark/80'}`}>
                     {s.name}
                   </span>
                 </li>
@@ -243,7 +243,7 @@ function StatusPill({ state }: { state: FieldState }) {
     quiet: { Icon: ShieldCheck, icon: 'text-[#4b8b3b]', text: 'text-leaf-deep', key: 'statusQuiet' },
   }[state]
   return (
-    <span data-state={state} className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 py-1 text-[13px] font-semibold shadow-sm sm:px-3.5 sm:py-1.5 sm:text-[14px] ${look.text}`}>
+    <span data-state={state} className={`inline-flex max-w-[52%] shrink-0 items-center gap-1.5 rounded-2xl bg-white px-3 py-1 text-[13px] font-semibold leading-tight shadow-sm sm:px-3.5 sm:py-1.5 sm:text-[14px] ${look.text}`}>
       <look.Icon className={`h-4 w-4 ${look.icon}`} aria-hidden />
       {t(look.key)}
     </span>
@@ -403,7 +403,7 @@ function WeatherPanel({ v, loading, error, savedAt, onRetry }: {
   const stat = (Icon: typeof Droplets, value: string, label: string) => (
     <div className="flex flex-col items-center gap-0.5 px-2.5 text-center sm:px-3">
       <Icon className="h-5 w-5 text-sky-700" aria-hidden />
-      <span className="whitespace-nowrap text-[16px] font-semibold tabular-nums">{value}</span>
+      <span className="text-[16px] font-semibold leading-tight tabular-nums sm:whitespace-nowrap">{value}</span>
       <span className="text-[13px] text-soil-dark/75">{label}</span>
     </div>
   )

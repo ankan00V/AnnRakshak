@@ -304,7 +304,7 @@ function DaysPanel({ days }: { days: WeatherDay[] }) {
                 <SkyIcon code={d.code} night={false} className="h-8 w-8 shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-[16px] font-semibold">{dayLabel(d.on, lang)}</span>
-                  <span className="block truncate text-[13px] text-soil-dark/70">{t(wmoKey(d.code))}</span>
+                  <span className="block text-[13px] leading-tight text-soil-dark/70">{t(wmoKey(d.code))}</span>
                 </span>
               </div>
               <p className={`text-right text-[14px] sm:order-last ${wet ? 'font-medium text-sky-700' : 'text-soil-dark/70'}`}>
