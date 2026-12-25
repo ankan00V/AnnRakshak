@@ -337,8 +337,8 @@
   ],
   "sms_step": {
    "en": "Drain 3-4 days; no nitrogen",
-   "hi": "पानी निकालें, नाइट्रोजन रोकें",
-   "mr": "पाणी काढा, नत्र थांबवा"
+   "hi": "3-4 दिन सुखाएँ, नाइट्रोजन बंद",
+   "mr": "3-4 दिवस पाणी काढा; नत्र नको"
   },
   "ladder": [
    {
@@ -1156,8 +1156,8 @@
   ],
   "sms_step": {
    "en": "Drain 3-4 days, open alleys",
-   "hi": "पानी निकालें, गलियारे बनाएँ",
-   "mr": "पाणी काढा, पट्टे मोकळे करा"
+   "hi": "3-4 दिन सुखाएँ, गलियारे बनाएँ",
+   "mr": "3-4 दिवस पाणी काढा, पट्टे पाडा"
   },
   "ladder": [
    {
@@ -1184,7 +1184,7 @@
     "action": {
      "en": "Protect the spiders, mirid bugs and water bugs that eat the hoppers: no broad-spectrum sprays early in the season.",
      "hi": "फुदकों को खाने वाली मकड़ियों, मिरिड बग और पानी के बग को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
-     "mr": "तुडतुड्यांना खाणारे कोळी, मिरिड ढेकूण आणि पाण्यातील ढेकूण वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका."
+     "mr": "तुडतुड्यांना खाणारे कोळी, मिरिड ढेकूण आणि पाण्यातील ढेकूण वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका."
     },
     "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice (conservation of natural enemies)",
     "added_by": "organic_practices",
@@ -1699,8 +1699,8 @@
   ],
   "sms_step": {
    "en": "Strip and destroy low leaves",
-   "hi": "नीचे की रोगी पत्तियाँ हटाएँ",
-   "mr": "खालची रोगट पाने काढा"
+   "hi": "निचली रोगी पत्तियाँ नष्ट करें",
+   "mr": "खालची रोगट पाने काढून नष्ट करा"
   },
   "ladder": [
    {
@@ -2176,7 +2176,7 @@
   "sms_step": {
    "en": "Destroy webbed flowers weekly",
    "hi": "जाले वाले फूल नष्ट करें",
-   "mr": "जाळे लागलेली फुले नष्ट करा"
+   "mr": "दर आठवड्याला डोमकळ्या नष्ट करा"
   },
   "ladder": [
    {
@@ -2217,7 +2217,7 @@
     "water_l_per_acre": 200,
     "timing": {
      "en": "Only after the threshold is crossed (10% of green bolls with larvae, or 8 moths a trap a night for 3 nights).",
-     "hi": "केवल सीमा पार होने के बाद (10% हरे टिंडों में सूंडी, या लगातार 3 रात प्रति ट्रैप प्रति रात 8 पतंगे)।",
+     "hi": "केवल सीमा पार होने के बाद (10% हरे टिंडों में सुंडी, या लगातार 3 रात प्रति ट्रैप प्रति रात 8 पतंगे)।",
      "mr": "फक्त मर्यादा ओलांडल्यानंतर (10% हिरव्या बोंडांत अळी, किंवा सलग 3 रात्री प्रति सापळा प्रति रात्र 8 पतंग)."
     },
     "verified": true,
@@ -3126,7 +3126,7 @@
     "action": {
      "en": "Protect the spiders, ladybird beetles, lacewings, praying mantids and dragonflies that eat the caterpillars: use broad-spectrum insecticides as little as possible.",
      "hi": "इल्लियों को खाने वाली मकड़ियों, लेडीबर्ड भृंग, क्राइसोपा, प्रेइंग मैंटिस और ड्रैगनफ्लाई को बचाएँ: व्यापक असर वाले कीटनाशक कम से कम डालें।",
-     "mr": "अळ्यांना खाणारे कोळी, लेडीबर्ड भुंगे, क्रायसोपा, प्रार्थना कीटक (मँटिस) आणि चतुर वाचवा: सर्वव्यापी कीटकनाशके शक्य तितकी कमी वापरा."
+     "mr": "अळ्यांना खाणारे कोळी, लेडीबर्ड भुंगे, क्रायसोपा, प्रार्थना कीटक (मँटिस) आणि चतुर वाचवा: अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके शक्य तितकी कमी वापरा."
     },
     "source": "NCIPM & DPPQS, Integrated Pest Management Package for Soybean (biological control)",
     "added_by": "organic_practices",
@@ -3381,7 +3381,7 @@
     "action": {
      "en": "Protect the spiders, dragonflies, damselflies and small wasps that eat the caterpillars: no broad-spectrum sprays early in the season.",
      "hi": "इल्लियों को खाने वाली मकड़ियों, ड्रैगनफ्लाई, डैमसेलफ्लाई और छोटे ततैयों को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
-     "mr": "अळ्यांना खाणारे कोळी, चतुर, टाचणी आणि लहान गांधीलमाश्या वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका."
+     "mr": "अळ्यांना खाणारे कोळी, चतुर, टाचणी आणि लहान गांधीलमाश्या वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका."
     },
     "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice (conservation of natural enemies)",
     "added_by": "organic_practices",
@@ -4073,8 +4073,8 @@
   ],
   "sms_step": {
    "en": "Uproot wilted plants, drain",
-   "hi": "मुरझाए पौधे उखाड़ें",
-   "mr": "मरगळलेली झाडे उपटा"
+   "hi": "रोगी पौधे उखाड़ें, जल निकालें",
+   "mr": "मरगळलेली झाडे उपटा, पाणी काढा"
   },
   "ladder": [
    {
@@ -4160,8 +4160,8 @@
   ],
   "sms_step": {
    "en": "Destroy spotted lower leaves",
-   "hi": "धब्बेदार निचली पत्तियाँ हटाएँ",
-   "mr": "ठिपकेदार खालची पाने काढा"
+   "hi": "धब्बेदार निचले पत्ते नष्ट करें",
+   "mr": "ठिपकेदार खालची पाने नष्ट करा"
   },
   "ladder": [
    {
@@ -4518,7 +4518,7 @@
   "sms_step": {
    "en": "Rotate with a cereal crop",
    "hi": "अनाज फसल से फसल-चक्र करें",
-   "mr": "तृणधान्याची फेरपालट करा"
+   "mr": "तृणधान्यासोबत फेरपालट करा"
   },
   "ladder": [
    {
@@ -4769,8 +4769,8 @@
     "tier": "biological",
     "action": {
      "en": "Protect the Bracon wasps that parasitise the hispa grubs, and the spiders: no broad-spectrum sprays early in the season.",
-     "hi": "हिस्पा की सूंडियों पर परजीवी ब्रेकॉन ततैयों और मकड़ियों को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
-     "mr": "हिस्पाच्या अळ्यांवर परोपजीवी ब्रॅकॉन गांधीलमाश्या आणि कोळी वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका."
+     "hi": "हिस्पा की सुंडियों पर परजीवी ब्रेकॉन ततैयों और मकड़ियों को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
+     "mr": "हिस्पाच्या अळ्यांवर जगणाऱ्या परोपजीवी ब्रॅकॉन गांधीलमाश्या आणि कोळी वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका."
     },
     "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice (conservation of natural enemies)",
     "added_by": "organic_practices",
@@ -5042,7 +5042,7 @@
   "sms_step": {
    "en": "Rotate with a cereal crop",
    "hi": "अनाज फसल से फसल-चक्र करें",
-   "mr": "तृणधान्याची फेरपालट करा"
+   "mr": "तृणधान्यासोबत फेरपालट करा"
   },
   "ladder": [
    {
@@ -5250,7 +5250,7 @@
   "sms_step": {
    "en": "Do not flood the field now",
    "hi": "खेत में पानी न भरें",
-   "mr": "शेतात पाणी भरू नका"
+   "mr": "आता शेतात पाणी भरू नका"
   },
   "ladder": [
    {
@@ -5584,7 +5584,7 @@
     "action": {
      "en": "Protect the spiders and the small parasitic wasps the IPM package lists, Platygaster among them: no broad-spectrum sprays early in the season.",
      "hi": "मकड़ियों और IPM पैकेज में बताए छोटे परजीवी ततैयों (इनमें प्लैटिगैस्टर भी) को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
-     "mr": "कोळी आणि IPM पॅकेजमध्ये दिलेल्या लहान परोपजीवी गांधीलमाश्या (त्यात प्लॅटिगॅस्टरही) वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका."
+     "mr": "कोळी आणि IPM पॅकेजमध्ये दिलेल्या लहान परोपजीवी गांधीलमाश्या (त्यात प्लॅटिगॅस्टरही) वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका."
     },
     "source": "NCIPM & DPPQS, Integrated Pest Management Package for Rice (conservation of natural enemies)",
     "added_by": "organic_practices",
@@ -5638,12 +5638,12 @@
   "what_to_check": {
    "en": "On 10 plants an acre, tap the top 5 leaves over a white paper and count the thrips. Threshold: more than 10 per leaf, or silvery patches under the leaves above mid-canopy.",
    "hi": "प्रति एकड़ 10 पौधों पर ऊपर की 5 पत्तियाँ सफ़ेद कागज़ पर झटककर थ्रिप्स गिनें। सीमा: प्रति पत्ती 10 से ज़्यादा, या बीच की ऊँचाई से ऊपर पत्तियों के नीचे चाँदी जैसे धब्बे।",
-   "mr": "एकरी 10 झाडांवर वरची 5 पाने पांढऱ्या कागदावर झटकून फुलकिडे मोजा. मर्यादा: प्रति पान 10 पेक्षा जास्त, किंवा मधल्या उंचीवरील पानांखाली चंदेरी चट्टे."
+   "mr": "एकरी 10 झाडांवर वरची 5 पाने पांढऱ्या कागदावर झटकून फुलकिडे मोजा. मर्यादा: प्रति पान 10 पेक्षा जास्त, किंवा झाडाच्या मध्यापेक्षा वरच्या पानांखाली चंदेरी चट्टे."
   },
   "what_to_avoid": [
    {
     "en": "Do not leave weeds in and around the field before sowing: thrips live on them in the off-season and move onto the seedlings.",
-    "hi": "बुवाई से पहले खेत में और आसपास खरपतवार न छोड़ें: थ्रिप्स बेमौसम उन्हीं पर रहते हैं और पौधों पर आ जाते हैं।",
+    "hi": "बुवाई से पहले खेत में और आसपास खरपतवार न छोड़ें: जब फसल नहीं होती, थ्रिप्स उन्हीं पर रहते हैं और फिर छोटे पौधों पर आ जाते हैं।",
     "mr": "पेरणीपूर्वी शेतात व आसपास तण ठेवू नका: बिगरहंगामात फुलकिडे त्यावर राहतात आणि रोपांवर येतात."
    }
   ],
@@ -5674,7 +5674,7 @@
     "tier": "cultural",
     "action": {
      "en": "Keep the field and its borders free of weeds from before sowing, and keep it weeded for the first 8 to 9 weeks: thrips live on weeds in the off-season and move onto the seedlings.",
-     "hi": "बुवाई से पहले से खेत और मेड़ों को खरपतवार-मुक्त रखें, और पहले 8 से 9 हफ़्ते निराई करते रहें: थ्रिप्स बेमौसम खरपतवारों पर रहते हैं और पौधों पर आ जाते हैं।",
+     "hi": "बुवाई से पहले से खेत और मेड़ों को खरपतवार-मुक्त रखें, और पहले 8 से 9 हफ़्ते निराई करते रहें: जब फसल नहीं होती, थ्रिप्स खरपतवारों पर रहते हैं और फिर छोटे पौधों पर आ जाते हैं।",
      "mr": "पेरणीपूर्वीपासून शेत व बांध तणमुक्त ठेवा, आणि पहिले 8 ते 9 आठवडे खुरपणी करत राहा: फुलकिडे बिगरहंगामात तणांवर राहतात आणि रोपांवर येतात."
     },
     "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton (cultural practices)",
@@ -5815,7 +5815,7 @@
     "action": {
      "en": "Before and through the season, uproot and bury the weeds and host plants on the field borders and roadsides where the mealybug lives: Congress grass (Parthenium), Indian mallow (Abutilon), Datura, Sida and coat buttons (Tridax).",
      "hi": "मौसम से पहले और पूरे मौसम में, मेड़ों और सड़क किनारे के वे खरपतवार और पौधे उखाड़कर गाड़ दें जिन पर मिलीबग रहता है: गाजर घास (पार्थेनियम), कंघी (अबूटिलॉन), धतूरा, बला (सिडा) और कोट बटन (ट्राइडैक्स)।",
-     "mr": "हंगामापूर्वी व संपूर्ण हंगामात, बांध व रस्त्याकडेची ती तणे व झाडे उपटून गाडा ज्यांवर पिठ्या ढेकूण राहतो: गाजर गवत (पार्थेनियम), पेटारी (अबुटिलॉन), धोतरा, चिकणा (सिडा) आणि कोट बटन (ट्रायडॅक्स)."
+     "mr": "हंगामापूर्वी व संपूर्ण हंगामात, बांध व रस्त्याकडेची ती तणे व झाडे उपटून गाडा ज्यांवर पिठ्या ढेकूण राहतो: गाजर गवत (पार्थेनियम), पेटारी (अबुटिलॉन), धोतरा, चिकणा (सिडा) आणि एकदांडी (ट्रायडॅक्स)."
     },
     "source": "NCIPM & DPPQS, Integrated Pest Management Package for Cotton (Annexure VIII, management of Phenacoccus solenopsis)",
     "added_by": "organic_practices",
@@ -6084,7 +6084,7 @@
  "soybean_anthracnose": {
   "what_to_check": {
    "en": "From pod formation, look at the stems and pods of 10 plants at 5 spots for brown-black patches with tiny black dots.",
-   "hi": "फली बनने से, 5 जगह 10-10 पौधों के तनों और फलियों पर छोटे काले बिंदुओं वाले भूरे-काले धब्बे देखें।",
+   "hi": "फली बनने के समय से, 5 जगह 10-10 पौधों के तनों और फलियों पर छोटे काले बिंदुओं वाले भूरे-काले धब्बे देखें।",
    "mr": "शेंगा लागल्यापासून, 5 ठिकाणी 10-10 झाडांच्या खोडांवर व शेंगांवर बारीक काळ्या ठिपक्यांचे तपकिरी-काळे चट्टे पाहा."
   },
   "what_to_avoid": [
@@ -6163,7 +6163,7 @@
     "water_l_per_acre": 200,
     "timing": {
      "en": "At the first spots on the stems or pods, from pod formation.",
-     "hi": "फली बनने से, तनों या फलियों पर पहले धब्बे दिखते ही।",
+     "hi": "फली बनने के समय से, तनों या फलियों पर पहले धब्बे दिखते ही।",
      "mr": "शेंगा लागल्यापासून, खोडांवर किंवा शेंगांवर पहिले ठिपके दिसताच."
     },
     "verified": true,

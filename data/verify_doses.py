@@ -289,7 +289,7 @@ ADD = {
          reg("I", "Cotton", "Thrips, tobacco caterpillar, spotted boll worm, pink boll worm", "450 ml", "500–1000", 30),
          {"dose_per_litre": 0.9, "dose_unit": "ml", "water_l_per_acre": 200, "timing": {
              "en": "Only after the threshold is crossed (10% of green bolls with larvae, or 8 moths a trap a night for 3 nights).",
-             "hi": "केवल सीमा पार होने के बाद (10% हरे टिंडों में सूंडी, या लगातार 3 रात प्रति ट्रैप प्रति रात 8 पतंगे)।",
+             "hi": "केवल सीमा पार होने के बाद (10% हरे टिंडों में सुंडी, या लगातार 3 रात प्रति ट्रैप प्रति रात 8 पतंगे)।",
              "mr": "फक्त मर्यादा ओलांडल्यानंतर (10% हिरव्या बोंडांत अळी, किंवा सलग 3 रात्री प्रति सापळा प्रति रात्र 8 पतंग).",
          }}),
         ("cypermethrin_10ec",
@@ -414,7 +414,7 @@ ADD = {
         reg("F", "Soybean", "Anthracnose (pod blight)", "625 ml", "500", 14),
         {"dose_per_litre": 1.25, "dose_unit": "ml", "water_l_per_acre": 200, "timing": {
             "en": "At the first spots on the stems or pods, from pod formation.",
-            "hi": "फली बनने से, तनों या फलियों पर पहले धब्बे दिखते ही।",
+            "hi": "फली बनने के समय से, तनों या फलियों पर पहले धब्बे दिखते ही।",
             "mr": "शेंगा लागल्यापासून, खोडांवर किंवा शेंगांवर पहिले ठिपके दिसताच.",
         }})],
     "soybean_charcoal_rot": [("ipconazole_metalaxyl_me",

@@ -314,13 +314,13 @@ SOURCED_STEPS: dict[str, list[tuple]] = {
         ("biological", {
             "en": "Protect the spiders and the small parasitic wasps the IPM package lists, Platygaster among them: no broad-spectrum sprays early in the season.",
             "hi": "मकड़ियों और IPM पैकेज में बताए छोटे परजीवी ततैयों (इनमें प्लैटिगैस्टर भी) को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
-            "mr": "कोळी आणि IPM पॅकेजमध्ये दिलेल्या लहान परोपजीवी गांधीलमाश्या (त्यात प्लॅटिगॅस्टरही) वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका.",
+            "mr": "कोळी आणि IPM पॅकेजमध्ये दिलेल्या लहान परोपजीवी गांधीलमाश्या (त्यात प्लॅटिगॅस्टरही) वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका.",
         }, RICE_ENEMIES),
     ],
     "cotton_thrips": [
         ("cultural", {
             "en": "Keep the field and its borders free of weeds from before sowing, and keep it weeded for the first 8 to 9 weeks: thrips live on weeds in the off-season and move onto the seedlings.",
-            "hi": "बुवाई से पहले से खेत और मेड़ों को खरपतवार-मुक्त रखें, और पहले 8 से 9 हफ़्ते निराई करते रहें: थ्रिप्स बेमौसम खरपतवारों पर रहते हैं और पौधों पर आ जाते हैं।",
+            "hi": "बुवाई से पहले से खेत और मेड़ों को खरपतवार-मुक्त रखें, और पहले 8 से 9 हफ़्ते निराई करते रहें: जब फसल नहीं होती, थ्रिप्स खरपतवारों पर रहते हैं और फिर छोटे पौधों पर आ जाते हैं।",
             "mr": "पेरणीपूर्वीपासून शेत व बांध तणमुक्त ठेवा, आणि पहिले 8 ते 9 आठवडे खुरपणी करत राहा: फुलकिडे बिगरहंगामात तणांवर राहतात आणि रोपांवर येतात.",
         }, f"{COTTON} (cultural practices)"),
         ("biological", {
@@ -333,7 +333,7 @@ SOURCED_STEPS: dict[str, list[tuple]] = {
         ("cultural", {
             "en": "Before and through the season, uproot and bury the weeds and host plants on the field borders and roadsides where the mealybug lives: Congress grass (Parthenium), Indian mallow (Abutilon), Datura, Sida and coat buttons (Tridax).",
             "hi": "मौसम से पहले और पूरे मौसम में, मेड़ों और सड़क किनारे के वे खरपतवार और पौधे उखाड़कर गाड़ दें जिन पर मिलीबग रहता है: गाजर घास (पार्थेनियम), कंघी (अबूटिलॉन), धतूरा, बला (सिडा) और कोट बटन (ट्राइडैक्स)।",
-            "mr": "हंगामापूर्वी व संपूर्ण हंगामात, बांध व रस्त्याकडेची ती तणे व झाडे उपटून गाडा ज्यांवर पिठ्या ढेकूण राहतो: गाजर गवत (पार्थेनियम), पेटारी (अबुटिलॉन), धोतरा, चिकणा (सिडा) आणि कोट बटन (ट्रायडॅक्स).",
+            "mr": "हंगामापूर्वी व संपूर्ण हंगामात, बांध व रस्त्याकडेची ती तणे व झाडे उपटून गाडा ज्यांवर पिठ्या ढेकूण राहतो: गाजर गवत (पार्थेनियम), पेटारी (अबुटिलॉन), धोतरा, चिकणा (सिडा) आणि एकदांडी (ट्रायडॅक्स).",
         }, f"{COTTON} (Annexure VIII, management of Phenacoccus solenopsis)"),
         ("biological", {
             "en": "Protect the Aenasius wasp that parasitises mealybugs, and the ladybird beetles (the mealybug destroyer) and hover flies that eat them.",
@@ -405,18 +405,18 @@ SOURCED_STEPS: dict[str, list[tuple]] = {
         ("biological", {
             "en": "Protect the spiders, mirid bugs and water bugs that eat the hoppers: no broad-spectrum sprays early in the season.",
             "hi": "फुदकों को खाने वाली मकड़ियों, मिरिड बग और पानी के बग को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
-            "mr": "तुडतुड्यांना खाणारे कोळी, मिरिड ढेकूण आणि पाण्यातील ढेकूण वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका.",
+            "mr": "तुडतुड्यांना खाणारे कोळी, मिरिड ढेकूण आणि पाण्यातील ढेकूण वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका.",
         }, RICE_ENEMIES),
     ],
     "rice_skipper": [("biological", {
         "en": "Protect the spiders, dragonflies, damselflies and small wasps that eat the caterpillars: no broad-spectrum sprays early in the season.",
         "hi": "इल्लियों को खाने वाली मकड़ियों, ड्रैगनफ्लाई, डैमसेलफ्लाई और छोटे ततैयों को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
-        "mr": "अळ्यांना खाणारे कोळी, चतुर, टाचणी आणि लहान गांधीलमाश्या वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका.",
+        "mr": "अळ्यांना खाणारे कोळी, चतुर, टाचणी आणि लहान गांधीलमाश्या वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका.",
     }, RICE_ENEMIES)],
     "rice_hispa": [("biological", {
         "en": "Protect the Bracon wasps that parasitise the hispa grubs, and the spiders: no broad-spectrum sprays early in the season.",
-        "hi": "हिस्पा की सूंडियों पर परजीवी ब्रेकॉन ततैयों और मकड़ियों को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
-        "mr": "हिस्पाच्या अळ्यांवर परोपजीवी ब्रॅकॉन गांधीलमाश्या आणि कोळी वाचवा: हंगामाच्या सुरुवातीला सर्वव्यापी फवारण्या करू नका.",
+        "hi": "हिस्पा की सुंडियों पर परजीवी ब्रेकॉन ततैयों और मकड़ियों को बचाएँ: मौसम की शुरुआत में व्यापक असर वाले छिड़काव न करें।",
+        "mr": "हिस्पाच्या अळ्यांवर जगणाऱ्या परोपजीवी ब्रॅकॉन गांधीलमाश्या आणि कोळी वाचवा: हंगामाच्या सुरुवातीला अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके फवारू नका.",
     }, RICE_ENEMIES)],
     "rice_bacterial_leaf_streak": [("biological", RICE_SEED, f"{RICE} (seed treatment for seed-borne disease)", SEED_TRICHO_PSEUDO)],
     "rice_bacterial_panicle_blight": [("biological", RICE_SEED, f"{RICE} (seed treatment for seed-borne disease)", SEED_TRICHO_PSEUDO)],
@@ -435,7 +435,7 @@ SOURCED_STEPS: dict[str, list[tuple]] = {
     "soybean_tobacco_caterpillar": [("biological", {
         "en": "Protect the spiders, ladybird beetles, lacewings, praying mantids and dragonflies that eat the caterpillars: use broad-spectrum insecticides as little as possible.",
         "hi": "इल्लियों को खाने वाली मकड़ियों, लेडीबर्ड भृंग, क्राइसोपा, प्रेइंग मैंटिस और ड्रैगनफ्लाई को बचाएँ: व्यापक असर वाले कीटनाशक कम से कम डालें।",
-        "mr": "अळ्यांना खाणारे कोळी, लेडीबर्ड भुंगे, क्रायसोपा, प्रार्थना कीटक (मँटिस) आणि चतुर वाचवा: सर्वव्यापी कीटकनाशके शक्य तितकी कमी वापरा.",
+        "mr": "अळ्यांना खाणारे कोळी, लेडीबर्ड भुंगे, क्रायसोपा, प्रार्थना कीटक (मँटिस) आणि चतुर वाचवा: अनेक प्रकारचे कीटक मारणारी (ब्रॉड-स्पेक्ट्रम) कीटकनाशके शक्य तितकी कमी वापरा.",
     }, f"{SOY} (biological control)")],
     "soybean_frogeye_leaf_spot": [SOY_SEED_STEP],
     "soybean_septoria_brown_spot": [SOY_SEED_STEP],
