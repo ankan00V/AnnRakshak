@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from sqlalchemy import ForeignKey  # noqa: F401  (the schema walk reads foreign keys)
 
+from app import clock
 from app import erasure, report
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
@@ -47,9 +48,9 @@ def farmer():
         db.add(u)
         db.flush()
         db.add(FarmerProfile(user_id=u.id, district="Bhandara", village="Sakoli",
-                             taluka="Sakoli", total_land_acres=2.5, consent_at=datetime.now()))
+                             taluka="Sakoli", total_land_acres=2.5, consent_at=clock.now()))
         farm = Farm(user_id=u.id, farmer_name="सुनीता भोयर", crop="rice",
-                    sowing_date=date.today() - timedelta(days=60), district="Bhandara",
+                    sowing_date=clock.today() - timedelta(days=60), district="Bhandara",
                     village="Sakoli", lat=21.17, lon=79.65, area_acres=2.5, lang="mr", irrigation="canal")
         db.add(farm)
         db.flush()
@@ -73,26 +74,26 @@ def farmer():
                            status="result_recorded", result_label="rice_brown_spot", result_notes=LAB_NOTE))
         db.add(FarmDevice(farm_id=farm.id, label="North corner trap", kind="trap", token_hash="0" * 64,
                           token_prefix="ark_xxxxxxxx", readings=7))
-        db.add(FollowUp(problem_id=problem.id, due_on=date.today(), response="improved"))
+        db.add(FollowUp(problem_id=problem.id, due_on=clock.today(), response="improved"))
         db.add(LiveScan(farm_id=farm.id, lat=21.171, lon=79.651, location_source="gps", frames=40,
                         verdict="seen", findings={"seen": [{"target": "rice_blast"}], "possible": []},
                         context={}, problem_ids=[], model_version="test-1"))
         db.add(TrapReading(farm_id=farm.id, target="rice_yellow_stem_borer", trap_type="pheromone", count=12,
-                           traps=2, nights=3, recorded_on=date.today()))
-        db.add(SensorReading(farm_id=farm.id, on=date.today(), rh_max=92, t_min=22, t_max=31, rain_mm=4))
+                           traps=2, nights=3, recorded_on=clock.today()))
+        db.add(SensorReading(farm_id=farm.id, on=clock.today(), rh_max=92, t_min=22, t_max=31, rain_mm=4))
         db.add(Notice(farm_id=farm.id, rule="thunderstorm", severity="warning", category="safety",
-                      dedupe_key="thunderstorm:1", values={"when": datetime.now().strftime("%Y-%m-%dT%H:%M")},
-                      valid_until=datetime.now() + timedelta(hours=6), created_at=datetime.now()))
+                      dedupe_key="thunderstorm:1", values={"when": clock.now().strftime("%Y-%m-%dT%H:%M")},
+                      valid_until=clock.now() + timedelta(hours=6), created_at=clock.now()))
         db.add(SmsLog(farm_id=farm.id, direction="in", kind="answer", number="••••0001", body="1", status="received",
-                      at=datetime.now()))
+                      at=clock.now()))
         db.add(PushSubscription(farm_id=farm.id, endpoint="https://fcm.googleapis.com/x", p256dh="k", auth="a"))
-        db.add(UserSession(user_id=u.id, token_hash="h" * 64, created_at=datetime.now(),
-                           expires_at=datetime.now() + timedelta(days=1), last_seen_at=datetime.now(),
+        db.add(UserSession(user_id=u.id, token_hash="h" * 64, created_at=clock.now(),
+                           expires_at=clock.now() + timedelta(days=1), last_seen_at=clock.now(),
                            user_agent="Mozilla/5.0 (Linux; Android 12)"))
         for i in range(120):   # a farmer who has been with the app a while
             db.add(Alert(farm_id=farm.id, target="rice_brown_spot", trigger="weather",
                          level="high", reason={"en": "x"}, tasks={"en": ["look"]},
-                         issued_on=date.today() - timedelta(days=i)))
+                         issued_on=clock.today() - timedelta(days=i)))
         db.commit()
         yield db.get(User, u.id)
     (UPLOAD_DIR / "report-leaf.jpg").unlink(missing_ok=True)
@@ -224,7 +225,7 @@ def test_long_messages_in_a_fallback_script_are_kept_whole_and_quick(farmer):
     wrapped now, whole."""
     data = _export(farmer)
     data["sms"] = [{"direction": "out", "kind": "warning", "text": "மழைக்குப் பிறகு இலைகளில் புள்ளிகள் " * 12,
-                    "status": "sent", "at": datetime.now().isoformat()} for _ in range(100)]
+                    "status": "sent", "at": clock.now().isoformat()} for _ in range(100)]
     started = time.monotonic()
     report.render(data, "ta")
     assert time.monotonic() - started < 15

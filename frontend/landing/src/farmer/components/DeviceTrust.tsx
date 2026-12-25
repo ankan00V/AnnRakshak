@@ -30,16 +30,22 @@ export default function DeviceTrust() {
   const [unreadable, setUnreadable] = useState(false)
 
   const load = async (device?: string) => {
-    setError(null)
     try {
       setData(await api.myDevices(device))
+      setError(null)
     } catch (e) {
       setError(e as Error)
     }
   }
   useEffect(() => {
-    if (wasTrusted('farmer')) void deviceId().then((d) => { setId(d); void load(d) })
-    else void load()
+    let gone = false
+    void (async () => {
+      const d = wasTrusted('farmer') ? await deviceId() : undefined
+      if (gone) return
+      setId(d)
+      await load(d)
+    })()
+    return () => { gone = true }
   }, [])
 
   const trustHere = async () => {

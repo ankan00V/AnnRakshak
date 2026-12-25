@@ -31,7 +31,7 @@ from app.main import app
 from app.models import Case, Farm, FollowUp, Notice, OtpChallenge, Problem, SmsLog, User
 from app.routers import auth as auth_router
 
-SOWN = (date.today() - timedelta(days=40)).isoformat()
+SOWN = (clock.today() - timedelta(days=40)).isoformat()
 PHONE = "9876543210"
 E164 = "+919876543210"
 SECRET = "inbound-shared-secret-for-tests"
@@ -134,7 +134,7 @@ def a_farmer(db, *, email: str | None = None, sms_pref: str | None = None, numbe
     db.add(user)
     db.flush()
     farm = Farm(user_id=user.id, farmer_name="Sunita", phone=number, email=email, lang=lang, crop="rice",
-                sowing_date=date.today() - timedelta(days=40), district="Bhandara", lat=21.17, lon=79.65,
+                sowing_date=clock.today() - timedelta(days=40), district="Bhandara", lat=21.17, lon=79.65,
                 is_demo=demo)
     db.add(farm)
     db.commit()
@@ -154,13 +154,13 @@ def a_question(db, farm: Farm, due: date | None = None) -> FollowUp:
     p = Problem(farm_id=farm.id, status="open", target="rice_blast")
     db.add(p)
     db.flush()
-    fu = FollowUp(problem_id=p.id, due_on=due or date.today())
+    fu = FollowUp(problem_id=p.id, due_on=due or clock.today())
     db.add(fu)
     db.commit()
     return fu
 
 
-DAY = datetime.combine(date.today(), datetime.min.time()).replace(hour=10)
+DAY = datetime.combine(clock.today(), datetime.min.time()).replace(hour=10)
 NIGHT = DAY.replace(hour=22)
 
 
@@ -396,7 +396,7 @@ def test_the_daily_cap_is_per_farmer_not_per_field(db, phone):
     kb = get_kb()
     farm = a_farmer(db)
     second = Farm(user_id=farm.user_id, farmer_name="Sunita", phone=E164, lang="hi", crop="cotton",
-                  sowing_date=date.today() - timedelta(days=40), district="Bhandara", lat=21.18, lon=79.66)
+                  sowing_date=clock.today() - timedelta(days=40), district="Bhandara", lat=21.18, lon=79.66)
     db.add(second)
     db.commit()
     for f in (farm, second):
@@ -415,7 +415,7 @@ def test_one_storm_over_two_plots_is_one_text_and_one_email(db, phone, mail):
     kb = get_kb()
     farm = a_farmer(db, email="sunita@example.in", sms_pref="warnings")
     second = Farm(user_id=farm.user_id, farmer_name="Sunita", phone=E164, email="sunita@example.in", lang="hi",
-                  crop="rice", sowing_date=date.today() - timedelta(days=40), district="Bhandara",
+                  crop="rice", sowing_date=clock.today() - timedelta(days=40), district="Bhandara",
                   lat=21.18, lon=79.66)
     db.add(second)
     db.commit()
@@ -468,7 +468,7 @@ def test_the_day_four_question_asks_for_a_reply_only_when_one_will_be_read(db, p
 
 def test_an_old_unanswered_question_is_not_texted_months_late(db, phone):
     farm = a_farmer(db)
-    a_question(db, farm, due=date.today() - timedelta(days=30))
+    a_question(db, farm, due=clock.today() - timedelta(days=30))
     assert notify.sms_alerts(db, get_kb(), farm, DAY) == 0
 
 
@@ -1079,7 +1079,7 @@ def test_the_same_twice_goes_to_an_expert_and_the_farmer_is_told_so(client, phon
     reply(client, "2")
     with SessionLocal() as s:
         again = s.scalar(select(FollowUp).where(FollowUp.response.is_(None)))
-        again.due_on = date.today()
+        again.due_on = clock.today()
         s.commit()
         problem_id = again.problem_id
     out = reply(client, "2").json()

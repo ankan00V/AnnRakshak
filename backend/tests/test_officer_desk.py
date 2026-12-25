@@ -7,11 +7,12 @@ counts."""
 # ruff: noqa: F811  (the sign-in fixtures are imported from test_auth and used as arguments)
 
 import time
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
+from app import clock
 from app import office, services
 from app.db import SessionLocal
 from app.kb import get_kb
@@ -41,7 +42,7 @@ def _case(*, target: str | None = "rice_brown_spot", top: str = "rice_brown_spot
           assigned_to: int | None = None, created: datetime | None = None) -> int:
     with SessionLocal() as db:
         farm = Farm(farmer_name="Real farmer", crop="rice", district=district, phone=phone,
-                    sowing_date=date.today() - timedelta(days=50), lat=lat, lon=lon,
+                    sowing_date=clock.today() - timedelta(days=50), lat=lat, lon=lon,
                     location_source="gps" if gps else "district")
         db.add(farm)
         db.flush()
@@ -52,7 +53,7 @@ def _case(*, target: str | None = "rice_brown_spot", top: str = "rice_brown_spot
                          gate_outcome="escalate", gate_reason=reason, confidence=0.5,
                          model_version="test", is_stub=True))
         c = Case(problem_id=p.id, status="open", reason=reason, assigned_to=assigned_to,
-                 created_at=created or datetime.now())
+                 created_at=created or clock.now())
         db.add(c)
         db.commit()
         return c.id
@@ -74,14 +75,14 @@ def test_a_case_placed_by_name_starts_a_fresh_clock(client, mail):
     other = _officer("Colleague", "c@kvk.test")
     cid = _case()
     with SessionLocal() as db:
-        db.get(Case, cid).response_due_at = datetime.now() - timedelta(hours=3)
+        db.get(Case, cid).response_due_at = clock.now() - timedelta(hours=3)
         db.commit()
     r = client.post(f"/api/cases/{cid}/reassign", json={"to_user_id": other})
     assert r.status_code == 200, r.text
     with SessionLocal() as db:
         c = db.get(Case, cid)
         assert c.assigned_to == other
-        assert c.response_due_at > datetime.now() + timedelta(hours=services.CASE_RESPONSE_HOURS - 1)
+        assert c.response_due_at > clock.now() + timedelta(hours=services.CASE_RESPONSE_HOURS - 1)
 
 
 def test_a_case_cannot_be_placed_on_an_unverified_or_demo_desk(client, mail):
@@ -124,7 +125,7 @@ def test_an_officer_can_take_an_unplaced_case_but_not_a_colleagues(client, mail)
     assert r.status_code == 200, r.text
     with SessionLocal() as db:
         c = db.get(Case, free)
-        assert c.assigned_to == me and c.response_due_at > datetime.now()
+        assert c.assigned_to == me and c.response_due_at > clock.now()
         assert db.scalar(select(OfficerAction.action).where(OfficerAction.subject_id == free)) == "take"
     # A colleague's case is not on this officer's queue at all, and is not moved.
     assert client.post(f"/api/cases/{theirs}/take").status_code in (403, 404)
@@ -157,7 +158,7 @@ def test_counts_and_the_queue_agree_and_stay_on_my_desk(client, mail):
     _case(assigned_to=me)
     _case()
     _case(assigned_to=other)
-    _case(assigned_to=other, created=datetime.now() - timedelta(hours=40))
+    _case(assigned_to=other, created=clock.now() - timedelta(hours=40))
     counts = client.get("/api/cases/counts").json()
     listed = client.get("/api/cases?status=open").json()
     assert counts["open"] == len(listed) == 2
@@ -169,9 +170,9 @@ def test_counts_and_the_queue_agree_and_stay_on_my_desk(client, mail):
 
 def test_a_set_aside_case_is_not_counted_as_overdue(client, mail):
     me = _expert(client, mail, verified=True, supervisor=True)
-    cid = _case(assigned_to=me, created=datetime.now() - timedelta(hours=40))
+    cid = _case(assigned_to=me, created=clock.now() - timedelta(hours=40))
     with SessionLocal() as db:
-        db.get(Case, cid).snoozed_until = datetime.now() + timedelta(hours=5)
+        db.get(Case, cid).snoozed_until = clock.now() + timedelta(hours=5)
         db.commit()
         work = office.worklist(db, get_kb(), demo=False, viewer=db.get(User, me))
     assert work["overdue_count"] == 0 and work["overdue_snoozed"] == 1
@@ -231,7 +232,7 @@ def test_a_supervisor_can_amend_a_verdict_and_the_old_one_is_taken_back(client, 
     cid = _case(gps=True)
     with SessionLocal() as db:
         db.add(Farm(farmer_name="Neighbour", crop="rice", district="Bhandara", lat=21.175, lon=79.65,
-                    location_source="gps", sowing_date=date.today() - timedelta(days=50)))
+                    location_source="gps", sowing_date=clock.today() - timedelta(days=50)))
         db.commit()
     assert _resolve(client, cid).json()["spread_alerts"] >= 1
     r = client.post(f"/api/cases/{cid}/amend", json={"final_label": "rice_blast",
@@ -307,8 +308,8 @@ def _advised(cid: int, *, answered: bool = False) -> int:
     with SessionLocal() as db:
         p = db.get(Problem, db.get(Case, cid).problem_id)
         if answered:
-            db.add(FollowUp(problem_id=p.id, due_on=date.today() - timedelta(days=5), response="no_change"))
-        db.add(FollowUp(problem_id=p.id, due_on=date.today()))
+            db.add(FollowUp(problem_id=p.id, due_on=clock.today() - timedelta(days=5), response="no_change"))
+        db.add(FollowUp(problem_id=p.id, due_on=clock.today()))
         db.commit()
         return p.farm_id
 
@@ -333,7 +334,7 @@ def test_amending_a_verdict_to_no_disease_withdraws_the_question_too(client, mai
     cid = _case()
     assert _resolve(client, cid).json()["followup"] is not None
     with SessionLocal() as db:
-        db.scalar(select(FollowUp)).due_on = date.today()
+        db.scalar(select(FollowUp)).due_on = clock.today()
         farm = db.scalar(select(Farm.id).where(Farm.farmer_name == "Real farmer"))
         db.commit()
     assert len(client.get(f"/api/farms/{farm}/home").json()["followups_due"]) == 1
@@ -351,7 +352,7 @@ def test_the_map_narrows_to_a_crop_a_problem_and_a_period(client, mail):
     assert client.get("/api/officials/hotspots?target=rice_blast").json()["points"] == []
     assert client.get("/api/officials/hotspots?crop=cotton").json()["points"] == []
     with SessionLocal() as db:
-        db.get(Problem, db.get(Case, cid).problem_id).opened_at = datetime.now() - timedelta(days=10)
+        db.get(Problem, db.get(Case, cid).problem_id).opened_at = clock.now() - timedelta(days=10)
         db.commit()
     assert client.get("/api/officials/hotspots?days=7").json()["points"] == []
     assert client.get("/api/officials/hotspots?days=14").json()["points"]
@@ -383,7 +384,7 @@ def test_a_sample_of_the_models_own_advice_goes_to_a_person_unseen_by_the_farmer
     monkeypatch.setattr(services, "_audit_draw", lambda: 0.01)
     with SessionLocal() as db:
         farm = Farm(farmer_name="F", crop="rice", district="Bhandara", lat=21.17, lon=79.65,
-                    sowing_date=date.today() - timedelta(days=50))
+                    sowing_date=clock.today() - timedelta(days=50))
         db.add(farm)
         db.flush()
         p = Problem(farm_id=farm.id, target="rice_brown_spot", status="open")
@@ -392,7 +393,7 @@ def test_a_sample_of_the_models_own_advice_goes_to_a_person_unseen_by_the_farmer
         case = services.maybe_audit(db, farm, p, "rice_brown_spot")
         db.commit()
         assert case is not None and case.reason == services.AI_AUDIT and case.assigned_to == officer
-        assert case.response_due_at > datetime.now() + timedelta(hours=services.CASE_RESPONSE_HOURS + 1)
+        assert case.response_due_at > clock.now() + timedelta(hours=services.CASE_RESPONSE_HOURS + 1)
         # A second draw on the same problem does not open another.
         assert services.maybe_audit(db, farm, p, "rice_brown_spot") is None
         view = services.problem_views(db, get_kb(), [p], "en")[0]
@@ -405,7 +406,7 @@ def test_the_sample_is_larger_where_the_model_is_unproven(client, mail, monkeypa
     monkeypatch.setattr(services, "AI_AUDIT_RATE_UNPROVEN", 0.10)
     with SessionLocal() as db:
         farm = Farm(farmer_name="F", crop="rice", district="Bhandara", lat=21.17, lon=79.65,
-                    sowing_date=date.today() - timedelta(days=50))
+                    sowing_date=clock.today() - timedelta(days=50))
         db.add(farm)
         db.commit()
         assert services.audit_rate(db, farm, "rice_blast") == 0.10
@@ -486,7 +487,7 @@ def test_an_advisory_refused_or_reaching_nobody_does_not_use_the_hourly_allowanc
     _expert(client, mail, verified=True)
     with SessionLocal() as db:
         db.add(Farm(farmer_name="F", crop="rice", district="Bhandara", lat=21.17, lon=79.65,
-                    sowing_date=date.today() - timedelta(days=50)))
+                    sowing_date=clock.today() - timedelta(days=50)))
         db.commit()
     body = {"target": "rice_leaf_folder", "crop": "rice", "districts": ["Bhandara"], "kind": "advisory",
             "level": "high"}
@@ -542,7 +543,7 @@ def test_the_dashboard_counts_the_offices_broadcasts_apart_from_risk_alerts(clie
     _expert(client, mail, verified=True, supervisor=True)
     with SessionLocal() as db:
         db.add(Farm(farmer_name="F", crop="rice", district="Bhandara", lat=21.17, lon=79.65,
-                    sowing_date=date.today() - timedelta(days=50)))
+                    sowing_date=clock.today() - timedelta(days=50)))
         db.commit()
     before = client.get("/api/officials/summary").json()
     client.post("/api/officials/advisories", json={"target": "rice_leaf_folder", "crop": "rice",
@@ -581,7 +582,7 @@ def test_what_an_advisory_may_be_sent_for_is_offered_with_its_count(client, mail
     with SessionLocal() as db:
         farm = db.scalar(select(Farm.id).where(Farm.farmer_name == "Real farmer"))
         db.add(Alert(farm_id=farm, target="rice_blast", level="high", trigger="weather",
-                     issued_on=date.today(), tasks={"en": ["Look"]}, reason={"en": "humid"}))
+                     issued_on=clock.today(), tasks={"en": ["Look"]}, reason={"en": "humid"}))
         db.commit()
     rows = client.get("/api/officials/advisories/targets", params={"crop": "rice"}).json()
     assert rows[0]["target"] == "rice_blast" and rows[0]["alerted"] == 1

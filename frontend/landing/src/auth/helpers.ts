@@ -13,8 +13,8 @@ export const emailOk = (v: string) => EMAIL_RE.test(v.trim())
  *  (backend/app/names.py), and also refuses a pesticide or an amount in a name;
  *  here the letters are checked beside the box, before the farmer has gone on
  *  to the next step. */
-const NAME_RE = /^\p{L}[\p{L}\p{M} .'\u2019\u2010\u2011\u200c\u200d-]*$/u
-const PLACE_RE = /^\p{L}[\p{L}\p{M} .'\u2019\u2010\u2011\u200c\u200d()&-]*$/u
+const NAME_RE = /^\p{L}(?:[\p{L}\p{M} .'\u2019\u2010\u2011-]|\u200c|\u200d)*$/u
+const PLACE_RE = /^\p{L}(?:[\p{L}\p{M} .'\u2019\u2010\u2011()&-]|\u200c|\u200d)*$/u
 /** One word, one script: "Monocrotophos" with a Cyrillic "o" is not a name but
  *  reads as one. The zero-width joiners are part of spelling only in the
  *  scripts that use them ("ಬೀದರ್\u200c"), after a letter or its sign. */

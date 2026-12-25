@@ -5,7 +5,7 @@
 confirmed case can warn, and presenter accounts that sign in like anyone's."""
 
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 import seed
+from app import clock
 from app import auth, config, mailer, services
 from app.db import SessionLocal
 from app.services import haversine_km
@@ -47,7 +48,7 @@ def test_every_field_is_in_season_whatever_the_date(seeded):
     farms = seed.showcase_farms(seeded)
     assert len(farms) == 4 + 4 * 3 + 4 + 4 * 3
     assert all(f.status == "growing" for f in farms)
-    assert seed.not_growing(seeded, kb, farms, date.today()) == []
+    assert seed.not_growing(seeded, kb, farms, clock.today()) == []
     stage = {f.crop: kb.stage_of(f)[0] for f in anchors(seeded) if f.is_demo}
     assert stage == {"rice": "flowering", "maize": "tasseling", "cotton": "flowering", "soybean": "flowering"}
 
@@ -56,11 +57,11 @@ def test_the_check_catches_a_field_left_past_its_season(seeded):
     kb = get_kb()
     farms = seed.showcase_farms(seeded)
     rice = next(f for f in farms if f.crop == "rice" and f.user_id is None)
-    rice.sowing_date = date.today() - timedelta(days=200)
-    problems = seed.not_growing(seeded, kb, farms, date.today())
+    rice.sowing_date = clock.today() - timedelta(days=200)
+    problems = seed.not_growing(seeded, kb, farms, clock.today())
     assert len(problems) == 1 and f"#{rice.id} " in problems[0] and "not growing" in problems[0]
-    rice.sowing_date = date.today() - timedelta(days=130)   # standing, but nothing left to protect
-    assert "maturity" in " ".join(seed.not_growing(seeded, kb, farms, date.today()))
+    rice.sowing_date = clock.today() - timedelta(days=130)   # standing, but nothing left to protect
+    assert "maturity" in " ".join(seed.not_growing(seeded, kb, farms, clock.today()))
 
 
 def test_season_day_puts_every_crop_on_that_day(monkeypatch, tmp_path):
@@ -68,7 +69,7 @@ def test_season_day_puts_every_crop_on_that_day(monkeypatch, tmp_path):
     assert seed.main(["--reset", "--season-day", "40"]) == 0
     with SessionLocal() as db:
         demo = db.scalars(select(Farm).where(Farm.is_demo.is_(True), Farm.user_id.is_(None))).all()
-        assert {(date.today() - f.sowing_date).days for f in demo} == {40}
+        assert {(clock.today() - f.sowing_date).days for f in demo} == {40}
 
 
 @pytest.mark.parametrize("day", ["0", "1", "2", "3", "92", "100", "101", "150"])
@@ -91,8 +92,8 @@ def test_every_season_day_allowed_leaves_every_field_sown_and_growing(monkeypatc
     assert seed.main(["--reset", "--presenter", "--season-day", day]) == 0
     with SessionLocal() as db:
         farms = seed.showcase_farms(db)
-        assert len(farms) == 32 and all(f.sowing_date < date.today() for f in farms)
-        assert seed.not_growing(db, get_kb(), farms, date.today()) == []
+        assert len(farms) == 32 and all(f.sowing_date < clock.today() for f in farms)
+        assert seed.not_growing(db, get_kb(), farms, clock.today()) == []
 
 
 def test_the_check_catches_a_field_sown_in_the_future(seeded):
@@ -100,8 +101,8 @@ def test_the_check_catches_a_field_sown_in_the_future(seeded):
     pass a neighbour sown two days ahead as growing."""
     farms = seed.showcase_farms(seeded)
     neighbour = next(f for f in farms if f.crop == "maize" and f.is_demo and f.user_id is not None)
-    neighbour.sowing_date = date.today() + timedelta(days=2)
-    problems = seed.not_growing(seeded, get_kb(), farms, date.today())
+    neighbour.sowing_date = clock.today() + timedelta(days=2)
+    problems = seed.not_growing(seeded, get_kb(), farms, clock.today())
     assert len(problems) == 1 and f"#{neighbour.id} " in problems[0] and "future" in problems[0]
     seeded.rollback()
 

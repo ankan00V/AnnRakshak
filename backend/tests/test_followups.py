@@ -21,11 +21,12 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import select
 
+from app import clock
 from app import services
 from app.db import Base, SessionLocal, engine
 from app.models import FollowUp, Farm, Problem
 
-SOWN = date.today() - timedelta(days=60)
+SOWN = clock.today() - timedelta(days=60)
 
 
 @pytest.fixture()

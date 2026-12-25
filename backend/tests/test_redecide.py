@@ -10,11 +10,12 @@ make -- after v9 shipped, all but one open case had been decided by a model two
 generations old, three of them a photograph of a person.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
+from app import clock
 from app import redecide, services
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
@@ -22,7 +23,7 @@ from app.engine import gate, vision
 from app.kb import get_kb
 from app.models import Case, Diagnosis, Farm, OfficerAction, Problem
 
-SOWN = date.today() - timedelta(days=60)
+SOWN = clock.today() - timedelta(days=60)
 LIVE = "live-model-2"
 OLD = "old-model-1"
 

@@ -4,7 +4,7 @@
 """What the district office can do: issue an advisory, ask for an inspection,
 let an officer in, plan the indent, and see what the model cannot name."""
 
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +16,7 @@ from app.kb import get_kb
 from app.main import app
 from app.models import Alert, ExpertProfile, Farm, OfficerAdvisory, User
 
-SOWN = date.today() - timedelta(days=60)
+SOWN = clock.today() - timedelta(days=60)
 
 
 @pytest.fixture()
@@ -60,7 +60,7 @@ def _warn(db, target: str, crop: str, *, level: str = "high", trigger: str = "we
     ids = []
     for f in db.scalars(q).all():
         a = Alert(farm_id=f.id, target=target, trigger=trigger, level=level, reason={"en": "x"},
-                  tasks={"en": ["look"]}, issued_on=date.today(), season_no=f.season_no, **fields)
+                  tasks={"en": ["look"]}, issued_on=clock.today(), season_no=f.season_no, **fields)
         db.add(a)
         db.flush()
         ids.append(a.id)
@@ -226,7 +226,7 @@ def test_the_indent_plan_counts_farms_and_acres_and_names_the_lead_time(client):
         # invented, and the notice is said as the condition it is.
         assert tricho["amount"] is None and "dose not stated" in tricho["quantity"]
         assert tricho["order"] == "order_now_if_above" and tricho["lead_time_above"] == 50
-        assert tricho["arrives_by"] == (date.today() + timedelta(days=45)).isoformat()
+        assert tricho["arrives_by"] == (clock.today() + timedelta(days=45)).isoformat()
         csv_text = office.indent_csv(rows)
         assert "Problem,Crop,Farms" in csv_text and "Rice leaf folder" in csv_text
         assert "Order now if more than 50 cards" in csv_text
@@ -242,7 +242,7 @@ def test_the_indent_says_order_now_and_when_it_arrives(client):
                    if r["target"] == "rice_yellow_stem_borer")
         card = next(s for s in row["suggested"] if s["input"] == "Tricho-card (T.j)")
         assert card["order"] == "order_now"
-        assert card["arrives_by"] == (date.today() + timedelta(days=45)).isoformat()
+        assert card["arrives_by"] == (clock.today() + timedelta(days=45)).isoformat()
         assert "order_by" not in card
         # Real units from the catalogue's own dose: three cards a hectare,
         # released five times. Five farms of 2.5 acres are 5.06 ha.
@@ -323,7 +323,7 @@ def test_an_advisory_can_go_only_to_the_farms_already_alerted(client):
         kb = get_kb()
         farms = db.scalars(select(Farm).where(Farm.district == "Bhandara", Farm.crop == "rice")).all()
         db.add(Alert(farm_id=farms[0].id, target="rice_brown_spot", trigger="weather", level="high",
-                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=date.today()))
+                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=clock.today()))
         db.commit()
 
         everyone = office.preview(db, kb, target="rice_brown_spot", crop="rice", districts=["Bhandara"],
@@ -361,7 +361,7 @@ def test_trends_say_whether_it_is_getting_worse(client):
             db.add(p)
             db.flush()
             db.add(Case(problem_id=p.id, status="open", reason="BELOW_FLOOR",
-                        created_at=datetime.now() - timedelta(days=days_ago)))
+                        created_at=clock.now() - timedelta(days=days_ago)))
         db.commit()
         t = office.trends(db, demo=True)
     assert len(t["cases"]["series"]) == 14
@@ -387,7 +387,7 @@ def test_the_worklist_puts_the_longest_wait_first(client):
             db.add(p)
             db.flush()
             c = Case(problem_id=p.id, status="open", reason="BELOW_FLOOR",
-                     created_at=datetime.now() - timedelta(hours=hours))
+                     created_at=clock.now() - timedelta(hours=hours))
             db.add(c)
             db.flush()
             ids.append((hours, c.id))
@@ -597,7 +597,7 @@ def test_an_advisory_reaches_the_open_app_and_the_phone_as_it_is_sent(client, mo
         db.commit()
     monkeypatch.setattr(o, "_me", lambda request, db: db.get(User, officer.id))
     monkeypatch.setattr(o, "_within_reach", lambda request, db, asked: asked)
-    morning = datetime.combine(date.today(), datetime.min.time()).replace(hour=10)
+    morning = datetime.combine(clock.today(), datetime.min.time()).replace(hour=10)
     monkeypatch.setattr(clock, "now", lambda: morning)
     told = []
     monkeypatch.setattr(notify.broker, "publish", lambda fid, ev: told.append((fid, ev["type"])) or 1)
@@ -702,9 +702,9 @@ def test_the_alerted_audience_is_the_risk_engines_and_includes_farms_that_found_
         farms = db.scalars(select(Farm).where(Farm.district == "Bhandara", Farm.crop == "rice")
                            .order_by(Farm.id)).all()
         db.add(Alert(farm_id=farms[0].id, target="rice_brown_spot", trigger="weather", level="high",
-                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=date.today(), outcome="found"))
+                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=clock.today(), outcome="found"))
         db.add(Alert(farm_id=farms[1].id, target="rice_brown_spot", trigger="weather", level="high",
-                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=date.today(),
+                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=clock.today(),
                      outcome="nothing_found"))
         farms[2].status = "harvested"
         db.commit()
@@ -726,13 +726,13 @@ def test_near_a_confirmed_case_means_this_season_not_last_year(client):
         db.add(c)
         db.flush()
         conf = Confirmation(case_id=c.id, problem_id=p.id, verdict="confirmed", final_label="rice_brown_spot",
-                            expert_name="x", created_at=datetime.now() - timedelta(days=400))
+                            expert_name="x", created_at=clock.now() - timedelta(days=400))
         db.add(conf)
         db.commit()
         near = office.farms_matching(db, crop="rice", districts=[], demo=True, audience="nearby",
                                      target="rice_brown_spot", kb=kb)
         assert near == []
-        conf.created_at = datetime.now() - timedelta(days=3)
+        conf.created_at = clock.now() - timedelta(days=3)
         db.commit()
         assert office.farms_matching(db, crop="rice", districts=[], demo=True, audience="nearby",
                                      target="rice_brown_spot", kb=kb)

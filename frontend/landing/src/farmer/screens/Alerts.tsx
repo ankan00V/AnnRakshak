@@ -26,6 +26,7 @@ export default function Alerts() {
   const alerts = useAsync(() => api.alerts(farmId!, lang), [farmId, lang], ['alerts', farmId!, lang].join(':'))
   // Checks answered here leave the list at once; the reload confirms it behind them.
   const [answered, setAnswered] = useState<number[]>([])
+  const [weekAgo] = useState(() => isoDay(new Date(Date.now() - 7 * 864e5)))
 
   if ((alerts.loading && !alerts.data) || (home.loading && !home.data)) return <AlertsSkeleton />
   // The checks this phone kept are what a farmer with no signal came here for,
@@ -36,7 +37,6 @@ export default function Alerts() {
   const done = alerts.data!.filter((a) => a.outcome === 'nothing_found' || a.outcome === 'found')
   // This week's answers by name; the rest of the season as one line, so the
   // list stays a glance however long the season runs.
-  const weekAgo = isoDay(new Date(Date.now() - 7 * 864e5))
   const thisWeek = done.filter((a) => a.issued_on >= weekAgo)
   const earlier = done.filter((a) => a.issued_on < weekAgo)
 

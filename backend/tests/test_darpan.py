@@ -6,19 +6,20 @@
 Krishi is the farmers' helper and is not touched by any of this.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app import clock
 from app import cache, darpan, geo, office
 from app.db import Base, SessionLocal, engine
 from app.kb import get_kb
 from app.main import app
 from app.models import Alert, Case, ExpertProfile, Farm, Problem, User
 
-SOWN = date.today() - timedelta(days=60)
+SOWN = clock.today() - timedelta(days=60)
 
 
 @pytest.fixture()
@@ -61,7 +62,7 @@ def _case(district="Bhandara", hours_old=2):
         db.add(p)
         db.flush()
         db.add(Case(problem_id=p.id, status="open", reason="BELOW_FLOOR",
-                    created_at=datetime.now() - timedelta(hours=hours_old)))
+                    created_at=clock.now() - timedelta(hours=hours_old)))
         db.commit()
 
 
@@ -100,7 +101,7 @@ def test_it_says_what_is_building_and_offers_the_advisory(client):
     with SessionLocal() as db:
         farm = db.scalar(select(Farm))
         db.add(Alert(farm_id=farm.id, target="rice_brown_spot", trigger="weather", level="high",
-                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=date.today()))
+                     reason={"en": "x"}, tasks={"en": ["look"]}, issued_on=clock.today()))
         db.commit()
     out = ask("what is building this week")
     assert out["intent"] == "building"
@@ -182,7 +183,7 @@ def test_demo_and_real_districts_are_answered_separately(client):
         p = Problem(farm_id=farm.id, status="open")
         db.add(p)
         db.flush()
-        db.add(Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", created_at=datetime.now()))
+        db.add(Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", created_at=clock.now()))
         db.commit()
     # The officer covers Bhandara, so the demo case is in their own first line and
     # the real one — in Latur, which they do not cover — is counted as elsewhere.
@@ -305,7 +306,7 @@ def test_it_says_whether_the_advice_worked_and_who_never_answered(client):
             p = Problem(farm_id=farm.id, status="open", target="rice_blast")
             db.add(p)
             db.flush()
-            db.add(FollowUp(problem_id=p.id, due_on=date.today() - timedelta(days=ago), response=answer))
+            db.add(FollowUp(problem_id=p.id, due_on=clock.today() - timedelta(days=ago), response=answer))
         db.commit()
         out = office.followup_outcomes(db, get_kb(), demo=True, officer=_officer())
         assert out["totals"] == {"due": 5, "answered": 3, "improved": 2, "no_change": 1, "got_worse": 0,

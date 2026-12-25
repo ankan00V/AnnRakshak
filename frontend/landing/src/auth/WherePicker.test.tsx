@@ -118,8 +118,7 @@ describe('whether the phone is in the field', () => {
     let now: Where = blank
     function Asks() {
       const [where, setWhere] = useState<Where>(blank)
-      now = where
-      return <FarmerProvider><WherePicker value={where} onChange={setWhere} askInField /></FarmerProvider>
+      return <FarmerProvider><WherePicker value={where} onChange={(w) => { now = w; setWhere(w) }} askInField /></FarmerProvider>
     }
     render(<Asks />)
     expect(screen.queryByText(t('locConfirmTitle'))).not.toBeInTheDocument()

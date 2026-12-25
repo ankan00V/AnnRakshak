@@ -35,7 +35,7 @@ def _grey_jpeg() -> bytes:
 
 @pytest.fixture()
 def client(monkeypatch):
-    humid = Window([Day(date.today() - timedelta(6 - i), 92, 23, 30, 6.0) for i in range(7)], "test", None)
+    humid = Window([Day(clock.today() - timedelta(6 - i), 92, 23, 30, 6.0) for i in range(7)], "test", None)
     monkeypatch.setattr(services, "fetch_window", lambda lat, lon: humid)
     monkeypatch.setattr(services, "fetch_month_rain", lambda lat, lon: None)
     # Place lookups stay offline: every district is at Bhandara's headquarters,
@@ -47,7 +47,7 @@ def client(monkeypatch):
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:
         with SessionLocal() as db:
-            sown = date.today() - timedelta(days=60)
+            sown = clock.today() - timedelta(days=60)
             for lat, lon in [(21.17, 79.65), (21.18, 79.66), (21.60, 79.90)]:  # two near, one far
                 db.add(Farm(farmer_name="t", crop="rice", sowing_date=sown, district="Bhandara",
                             lat=lat, lon=lon, area_acres=2))
@@ -106,7 +106,7 @@ def test_next_case_goes_to_the_officer_holding_least(client):
                 Case.assigned_to == uid, Case.status == "open")) or 0
             for _ in range(load - held):
                 db.add(Case(problem_id=problem_id, reason="BELOW_FLOOR", status="open",
-                            assigned_to=uid, assigned_at=datetime.now()))
+                            assigned_to=uid, assigned_at=clock.now()))
         db.commit()
     r = diagnose(client, 1, "unsure")
     with SessionLocal() as db:
@@ -668,7 +668,7 @@ def _demo_case_in(district: str = "Bhandara") -> int:
     walkthrough has them. Built directly: a demo account cannot diagnose."""
     from app.models import Diagnosis
     with SessionLocal() as db:
-        demo = Farm(farmer_name="Demo Sunita", crop="rice", sowing_date=date.today() - timedelta(days=60),
+        demo = Farm(farmer_name="Demo Sunita", crop="rice", sowing_date=clock.today() - timedelta(days=60),
                     district=district, lat=21.17, lon=79.65, area_acres=2, is_demo=True)
         db.add(demo)
         db.flush()
@@ -750,7 +750,7 @@ def test_a_restart_keeps_a_real_verdict_after_the_field_moves_on(client):
         before = services.prior_counts(db, "Bhandara", "rice")
         assert before == {"rice_false_smut": (1, 0), "rice_sheath_blight": (0, 1)}
         farm = db.get(Farm, 1)
-        services.sow_again(db, get_kb(), farm, crop="cotton", sowing_date=date.today())
+        services.sow_again(db, get_kb(), farm, crop="cotton", sowing_date=clock.today())
         farm.district = "Nagpur"
         db.commit()
 
@@ -770,7 +770,7 @@ def test_a_restart_takes_out_a_demo_verdict_under_the_crop_it_was_given_for(clie
     _legacy_demo_verdict(case_id)
     with SessionLocal() as db:
         farm = db.get(Problem, db.get(Case, case_id).problem_id).farm
-        services.sow_again(db, get_kb(), farm, crop="cotton", sowing_date=date.today())
+        services.sow_again(db, get_kb(), farm, crop="cotton", sowing_date=clock.today())
         # A row a subtraction under today's crop would wrongly reach.
         db.add(LabelPrior(district="Bhandara", crop="cotton", target="rice_false_smut", confirmed=4, corrected=0))
         db.commit()
@@ -787,7 +787,7 @@ def test_the_summary_counts_one_side_of_the_demo_line(client):
     used to read every farm, so a demo case was counted for a real district."""
     diagnose(client, 1, "unsure")                       # a real farm's case
     with SessionLocal() as db:
-        demo = Farm(farmer_name="demo", crop="rice", sowing_date=date.today() - timedelta(days=60),
+        demo = Farm(farmer_name="demo", crop="rice", sowing_date=clock.today() - timedelta(days=60),
                     district="Bhandara", lat=21.17, lon=79.65, area_acres=2, is_demo=True)
         db.add(demo)
         db.commit()
@@ -822,7 +822,7 @@ def test_the_map_and_the_sweep_stay_on_one_side_of_the_demo_line(client):
     sweep writes alerts. Neither may cross between demo and real."""
     diagnose(client, 1, "unsure")                       # a real farm's problem
     with SessionLocal() as db:
-        demo = Farm(farmer_name="Demo Sunita", crop="rice", sowing_date=date.today() - timedelta(days=60),
+        demo = Farm(farmer_name="Demo Sunita", crop="rice", sowing_date=clock.today() - timedelta(days=60),
                     district="Bhandara", lat=21.17, lon=79.65, area_acres=2, is_demo=True)
         db.add(demo)
         db.commit()
@@ -926,7 +926,7 @@ def test_alert_without_tasks_is_refused_by_the_database(client, tasks):
 
     def alert(tasks: dict) -> Alert:
         return Alert(farm_id=1, target="rice_brown_spot", trigger="weather", level="low",
-                     reason={"en": "x"}, tasks=tasks, issued_on=date.today() - timedelta(days=400))
+                     reason={"en": "x"}, tasks=tasks, issued_on=clock.today() - timedelta(days=400))
 
     with SessionLocal() as db:
         db.add(alert(tasks))
@@ -1254,7 +1254,7 @@ def _alert(farm_id, target, level, days_ago, trigger="weather"):
     per day."""
     return Alert(farm_id=farm_id, target=target, trigger=trigger, level=level,
                  reason={"en": "humid week"}, tasks={"en": ["Walk the field"]},
-                 issued_on=date.today() - timedelta(days=days_ago))
+                 issued_on=clock.today() - timedelta(days=days_ago))
 
 
 def _alert_on(farm_id: int, target: str) -> int:
@@ -1407,8 +1407,8 @@ def test_the_farm_list_predicts_each_harvest_once_and_counts_seasons_in_one_read
 
     with SessionLocal() as db:
         for fid in (1, 2, 3):
-            db.add(Season(farm_id=fid, season_no=1, crop="rice", sowing_date=date.today() - timedelta(days=200),
-                          harvested_on=date.today() - timedelta(days=80)))
+            db.add(Season(farm_id=fid, season_no=1, crop="rice", sowing_date=clock.today() - timedelta(days=200),
+                          harvested_on=clock.today() - timedelta(days=80)))
         db.commit()
     predicted = []
     real = phenology.predict
@@ -1502,7 +1502,7 @@ def test_a_field_outlives_its_crop(client):
         assert farm.status == "fallow"
         assert [s.crop for s in farm.seasons] == ["rice"]
 
-    r = client.post("/api/farms/1/sow", json={"crop": "rice", "sowing_date": date.today().isoformat()})
+    r = client.post("/api/farms/1/sow", json={"crop": "rice", "sowing_date": clock.today().isoformat()})
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "growing" and r.json()["das"] == 0
 
@@ -1515,7 +1515,7 @@ def test_a_second_harvested_tap_adds_no_season(client):
     """The probe: two "harvested" taps made seasons [(1, cotton), (2, cotton)]
     and moved season_no to 3 — a season that never grew. The second tap
     changes nothing and answers with the field as it stands."""
-    first = client.post("/api/farms/4/harvest", json={"harvested_on": date.today().isoformat()})
+    first = client.post("/api/farms/4/harvest", json={"harvested_on": clock.today().isoformat()})
     again = client.post("/api/farms/4/harvest", json={})
     assert first.status_code == again.status_code == 200
     assert again.json()["status"] == "fallow"
@@ -1530,10 +1530,10 @@ def test_trap_counts_are_this_seasons_and_never_from_the_future(client):
     """Last season's moths are not this crop's, however recent the date, and
     a count dated tomorrow is refused rather than scored."""
     ahead = client.post("/api/farms/4/traps", json={"target": "cotton_pink_bollworm", "count": 40,
-                                                    "recorded_on": (date.today() + timedelta(days=1)).isoformat()})
+                                                    "recorded_on": (clock.today() + timedelta(days=1)).isoformat()})
     assert ahead.status_code == 422
     for i in range(3):
-        on = (date.today() - timedelta(days=i)).isoformat()
+        on = (clock.today() - timedelta(days=i)).isoformat()
         r = client.post("/api/farms/4/traps", json={"target": "cotton_pink_bollworm", "count": 40, "recorded_on": on})
         assert r.status_code == 201
     with SessionLocal() as db:
@@ -1541,11 +1541,11 @@ def test_trap_counts_are_this_seasons_and_never_from_the_future(client):
     assert any(f["trigger"] == "trap" for f in out["fired"]), out
 
     client.post("/api/farms/4/harvest", json={})
-    client.post("/api/farms/4/sow", json={"crop": "cotton", "sowing_date": date.today().isoformat()})
+    client.post("/api/farms/4/sow", json={"crop": "cotton", "sowing_date": clock.today().isoformat()})
     with SessionLocal() as db:
         farm = db.get(Farm, 4)
         kb = kb_for_tests()
-        scores = services.risk_scores(db, kb, farm, date.today(), services.fetch_window(0, 0))
+        scores = services.risk_scores(db, kb, farm, clock.today(), services.fetch_window(0, 0))
     assert not any(s.trigger == "trap" for s in scores), "last season's trap counts warned the new crop"
 
 
@@ -1562,19 +1562,19 @@ def test_a_harvested_field_stops_counting_days(client):
     still gaining a day every morning, so by spring the app called it 260 days
     old and read a maturing stage off a bare plot. The clock stops at the
     harvest and stays stopped."""
-    on = date.today() - timedelta(days=30)
+    on = clock.today() - timedelta(days=30)
     r = client.post("/api/farms/1/harvest", json={"harvested_on": on.isoformat()})
     assert r.status_code == 200, r.text
     frozen = r.json()["das"]
 
     with SessionLocal() as db:
         farm = db.get(Farm, 1)
-        later = services.farm_view(kb_for_tests(), farm, "en", today=date.today() + timedelta(days=45))
+        later = services.farm_view(kb_for_tests(), farm, "en", today=clock.today() + timedelta(days=45))
     assert later["das"] == frozen, "a fallow field kept ageing"
     assert frozen == (on - date.fromisoformat(client.get("/api/farms/1").json()["sowing_date"])).days
 
     # Sowing again starts the next season's clock from zero.
-    client.post("/api/farms/1/sow", json={"crop": "rice", "sowing_date": date.today().isoformat()})
+    client.post("/api/farms/1/sow", json={"crop": "rice", "sowing_date": clock.today().isoformat()})
     assert client.get("/api/farms/1").json()["das"] == 0
 
 
@@ -1588,7 +1588,7 @@ def test_a_field_nobody_closes_stops_at_the_end_of_its_season(client):
     engine stops with it, and the field says it wants closing."""
     with SessionLocal() as db:
         farm = db.get(Farm, 1)
-        farm.sowing_date = date.today() - timedelta(days=380)
+        farm.sowing_date = clock.today() - timedelta(days=380)
         farm.date_basis = "sown"
         db.commit()
 
@@ -1617,7 +1617,7 @@ def test_a_crop_that_is_still_standing_keeps_its_warnings(client):
     kb = kb_for_tests()
     with SessionLocal() as db:
         farm = db.get(Farm, 1)
-        farm.sowing_date = date.today() - timedelta(
+        farm.sowing_date = clock.today() - timedelta(
             days=kb.season_ends("rice") + phenology.HARVEST_GRACE_DAYS + 5)
         farm.date_basis = "sown"
         db.commit()
@@ -1630,7 +1630,7 @@ def test_a_crop_that_is_still_standing_keeps_its_warnings(client):
     assert out.get("why") != "season is over", "a standing crop was left unscored"
 
     # Held open, not for ever: it asks again a month later.
-    later = date.today() + timedelta(days=services.STILL_STANDING_DAYS + 1)
+    later = clock.today() + timedelta(days=services.STILL_STANDING_DAYS + 1)
     with SessionLocal() as db:
         assert services.farm_view(kb, db.get(Farm, 1), "en", today=later)["season_over"] is True
 
@@ -1645,7 +1645,7 @@ def test_sowing_again_after_a_field_went_quiet_keeps_one_row(client):
     before = len(client.get("/api/farms").json())
     with SessionLocal() as db:
         farm = db.get(Farm, 1)
-        farm.sowing_date = date.today() - timedelta(days=300)
+        farm.sowing_date = clock.today() - timedelta(days=300)
         farm.date_basis = "sown"
         db.commit()
         # The lapsed season is recorded as ending at the harvest we predicted,
@@ -1653,7 +1653,7 @@ def test_sowing_again_after_a_field_went_quiet_keeps_one_row(client):
         end = services.expected_harvest(kb, farm).on
     client.get("/api/farms")  # the listing settles it
 
-    r = client.post("/api/farms/1/sow", json={"crop": "rice", "sowing_date": date.today().isoformat()})
+    r = client.post("/api/farms/1/sow", json={"crop": "rice", "sowing_date": clock.today().isoformat()})
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "growing" and r.json()["das"] == 0
     assert len(client.get("/api/farms").json()) == before, "the field was cloned"
@@ -1712,10 +1712,10 @@ def test_a_new_season_does_not_inherit_the_last_one(client):
         db.flush()
         db.add_all([
             Alert(farm_id=farm.id, target="rice_blast", trigger="weather", level="high",
-                  issued_on=date.today(), reason={}, tasks={"en": ["Walk the field and look at ten plants."]}),
-            FollowUp(problem_id=problem.id, due_on=date.today()),
+                  issued_on=clock.today(), reason={}, tasks={"en": ["Walk the field and look at ten plants."]}),
+            FollowUp(problem_id=problem.id, due_on=clock.today()),
             TrapReading(farm_id=farm.id, target="rice_stem_borer", trap_type="pheromone",
-                        count=9, recorded_on=date.today()),
+                        count=9, recorded_on=clock.today()),
         ])
         db.commit()
         # The stamp is automatic: nothing above mentioned a season.
@@ -1732,7 +1732,7 @@ def test_a_new_season_does_not_inherit_the_last_one(client):
     assert closed["followups_due"] == [], "a question was still being asked about a crop that is gone"
     assert client.get("/api/farms/1/alerts").json() == []
 
-    client.post("/api/farms/1/sow", json={"crop": "rice", "sowing_date": date.today().isoformat()})
+    client.post("/api/farms/1/sow", json={"crop": "rice", "sowing_date": clock.today().isoformat()})
 
     fresh = client.get("/api/farms/1/home").json()
     assert fresh["farm"]["status"] == "growing" and fresh["farm"]["das"] == 0
@@ -1770,7 +1770,7 @@ def test_a_harvested_field_leaves_the_officers_work(client):
         assert farm.user_id, "fixture: no demo farmer to own the field"
         db.add(Alert(farm_id=1, target="rice_blast", trigger="weather", level="high",
                      reason={"en": "humid week"}, tasks={"en": ["Walk the field"]},
-                     issued_on=date.today()))
+                     issued_on=clock.today()))
         db.commit()
     client.post("/api/farms/1/diagnose", files={"image": ("x.jpg", _leaf_jpeg(), "image/jpeg")},
                 data={"demo_scenario": "unsure"})          # opens a case for an officer
@@ -2119,7 +2119,7 @@ def test_a_line_written_with_sign_in_off_goes_on_the_side_of_what_it_touched(cli
         farm = db.get(Farm, 1)
         farm.is_demo, farm.user_id = True, visitor.id
         db.add(Alert(farm_id=farm.id, target="rice_blast", trigger="weather", level="high",
-                     reason={"en": "x"}, tasks={"en": ["y"]}, issued_on=date.today()))
+                     reason={"en": "x"}, tasks={"en": ["y"]}, issued_on=clock.today()))
         db.commit()
         alert_id = db.scalar(select(Alert.id).where(Alert.farm_id == farm.id))
 
@@ -2141,7 +2141,7 @@ def test_a_rice_stem_borer_trap_count_over_the_weekly_level_raises_an_alert(clie
     assert not any(f["trigger"] == "trap" for f in r.json()["fired"]), "20 a trap is under 25 a week"
     r = client.post("/api/farms/1/traps", json={"target": "rice_yellow_stem_borer", "count": 12,
                                                  "traps": 2, "nights": 1,
-                                                 "recorded_on": (date.today() - timedelta(days=1)).isoformat()})
+                                                 "recorded_on": (clock.today() - timedelta(days=1)).isoformat()})
     fired = [f for f in r.json()["fired"] if f["trigger"] == "trap"]
     assert fired and fired[0]["target"] == "rice_yellow_stem_borer" and fired[0]["level"] == "high"
     alerts = client.get("/api/farms/1/alerts").json()
@@ -2167,7 +2167,7 @@ def test_the_trap_form_is_told_how_many_nights_a_nightly_level_needs(client):
     for back in (1, 2):
         r = client.post("/api/farms/4/traps", json={
             "target": "cotton_pink_bollworm", "count": 30, "traps": 3, "nights": 1,
-            "recorded_on": (date.today() - timedelta(days=back)).isoformat()})
+            "recorded_on": (clock.today() - timedelta(days=back)).isoformat()})
     assert any(f["trigger"] == "trap" and f["target"] == "cotton_pink_bollworm" for f in r.json()["fired"])
 
 
@@ -2288,13 +2288,13 @@ def test_a_farmer_says_the_field_was_watered_and_can_take_it_back(client):
 def test_a_rain_only_reading_keeps_what_the_sensor_gave_that_day(client):
     """The farmer types today's rain; the blank boxes must not erase the
     humidity and temperatures a sensor already sent for the same day."""
-    today = date.today().isoformat()
+    today = clock.today().isoformat()
     assert client.post("/api/farms/1/sensor", json=[{"on": today, "rh_max": 94, "t_min": 21, "t_max": 30}]).status_code == 201
     assert client.post("/api/farms/1/sensor", json=[{"on": today, "rain_mm": 12, "rh_max": None, "t_min": None,
                                                       "t_max": None}]).status_code == 201
     got = client.get("/api/farms/1/sensor").json()
     assert got == [{"on": today, "rain_mm": 12, "t_min": 21, "t_max": 30, "rh_max": 94}]
-    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    tomorrow = (clock.today() + timedelta(days=1)).isoformat()
     assert client.post("/api/farms/1/sensor", json=[{"on": tomorrow, "rain_mm": 5}]).status_code == 422
 
 

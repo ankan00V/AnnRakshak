@@ -132,7 +132,9 @@ def _still_there(db, rows: dict[str, int]) -> set[str]:
 
 
 def _nothing_dangles(db) -> None:
-    assert db.execute(text("PRAGMA foreign_key_check")).all() == []
+    # Postgres refuses the dangling row itself; SQLite has to be asked.
+    if db.get_bind().dialect.name == "sqlite":
+        assert db.execute(text("PRAGMA foreign_key_check")).all() == []
 
 
 def test_deleting_a_field_leaves_no_row_of_it_in_any_table(world):

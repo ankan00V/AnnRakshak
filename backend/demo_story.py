@@ -51,7 +51,6 @@ import json
 import random
 import sys
 from collections import Counter
-from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -60,6 +59,7 @@ sys.path.insert(0, str(HERE))
 from sqlalchemy import select  # noqa: E402
 
 import seed  # noqa: E402
+from app import clock
 from app import office, services  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.engine import vision  # noqa: E402
@@ -169,7 +169,7 @@ def record_inspections(db, rng: random.Random, stats: Counter) -> None:
         if rng.random() > WALKED.get(a.level, 0.3):
             continue
         a.outcome = "found" if rng.random() < FOUND.get(a.level, 0.4) else "nothing_found"
-        a.outcome_at = datetime.now()
+        a.outcome_at = clock.now()
         office.record(db, actor=None, demo=True, action="record_inspection", subject="alert",
                       subject_id=a.id, detail={"outcome": a.outcome, "note": SIMULATED,
                                                "farm_id": a.farm_id, "simulated": True})

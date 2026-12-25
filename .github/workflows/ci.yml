@@ -114,6 +114,13 @@ jobs:
       # change of its own, with the live walk re-tested. Until then these are
       # named one by one rather than the audit switched off; a new advisory
       # against anything else, Starlette included, still fails the build.
+      #
+      # GHSA-rr9w-vmjp-9cg9 is in Pillow's ImageMath, has no fixed release yet
+      # (13.0.0 is the newest), and nothing here calls ImageMath: the step
+      # below refuses the build if that changes. Drop both with the fix.
+      - name: Nothing calls Pillow's ImageMath
+        run: "! grep -rn 'ImageMath' backend/app ml data --include='*.py'"
+
       - name: Audit dependencies for known vulnerabilities
         run: |
           pipx run pip-audit==2.9.0 \
@@ -121,7 +128,7 @@ jobs:
             --ignore-vuln PYSEC-2026-161 --ignore-vuln PYSEC-2026-248 \
             --ignore-vuln PYSEC-2026-249 --ignore-vuln PYSEC-2026-1941 \
             --ignore-vuln PYSEC-2026-1942 --ignore-vuln PYSEC-2026-2280 \
-            --ignore-vuln PYSEC-2026-2281
+            --ignore-vuln PYSEC-2026-2281 --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       # TZ=UTC is what a container runs with. The app keeps its own Indian
       # clock (app/clock.py) and must not care what the host's is; this run

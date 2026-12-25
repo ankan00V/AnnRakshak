@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from app import clock
 from app import config
 from app.config import FLOOR, GATE, MARGIN, PRIOR_MAX_BIAS
 from app.engine import advisory, assign, doubt, gate, labelcheck, prior, risk, vision
@@ -1194,7 +1195,7 @@ def test_a_farm_with_no_state_still_reads():
 
 
 def _wet_week(rain_per_day: float, rh: float = 92.0) -> Window:
-    return Window([Day(date.today() - timedelta(6 - i), rh, 23, 30, rain_per_day) for i in range(7)], "test", None)
+    return Window([Day(clock.today() - timedelta(6 - i), rh, 23, 30, rain_per_day) for i in range(7)], "test", None)
 
 
 DOWNY = {"stages": ["nursery"], "weather": {"rh_min": 85, "days": 3, "rain_total_min": 40}}

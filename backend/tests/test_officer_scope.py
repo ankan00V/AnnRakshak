@@ -11,10 +11,11 @@ farmer's field."""
 
 import threading
 import time
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 
+from app import clock
 from app import cache, config, limits, office, sms
 from app.db import SessionLocal
 from app.models import Case, Confirmation, ExpertProfile, Farm, FollowUp, OfficerAction, Problem, User
@@ -47,13 +48,13 @@ def test_a_supervisors_lists_stop_at_the_districts_they_answer_for(client, mail)
     with SessionLocal() as db:
         for name, district in (("Here", "Bhandara"), ("Elsewhere", "Pune")):
             farm = Farm(farmer_name=name, village=f"{name}gaon", crop="rice", district=district, lat=21.1,
-                        lon=79.6, sowing_date=date.today() - timedelta(days=40))
+                        lon=79.6, sowing_date=clock.today() - timedelta(days=40))
             db.add(farm)
             db.flush()
             p = Problem(farm_id=farm.id, status="open", target="rice_blast")
             db.add(p)
             db.flush()
-            db.add(FollowUp(problem_id=p.id, due_on=date.today() - timedelta(days=5)))
+            db.add(FollowUp(problem_id=p.id, due_on=clock.today() - timedelta(days=5)))
             sms.record(db, farm_id=farm.id, number="+919800000001", direction="out", kind="warning",
                        status="sent", body=f"AnnRakshak: blast weather at {name}gaon")
         db.commit()

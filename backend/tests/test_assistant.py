@@ -17,6 +17,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from app import clock
 from app import assistant, cache, darpan, geo, grounding, krishi, llm
 from app.db import Base, SessionLocal, engine
 from app.kb import get_kb
@@ -58,9 +59,9 @@ def world(monkeypatch):
             other = User(role="farmer", name="Someone else", phone="+919800000002")
             db.add_all([me, other])
             db.flush()
-            db.add(Farm(user_id=me.id, farmer_name="Asha", crop="maize", sowing_date=date.today() - timedelta(days=30),
+            db.add(Farm(user_id=me.id, farmer_name="Asha", crop="maize", sowing_date=clock.today() - timedelta(days=30),
                         district="Pune", lat=18.5, lon=73.8, area_acres=3))
-            db.add(Farm(user_id=other.id, farmer_name="Other", crop="rice", sowing_date=date.today() - timedelta(days=30),
+            db.add(Farm(user_id=other.id, farmer_name="Other", crop="rice", sowing_date=clock.today() - timedelta(days=30),
                         district="Bhandara", lat=21.1, lon=79.6, area_acres=9))
             db.commit()
         yield
@@ -363,7 +364,7 @@ def test_the_assistants_spray_check_answers_as_the_spray_screen_does(world, scri
         user, farms = mine(db)
         for crop in crops[1:]:
             db.add(Farm(user_id=user.id, farmer_name="Asha", crop=crop, district="Pune", lat=18.5, lon=73.8,
-                        sowing_date=date.today() - timedelta(days=30), area_acres=1))
+                        sowing_date=clock.today() - timedelta(days=30), area_acres=1))
         db.commit()
         user, farms = mine(db)
         field_of = {f.crop: i for i, f in enumerate(farms, 1)}
@@ -853,7 +854,7 @@ def test_a_place_or_a_variety_saved_as_advice_is_no_evidence_for_krishi(world, s
 def _closed_as_something_else(note: str, district: str = "Bhandara") -> int:
     from app.models import Case, Confirmation, Problem
     with SessionLocal() as db:
-        farm = Farm(farmer_name="Vithal", crop="rice", sowing_date=date.today() - timedelta(days=30),
+        farm = Farm(farmer_name="Vithal", crop="rice", sowing_date=clock.today() - timedelta(days=30),
                     district=district, lat=21.1, lon=79.6, area_acres=1)
         db.add(farm)
         db.flush()

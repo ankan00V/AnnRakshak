@@ -8,10 +8,11 @@ ones judges and visitors gave on the shared demo farms during a walkthrough.
 Those clicks became training labels for the next model."""
 
 import importlib.util
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 
+from app import clock
 from app.config import BACKEND_DIR
 from app.db import Base, SessionLocal, engine
 from app import office
@@ -35,7 +36,7 @@ def db():
 
 
 def _verdict(db, *, demo: bool, label: str) -> int:
-    farm = Farm(farmer_name="t", crop="rice", sowing_date=date.today() - timedelta(days=60),
+    farm = Farm(farmer_name="t", crop="rice", sowing_date=clock.today() - timedelta(days=60),
                 district="Bhandara", lat=21.17, lon=79.65, area_acres=2, is_demo=demo)
     db.add(farm)
     db.flush()

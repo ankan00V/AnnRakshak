@@ -12,12 +12,13 @@ say — no chemical in an organic answer, no diagnosis from a description.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app import clock
 from app import cropqa, darpan, geo, krishi
 from app.db import Base, SessionLocal, engine
 from app.engine import advisory, labelcheck
@@ -90,7 +91,7 @@ def test_a_name_on_more_than_one_crop_asks_which(text):
 
 
 def test_the_farmers_own_crop_settles_an_ambiguous_name():
-    farm = Farm(farmer_name="x", crop="maize", sowing_date=date.today() - timedelta(days=30), district="Pune",
+    farm = Farm(farmer_name="x", crop="maize", sowing_date=clock.today() - timedelta(days=30), district="Pune",
                 lat=18.5, lon=73.8, area_acres=2)
     assert ask("stem borer", farm=farm)["topic"].startswith("crop:maize_stem_borer:")
 
@@ -180,15 +181,15 @@ def officer_world(monkeypatch):
     with TestClient(app):
         with SessionLocal() as db:
             for i, district in enumerate(("Bhandara", "Bhandara", "Gondia")):
-                db.add(Farm(farmer_name=f"F{i}", crop="rice", sowing_date=date.today() - timedelta(days=50),
+                db.add(Farm(farmer_name=f"F{i}", crop="rice", sowing_date=clock.today() - timedelta(days=50),
                             district=district, village=f"V{i}", lat=21.17, lon=79.65, area_acres=2, is_demo=True))
             db.commit()
             farms = db.query(Farm).all()
-            now = datetime.now()
+            now = clock.now()
             for f, days in ((farms[0], 1), (farms[1], 2), (farms[0], 9)):
                 db.add(Problem(farm_id=f.id, target="rice_blast", status="open", opened_at=now - timedelta(days=days)))
             db.add(Alert(farm_id=farms[2].id, target="rice_blast", trigger="weather", level="high", reason={},
-                         tasks={"en": ["Check the leaves"]}, issued_on=date.today()))
+                         tasks={"en": ["Check the leaves"]}, issued_on=clock.today()))
             db.commit()
         yield
 
@@ -257,7 +258,7 @@ def test_a_seed_treatment_is_worked_out_for_the_whole_sowing():
 
 
 def test_krishi_gives_the_field_amount_when_a_field_is_open():
-    farm = Farm(farmer_name="x", crop="maize", sowing_date=date.today() - timedelta(days=30), district="Pune",
+    farm = Farm(farmer_name="x", crop="maize", sowing_date=clock.today() - timedelta(days=30), district="Pune",
                 lat=18.5, lon=73.8, area_acres=3)
     out = ask("how to control fall armyworm", farm=farm)
     reg = next(s for s in out["steps"] if s.startswith("Registered organic"))
@@ -320,7 +321,7 @@ def test_a_dose_unit_reads_in_order_in_every_language(lang):
 # --- the way farmers really ask (the gap review's reproductions) ----------------
 
 def field(crop: str, acres: float = 2.5) -> Farm:
-    return Farm(farmer_name="x", crop=crop, sowing_date=date.today() - timedelta(days=40), district="Pune",
+    return Farm(farmer_name="x", crop=crop, sowing_date=clock.today() - timedelta(days=40), district="Pune",
                 lat=18.5, lon=73.8, area_acres=acres, state="Maharashtra")
 
 

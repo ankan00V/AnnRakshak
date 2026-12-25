@@ -6,13 +6,14 @@ tap on one opens: named in the visitor's language, credited to the dataset
 they really came from, and checked without a word of it saved."""
 
 import json
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from app import clock
 from app import config
 from app.limits import limit as real_limit
 from app.db import Base, SessionLocal, engine
@@ -74,7 +75,7 @@ def demo(monkeypatch, photos):
     with TestClient(app) as c:
         with SessionLocal() as db:
             for crop in ("rice", "soybean", "cotton"):
-                db.add(Farm(farmer_name=f"Demo {crop}", crop=crop, sowing_date=date.today() - timedelta(days=50),
+                db.add(Farm(farmer_name=f"Demo {crop}", crop=crop, sowing_date=clock.today() - timedelta(days=50),
                             district="Bhandara", lat=21.17, lon=79.65, area_acres=2.0, is_demo=True))
             db.commit()
         assert c.post("/api/auth/demo", json={"role": "farmer"}).status_code == 200
@@ -264,7 +265,7 @@ def test_a_neighbours_field_on_the_demo_line_gives_no_example(demo):
         owner = User(role="farmer", name="Neighbouring farmers", is_demo=True)
         db.add(owner)
         db.flush()
-        f = Farm(farmer_name="Neighbour", crop="rice", sowing_date=date.today() - timedelta(days=50),
+        f = Farm(farmer_name="Neighbour", crop="rice", sowing_date=clock.today() - timedelta(days=50),
                  district="Bhandara", lat=21.18, lon=79.66, area_acres=1.0, is_demo=True, user_id=owner.id)
         db.add(f)
         db.commit()

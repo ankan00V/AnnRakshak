@@ -56,7 +56,7 @@ import argparse
 import email
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from email import policy
 from pathlib import Path
 
@@ -65,6 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.engine import URL  # noqa: E402
 
+from app import clock
 from app import config, services  # noqa: E402
 from app.config import SPREAD_RADIUS_KM  # noqa: E402
 from app.db import SUPERVISOR_DESIGNATIONS, Base, SessionLocal, engine, init_db  # noqa: E402
@@ -239,7 +240,7 @@ def _owner_of_neighbours(db, *, is_demo: bool, address: str | None) -> User:
     u = User(role="farmer", name="Neighbouring farmers", email=address, lang="mr", is_demo=is_demo)
     db.add(u)
     db.flush()
-    db.add(FarmerProfile(user_id=u.id, state="Maharashtra", district=FARMS[0][4], consent_at=datetime.now()))
+    db.add(FarmerProfile(user_id=u.id, state="Maharashtra", district=FARMS[0][4], consent_at=clock.now()))
     return u
 
 
@@ -293,7 +294,7 @@ def seed_presenters(db, today: date, season_day: int | None, base_email: str | N
         db.add(user)
         db.flush()
         db.add(FarmerProfile(user_id=user.id, state="Maharashtra", district=district, village=village,
-                             total_land_acres=acres + 1.0, consent_at=datetime.now()))
+                             total_land_acres=acres + 1.0, consent_at=clock.now()))
         farm = _farm(row, sown=sowing_for(crop, today, season_day), is_demo=False, user=user)
         db.add(farm)
         db.flush()
@@ -312,7 +313,7 @@ def seed_presenters(db, today: date, season_day: int | None, base_email: str | N
             employee_id=PRESENTER_EMPLOYEE_ID, qualification="phd", experience_years=12,
             districts=sorted({r[4] for r in PRESENTER_FARMS}), crops=["rice", "maize", "cotton", "soybean"],
             specialities=["plant_pathology", "entomology"], languages=["mr", "hi", "en"],
-            verified=True, declared_at=datetime.now(),
+            verified=True, declared_at=clock.now(),
             # A presenter is shown routing a backlog and verifying a colleague,
             # which a supervisor does. The post carries the rank, as it does for
             # anyone (app.db.SUPERVISOR_DESIGNATIONS).
@@ -326,7 +327,7 @@ def seed_presenters(db, today: date, season_day: int | None, base_email: str | N
         db.add(u)
         db.flush()
         db.add(ExpertProfile(
-            user_id=u.id, verified=True, declared_at=datetime.now(),
+            user_id=u.id, verified=True, declared_at=clock.now(),
             supervisor=PRESENTER_ASSISTANT["designation"] in SUPERVISOR_DESIGNATIONS,
             **PRESENTER_ASSISTANT, **(PRESENTER_OFFICE | {
                 "department": "state_agri", "office_address": "Taluka Agriculture Office, Sakoli"})))
@@ -504,7 +505,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse(sys.argv[1:] if argv is None else argv)
-    today = date.today()
+    today = clock.today()
     if args.code:
         code = last_code(args.code)
         print(code or f"no code for {args.code} in the outbox — ask for one on the sign-in screen first")

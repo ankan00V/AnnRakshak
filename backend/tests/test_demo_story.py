@@ -5,7 +5,6 @@
 same functions a farmer's photo and an officer's verdict go through, and
 nowhere else."""
 
-from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 
 import demo_story
+from app import clock
 from app import config, mailer
 from app.engine import vision
 from app.kb import get_kb
@@ -57,7 +57,7 @@ def story(monkeypatch, tmp_path):
             target = next(t for t, v in kb.targets.items() if v["crop"] == f.crop and t in kb.rules)
             for level, trigger in (("high", "weather"), ("medium", "calendar"), ("low", "trap")):
                 db.add(Alert(farm_id=f.id, target=target, trigger=trigger, level=level, reason="test",
-                             tasks=kb.rules[target]["tasks"], issued_on=date.today()))
+                             tasks=kb.rules[target]["tasks"], issued_on=clock.today()))
         db.commit()
         return {"farms": 4}
 

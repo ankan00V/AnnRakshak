@@ -71,8 +71,7 @@ function useSweep(onFinished: () => void) {
   const [error, setError] = useState<string | null>(null)
   const timer = useRef<number | null>(null)
   const finished = useRef(onFinished)
-  finished.current = onFinished
-
+  useEffect(() => { finished.current = onFinished })
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current) }, [])
 
   const watch = (id: string, missed = 0) => {

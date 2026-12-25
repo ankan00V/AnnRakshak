@@ -9,6 +9,8 @@ h5py==3.12.1  # reading INSAT-3DS satellite rain (MOSDAC HDF5)
 # Inference with the trained model (optional: without them the API serves the labelled stub)
 torch==2.14.0
 torchvision==0.29.0
+# torch asks for it and takes an old one from its own index (three advisories)
+setuptools==84.2.1
 # Voice + translation (Sarvam AI, server-side only) and .env loading
 sarvamai==0.1.31a4
 python-dotenv==1.2.3

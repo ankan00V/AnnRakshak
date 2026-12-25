@@ -5,12 +5,13 @@
 which farm once signed in."""
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from app import clock
 from app import config, office, services
 from app.config import UPLOAD_DIR
 from app.db import Base, SessionLocal, engine
@@ -21,7 +22,7 @@ from app.models import (Alert, Case, Confirmation, Diagnosis, ExpertProfile, Far
                         Problem, PushSubscription, User, UserSession)
 from app.routers import auth as auth_router
 
-SOWN = (date.today() - timedelta(days=40)).isoformat()
+SOWN = (clock.today() - timedelta(days=40)).isoformat()
 
 
 @pytest.fixture()
@@ -48,7 +49,7 @@ def client(monkeypatch, mail):
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:
         with SessionLocal() as db:
-            db.add(Farm(farmer_name="Demo", crop="rice", sowing_date=date.today() - timedelta(days=50),
+            db.add(Farm(farmer_name="Demo", crop="rice", sowing_date=clock.today() - timedelta(days=50),
                         district="Bhandara", lat=21.17, lon=79.65, is_demo=True))
             db.commit()
         yield c
@@ -372,7 +373,7 @@ def test_a_field_cannot_be_sown_in_the_future_and_keeps_its_state(client, mail):
     every stage-keyed warning after it is wrong. Refused at sign-up and when a
     field is added. The state the form sends is kept: rice's nursery time
     depends on it, and it used to be dropped on the floor."""
-    future = (date.today() + timedelta(days=3)).isoformat()
+    future = (clock.today() + timedelta(days=3)).isoformat()
     r = farmer_signup(client, mail, farms=[{"crop": "rice", "sowing_date": future, "area_acres": 1,
                                             "irrigation": "rainfed"}])
     assert r.status_code == 422
@@ -395,9 +396,9 @@ def test_an_officer_opens_the_farm_behind_their_own_case_and_no_other(client, ma
     other_desk = _colleague(email="third@kvk.org.in")   # its own session: not inside ours
     with SessionLocal() as db:
         me = db.scalar(select(User).where(User.email == "dr.kale@kvk.org.in"))
-        mine = Farm(farmer_name="Mine", crop="rice", sowing_date=date.today() - timedelta(days=40),
+        mine = Farm(farmer_name="Mine", crop="rice", sowing_date=clock.today() - timedelta(days=40),
                     district="Bhandara", lat=21.1, lon=79.6, area_acres=2, is_demo=False)
-        theirs = Farm(farmer_name="Theirs", crop="rice", sowing_date=date.today() - timedelta(days=40),
+        theirs = Farm(farmer_name="Theirs", crop="rice", sowing_date=clock.today() - timedelta(days=40),
                       district="Bhandara", lat=21.2, lon=79.7, area_acres=2, is_demo=False)
         db.add_all([mine, theirs])
         db.flush()
@@ -406,7 +407,7 @@ def test_an_officer_opens_the_farm_behind_their_own_case_and_no_other(client, ma
             db.add(p)
             db.flush()
             db.add(Case(problem_id=p.id, status="open", reason="BELOW_FLOOR",
-                        created_at=datetime.now(), assigned_to=holder))
+                        created_at=clock.now(), assigned_to=holder))
         mine_id, theirs_id, my_id = mine.id, theirs.id, me.id
         # A KVK scientist is a supervisory post, and this test is about the
         # officer who is not one.
@@ -445,14 +446,14 @@ def test_the_office_lists_name_only_the_farmers_an_officer_may_open(client, mail
         db.get(ExpertProfile, me.id).supervisor = False
         for name, village, holder in (("Mine", "Mohadi", me.id), ("Theirs", "Sihora", other_desk)):
             farm = Farm(farmer_name=name, village=village, crop="rice", district="Bhandara", lat=21.1,
-                        lon=79.6, sowing_date=date.today() - timedelta(days=40), is_demo=False)
+                        lon=79.6, sowing_date=clock.today() - timedelta(days=40), is_demo=False)
             db.add(farm)
             db.flush()
             p = Problem(farm_id=farm.id, status="open", target="rice_blast")
             db.add(p)
             db.flush()
             db.add_all([Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", assigned_to=holder),
-                        FollowUp(problem_id=p.id, due_on=date.today() - timedelta(days=5))])
+                        FollowUp(problem_id=p.id, due_on=clock.today() - timedelta(days=5))])
             sms.record(db, farm_id=farm.id, number="+919800000001", direction="out", kind="warning",
                        status="sent", body=f"AnnRakshak: blast weather at {village}")
             sms.record(db, farm_id=farm.id, number="+919800000001", direction="in", kind="answer",
@@ -554,7 +555,7 @@ def _real_case(district="Bhandara"):
     from app.models import Case, Diagnosis, Farm, Problem
     with SessionLocal() as db:
         farm = Farm(farmer_name="Real farmer", crop="rice", district=district,
-                    sowing_date=date.today() - timedelta(days=50), lat=21.17, lon=79.65)
+                    sowing_date=clock.today() - timedelta(days=50), lat=21.17, lon=79.65)
         db.add(farm)
         db.flush()
         p = Problem(farm_id=farm.id, status="open")
@@ -771,7 +772,7 @@ def test_verdict_carries_the_signed_in_expert(client, mail):
 
     with SessionLocal() as db:
         # A real farmer's field: a signed-up expert never reviews demo data.
-        farm = Farm(farmer_name="Real", crop="rice", sowing_date=date.today() - timedelta(days=50),
+        farm = Farm(farmer_name="Real", crop="rice", sowing_date=clock.today() - timedelta(days=50),
                     district="Bhandara", lat=21.17, lon=79.65)
         db.add(farm)
         db.flush()
@@ -1023,7 +1024,7 @@ def _case_on(desk_id: int | None) -> int:
         farm = db.scalar(select(Farm).where(Farm.is_demo.is_(False)))
         if farm is None:
             farm = Farm(farmer_name="Ramesh", crop="rice",
-                        sowing_date=date.today() - timedelta(days=40), district="Bhandara",
+                        sowing_date=clock.today() - timedelta(days=40), district="Bhandara",
                         lat=21.17, lon=79.65, area_acres=2, is_demo=False)
             db.add(farm)
             db.flush()
@@ -1031,7 +1032,7 @@ def _case_on(desk_id: int | None) -> int:
         db.add(p)
         db.flush()
         c = Case(problem_id=p.id, status="open", reason="BELOW_FLOOR",
-                 created_at=datetime.now(), assigned_to=desk_id)
+                 created_at=clock.now(), assigned_to=desk_id)
         db.add(c)
         db.commit()
         return c.id
@@ -1147,18 +1148,18 @@ def test_the_dossier_and_the_map_follow_the_same_rule_as_the_case(client, mail):
         me = db.scalar(select(User).where(User.email == "dr.kale@kvk.org.in"))
         db.get(ExpertProfile, me.id).supervisor = False
         farm = Farm(farmer_name="Someone Else", crop="rice",
-                    sowing_date=date.today() - timedelta(days=40), district="Bhandara",
+                    sowing_date=clock.today() - timedelta(days=40), district="Bhandara",
                     lat=21.2, lon=79.7, area_acres=2, is_demo=False)
         db.add(farm)
         db.flush()
         p = Problem(farm_id=farm.id, status="open", target="rice_brown_spot",
-                    opened_at=datetime.now())
+                    opened_at=clock.now())
         db.add(p)
         db.flush()
         db.add(Case(problem_id=p.id, status="open", reason="BELOW_FLOOR",
-                    created_at=datetime.now(), assigned_to=other_desk))
+                    created_at=clock.now(), assigned_to=other_desk))
         db.add(Confirmation(problem_id=p.id, verdict="confirmed", final_label="rice_brown_spot",
-                            expert_name="Someone", created_at=datetime.now()))
+                            expert_name="Someone", created_at=clock.now()))
         farm_id, my_id = farm.id, me.id
         db.commit()
 
@@ -1258,7 +1259,7 @@ def test_an_officer_cannot_grant_themselves_another_district(client, mail):
 
 def _field_in(district: str) -> int:
     with SessionLocal() as db:
-        farm = Farm(farmer_name="Sunita Jadhav", crop="rice", sowing_date=date.today() - timedelta(days=30),
+        farm = Farm(farmer_name="Sunita Jadhav", crop="rice", sowing_date=clock.today() - timedelta(days=30),
                     district=district, village="Kuhi", lat=21.1, lon=79.3, area_acres=2, is_demo=False)
         db.add(farm)
         db.commit()
@@ -1467,7 +1468,7 @@ def test_a_field_a_visitor_added_before_is_gone_for_the_next(client):
     shared = {f["id"] for f in client.get("/api/farms").json()}
     with SessionLocal() as db:
         demo = db.scalar(select(User).where(User.email == "demo-farmer@annrakshak.local"))
-        db.add(Farm(farmer_name="Judge Test", crop="rice", sowing_date=date.today(), district="Bhandara",
+        db.add(Farm(farmer_name="Judge Test", crop="rice", sowing_date=clock.today(), district="Bhandara",
                     lat=21.17, lon=79.65, area_acres=1, is_demo=True, user_id=demo.id))
         db.commit()
     assert len(client.get("/api/farms").json()) == len(shared) + 1
@@ -1501,12 +1502,12 @@ def test_the_shared_demo_fields_are_nobodys_to_change(client):
 
     writes = [
         ("post", f"/api/farms/{fid}/harvest", {"json": {}}),
-        ("post", f"/api/farms/{fid}/sow", {"json": {"crop": "rice", "sowing_date": date.today().isoformat()}}),
+        ("post", f"/api/farms/{fid}/sow", {"json": {"crop": "rice", "sowing_date": clock.today().isoformat()}}),
         ("post", f"/api/farms/{fid}/standing", {}),
         ("delete", f"/api/farms/{fid}", {}),
         ("post", f"/api/farms/{fid}/traps",
          {"json": {"target": "rice_stem_borer", "trap_type": "pheromone", "count": 3}}),
-        ("post", f"/api/farms/{fid}/sensor", {"json": [{"on": date.today().isoformat(), "soil_ph": 6.5}]}),
+        ("post", f"/api/farms/{fid}/sensor", {"json": [{"on": clock.today().isoformat(), "soil_ph": 6.5}]}),
     ]
     for method, path, kw in writes:
         r = getattr(client, method)(path, **kw)
@@ -1531,7 +1532,7 @@ def test_correcting_your_village_corrects_the_fields_that_inherited_it(client, m
     me = client.get("/api/auth/me").json()
     def add(village):
         return client.post("/api/farms", json={
-            "farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": date.today().isoformat(),
+            "farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": clock.today().isoformat(),
             "district": me["profile"]["district"], "village": village,
             "lat": 21.17, "lon": 79.65, "area_acres": 1.0,
         }).json()["id"]
@@ -1560,7 +1561,7 @@ def test_a_village_correction_does_not_cross_a_district(client, mail):
 
     def add(district, village=None):
         return client.post("/api/farms", json={
-            "farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": date.today().isoformat(),
+            "farmer_name": "Ramesh Patil", "crop": "rice", "sowing_date": clock.today().isoformat(),
             "district": district, "village": village,
             "lat": 21.17, "lon": 79.65, "area_acres": 1.0,
         }).json()["id"]
@@ -1697,11 +1698,11 @@ def test_addresses_nobody_proved_are_taken_off_the_fields_they_were_typed_on(cli
         db.add(owner)
         db.flush()
         kept = Farm(user_id=owner.id, farmer_name="Asha", phone=owner.phone, email=owner.email, crop="rice",
-                    sowing_date=date.today(), district="Bhandara", lat=21.1, lon=79.6)
+                    sowing_date=clock.today(), district="Bhandara", lat=21.1, lon=79.6)
         typed = Farm(user_id=owner.id, farmer_name="Asha", phone="+919811111111", email="stranger@example.com",
-                     crop="maize", sowing_date=date.today(), district="Bhandara", lat=21.1, lon=79.6)
+                     crop="maize", sowing_date=clock.today(), district="Bhandara", lat=21.1, lon=79.6)
         nobody = Farm(farmer_name="Walk-in", phone="+919822222222", email="w@example.com", crop="rice",
-                      sowing_date=date.today(), district="Bhandara", lat=21.1, lon=79.6)
+                      sowing_date=clock.today(), district="Bhandara", lat=21.1, lon=79.6)
         db.add_all([kept, typed, nobody])
         db.commit()
         ids = kept.id, typed.id, nobody.id
@@ -1731,7 +1732,7 @@ def test_a_farmer_cannot_answer_another_farmers_field_check(client, mail):
     theirs = owner["farm_ids"][0]
     with SessionLocal() as db:
         a = Alert(farm_id=theirs, target="rice_brown_planthopper", trigger="weather", level="high",
-                  reason={"en": "humid week"}, tasks={"en": ["Walk the field"]}, issued_on=date.today())
+                  reason={"en": "humid week"}, tasks={"en": ["Walk the field"]}, issued_on=clock.today())
         db.add(a)
         db.commit()
         aid = a.id
@@ -2290,7 +2291,7 @@ def test_an_officer_can_look_back_at_the_cases_they_answered(client, mail):
     with SessionLocal() as db:
         for cid, who in ((theirs, "Colleague"), (legacy, "whoever")):
             c = db.get(Case, cid)
-            c.status, c.resolved_at = "resolved", datetime.now()
+            c.status, c.resolved_at = "resolved", clock.now()
             db.add(Confirmation(case_id=cid, problem_id=c.problem_id, verdict="confirmed",
                                 final_label="rice_brown_spot", expert_name=who))
         db.get(Case, theirs).resolved_by = other
@@ -2322,10 +2323,10 @@ def test_a_verdict_kept_only_by_its_author_counts_as_theirs_and_a_harvest_as_nob
         # `amended`: mine, put right later by a colleague, whose name it now carries.
         for cid, who in ((mine, me), (theirs, other), (amended, other)):
             c = db.get(Case, cid)
-            c.status, c.resolved_at = "resolved", datetime.now()
+            c.status, c.resolved_at = "resolved", clock.now()
             db.add(Confirmation(case_id=cid, problem_id=c.problem_id, verdict="confirmed", expert_user_id=who,
                                 final_label="rice_brown_spot", expert_name="x",
-                                amended_at=datetime.now() if cid == amended else None))
+                                amended_at=clock.now() if cid == amended else None))
         db.commit()
         services.close_season(db, db.get(Farm, db.get(Problem, db.get(Case, cut).problem_id).farm_id))
         db.commit()
@@ -2377,7 +2378,7 @@ def test_leaving_the_demo_keeps_the_owners_one_tap(client, mail):
     # The same when the demo was left lying until its session ran out.
     client.post("/api/auth/demo", json={"role": "farmer"})
     with SessionLocal() as db:
-        db.query(UserSession).filter_by(via="demo").update({"expires_at": datetime.now() - timedelta(days=1)})
+        db.query(UserSession).filter_by(via="demo").update({"expires_at": clock.now() - timedelta(days=1)})
         db.commit()
     assert client.get("/api/auth/me").status_code == 401
     client.post("/api/auth/logout")

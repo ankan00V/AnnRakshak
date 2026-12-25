@@ -15,11 +15,12 @@ SQLite. These tests run only when the suite is pointed at a real Postgres
 (ANNRAKSHAK_TEST_DB_URL), which CI does.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import inspect, select, text
 
+from app import clock
 from app.db import WIDENED_COLUMNS, Base, SessionLocal, _backfill_expert_ranks, engine, init_db
 from app.models import Case, ExpertProfile, Farm, Problem, User
 
@@ -58,7 +59,7 @@ def test_widening_keeps_the_rows_that_are_already_there(fresh):
     with engine.begin() as conn:
         conn.execute(text('ALTER TABLE "case" ALTER COLUMN reason TYPE VARCHAR(40)'))
     with SessionLocal() as db:
-        farm = Farm(farmer_name="Sunita", crop="rice", sowing_date=date.today() - timedelta(days=60),
+        farm = Farm(farmer_name="Sunita", crop="rice", sowing_date=clock.today() - timedelta(days=60),
                     district="Bhandara", lat=21.17, lon=79.65, area_acres=2, is_demo=True)
         db.add(farm)
         db.flush()

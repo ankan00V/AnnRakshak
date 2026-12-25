@@ -5,6 +5,7 @@
 import json
 from datetime import date, timedelta
 
+from app import clock
 from app.engine import phenology
 from app.kb import get_kb
 
@@ -18,7 +19,7 @@ class Plot:
 
     def __init__(self, crop="rice", sown_days_ago=100, lat=21.17, lon=79.65):
         self.crop = crop
-        self.sowing_date = date.today() - timedelta(days=sown_days_ago)
+        self.sowing_date = clock.today() - timedelta(days=sown_days_ago)
         self.date_basis = "sown"
         self.state = "Maharashtra"
         self.lat, self.lon = lat, lon
@@ -26,7 +27,7 @@ class Plot:
 
 def _cache(farm, kb, mean_c: float, days: int, today: date | None = None) -> None:
     """Pretend the sweep fetched a season of weather at this temperature."""
-    today = today or date.today()
+    today = today or clock.today()
     sown = kb.sown_on(farm.crop, farm.sowing_date, farm.date_basis, farm.state)
     means = {(sown + timedelta(days=i)).isoformat(): mean_c for i in range(days)}
     phenology.CACHE_DIR.mkdir(parents=True, exist_ok=True)

@@ -6,7 +6,7 @@
 import base64
 import re
 import time
-from datetime import date, timedelta
+from datetime import timedelta
 
 import numpy as np
 import pytest
@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from starlette.websockets import WebSocketDisconnect
 
+from app import clock
 from app import live, services
 from app.db import Base, SessionLocal, engine
 from app.engine import fieldnow
@@ -214,8 +215,8 @@ def test_competing_problems_trigger_the_doubt_doctor_question():
 
 @pytest.fixture()
 def client(monkeypatch):
-    humid = Window([Day(date.today() - timedelta(6 - i), 92, 23, 30, 6.0) for i in range(7)]
-                   + [Day(date.today() + timedelta(i + 1), 93, 23, 29, 8.0) for i in range(3)],
+    humid = Window([Day(clock.today() - timedelta(6 - i), 92, 23, 30, 6.0) for i in range(7)]
+                   + [Day(clock.today() + timedelta(i + 1), 93, 23, 29, 8.0) for i in range(3)],
                    "test", None)
     monkeypatch.setattr(services, "fetch_window", lambda lat, lon: humid)
     monkeypatch.setattr(services, "fetch_month_rain", lambda lat, lon: None)
@@ -232,7 +233,7 @@ def client(monkeypatch):
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:
         with SessionLocal() as db:
-            db.add(Farm(farmer_name="t", crop="rice", sowing_date=date.today() - timedelta(days=60),
+            db.add(Farm(farmer_name="t", crop="rice", sowing_date=clock.today() - timedelta(days=60),
                         district="Bhandara", lat=21.17, lon=79.65, area_acres=2, lang="mr"))
             db.commit()
         yield c
@@ -508,13 +509,13 @@ def test_the_walk_only_claims_what_the_camera_saw(seen, possible, model, healthy
 
 
 def test_soil_health_card_ph_beats_the_soil_map_and_a_sensor_beats_both(client):
-    body = {"farmer_name": "c", "lang": "en", "crop": "maize", "sowing_date": str(date.today() - timedelta(days=40)),
+    body = {"farmer_name": "c", "lang": "en", "crop": "maize", "sowing_date": str(clock.today() - timedelta(days=40)),
             "district": "Pune", "lat": 18.52, "lon": 73.85, "area_acres": 1, "soil_ph": 6.4,
-            "soil_ph_on": str(date.today())}
+            "soil_ph_on": str(clock.today())}
     fid = client.post("/api/farms", json=body).json()["id"]
     ph = client.get(f"/api/farms/{fid}/live/context").json()["soil"]["ph"]
     assert ph["how"] == "card" and ph["value"] == 6.4
-    client.post(f"/api/farms/{fid}/sensor", json=[{"on": str(date.today()), "soil_ph": 7.1,
+    client.post(f"/api/farms/{fid}/sensor", json=[{"on": str(clock.today()), "soil_ph": 7.1,
                                                     "soil_moisture_pct": 31}])
     soil = client.get(f"/api/farms/{fid}/live/context").json()["soil"]
     assert soil["ph"]["how"] == "measured" and soil["ph"]["value"] == 7.1
@@ -1238,7 +1239,7 @@ def test_a_transplanted_rice_farm_has_one_age_on_the_whole_screen(client, state)
     from the bare date, so one screen said "Flowering · 81 days old" and, right
     below it, "Your crop is 60 days old (Panicle initiation)". Three weeks is a
     whole stage, and the rules are keyed to the stage."""
-    kb, today = get_kb(), date.today()
+    kb, today = get_kb(), clock.today()
     with SessionLocal() as db:
         farm = Farm(farmer_name="tp", crop="rice", sowing_date=today - timedelta(days=60),
                     date_basis="transplanted", state=state, district="Bhandara",

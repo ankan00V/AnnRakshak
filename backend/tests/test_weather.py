@@ -9,7 +9,7 @@ import asyncio
 import email
 import email.policy
 import re
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -271,7 +271,7 @@ def test_openweather_forecast_fallback_parses_to_hours_and_days():
 
 @pytest.fixture()
 def world(monkeypatch):
-    calm_window = Window([Day(date.today() - timedelta(6 - i), 60, 22, 31, 0.0) for i in range(10)], "test", datetime.now())
+    calm_window = Window([Day(clock.today() - timedelta(6 - i), 60, 22, 31, 0.0) for i in range(10)], "test", clock.now())
     monkeypatch.setattr(services, "fetch_window", lambda lat, lon: calm_window)
     monkeypatch.setattr(services, "fetch_month_rain", lambda lat, lon: None)
     sent = []
@@ -558,7 +558,7 @@ def test_cloudy_scenes_never_count():
 
 def test_a_greenness_drop_is_a_notice_but_not_while_ripening():
     from app.engine import satellite
-    today = date.today()
+    today = clock.today()
     series = [{"on": (today - timedelta(days=12)).isoformat(), "mean": 0.72, "p25": 0.7, "p75": 0.75, "source": "Sentinel-2", "cloud": 3},
               {"on": (today - timedelta(days=2)).isoformat(), "mean": 0.55, "p25": 0.5, "p75": 0.6, "source": "Sentinel-2", "cloud": 8}]
     s = satellite.summarize(series, "rice", "flowering", today)
@@ -577,7 +577,7 @@ def test_a_crop_filling_its_grain_or_a_change_of_satellite_is_not_a_drop():
     every fired blast or rust warning to high, just before harvest. And a
     Landsat scene after a Sentinel one compared two instruments."""
     from app.engine import satellite
-    today = date.today()
+    today = clock.today()
 
     def scene(days_ago, mean, src="Landsat 8"):
         return {"on": (today - timedelta(days=days_ago)).isoformat(), "mean": mean, "p25": mean, "p75": mean,
@@ -1039,7 +1039,7 @@ def test_a_window_saved_weeks_ago_warns_nobody():
 
     from app.engine.weather import too_old
 
-    today = date.today()
+    today = clock.today()
     days = [Day(today - timedelta(days=6 - i), 95, 22, 29, 4.0) for i in range(10)]
     fresh = Window(days, "live", datetime.now(UTC))
     assert not too_old(fresh, today)

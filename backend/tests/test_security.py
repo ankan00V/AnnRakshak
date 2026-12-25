@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import threading
 import time
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from app import clock
 from app.db import SessionLocal
 from app.main import app
 from app.models import Case, ExpertProfile, Farm, Problem, User
@@ -24,7 +25,7 @@ from app import config
 from tests.test_auth import (_expert, client, code_of, expert_signup, farmer_signup, login,  # noqa: F401
                              mail)  # fixtures
 
-SOWN = date.today() - timedelta(days=40)
+SOWN = clock.today() - timedelta(days=40)
 
 
 def _real_farm(name="Ramesh Patil", district="Bhandara", lat=21.38123, lon=79.73456, case_for=None,
@@ -40,7 +41,7 @@ def _real_farm(name="Ramesh Patil", district="Bhandara", lat=21.38123, lon=79.73
             p = Problem(farm_id=farm.id, status="open", target="rice_blast")
             db.add(p)
             db.flush()
-            db.add(Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", created_at=datetime.now(),
+            db.add(Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", created_at=clock.now(),
                         assigned_to=case_for))
         db.commit()
         return farm.id
@@ -823,8 +824,8 @@ def _notice(farm_id: int) -> int:
 
     with SessionLocal() as db:
         n = Notice(farm_id=farm_id, rule="heavy_rain", severity="warning", category="rain",
-                   dedupe_key=f"rain-{farm_id}", values={}, created_at=datetime.now(),
-                   valid_until=datetime.now() + timedelta(days=2))
+                   dedupe_key=f"rain-{farm_id}", values={}, created_at=clock.now(),
+                   valid_until=clock.now() + timedelta(days=2))
         db.add(n)
         db.commit()
         return n.id
@@ -966,7 +967,7 @@ def test_a_sensor_batch_is_bounded(client, mail):
 
     assert farmer_signup(client, mail).status_code == 201
     farm = client.get("/api/farms").json()[0]["id"]
-    day = {"on": date.today().isoformat(), "rh_max": 80}
+    day = {"on": clock.today().isoformat(), "rh_max": 80}
     too_many = [day] * (farmer.MAX_SENSOR_READINGS + 1)
     assert client.post(f"/api/farms/{farm}/sensor", json=too_many).status_code == 422
     assert client.post(f"/api/farms/{farm}/sensor", json=[day]).status_code == 201
@@ -1164,7 +1165,7 @@ def test_a_demo_tab_reading_aloud_stops_at_the_visitors_share(client, mail, monk
                         lambda fn: type("R", (), {"audios": [base64.b64encode(b"RIFF").decode()]})())
 
     def listen(c, i):
-        return c.post("/api/voice/tts", json={"text": f"{date.today()} line {i}", "lang": "mr"}).status_code
+        return c.post("/api/voice/tts", json={"text": f"{clock.today()} line {i}", "lang": "mr"}).status_code
 
     share = voice.PAID_TTS_GUESTS_PER_MINUTE
     with TestClient(app) as one, TestClient(app) as two:
@@ -1334,7 +1335,7 @@ def _alert_on(farm_id: int, target="rice_brown_spot", outcome=None) -> int:
 
     with SessionLocal() as db:
         a = Alert(farm_id=farm_id, target=target, trigger="officer", level="high", reason={"en": "x"},
-                  tasks={"en": ["look"]}, issued_on=date.today(), outcome=outcome)
+                  tasks={"en": ["look"]}, issued_on=clock.today(), outcome=outcome)
         db.add(a)
         db.commit()
         return a.id
@@ -1514,7 +1515,7 @@ def _demo_case() -> int:
         p = Problem(farm_id=farm.id, status="open", target="rice_blast")
         db.add(p)
         db.flush()
-        c = Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", created_at=datetime.now())
+        c = Case(problem_id=p.id, status="open", reason="BELOW_FLOOR", created_at=clock.now())
         db.add(c)
         db.commit()
         return c.id
