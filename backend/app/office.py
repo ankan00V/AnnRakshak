@@ -719,7 +719,7 @@ def set_verified(db: Session, user_id: int, verified: bool, *, supervisor: bool 
 
     `log=False` is for closing an account (erasure.close_officer), which writes
     its own line: this one carries the name they asked to have removed, and
-    would say a badge was taken back when nobody took it.""" 
+    would say a badge was taken back when nobody took it."""
     profile = db.get(ExpertProfile, user_id)
     if profile is None:
         raise ValueError("not an officer")
