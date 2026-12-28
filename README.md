@@ -224,8 +224,8 @@ python3.12 -m venv .venv
 cp .env.example .env              # add SARVAM_API_KEY for voice
 .venv/bin/python data/ingest.py   # needs the datasets in data/raw — see data/DATASETS.md
 # The deployed weights and photo checks, checked byte for byte against ml/model_release.json.
-# fetch downloads them once the archive has been published (model_release.py pack --url); until
-# then give it the archive packed on another machine or checkout: fetch --url <path to its .tar>
+# fetch downloads them (162 MB) from this repository's release page; with no internet, give it a
+# copy of the archive instead: fetch --url <path to its .tar>
 .venv/bin/python ml/model_release.py fetch && .venv/bin/python ml/model_release.py verify
 # Or train your own (hours on an M-series Mac; see ml/train.py --help for the source flags), then
 # deploy the candidate per crop, which also builds the photo checks the server will not answer without:

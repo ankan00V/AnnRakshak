@@ -3,7 +3,7 @@
  "archive": "icar+extra+more+paddy+asdid+local+cotton+thin+wave3-efficientnet_v2_s-warmstart-20261117.tar",
  "sha256": "3c07d49c2ac078fe6b70c0f1a31c3b44350ef09b01e35ed796cd1ddd98aa76aa",
  "bytes": 162242560,
- "url": null,
+ "url": "https://github.com/ankan00V/AnnRakshak/releases/download/model-20261117/icar%2Bextra%2Bmore%2Bpaddy%2Basdid%2Blocal%2Bcotton%2Bthin%2Bwave3-efficientnet_v2_s-warmstart-20261117.tar",
  "files": {
   "model.pt": "4a75b9f594c0fd1a194839838d9dae62ce9829a8231a6bca7abd8ea4f9269669",
   "meta.json": "2d5532dbb9ef6518df724b7a1a743069447409b396ec9324c551071604355f74",
