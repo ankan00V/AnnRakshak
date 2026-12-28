@@ -16,7 +16,9 @@ export default function Landing() {
     <FarmerProvider>
       {/* Cream behind every section, so where two cream sections meet on a
           fraction of a pixel no hairline of the bare page shows through. */}
-      <div className="bg-[#f6f1e6]">
+      {/* Tamil and Malayalam words can be wider than a phone's column: one
+          breaks inside its box, and never pushes the page wider. */}
+      <div className="bg-[#f6f1e6] [overflow-wrap:anywhere]">
         <Hero />
         <HelpsYou />
         <InTheField />

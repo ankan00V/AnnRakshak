@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Play, X } from 'lucide-react'
 import Navbar from './Navbar'
 import { useFarmer } from './farmer/FarmerContext'
+import { aroundWord } from './lib/wholeWord'
 import { BellSolid, LeafSolid, SprayBottleSolid, SunSolid } from './ui/SolidIcons'
 
 /** The first screen: who it is for, what it does, and the app doing it.
@@ -21,8 +22,8 @@ export default function Hero() {
   const { t, lang } = useFarmer()
   // The emphasised word is found inside the translated title; where a language
   // puts it elsewhere or words it differently, the title is shown plain.
-  const title = t('landHeroTitle'), emph = t('landHeroEmph')
-  const at = title.lastIndexOf(emph)
+  const title = t('landHeroTitle')
+  const parts = aroundWord(title, t('landHeroEmph'))
   return (
     <>
       <section className="relative w-full overflow-hidden bg-[#10301b]">
@@ -50,16 +51,16 @@ export default function Hero() {
               proportions on a laptop and on a large monitor. */}
           <div className="mx-auto max-w-[1720px] px-6 pb-32 pt-6 md:px-12 lg:px-[7vw] lg:pb-[clamp(130px,11vw,210px)] lg:pt-[clamp(32px,3.2vw,64px)]">
             <div className="mx-auto max-w-2xl text-center lg:mx-0 lg:w-[46%] lg:max-w-none lg:text-left">
-              <h1 className="font-display text-[40px] leading-[1.04] tracking-[-0.01em] text-white drop-shadow-[0_2px_18px_rgba(0,0,0,0.25)] sm:text-[54px] lg:text-[clamp(44px,4.15vw,80px)]">
-                {lang === 'en' ? <>Crop and Pest <br className="hidden sm:block" />Detection for Every{' '}</> : at > 0 ? title.slice(0, at) : at < 0 ? title : ''}
-                {(lang === 'en' || at >= 0) && <span className="relative inline-block pr-1 italic text-[#f0c060]">
-                  {lang === 'en' ? 'Farmer' : emph}
+              <h1 className={`font-display ${lang === 'en' ? 'leading-[1.04]' : 'leading-[1.22]'} tracking-[-0.01em] text-white drop-shadow-[0_2px_18px_rgba(0,0,0,0.25)] ${lang === 'ta' || lang === 'ml' ? 'text-[33px] sm:text-[46px] lg:text-[clamp(36px,3.5vw,68px)]' : 'text-[40px] sm:text-[54px] lg:text-[clamp(44px,4.15vw,80px)]'}`}>
+                {lang === 'en' ? <>Crop and Pest <br className="hidden sm:block" />Detection for Every{' '}</> : parts ? parts[0] : title}
+                {(lang === 'en' || parts) && <span className="relative inline-block pr-1 italic text-[#f0c060]">
+                  {lang === 'en' ? 'Farmer' : parts?.[1]}
                   {/* A brush stroke: heavy under the word, thinning out to the right. */}
-                  <svg aria-hidden viewBox="0 0 400 34" className="absolute -bottom-[0.3em] left-[2%] w-[105%] lg:w-[150%]" fill="#e8b450">
+                  <svg aria-hidden viewBox="0 0 400 34" className={`absolute left-[2%] w-[105%] ${lang === 'en' ? '-bottom-[0.3em] lg:w-[150%]' : '-bottom-[0.16em]'}`} fill="#e8b450">
                     <path d="M4 27 C 50 20, 120 15, 200 14 C 280 13, 350 9, 398 2 C 352 13, 284 19, 204 20.5 C 130 22, 60 25.5, 4 27 Z" />
                   </svg>
                 </span>}
-                {lang !== 'en' && at >= 0 && title.slice(at + emph.length)}
+                {lang !== 'en' && parts?.[2]}
               </h1>
               <p className="mx-auto mt-9 max-w-xl text-[17px] leading-relaxed text-white/90 lg:mx-0 lg:mt-[clamp(26px,2.2vw,40px)] lg:max-w-[33vw] lg:text-[clamp(15px,1.12vw,20px)] lg:leading-[1.6]">
                 {t('landHeroSub')}
@@ -139,7 +140,7 @@ function FeatureStrip() {
             </span>
             <span className="min-w-0">
               <span className="block text-[17px] font-semibold text-[#1f3a26] md:text-[19px] lg:text-[clamp(15px,1.17vw,21px)]">{title}</span>
-              <span className="mt-0.5 block text-[13px] leading-snug text-[#4d5a4f] sm:text-[14px] md:text-[15px] lg:text-[clamp(12px,0.9vw,16px)] xl:whitespace-nowrap">{sub}</span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-[#4d5a4f] sm:text-[14px] md:text-[15px] lg:text-[clamp(12px,0.9vw,16px)] text-balance">{sub}</span>
             </span>
           </li>
         ))}

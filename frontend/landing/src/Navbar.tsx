@@ -54,7 +54,7 @@ export default function Navbar() {
   return (
     <>
       <nav className="flex w-full items-center justify-between px-6 py-5 md:px-10 md:py-6 lg:px-[2.6vw] lg:py-[clamp(14px,1.2vw,24px)]">
-        <div className="flex items-center gap-8 xl:gap-[3vw]">
+        <div className="flex items-center gap-8 xl:gap-[2.4vw]">
           <span className="flex items-center gap-2.5 text-white">
             <span className="rounded-full bg-white p-[3px] shadow-sm"><BrandMark size={38} /></span>
             <span className="leading-tight">
@@ -62,7 +62,7 @@ export default function Navbar() {
               <span className="block text-[11px] text-white/75">{t('landTagline')}</span>
             </span>
           </span>
-          <div className="hidden items-center gap-8 xl:flex 2xl:gap-10">
+          <div className="hidden items-center gap-8 xl:flex xl:gap-[clamp(16px,1.9vw,40px)]">
             {NAV_ITEMS.map(({ label, id }) => (
               <button key={id} onClick={() => smoothScrollTo(id)}
                 className="whitespace-nowrap text-[14px] font-medium text-white/85 transition-colors [text-shadow:0_1px_10px_rgba(0,0,0,0.55)] hover:text-white">
@@ -71,10 +71,10 @@ export default function Navbar() {
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-5 xl:gap-6">
+        <div className="flex items-center gap-5 xl:gap-[clamp(14px,1.5vw,24px)]">
           <button onClick={() => smoothScrollTo('contact')}
             className="hidden text-[14px] font-medium text-white/85 transition-colors [text-shadow:0_1px_10px_rgba(0,0,0,0.55)] hover:text-white xl:block">
-            Contact
+            {t('landNavContact')}
           </button>
           <span className="text-white [&_button]:border [&_button]:border-white/20 [&_button]:bg-white/10 [&_button]:hover:bg-white/20 xl:[&_button]:min-h-[38px] xl:[&_button]:px-3">
             <LanguagePicker onPick={setLang} />

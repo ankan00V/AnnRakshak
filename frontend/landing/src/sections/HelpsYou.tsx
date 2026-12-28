@@ -29,7 +29,7 @@ export default function HelpsYou() {
     <section id="helps" className="w-full bg-[#f6f1e6] text-[#1f3a26]">
       <div className="mx-auto grid max-w-[1720px] gap-8 px-6 py-16 md:px-12 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-center xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1.85fr)_minmax(0,1fr)] lg:gap-[2.6vw] lg:px-[7vw] lg:py-[clamp(48px,4vw,80px)]">
         <div className="flex flex-col justify-center lg:col-span-2 xl:col-span-1">
-          <span className="inline-flex w-fit items-center gap-2 whitespace-nowrap rounded-full bg-[#e6f0dc] px-4 py-1.5 text-[15px] font-medium text-[#2f6a39] lg:text-[clamp(13px,0.92vw,16px)]">
+          <span className="inline-flex w-fit items-center gap-2 rounded-full bg-[#e6f0dc] px-4 py-1.5 text-[15px] font-medium text-[#2f6a39] lg:text-[clamp(13px,0.92vw,16px)]">
             <LeafSolid className="h-[18px] w-[18px]" /> {t('landHelpsKicker')}
           </span>
           <h2 className="mt-5 font-display text-[38px] leading-[1.06] tracking-[-0.01em] lg:mt-[1.2vw] lg:text-[clamp(32px,2.75vw,52px)]">{t('landHelpsTitle')}</h2>
