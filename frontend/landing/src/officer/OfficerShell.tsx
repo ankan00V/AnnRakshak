@@ -155,7 +155,7 @@ function Desk() {
             {/* The mark is the only thing inside, so without a name this link
                 reaches a screen reader as "link" and nothing else. */}
             <Link to="/" aria-label="AnnRakshak" className="shrink-0"><BrandMark size={38} /></Link>
-            <span className="min-w-0">
+            <span className={demoData ? 'hidden min-w-0 sm:block' : 'min-w-0'}>
               <span className="block truncate text-[16px] font-semibold leading-tight tracking-tight sm:text-[18px]">AnnRakshak</span>
               <span className="block truncate text-[12px] text-white/70">
                 {t('offDistrictOffice')}{states.length ? ` · ${states.join(' · ')}` : ''}

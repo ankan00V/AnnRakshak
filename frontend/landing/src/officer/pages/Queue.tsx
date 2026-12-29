@@ -304,10 +304,10 @@ export default function Queue() {
               return (
                 <button key={k} id={`cases-${k}`} role="tab" aria-selected={on} aria-controls="cases-list"
                   onClick={() => { if (!on) showList(k) }}
-                  className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-2 text-[15px] font-semibold ring-1 transition-colors ${
+                  className={`flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl px-1.5 text-[14px] font-semibold leading-tight ring-1 sm:gap-2 sm:px-2 sm:text-[15px] transition-colors ${
                     on ? 'bg-[#1d4a2c] text-white ring-[#1d4a2c]' : 'bg-white text-soil-dark/75 ring-soil-dark/10 hover:bg-[#f8f6f0]'}`}>
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden />{label}
-                  {on && listed && <span className="rounded-full bg-white/15 px-2 text-[13px] tabular-nums">{rows.length}{capped ? '+' : ''}</span>}
+                  <Icon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden />{label}
+                  {on && listed && <span className="shrink-0 rounded-full bg-white/15 px-2 text-[13px] tabular-nums">{rows.length}{capped ? '+' : ''}</span>}
                 </button>
               )
             })}
@@ -318,10 +318,10 @@ export default function Queue() {
               them; they are a supervisor's control. A supervisor may read the
               whole office's answers too. */}
           {mayMoveOthers ? (
-            <div className={`grid gap-1 rounded-full bg-[#f1ede2] p-1 ${answered ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            <div className="flex gap-1 rounded-[24px] bg-[#f1ede2] p-1">
               {(answered ? ANSWER_SCOPES : OPEN_SCOPES).map(([k, label]) => (
                 <button key={k} onClick={() => set('scope', k)} aria-pressed={query.scope === k}
-                  className={`min-h-[40px] rounded-full text-[14px] font-semibold transition-colors ${
+                  className={`min-h-[40px] flex-auto rounded-[20px] px-2 py-1 text-[13px] sm:text-[14px] font-semibold leading-tight transition-colors ${
                     query.scope !== k ? 'text-soil-dark/70 hover:text-soil-dark'
                       : answered ? 'bg-white text-soil-dark shadow-sm' : 'bg-[#1d4a2c] text-white shadow-sm'}`}>
                   {t(label)}
@@ -432,14 +432,14 @@ export default function Queue() {
 
         <div id="cases-list" role="tabpanel" aria-labelledby={answered ? 'cases-resolved' : 'cases-open'}>
         <Card className="p-2 sm:p-3">
-          <div className="flex items-center justify-between px-2 pb-2 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2 pb-2 pt-1">
             <span className="flex items-center gap-1.5 text-[14px] font-medium text-soil-dark/80">
               <Filter className="h-4 w-4" aria-hidden />
               {!listed ? t('offLoading') : !answered ? tn('offCases', rows.length)
                 : `${capped ? t('offNewestAnswers', { n: rows.length }) : tn('offAnswers', rows.length)}${
                   confirmed + corrected ? ` · ${t('offAnswersSplit', { c: confirmed, x: corrected })}` : ''}`}
             </span>
-            {!answered && <span className="flex items-center gap-3">
+            {!answered && <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <button onClick={() => set('snoozed', params.get('snoozed') ? null : '1')}
                 className={`flex items-center gap-1 text-[13px] ${params.get('snoozed') ? 'font-semibold text-[#9a6210]' : 'text-soil-dark/70 hover:text-soil-dark'}`}>
                 <Clock className="h-4 w-4" /> {t('offSetAsideFilter')}
@@ -530,7 +530,7 @@ function QueueRow({ c, t, slaHours, compact, active, picked, onPick, onOpen }: {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold">#{c.id} · {c.farmer_name}</span>
-          <span className="block truncate text-[13px] text-soil-dark/70">
+          <span className="block text-[13px] leading-snug text-soil-dark/70">
             {t(`crop_${c.crop}`)} · {c.district}
             {c.model_top ? ` · ${c.model_top.name} ${Math.round((c.model_top.confidence ?? 0) * 100)}%` : ''}
           </span>
@@ -577,7 +577,7 @@ function AnsweredRow({ c, t, compact, active, onOpen }: {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-semibold">#{c.id} · {c.farmer_name}</span>
-        <span className="block truncate text-[13px] text-soil-dark/70">
+        <span className="block text-[13px] leading-snug text-soil-dark/70">
           {t(`crop_${c.crop}`)} · {c.district}
           {compact && c.resolved_at ? ` · ${ago(c.resolved_at, now, t)}` : ''}
         </span>

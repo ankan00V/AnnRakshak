@@ -20,7 +20,7 @@ export default function DemoOfficerNotice({ say = 'offDemoOfficerCaseReadOnly', 
     <div className={`rounded-xl bg-white p-3 ring-1 ring-soil-dark/10 ${className}`}>
       <p className="text-[13px] text-soil-dark/80">{t(say)}</p>
       <Link to="/signup/expert"
-        className="mt-3 flex min-h-[48px] w-full items-center justify-center rounded-full bg-[#1d4a2c] text-[15px] font-semibold text-white hover:bg-[#245a35]">
+        className="mt-3 flex min-h-[48px] w-full items-center justify-center rounded-[24px] bg-[#1d4a2c] px-4 py-2 text-center text-[15px] leading-snug font-semibold text-white hover:bg-[#245a35]">
         {t('offRegisterOfficer')}
       </Link>
     </div>

@@ -29,7 +29,8 @@ REASONS = {
     "wet": {
         "en": "Humidity stayed above {rh}% and {mm} mm of rain fell over {run} days in a row ({first} to {last}). Water standing in the field favours {name}.",
         "hi": "{first} से {last} तक लगातार {run} दिन नमी {rh}% से ऊपर रही और {mm} मिमी बारिश हुई। खेत में पानी जमा रहने पर {name} को बढ़ावा मिलता है।",
-        "mr": "{first} ते {last} सलग {run} दिवस आर्द्रता {rh}% पेक्षा जास्त राहिली व {mm} मिमी पाऊस झाला. शेतात पाणी साचल्यास {name} ला पोषक ठरते.",
+        "mr": "{first} ते {last} सलग {run} दिवस आर्द्रता {rh}% पेक्षा जास्त राहिली व {mm} मिमी पाऊस झाला. "
+              "शेतात साचलेले पाणी {name} ला पोषक ठरते.",
     },
     # The same two sentences for a spell that runs through today into the
     # forecast, and for one that is wholly ahead. Told in the past tense, a
@@ -48,32 +49,38 @@ REASONS = {
     "wet_now": {
         "en": "Humidity has stayed above {rh}% since {first}, and the forecast shows it continuing to {last} — {run} days in a row, with {mm} mm of rain over the spell. Water standing in the field favours {name}.",
         "hi": "{first} से नमी {rh}% से ऊपर है और पूर्वानुमान के अनुसार {last} तक ऐसी ही रहेगी — लगातार {run} दिन, इस दौरान {mm} मिमी बारिश। खेत में पानी जमा रहने पर {name} को बढ़ावा मिलता है।",
-        "mr": "{first} पासून आर्द्रता {rh}% पेक्षा जास्त आहे आणि अंदाजानुसार {last} पर्यंत अशीच राहील — सलग {run} दिवस, या काळात {mm} मिमी पाऊस. शेतात पाणी साचल्यास {name} ला पोषक ठरते.",
+        "mr": "{first} पासून आर्द्रता {rh}% पेक्षा जास्त आहे आणि अंदाजानुसार {last} पर्यंत अशीच राहील — सलग "
+              "{run} दिवस, या काळात {mm} मिमी पाऊस. शेतात साचलेले पाणी {name} ला पोषक ठरते.",
     },
     "wet_ahead": {
         "en": "Humidity is expected to stay above {rh}% with {mm} mm of rain over {run} days in a row ({first} to {last}). Water standing in the field favours {name}.",
         "hi": "{first} से {last} तक लगातार {run} दिन नमी {rh}% से ऊपर रहने और {mm} मिमी बारिश होने का अनुमान है। खेत में पानी जमा रहने पर {name} को बढ़ावा मिलता है।",
-        "mr": "{first} ते {last} सलग {run} दिवस आर्द्रता {rh}% पेक्षा जास्त राहण्याचा व {mm} मिमी पाऊस होण्याचा अंदाज आहे. शेतात पाणी साचल्यास {name} ला पोषक ठरते.",
+        "mr": "{first} ते {last} सलग {run} दिवस आर्द्रता {rh}% पेक्षा जास्त राहण्याचा व {mm} मिमी पाऊस "
+              "होण्याचा अंदाज आहे. शेतात साचलेले पाणी {name} ला पोषक ठरते.",
     },
     "phenology": {
         "en": "Your crop is {das} days old ({stage}) — the stage when {name} usually attacks. Check before damage shows.",
-        "hi": "आपकी फसल {das} दिन की है ({stage}) — इसी अवस्था में {name} का हमला होता है। नुकसान दिखने से पहले जाँचें।",
-        "mr": "तुमचे पीक {das} दिवसांचे आहे ({stage}) — याच अवस्थेत {name} चा प्रादुर्भाव होतो. नुकसान दिसण्यापूर्वी तपासा.",
+        "hi": "आपकी फसल {das} दिन की है ({stage}) — आम तौर पर इसी अवस्था में {name} का हमला होता है। नुकसान "
+              "दिखने से पहले जाँचें।",
+        "mr": "तुमचे पीक {das} दिवसांचे आहे ({stage}) — याच अवस्थेत सहसा {name} चा प्रादुर्भाव होतो. नुकसान "
+              "दिसण्यापूर्वी तपासा.",
     },
     "satellite": {
         "en": " The satellite saw this field lose greenness too — {before} to {after} between {d1} and {d2}.",
         "hi": " उपग्रह चित्र में भी इस खेत की हरियाली घटी है — {d1} से {d2} तक {before} से {after}।",
-        "mr": " उपग्रह चित्रातही या शेताची हिरवळ घटली आहे — {d1} ते {d2} या काळात {before} वरून {after}.",
+        "mr": " उपग्रह चित्रातही या शेताची हिरवाई घटली आहे — {d1} ते {d2} या काळात {before} वरून {after}.",
     },
     "trap": {
         "en": "Your traps caught {rate} moths per trap per night for {n} nights in a row — above the action level of {etl}.",
         "hi": "आपके ट्रैप में लगातार {n} रात प्रति ट्रैप प्रति रात {rate} पतंगे आए — कार्रवाई सीमा {etl} से ज़्यादा।",
-        "mr": "तुमच्या सापळ्यात सलग {n} रात्री प्रति सापळा प्रति रात्र {rate} पतंग आले — कृती मर्यादा {etl} पेक्षा जास्त.",
+        "mr": "तुमच्या सापळ्यात सलग {n} रात्री प्रति सापळा प्रति रात्र {rate} पतंग आले — आर्थिक नुकसान पातळी "
+              "{etl} पेक्षा जास्त.",
     },
     "trap_week": {
         "en": "Your traps caught {total} moths per trap over the last {n} nights — above the action level of {etl} a week.",
         "hi": "आपके ट्रैप में पिछली {n} रातों में प्रति ट्रैप {total} पतंगे आए — कार्रवाई सीमा {etl} प्रति सप्ताह से ज़्यादा।",
-        "mr": "तुमच्या सापळ्यात मागील {n} रात्रींत प्रति सापळा {total} पतंग आले — कृती मर्यादा आठवड्याला {etl} पेक्षा जास्त.",
+        "mr": "तुमच्या सापळ्यात मागील {n} रात्रींत प्रति सापळा {total} पतंग आले — आर्थिक नुकसान पातळी "
+              "आठवड्याला {etl} पेक्षा जास्त.",
     },
     "trap_arrival": {
         "en": "Your traps caught {count} moths: {name} moths have arrived. Walk the field now and look for egg masses and young larvae.",
@@ -82,18 +89,19 @@ REASONS = {
     },
     "spread": {
         "en": "An expert confirmed {name} on a {crop} farm {km} km from you.",
-        "hi": "आपसे {km} किमी दूर एक {crop} खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
-        "mr": "तुमच्यापासून {km} किमी अंतरावरील {crop} शेतावर तज्ज्ञांनी {name} ची खात्री केली आहे.",
+        "hi": "आपसे {km} किमी दूर {crop} के एक खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
+        "mr": "तुमच्यापासून {km} किमी अंतरावरील {crop} पिकाच्या शेतावर तज्ज्ञांनी {name} ची खात्री केली आहे.",
     },
     "spread_close": {
         "en": "An expert confirmed {name} on a {crop} farm less than a kilometre from you.",
-        "hi": "आपसे एक किलोमीटर से भी कम दूरी पर एक {crop} खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
-        "mr": "तुमच्यापासून एक किलोमीटरपेक्षा कमी अंतरावरील {crop} शेतावर तज्ज्ञांनी {name} ची खात्री केली आहे.",
+        "hi": "आपसे एक किलोमीटर से भी कम दूरी पर {crop} के एक खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
+        "mr": "तुमच्यापासून एक किलोमीटरपेक्षा कमी अंतरावरील {crop} पिकाच्या शेतावर तज्ज्ञांनी {name} ची खात्री "
+              "केली आहे.",
     },
     "spread_near": {
         "en": "An expert confirmed {name} on a {crop} farm in your area.",
-        "hi": "आपके इलाके के एक {crop} खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
-        "mr": "तुमच्या परिसरातील एका {crop} शेतावर तज्ज्ञांनी {name} ची खात्री केली आहे.",
+        "hi": "आपके इलाके में {crop} के एक खेत पर विशेषज्ञ ने {name} की पुष्टि की है।",
+        "mr": "तुमच्या परिसरातील एका {crop} पिकाच्या शेतावर तज्ज्ञांनी {name} ची खात्री केली आहे.",
     },
     "forecast": {
         "en": " The forecast shows these conditions continuing.",
@@ -112,7 +120,8 @@ REASONS = {
     },
     "wetness": {
         "en": " Your field's sensor measured {hours} hours of leaf wetness — above the {need} hours this disease needs to infect.",
-        "hi": " आपके खेत के सेंसर ने {hours} घंटे तक पत्तियाँ गीली मापीं — इस रोग के संक्रमण के लिए आवश्यक {need} घंटे से ज़्यादा।",
+        "hi": " आपके खेत के सेंसर के अनुसार पत्तियाँ {hours} घंटे गीली रहीं — इस रोग के लगने के लिए ज़रूरी "
+              "{need} घंटे से ज़्यादा।",
         "mr": " तुमच्या शेतातील सेन्सरने {hours} तास पाने ओली असल्याचे मोजले — या रोगाच्या संसर्गासाठी लागणाऱ्या {need} तासांपेक्षा जास्त.",
     },
 }

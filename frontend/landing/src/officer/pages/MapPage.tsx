@@ -74,7 +74,7 @@ export default function MapPage() {
           <option value="">{crop ? t('offEveryProblem') : t('offPickCropFirst')}</option>
           {(problems.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
-        <div className="flex gap-1 rounded-full bg-white p-1 ring-1 ring-soil-dark/10" role="group" aria-label={t('offPeriod')}>
+        <div className="flex flex-wrap gap-1 rounded-[22px] bg-white p-1 ring-1 ring-soil-dark/10" role="group" aria-label={t('offPeriod')}>
           {PERIODS.map((d) => (
             <button key={d} onClick={() => set('days', d === DEFAULT_DAYS ? null : String(d))} aria-pressed={days === d}
               className={`min-h-[36px] rounded-full px-3.5 text-[14px] font-medium transition-colors ${

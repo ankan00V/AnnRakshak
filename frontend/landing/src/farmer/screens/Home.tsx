@@ -106,13 +106,15 @@ export default function Home() {
 
   const stageName = crop?.stages.find((s) => s.key === d.farm.stage)?.name ?? d.farm.stage_name
   const state = fieldState(d.problems, openAlerts)
-  const recent = d.problems.filter((p) => p.gate_outcome !== 'retake')
+  // One row for a disease, its newest photo; every photo is under "See all".
+  const recent = d.problems.filter((p, i, all) => p.gate_outcome !== 'retake'
+    && (!p.target || all.findIndex((q) => q.target === p.target && q.gate_outcome !== 'retake') === i))
 
   return (
     <div className="space-y-6">
       {lastKnown}
       {location}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="space-y-6 min-w-0">
           <FieldCard farm={d.farm} stages={crop?.stages ?? []} state={state} several={(farms.data?.length ?? 0) > 1} />
           {due.length > 0 && (
@@ -129,7 +131,7 @@ export default function Home() {
             </section>
           )}
           <QuickActions />
-          <div className="lg:hidden"><WeatherPanel v={w} loading={weather.loading && !w} error={weather.error} savedAt={weather.savedAt} onRetry={weather.reload} /></div>
+          <div className="xl:hidden"><WeatherPanel v={w} loading={weather.loading && !w} error={weather.error} savedAt={weather.savedAt} onRetry={weather.reload} /></div>
           <FieldChecks alerts={openAlerts} stage={stageName} />
           {d.model.is_stub && (
             <p className="flex items-center gap-1.5 text-[13px] text-soil-dark/75">
@@ -138,7 +140,7 @@ export default function Home() {
           )}
         </div>
         <aside className="space-y-6 min-w-0">
-          <div className="hidden lg:block"><WeatherPanel v={w} loading={weather.loading && !w} error={weather.error} savedAt={weather.savedAt} onRetry={weather.reload} /></div>
+          <div className="hidden xl:block"><WeatherPanel v={w} loading={weather.loading && !w} error={weather.error} savedAt={weather.savedAt} onRetry={weather.reload} /></div>
           <SeasonCard farm={d.farm} />
           <RecentProblems problems={recent} />
           {season}
@@ -160,6 +162,10 @@ function FieldCard({ farm, stages, state, several }: {
   const track = stages.slice(0, -1)   // the last stage is the harvest itself
   const at = track.findIndex((s) => s.key === farm.stage)
   const now = at === -1 ? (farm.das > (track.at(-1)?.das[1] ?? 0) ? track.length : -1) : at
+  // Five names side by side touched each other on a small phone: there, the
+  // stage the crop is in and the one after it are named, and the ticks say the
+  // rest. A screen reader hears them all, and a wider screen shows them all.
+  const named = (i: number) => i === Math.min(now, track.length - 2) || i === Math.min(now, track.length - 2) + 1
   return (
     <section data-tour="farm" className={`${PANEL} p-2`}>
       <div className="relative h-[230px] overflow-hidden rounded-[22px] bg-leaf-deep lg:h-[250px]">
@@ -182,7 +188,7 @@ function FieldCard({ farm, stages, state, several }: {
                 <MapPin className="h-4 w-4 shrink-0" aria-hidden />
                 {/* Wraps rather than cutting: "Bhandāra • 2 a…"
                     beside the status pill at 360 px dropped the field's size. */}
-                <span className="min-w-0 line-clamp-3 [overflow-wrap:anywhere]">{farm.village || farm.district} • {farm.area_acres}{'\u00a0'}{t('acres')}</span>
+                <span className="min-w-0 line-clamp-3 break-words">{farm.village || farm.district} • {farm.area_acres} {t('acres')}</span>
                 <ChevronDown className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
               </span>
               {/* With several fields the way to the others is said in words: a
@@ -203,23 +209,24 @@ function FieldCard({ farm, stages, state, several }: {
         <PhotoCurve />
       </div>
       {track.length > 0 && (
-        <div className="px-3 pb-4 pt-2 sm:px-6">
-          <ol className="relative flex items-start justify-between">
-            <span aria-hidden className="absolute left-[10%] right-[10%] top-[13px] h-[3px] rounded-full bg-soil-dark/10" />
-            <span aria-hidden className="absolute left-[10%] top-[13px] h-[3px] rounded-full bg-[#4b8b3b]"
-              style={{ width: `${Math.max(0, Math.min(1, now / Math.max(1, track.length - 1))) * 80}%` }} />
+        <div className="px-2 pb-4 pt-2 sm:px-6">
+          {/* A stage takes the width its longest word needs, so no language's
+              word is split; each carries its own half of the line. */}
+          <ol className="grid items-start" style={{ gridTemplateColumns: `repeat(${track.length}, minmax(min-content, 1fr))` }}>
             {track.map((s, i) => {
               const done = i < now
               const here = i === now
               return (
-                <li key={s.key} className="relative flex w-1/5 flex-col items-center text-center" aria-current={here ? 'step' : undefined}>
-                  <span className={`flex h-7 w-7 items-center justify-center rounded-full ${
+                <li key={s.key} className="relative flex flex-col items-center text-center" aria-current={here ? 'step' : undefined}>
+                  {i > 0 && <span aria-hidden className={`absolute left-0 right-1/2 top-[13px] h-[3px] ${i <= now ? 'bg-[#4b8b3b]' : 'bg-soil-dark/10'}`} />}
+                  {i < track.length - 1 && <span aria-hidden className={`absolute left-1/2 right-0 top-[13px] h-[3px] ${i < now ? 'bg-[#4b8b3b]' : 'bg-soil-dark/10'}`} />}
+                  <span className={`relative flex h-7 w-7 items-center justify-center rounded-full ${
                     done ? 'bg-[#4b8b3b] text-white' : here ? 'bg-white ring-4 ring-ochre' : 'bg-white ring-2 ring-soil-dark/15'}`}>
                     {done && <Check className="h-4 w-4" strokeWidth={3} aria-hidden />}
                     {!done && !here && <span className="h-2.5 w-2.5 rounded-full bg-soil-dark/20" />}
                   </span>
-                  <span className={`mt-2 text-[13px] leading-tight [overflow-wrap:anywhere] sm:text-[14px] ${
-                    here ? 'max-w-[calc(100%+16px)] rounded-xl bg-[#e3efd9] px-1 py-1 font-semibold text-leaf-deep sm:px-2.5' : 'max-w-full px-0.5 text-soil-dark/80'}`}>
+                  <span className={`mt-2 text-[13px] leading-tight sm:text-[14px] ${named(i) ? '' : 'max-sm:sr-only'} ${
+                    here ? 'rounded-xl bg-[#e3efd9] px-1 py-1 font-semibold text-leaf-deep sm:px-2.5' : 'px-0.5 text-soil-dark/80'}`}>
                     {s.name}
                   </span>
                 </li>
@@ -255,63 +262,48 @@ function StatusPill({ state }: { state: FieldState }) {
  *  from here. */
 function QuickActions() {
   const { t } = useFarmer()
-  // White cards that sit off the cream page, each led by its own colour so
-  // the four read apart at a glance; scanning, the main job, is the solid one.
+  // Scanning, the main job, is the one wide solid card. The other four are an
+  // even two by two at every width: the icon over its words on a phone, beside
+  // them where there is room. Nothing else sits in a card, so no language runs
+  // out of space, and the words always start on the same line.
   // active: shows the press at once, before a lazy screen has loaded.
-  const tile = 'group relative flex min-h-[136px] flex-col justify-between gap-4 rounded-[22px] p-4 transition-[transform,box-shadow,filter] duration-200 ease-out hover:-translate-y-0.5 active:brightness-95 motion-safe:active:scale-[0.98] lg:p-5'
-  const card = `${tile} bg-white text-soil-dark shadow-[0_10px_24px_-16px_rgba(43,29,18,0.45)] ring-1 ring-soil-dark/[0.07] hover:shadow-[0_16px_30px_-16px_rgba(43,29,18,0.5)]`
-  const badge = 'flex h-12 w-12 items-center justify-center rounded-2xl'
-  const go = (
-    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-soil-dark/[0.05] text-soil-dark/60 transition-colors group-hover:bg-[#2f6a39] group-hover:text-white" aria-hidden>
-      <ChevronRight className="h-5 w-5" />
-    </span>
-  )
-  const label = 'text-[16px] font-semibold leading-snug lg:text-[17px]'
+  const tile = 'flex rounded-[22px] p-4 text-left transition-[transform,box-shadow,filter] duration-200 ease-out hover:-translate-y-0.5 active:brightness-95 motion-safe:active:scale-[0.98]'
+  const card = `${tile} flex-col gap-3 bg-white text-soil-dark shadow-[0_10px_24px_-16px_rgba(43,29,18,0.45)] ring-1 ring-soil-dark/[0.07] hover:shadow-[0_16px_30px_-16px_rgba(43,29,18,0.5)] sm:min-h-[80px] sm:flex-row sm:items-center sm:gap-3.5`
+  const badge = 'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl'
+  const label = 'min-w-0 text-[16px] font-semibold leading-snug'
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h2 className="text-[22px] font-semibold tracking-tight text-soil-dark">{t('qaTitle')}</h2>
         <p className="text-[15px] text-soil-dark/75">{t('qaSub')}</p>
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
+      <div className="grid grid-cols-2 gap-3">
         <Link to="/app/scan" data-tour="scan"
-          className={`${tile} bg-gradient-to-br from-[#3a7d45] to-[#24552d] text-white shadow-[0_14px_28px_-14px_rgba(29,74,44,0.85)] hover:shadow-[0_18px_32px_-14px_rgba(29,74,44,0.9)]`}>
-          <span className="flex items-start justify-between">
-            <span className={`${badge} bg-white/15`}><Camera className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15" aria-hidden><ChevronRight className="h-5 w-5" /></span>
+          className={`${tile} group col-span-2 min-h-[88px] items-center gap-4 bg-gradient-to-br from-[#3a7d45] to-[#24552d] text-white shadow-[0_14px_28px_-14px_rgba(29,74,44,0.85)] hover:shadow-[0_18px_32px_-14px_rgba(29,74,44,0.9)] sm:px-5`}>
+          <span className={`${badge} bg-white/15`}><Camera className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
+          <span className="min-w-0 flex-1 text-[18px] font-semibold leading-snug">{t('qaScan')}</span>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 transition-colors group-hover:bg-white/25" aria-hidden>
+            <ChevronRight className="h-5 w-5" />
           </span>
-          <span className={label}>{t('qaScan')}</span>
         </Link>
         <Link to="/app/live" data-tour="live" className={card}>
-          <span className="flex items-start justify-between">
-            <span className={`${badge} bg-[#fde5df] text-[#b5381c]`}><Video className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#c2401f] px-2 py-0.5 text-[13px] font-bold tracking-wide text-white">
-              <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden />{t('liveBadge')}
-            </span>
+          <span className={`${badge} bg-[#fde5df] text-[#b5381c]`}>
+            <Video className="h-7 w-7" strokeWidth={1.9} aria-hidden />
+            <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#c2401f] ring-2 ring-white motion-safe:animate-pulse" aria-hidden />
           </span>
           <span className={label}>{t('qaLive')}</span>
         </Link>
         <Link to="/app/spray" className={card}>
-          <span className="flex items-start justify-between">
-            <span className={`${badge} bg-[#fbe9c4] text-[#9a6210]`}><FlaskConical className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
-            {go}
-          </span>
+          <span className={`${badge} bg-[#fbe9c4] text-[#9a6210]`}><FlaskConical className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
           <span className={label}>{t('qaSpray')}</span>
         </Link>
-        <button onClick={() => askKrishi()} className={`${card} text-left`}>
-          <span className="flex items-start justify-between">
-            <span className={`${badge} bg-[#dcebf7] text-[#1f5f8f]`}><BookOpen className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
-            {go}
-          </span>
+        <button onClick={() => askKrishi()} className={card}>
+          <span className={`${badge} bg-[#dcebf7] text-[#1f5f8f]`}><BookOpen className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
           <span className={label}>{t('qaAdvice')}</span>
         </button>
-        <Link to="/app/alerts#traps" className={`${card} col-span-2 min-h-[88px] flex-row items-center lg:col-span-1 lg:min-h-[136px] lg:flex-col lg:items-stretch`}>
-          <span className="flex items-start justify-between lg:w-full">
-            <span className={`${badge} bg-[#efe6d6] text-[#6b4a1c]`}><Bug className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
-            <span className="hidden lg:flex">{go}</span>
-          </span>
-          <span className={`${label} flex-1 lg:flex-none`}>{t('trig_trap')}</span>
-          <span className="lg:hidden">{go}</span>
+        <Link to="/app/alerts#traps" className={card}>
+          <span className={`${badge} bg-[#efe6d6] text-[#6b4a1c]`}><Bug className="h-7 w-7" strokeWidth={1.9} aria-hidden /></span>
+          <span className={label}>{t('trig_trap')}</span>
         </Link>
       </div>
     </section>
@@ -410,7 +402,7 @@ function WeatherPanel({ v, loading, error, savedAt, onRetry }: {
   return (
     <section data-tour="weather" className={`${PANEL} p-4 sm:p-5`}>
       {error && <div className="mb-3"><LastKnown at={savedAt} onRetry={onRetry} /></div>}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
         <div className="flex items-center gap-3">
           <SkyIcon code={c.code} night={c.is_day === 0} className="h-14 w-14" />
           <div>
@@ -430,7 +422,7 @@ function WeatherPanel({ v, loading, error, savedAt, onRetry }: {
           <Droplet className="h-7 w-7 shrink-0 text-ochre" fill="currentColor" aria-hidden />
           <span className="min-w-0 flex-1">
             <span className="block text-[16px] font-semibold text-[#8a5a17]">{urgent.title}</span>
-            {sub && <span className="block text-[14px] text-soil-dark/80 line-clamp-1">{sub}</span>}
+            {sub && <span className="block text-[14px] text-soil-dark/80 line-clamp-2">{sub}</span>}
           </span>
           <ChevronRight className="h-5 w-5 shrink-0 text-soil-dark/60" aria-hidden />
         </Link>
@@ -557,7 +549,8 @@ export function FollowUp({ id, name, dueOn, onDone }: {
         // Already answered: an earlier tap got through and only its reply was
         // lost. The answer is saved — saying "did not save" here is what made
         // farmers think it never had.
-        if (!(e instanceof ApiError && e.status === 409)) throw e
+        // A 404 is a question an answer about the same disease already settled.
+        if (!(e instanceof ApiError && (e.status === 409 || (e.status === 404 && r !== 'got_worse')))) throw e
       }
       setReporting(false)
       // Said at once, in the card, then the card goes. Waiting for the whole
@@ -586,8 +579,8 @@ export function FollowUp({ id, name, dueOn, onDone }: {
   // error, so the farmer can try again.
   const done = msg !== null && !failed
   const choices = ([['improved', t('improved'), 'bg-leaf text-cream'], ['no_change', t('noChange'), 'bg-white border border-soil-dark/20'], ['got_worse', t('gotWorse'), 'bg-ember text-cream']] as const)
-  // Two treatments of the same disease give two cards with the same name on
-  // them. Without the date a farmer cannot tell which one they are answering.
+  // The same disease may be asked about again some days later: the date says
+  // which round this is.
   const when = new Date(dueOn + 'T00:00:00').toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' })
   return (
     <Card className="p-4 border-ochre/40 bg-ochre/5">

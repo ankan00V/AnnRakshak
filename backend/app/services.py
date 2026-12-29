@@ -21,7 +21,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
-from sqlalchemy import case as case_when, delete as sql_delete, func, or_, select, update as sql_update
+from sqlalchemy import and_, case as case_when, delete as sql_delete, func, or_, select, update as sql_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -106,7 +106,8 @@ MESSAGES = {
     "LAB_CLASS_CONFIRM": {
         "en": "This looks like a disease I learnt from lab photos, so I want one quick check in your field before advising.",
         "hi": "यह ऐसा रोग लगता है जो मैंने प्रयोगशाला की फोटो से सीखा है, इसलिए सलाह से पहले खेत में एक छोटी जाँच चाहिए।",
-        "mr": "हा रोग मी प्रयोगशाळेतील फोटोंवरून शिकलो आहे, म्हणून सल्ल्यापूर्वी शेतात एक छोटी तपासणी हवी.",
+        "mr": "हे मी प्रयोगशाळेतील फोटोंवरून शिकलेल्या एका रोगासारखे दिसते, म्हणून सल्ल्यापूर्वी शेतात एक छोटी "
+              "तपासणी हवी.",
     },
     "LOOKALIKE_CONFIRM": {
         "en": "This disease is often mistaken for another that needs different treatment, so I want one quick check in your field before advising.",
@@ -116,7 +117,8 @@ MESSAGES = {
     "LAB_CLASS_BELOW_GATE": {
         "en": "This may be a disease I learnt from lab photos, and I am not sure enough on a field photo. An expert will confirm.",
         "hi": "यह ऐसा रोग हो सकता है जो मैंने प्रयोगशाला की फोटो से सीखा है; खेत की फोटो पर मुझे पूरा भरोसा नहीं। विशेषज्ञ पुष्टि करेंगे।",
-        "mr": "हा रोग मी प्रयोगशाळेतील फोटोंवरून शिकलो असू शकतो; शेतातील फोटोवर पुरेशी खात्री नाही. तज्ज्ञ खात्री करतील.",
+        "mr": "हा कदाचित मी प्रयोगशाळेतील फोटोंवरून शिकलेला रोग असू शकतो, पण शेतातील फोटोवरून मला पुरेशी "
+              "खात्री नाही. तज्ज्ञ खात्री करतील.",
     },
     "HEALTHY_BELOW_GATE": {
         "en": "The plant looks healthy, but I am not sure enough to say so. An expert will check your photo.",
@@ -125,8 +127,9 @@ MESSAGES = {
     },
     "AMBIGUOUS_NO_CUE": {
         "en": "I see two possibilities and no simple field check separates them. An expert will look.",
-        "hi": "दो संभावनाएँ हैं और कोई आसान जाँच इन्हें अलग नहीं करती। विशेषज्ञ देखेंगे।",
-        "mr": "दोन शक्यता आहेत आणि कोणतीही सोपी तपासणी त्या वेगळ्या करत नाही. तज्ज्ञ पाहतील.",
+        "hi": "दो संभावनाएँ हैं और खेत की किसी आसान जाँच से इनमें फ़र्क पता नहीं चलता। विशेषज्ञ देखेंगे।",
+        "mr": "मला दोन शक्यता दिसत आहेत, आणि शेतातील कोणत्याही सोप्या तपासणीने नेमकी कोणती ते कळत नाही. तज्ज्ञ "
+              "पाहतील.",
     },
     "ANSWER_DID_NOT_DISCRIMINATE": {
         "en": "That's all right — I won't guess. An expert will look at your photo and your answer.",
@@ -140,7 +143,8 @@ MESSAGES = {
     },
     "BLURRY": {
         "en": "This photo is too blurred to read. Hold the phone still, tap the leaf on the screen to focus, and take it again.",
-        "hi": "यह फोटो इतनी धुंधली है कि पहचान नहीं हो सकती। फ़ोन स्थिर रखें, स्क्रीन पर पत्ती को छूकर फ़ोकस करें और फिर से फोटो लें।",
+        "hi": "यह फोटो इतनी धुँधली है कि पहचान नहीं हो सकती। फ़ोन स्थिर रखें, स्क्रीन पर पत्ती को छूकर फ़ोकस "
+              "करें और फिर से फोटो लें।",
         "mr": "हा फोटो इतका अस्पष्ट आहे की ओळख होऊ शकत नाही. फोन स्थिर धरा, स्क्रीनवर पानाला स्पर्श करून फोकस करा आणि पुन्हा फोटो घ्या.",
     },
     "OTHER_PLANT": {
@@ -156,16 +160,18 @@ MESSAGES = {
     "FEW_TEST_PHOTOS": {
         "en": "I have learnt this problem from too few checked photos to advise on it by myself yet. An expert will confirm.",
         "hi": "यह समस्या मैंने अभी बहुत कम जाँची गई फोटो से सीखी है, इसलिए अकेले सलाह नहीं दूँगा। विशेषज्ञ पुष्टि करेंगे।",
-        "mr": "ही समस्या मी अजून खूप कमी तपासलेल्या फोटोंवरून शिकलो आहे, म्हणून एकट्याने सल्ला देणार नाही. तज्ज्ञ खात्री करतील.",
+        "mr": "तपासलेल्या फारच थोड्या फोटोंवरून मी ही समस्या शिकलो आहे, म्हणून अजून मी स्वतःहून सल्ला देणार "
+              "नाही. तज्ज्ञ खात्री करतील.",
     },
     "FEW_TEST_PHOTOS_CONFIRM": {
         "en": "I have learnt this problem from only a few checked photos, so I want one quick check in your field before advising.",
         "hi": "यह समस्या मैंने अभी कुछ ही जाँची गई फोटो से सीखी है, इसलिए सलाह से पहले खेत में एक छोटी जाँच चाहिए।",
-        "mr": "ही समस्या मी अजून थोड्याच तपासलेल्या फोटोंवरून शिकलो आहे, म्हणून सल्ल्यापूर्वी शेतात एक छोटी तपासणी हवी.",
+        "mr": "तपासलेल्या थोड्याच फोटोंवरून मी ही समस्या शिकलो आहे, म्हणून सल्ल्यापूर्वी शेतात एक छोटी तपासणी हवी.",
     },
     "UNFAMILIAR_PHOTO": {
         "en": "This is a crop photo, but not like the ones I have been taught on, so I will not guess. An expert will look at it.",
-        "hi": "यह फसल की फोटो है, पर जिन फोटो पर मैंने सीखा है उनसे अलग है, इसलिए मैं अंदाज़ा नहीं लगाऊँगा। विशेषज्ञ इसे देखेंगे।",
+        "hi": "यह फसल की फोटो है, पर जिन फोटो से मैंने सीखा है उनसे अलग है, इसलिए मैं अंदाज़ा नहीं लगाऊँगा। "
+              "विशेषज्ञ इसे देखेंगे।",
         "mr": "हा पिकाचा फोटो आहे, पण मी ज्या फोटोंवरून शिकलो त्यांच्यासारखा नाही, म्हणून मी अंदाज लावणार नाही. तज्ज्ञ तो पाहतील.",
     },
     "CROP_MISMATCH": {
@@ -175,7 +181,7 @@ MESSAGES = {
     },
     "NOT_PHOTO_DIAGNOSABLE": {
         "en": "This problem can't be confirmed from a photo alone. An expert will guide you on what to check.",
-        "hi": "यह समस्या केवल फोटो से पक्की नहीं हो सकती। विशेषज्ञ बताएँगे क्या जाँचें।",
+        "hi": "यह समस्या केवल फोटो से पक्की नहीं हो सकती। विशेषज्ञ बताएँगे कि क्या जाँचना है।",
         "mr": "ही समस्या फक्त फोटोवरून निश्चित होऊ शकत नाही. काय तपासायचे ते तज्ज्ञ सांगतील.",
     },
     "NO_KB_ENTRY": {
@@ -185,7 +191,8 @@ MESSAGES = {
     },
     "CROP_NOT_SUPPORTED": {
         "en": "Photo diagnosis for this crop isn't available yet. Your photo goes to an expert; your alerts tell you what to check.",
-        "hi": "इस फसल के लिए फोटो निदान अभी उपलब्ध नहीं है। आपकी फोटो विशेषज्ञ को जाएगी; अलर्ट बताएँगे क्या जाँचें।",
+        "hi": "इस फसल के रोग फोटो से पहचानने की सुविधा अभी उपलब्ध नहीं है। आपकी फोटो विशेषज्ञ के पास जाएगी; "
+              "अलर्ट बताएँगे कि क्या जाँचना है।",
         "mr": "या पिकासाठी फोटो निदान अद्याप उपलब्ध नाही. तुमचा फोटो तज्ज्ञांकडे जाईल; सूचना काय तपासायचे ते सांगतील.",
     },
     "FARMER_REQUEST": {
@@ -205,13 +212,13 @@ MESSAGES = {
     },
     "LIVE_FEW_VIEWS": {
         "en": "Seen in the live check, but not in enough views to be sure. An expert will look at the photos.",
-        "hi": "लाइव जाँच में दिखा, पर पक्का होने लायक दृश्यों में नहीं। विशेषज्ञ फोटो देखेंगे।",
+        "hi": "लाइव जाँच में दिखा, पर इतनी बार नहीं कि पक्का कहा जा सके। विशेषज्ञ फोटो देखेंगे।",
         "mr": "थेट तपासणीत दिसले, पण खात्रीसाठी पुरेशा दृश्यांत नाही. तज्ज्ञ फोटो पाहतील.",
     },
     "INSPECTION_FOUND": {
         "en": "Thanks for checking. An expert will confirm what you found.",
-        "hi": "जाँच के लिए धन्यवाद। विशेषज्ञ आपकी जाँच की पुष्टि करेंगे।",
-        "mr": "तपासणीबद्दल धन्यवाद. तुम्हाला आढळलेल्याची तज्ज्ञ खात्री करतील.",
+        "hi": "जाँच के लिए धन्यवाद। आपको जो मिला, विशेषज्ञ उसकी पुष्टि करेंगे।",
+        "mr": "तपासणीबद्दल धन्यवाद. तुम्हाला जे आढळले त्याची खात्री तज्ज्ञ करतील.",
     },
 }
 
@@ -238,7 +245,8 @@ EXAMPLE_WHY = {
     "LAB_CLASS_BELOW_GATE": {
         "en": "This may be a disease I learnt from lab photos, and I am not sure enough on a field photo.",
         "hi": "यह ऐसा रोग हो सकता है जो मैंने प्रयोगशाला की फोटो से सीखा है; खेत की फोटो पर मुझे पूरा भरोसा नहीं।",
-        "mr": "हा रोग मी प्रयोगशाळेतील फोटोंवरून शिकलो असू शकतो; शेतातील फोटोवर पुरेशी खात्री नाही.",
+        "mr": "हा कदाचित मी प्रयोगशाळेतील फोटोंवरून शिकलेला रोग असू शकतो, पण शेतातील फोटोवरून मला पुरेशी "
+              "खात्री नाही.",
     },
     "HEALTHY_BELOW_GATE": {
         "en": "The plant looks healthy, but I am not sure enough to say so.",
@@ -247,8 +255,8 @@ EXAMPLE_WHY = {
     },
     "AMBIGUOUS_NO_CUE": {
         "en": "I see two possibilities and no simple field check separates them.",
-        "hi": "दो संभावनाएँ हैं और कोई आसान जाँच इन्हें अलग नहीं करती।",
-        "mr": "दोन शक्यता आहेत आणि कोणतीही सोपी तपासणी त्या वेगळ्या करत नाही.",
+        "hi": "दो संभावनाएँ हैं और खेत की किसी आसान जाँच से इनमें फ़र्क पता नहीं चलता।",
+        "mr": "मला दोन शक्यता दिसत आहेत, आणि शेतातील कोणत्याही सोप्या तपासणीने नेमकी कोणती ते कळत नाही.",
     },
     "ANSWER_DID_NOT_DISCRIMINATE": {
         "en": "That's all right — I won't guess.",
@@ -257,7 +265,7 @@ EXAMPLE_WHY = {
     },
     "UNFAMILIAR_PHOTO": {
         "en": "This is a crop photo, but not like the ones I have been taught on, so I will not guess.",
-        "hi": "यह फसल की फोटो है, पर जिन फोटो पर मैंने सीखा है उनसे अलग है, इसलिए मैं अंदाज़ा नहीं लगाऊँगा।",
+        "hi": "यह फसल की फोटो है, पर जिन फोटो से मैंने सीखा है उनसे अलग है, इसलिए मैं अंदाज़ा नहीं लगाऊँगा।",
         "mr": "हा पिकाचा फोटो आहे, पण मी ज्या फोटोंवरून शिकलो त्यांच्यासारखा नाही, म्हणून मी अंदाज लावणार नाही.",
     },
     "CROP_MISMATCH": {
@@ -277,7 +285,7 @@ EXAMPLE_WHY = {
     },
     "CROP_NOT_SUPPORTED": {
         "en": "Photo diagnosis for this crop isn't available yet.",
-        "hi": "इस फसल के लिए फोटो निदान अभी उपलब्ध नहीं है।",
+        "hi": "इस फसल के रोग फोटो से पहचानने की सुविधा अभी उपलब्ध नहीं है।",
         "mr": "या पिकासाठी फोटो निदान अद्याप उपलब्ध नाही.",
     },
 }
@@ -1478,6 +1486,40 @@ def _schedule_followup(db: Session, problem: Problem, today: date | None = None)
     return fu
 
 
+SAME_TROUBLE_DAYS = 14
+"""How far back an answer about the same disease on the same field still counts
+as the answer before this one, when it was given on another photo's record."""
+
+
+def _same_trouble(problem: Problem):
+    """The other records of what this one is about: one field, one season, one
+    disease. A farmer who photographs a sick field five times opens five
+    problems, and it is still one sick field. A problem nobody has named is
+    only ever itself."""
+    if problem.target is None:
+        return Problem.id == problem.id
+    return and_(Problem.farm_id == problem.farm_id, Problem.season_no == problem.season_no,
+                Problem.target == problem.target)
+
+
+def ask_once(db: Session, due: list[FollowUp]) -> list[tuple[FollowUp, list[FollowUp]]]:
+    """The questions to put to the farmer, oldest first: one for each disease
+    on each field, with every waiting question it stands for.
+
+    `_schedule_followup` keeps one open question on a problem, but every photo
+    opens a problem of its own, so seven photos of one false smut asked "how is
+    your crop?" seven times on the same morning. The newest record speaks for
+    them: its photo and its advice are what the farmer remembers."""
+    problems = {p.id: p for p in db.scalars(
+        select(Problem).where(Problem.id.in_({f.problem_id for f in due}))).all()} if due else {}
+    groups: dict[tuple, list[FollowUp]] = {}
+    for f in sorted(due, key=lambda f: f.id):
+        p = problems[f.problem_id]
+        groups.setdefault((p.farm_id, p.season_no, p.target) if p.target else (p.id,), []).append(f)
+    asked = [(max(g, key=lambda f: (f.problem_id, f.id)), g) for g in groups.values()]
+    return sorted(asked, key=lambda a: (min(f.due_on for f in a[1]), a[0].id))
+
+
 def _advise(db: Session, kb: KB, problem: Problem, target: str, source: str, lang: str, farm: Farm) -> dict:
     problem.target = target
     db.add(Advisory(problem_id=problem.id, target=target, source=source))
@@ -1991,10 +2033,14 @@ def _problem_view(db: Session, kb: KB, problem: Problem, lang: str, last_diag, a
 
 
 def _unchanged_before(db: Session, fu: FollowUp) -> bool:
-    """Whether the answer before this one, on the same problem, was also 'the same'."""
-    prev = db.scalar(select(FollowUp).where(
-        FollowUp.problem_id == fu.problem_id, FollowUp.id < fu.id, FollowUp.response.is_not(None))
-        .order_by(FollowUp.id.desc()))
+    """Whether the answer before this one, about the same disease on the same
+    field, was also 'the same' — on this record, or lately on another photo's."""
+    problem = db.get(Problem, fu.problem_id)
+    prev = db.scalar(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
+        _same_trouble(problem), FollowUp.id != fu.id, FollowUp.response.is_not(None),
+        or_(FollowUp.problem_id == fu.problem_id,
+            FollowUp.responded_at >= clock.now() - timedelta(days=SAME_TROUBLE_DAYS)))
+        .order_by(FollowUp.responded_at.desc().nulls_last(), FollowUp.id.desc()))
     return prev is not None and prev.response == "no_change"
 
 
@@ -2004,8 +2050,22 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
     fu.responded_at = clock.now()
     problem = db.get(Problem, fu.problem_id)
     out: dict = {"followup_id": fu.id, "response": response}
+    # One answer settles the question for every photo of this disease on this
+    # field: the others are withdrawn, not answered, so the office counts one
+    # farmer's one answer once.
+    others = [p for p in db.scalars(select(Problem).where(_same_trouble(problem))).all() if p.id != problem.id]
+    if others:
+        db.execute(sql_delete(FollowUp).where(
+            FollowUp.problem_id.in_([p.id for p in others]), FollowUp.response.is_(None)))
     if response == "improved":
         problem.status, problem.resolved_at = "resolved", clock.now()
+        # A record an expert still has open is theirs to close.
+        with_expert = set(db.scalars(select(Case.problem_id).where(
+            Case.problem_id.in_([p.id for p in others]), Case.reason != AI_AUDIT,
+            Case.status.in_(("open", "pending_lab")))).all()) if others else set()
+        for p in others:
+            if p.status == "open" and p.id not in with_expert:
+                p.status, p.resolved_at = "resolved", clock.now()
     elif response == "got_worse":
         problem.severity = "high"
         attach_report(db, problem, image_bytes=image_bytes, note=note, reason="FOLLOWUP_WORSE")
@@ -2214,19 +2274,19 @@ SPECIAL_VERDICTS = (HEALTHY_VERDICT, OTHER_VERDICT, NEW_PHOTO_VERDICT)
 VERDICT_NAMES = {
     HEALTHY_VERDICT: {
         "en": "Crop is healthy", "hi": "फसल ठीक है", "mr": "पीक ठीक आहे",
-        "bn": "ফসল ঠিক আছে", "ta": "பயிர் நன்றாக உள்ளது", "te": "పంట బాగుంది",
-        "kn": "ಬೆಳೆ ಚೆನ್ನಾಗಿದೆ", "ml": "വിള കുഴപ്പമില്ല", "gu": "પાક સારો છે",
-        "pa": "ਫ਼ਸਲ ਠੀਕ ਹੈ",
+        "bn": "ফসল সুস্থ", "ta": "பயிர் ஆரோக்கியமாக உள்ளது", "te": "పంట బాగుంది",
+        "kn": "ಬೆಳೆ ಆರೋಗ್ಯವಾಗಿದೆ", "ml": "വിളയ്ക്ക് കുഴപ്പമില്ല", "gu": "પાક તંદુરસ્ત છે",
+        "pa": "ਫਸਲ ਸਿਹਤਮੰਦ ਹੈ",
     },
     OTHER_VERDICT: {
         "en": "Something else", "hi": "कुछ और", "mr": "दुसरे काहीतरी",
-        "bn": "অন্য কিছু", "ta": "வேறு ஏதோ", "te": "ఇంకేదో",
+        "bn": "অন্য কিছু", "ta": "வேறு ஏதோ ஒன்று", "te": "వేరే సమస్య",
         "kn": "ಬೇರೆ ಏನೋ", "ml": "മറ്റെന്തോ", "gu": "બીજું કંઈક",
         "pa": "ਕੁਝ ਹੋਰ",
     },
 }
 
-NEW_PHOTO_NAME = {"en": "Please take another photo", "hi": "कृपया दूसरी फ़ोटो लें", "mr": "कृपया दुसरा फोटो घ्या"}
+NEW_PHOTO_NAME = {"en": "Please take another photo", "hi": "कृपया दूसरी फोटो लें", "mr": "कृपया दुसरा फोटो घ्या"}
 """What a request for a new photo is called, for the farmer. Authored in the
 three hand-written languages; the others come from the translation memory
 (translate_i18n.py), as every other backend message does."""

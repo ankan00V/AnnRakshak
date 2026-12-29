@@ -564,9 +564,10 @@ export function KccPanel({ k }: { k: KccData }) {
 export function DemoDataTag({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
   const { t } = useOT()
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
-      tone === 'dark' ? 'bg-[#d29a3a] text-white' : 'bg-[#fbe9c4] text-[#7a4f12]'}`}>
-      <FlaskConical className="h-3.5 w-3.5" aria-hidden />
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
+      // In the header of a phone the words take a second line rather than run under the language picker.
+      tone === 'dark' ? 'min-w-0 bg-[#d29a3a] leading-tight text-white sm:shrink-0 sm:whitespace-nowrap' : 'shrink-0 whitespace-nowrap bg-[#fbe9c4] text-[#7a4f12]'}`}>
+      <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden />
       {t('offDemoData')}
     </span>
   )

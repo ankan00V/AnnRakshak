@@ -8,6 +8,7 @@ be driven exactly; nothing here touches the network."""
 import asyncio
 import email
 import email.policy
+import html
 import re
 from datetime import datetime, timedelta
 
@@ -500,7 +501,8 @@ def test_the_unsubscribe_page_speaks_the_farms_language(world):
         db.commit()
     page = c.get(f"/api/email/unsubscribe?token={token}").text
     assert UNSUB_TEXT["ask"]["mr"] in page and UNSUB_TEXT["button"]["mr"] in page and 'lang="mr"' in page
-    assert UNSUB_TEXT["done"]["mr"] in c.post(f"/api/email/unsubscribe?token={token}").text
+    # The page escapes the quotes round the section's name, as it must.
+    assert UNSUB_TEXT["done"]["mr"] in html.unescape(c.post(f"/api/email/unsubscribe?token={token}").text)
 
 
 def test_weather_endpoint_and_spray_log(world, monkeypatch):

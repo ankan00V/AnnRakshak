@@ -50,8 +50,12 @@ LABEL_RULE = {
 # poisonings. It used to get the same line as neem.
 LABEL_RULE_HAZARD = {
     "en": "Follow the printed label. This is a poison: cover your whole body while mixing and spraying — long sleeves, full trousers, shoes, gloves and a mask. Do not eat, drink or smoke; spray with the wind behind you; bathe and change your clothes after. Keep children and animals away.",
-    "hi": "छपे लेबल का पालन करें। यह ज़हर है: घोल बनाते और छिड़कते समय पूरा शरीर ढकें — पूरी बाँह के कपड़े, पूरी पतलून, जूते, दस्ताने और मास्क। खाएँ, पिएँ या धूम्रपान न करें; हवा की दिशा में पीठ करके छिड़कें; बाद में नहाएँ और कपड़े बदलें। बच्चों और पशुओं को दूर रखें।",
-    "mr": "छापील लेबलचे पालन करा. हे विष आहे: द्रावण बनवताना व फवारताना संपूर्ण अंग झाका — पूर्ण बाह्यांचे कपडे, पूर्ण पँट, बूट, हातमोजे व मास्क. खाऊ, पिऊ किंवा धूम्रपान करू नका; वाऱ्याच्या दिशेला पाठ करून फवारा; नंतर आंघोळ करून कपडे बदला. मुले व जनावरे दूर ठेवा.",
+    "hi": "छपे लेबल का पालन करें। यह ज़हर है: घोल बनाते और छिड़कते समय पूरा शरीर ढकें — पूरी बाँह के कपड़े, "
+          "पूरी पतलून, जूते, दस्ताने और मास्क। इस दौरान न कुछ खाएँ-पिएँ, न धूम्रपान करें; ऐसे खड़े होकर "
+          "छिड़कें कि हवा पीठ की ओर से आए; बाद में नहाएँ और कपड़े बदलें। बच्चों और पशुओं को दूर रखें।",
+    "mr": "छापील लेबलचे पालन करा. हे विष आहे: द्रावण बनवताना व फवारताना संपूर्ण अंग झाका — पूर्ण बाह्यांचे "
+          "कपडे, पूर्ण पँट, बूट, हातमोजे व मास्क. काहीही खाऊ-पिऊ नका, धूम्रपान करू नका; वारा तुमच्या पाठीकडून "
+          "येईल असे उभे राहून फवारा; नंतर आंघोळ करून कपडे बदला. मुले व जनावरे दूर ठेवा.",
 }
 # For a product none of whose actives WHO's 2019 list classes (pyraclostrobin,
 # mefentrifluconazole): nothing is known either way, so the farmer is sent to
@@ -81,19 +85,20 @@ WAIT = {
 WAIT_LABEL = {
     "en": "Waiting period before harvest: the register gives none for this use. Read the printed label before spraying near harvest.",
     "hi": "कटाई से पहले की प्रतीक्षा अवधि: रजिस्टर में इस उपयोग के लिए नहीं दी गई। कटाई के पास छिड़कने से पहले छपा लेबल पढ़ें।",
-    "mr": "काढणीपूर्वीचा प्रतीक्षा कालावधी: नोंदवहीत या वापरासाठी दिलेला नाही. काढणीजवळ फवारण्यापूर्वी छापील लेबल वाचा.",
+    "mr": "काढणीपूर्वीचा प्रतीक्षा कालावधी: कीटकनाशकांच्या नोंदणी यादीत या वापरासाठी तो दिलेला नाही. काढणीजवळ "
+          "फवारण्यापूर्वी छापील लेबल वाचा.",
 }
 # Organic options: a spray per acre with no registered water volume, a seed
 # treatment, and a seedling root dip.
 PER_ACRE = {
     "en": "About {n} {unit} per acre, mixed in water and sprayed evenly.",
     "hi": "प्रति एकड़ लगभग {n} {unit}, पानी में मिलाकर समान रूप से छिड़कें।",
-    "mr": "एकरी सुमारे {n} {unit}, पाण्यात मिसळून सारखी फवारणी करा.",
+    "mr": "एकरी सुमारे {n} {unit}, पाण्यात मिसळून सगळीकडे समान फवारा.",
 }
 DISPENSER = {
     "en": "About {n} dispensers per acre, tied on the plants evenly across the whole field.",
     "hi": "प्रति एकड़ लगभग {n} डिस्पेंसर, पूरे खेत में पौधों पर समान रूप से बाँधें।",
-    "mr": "एकरी सुमारे {n} डिस्पेन्सर, संपूर्ण शेतात झाडांवर सारखे बांधा.",
+    "mr": "एकरी सुमारे {n} डिस्पेन्सर, संपूर्ण शेतात सारख्या अंतरावर झाडांना बांधा.",
 }
 FOR_AREA_DRY = {
     "en": "For your {area} acre field: about {qty} {unit}.",
@@ -143,7 +148,7 @@ ROOT_DIP = {
 }
 HEALTHY = {
     "en": "No disease or pest found in this photo. Keep checking your crop every week.",
-    "hi": "इस फोटो में कोई रोग या कीट नहीं मिला। हर हफ्ते फसल देखते रहें।",
+    "hi": "इस फोटो में कोई रोग या कीट नहीं मिला। हर हफ़्ते फसल देखते रहें।",
     "mr": "या फोटोत कोणताही रोग किंवा कीड आढळली नाही. दर आठवड्याला पीक तपासत राहा.",
 }
 

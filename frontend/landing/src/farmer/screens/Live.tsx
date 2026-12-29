@@ -1121,10 +1121,10 @@ export default function Live() {
                 <p key={c.id} className="rounded-xl bg-white/10 p-2"><span className="font-semibold">{c.name}</span><br />{c.signature}</p>
               ))}
             </div>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <button onClick={() => answer('yes')} className="min-h-[48px] rounded-2xl bg-cream text-soil-dark font-semibold">{t('yes')}</button>
-              <button onClick={() => answer('no')} className="min-h-[48px] rounded-2xl bg-cream text-soil-dark font-semibold">{t('no')}</button>
-              <button onClick={() => answer('unknown')} className="min-h-[48px] rounded-2xl border border-cream/40 font-medium text-sm">{t('cantTell')}</button>
+            <div className="mt-3 flex gap-2">
+              <button onClick={() => answer('yes')} className="min-h-[48px] flex-[1_0_auto] px-2.5 rounded-2xl bg-cream text-soil-dark font-semibold">{t('yes')}</button>
+              <button onClick={() => answer('no')} className="min-h-[48px] flex-[1_0_auto] px-2.5 rounded-2xl bg-cream text-soil-dark font-semibold">{t('no')}</button>
+              <button onClick={() => answer('unknown')} className="min-h-[48px] flex-[1_0_auto] px-2.5 leading-tight rounded-2xl border border-cream/40 font-medium text-sm">{t('cantTell')}</button>
             </div>
           </div>
         )}

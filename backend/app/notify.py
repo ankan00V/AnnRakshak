@@ -300,23 +300,24 @@ VERDICT_TEXT = {
     "title": {
         "en": "An expert has answered", "hi": "विशेषज्ञ ने जवाब दिया है",
         "mr": "तज्ज्ञांनी उत्तर दिले आहे", "bn": "একজন বিশেষজ্ঞ উত্তর দিয়েছেন",
-        "ta": "ஒரு நிபுணர் பதில் அளித்துள்ளார்", "te": "ఒక నిపుణుడు సమాధానం ఇచ్చారు",
+        "ta": "ஒரு நிபுணர் பதிலளித்துள்ளார்", "te": "ఒక నిపుణుడు సమాధానం ఇచ్చారు",
         "kn": "ತಜ್ಞರು ಉತ್ತರಿಸಿದ್ದಾರೆ", "ml": "ഒരു വിദഗ്ധൻ മറുപടി നൽകി",
         "gu": "નિષ્ણાતે જવાબ આપ્યો છે", "pa": "ਮਾਹਰ ਨੇ ਜਵਾਬ ਦਿੱਤਾ ਹੈ",
     },
     "found": {
         "en": "{name}. Open it to see what to do.", "hi": "{name}। क्या करना है, देखिए।",
-        "mr": "{name}. काय करायचे ते पाहा.", "bn": "{name}। কী করতে হবে দেখুন।",
-        "ta": "{name}. என்ன செய்வது என்பதைப் பாருங்கள்.", "te": "{name}. ఏమి చేయాలో చూడండి.",
-        "kn": "{name}. ಏನು ಮಾಡಬೇಕು ಎಂದು ನೋಡಿ.", "ml": "{name}. എന്തു ചെയ്യണമെന്ന് നോക്കുക.",
-        "gu": "{name}. શું કરવું તે જુઓ.", "pa": "{name}। ਕੀ ਕਰਨਾ ਹੈ, ਵੇਖੋ।",
+        "mr": "{name}. काय करायचे ते पाहा.", "bn": "{name}। কী করতে হবে, খুলে দেখুন।",
+        "ta": "{name}. என்ன செய்வது என்று பார்க்க இதைத் திறக்கவும்.", "te": "{name}. ఏమి చేయాలో చూడటానికి "
+                                                                            "దీన్ని తెరవండి.",
+        "kn": "{name}. ಏನು ಮಾಡಬೇಕು ಎಂದು ನೋಡಿ.", "ml": "{name}. എന്തു ചെയ്യണമെന്ന് അറിയാൻ തുറക്കുക.",
+        "gu": "{name}. શું કરવું તે જોવા માટે ખોલો.", "pa": "{name}। ਕੀ ਕਰਨਾ ਹੈ, ਇਹ ਵੇਖਣ ਲਈ ਖੋਲ੍ਹੋ।",
     },
     "none": {
         "en": "Nothing was found on your crop.", "hi": "आपकी फसल पर कुछ नहीं मिला।",
         "mr": "तुमच्या पिकावर काही आढळले नाही.", "bn": "আপনার ফসলে কিছু পাওয়া যায়নি।",
         "ta": "உங்கள் பயிரில் எதுவும் காணப்படவில்லை.", "te": "మీ పంటపై ఏమీ కనిపించలేదు.",
         "kn": "ನಿಮ್ಮ ಬೆಳೆಯ ಮೇಲೆ ಏನೂ ಕಂಡುಬಂದಿಲ್ಲ.", "ml": "നിങ്ങളുടെ വിളയിൽ ഒന്നും കണ്ടെത്തിയില്ല.",
-        "gu": "તમારા પાક પર કશું મળ્યું નથી.", "pa": "ਤੁਹਾਡੀ ਫ਼ਸਲ ਉੱਤੇ ਕੁਝ ਨਹੀਂ ਮਿਲਿਆ।",
+        "gu": "તમારા પાક પર કંઈ મળ્યું નથી.", "pa": "ਤੁਹਾਡੀ ਫਸਲ ਉੱਤੇ ਕੁਝ ਵੀ ਨਹੀਂ ਮਿਲਿਆ।",
     },
 }
 
@@ -324,8 +325,8 @@ VERDICT_TEXT = {
 NEW_PHOTO_TEXT = {
     "en": "An expert looked but could not see the problem clearly in your photo. "
           "Please send a close photo of the affected leaf, in daylight.",
-    "hi": "विशेषज्ञ ने देखा, पर आपकी फ़ोटो में समस्या साफ़ नहीं दिखी। "
-          "कृपया दिन की रोशनी में प्रभावित पत्ती की पास से फ़ोटो भेजें।",
+    "hi": "विशेषज्ञ ने देखा, पर आपकी फोटो में समस्या साफ़ नहीं दिखी। कृपया दिन की रोशनी में प्रभावित पत्ती की "
+          "पास से फोटो भेजें।",
     "mr": "तज्ज्ञांनी पाहिले, पण तुमच्या फोटोत समस्या स्पष्ट दिसली नाही. "
           "कृपया दिवसाच्या उजेडात बाधित पानाचा जवळून फोटो पाठवा.",
 }
@@ -410,22 +411,22 @@ def lab_result_reached(db: Session, kb: KB, farm: Farm, problem_id: int, result_
 FOLLOWUP_TEXT = {
     "title": {
         "en": "How is your crop now?", "hi": "अब आपकी फसल कैसी है?",
-        "mr": "आता तुमचे पीक कसे आहे?", "bn": "এখন আপনার ফসল কেমন আছে?",
+        "mr": "आता तुमचे पीक कसे आहे?", "bn": "আপনার ফসল এখন কেমন আছে?",
         "ta": "இப்போது உங்கள் பயிர் எப்படி இருக்கிறது?", "te": "ఇప్పుడు మీ పంట ఎలా ఉంది?",
         "kn": "ಈಗ ನಿಮ್ಮ ಬೆಳೆ ಹೇಗಿದೆ?", "ml": "ഇപ്പോൾ നിങ്ങളുടെ വിള എങ്ങനെയുണ്ട്?",
-        "gu": "હવે તમારો પાક કેવો છે?", "pa": "ਹੁਣ ਤੁਹਾਡੀ ਫ਼ਸਲ ਕਿਵੇਂ ਹੈ?",
+        "gu": "હવે તમારો પાક કેવો છે?", "pa": "ਹੁਣ ਤੁਹਾਡੀ ਫਸਲ ਕਿਵੇਂ ਹੈ?",
     },
     "named": {
         "en": "{name}: tell us whether it is better, the same or worse.",
-        "hi": "{name}: बताइए कि यह बेहतर है, वैसा ही है या बिगड़ा है।",
+        "hi": "{name}: बताइए कि फसल बेहतर है, वैसी ही है या बिगड़ गई है।",
         "mr": "{name}: सांगा ते बरे आहे, तसेच आहे की बिघडले आहे.",
         "bn": "{name}: জানান এটি ভালো, একই রকম না খারাপ হয়েছে।",
-        "ta": "{name}: இது நன்றாக உள்ளதா, அப்படியே உள்ளதா, மோசமாகிவிட்டதா என்று சொல்லுங்கள்.",
-        "te": "{name}: ఇది మెరుగ్గా ఉందా, అలాగే ఉందా, లేక దిగజారిందా చెప్పండి.",
+        "ta": "{name}: முன்பை விட நன்றாக உள்ளதா, அப்படியே உள்ளதா, மோசமாகிவிட்டதா என்று எங்களிடம் சொல்லுங்கள்.",
+        "te": "{name}: మెరుగైందా, అలాగే ఉందా, మరింత పాడైందా మాకు చెప్పండి.",
         "kn": "{name}: ಇದು ಸುಧಾರಿಸಿದೆಯೇ, ಹಾಗೆಯೇ ಇದೆಯೇ, ಅಥವಾ ಹದಗೆಟ್ಟಿದೆಯೇ ಹೇಳಿ.",
-        "ml": "{name}: ഇത് ഭേദമായോ, അതുപോലെയാണോ, അതോ വഷളായോ എന്ന് പറയുക.",
-        "gu": "{name}: જણાવો કે તે સારું છે, એવું જ છે કે બગડ્યું છે.",
-        "pa": "{name}: ਦੱਸੋ ਕਿ ਇਹ ਠੀਕ ਹੈ, ਉਵੇਂ ਹੀ ਹੈ ਜਾਂ ਵਿਗੜ ਗਿਆ ਹੈ।",
+        "ml": "{name}: മെച്ചപ്പെട്ടോ, അതേപോലെയാണോ, മോശമായോ എന്ന് ഞങ്ങളോട് പറയുക.",
+        "gu": "{name}: અમને જણાવો કે પહેલાં કરતાં સારું છે, એમનું એમ છે કે વધુ ખરાબ છે.",
+        "pa": "{name}: ਸਾਨੂੰ ਦੱਸੋ ਕਿ ਹਾਲਤ ਪਹਿਲਾਂ ਨਾਲੋਂ ਠੀਕ ਹੈ, ਉਹੋ ਜਿਹੀ ਹੈ ਜਾਂ ਪਹਿਲਾਂ ਨਾਲੋਂ ਮਾੜੀ।",
     },
 }
 
@@ -449,11 +450,15 @@ def followup_reminders(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
         select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
             Problem.farm_id == farm.id,
             FollowUp.response.is_(None),
-            FollowUp.reminded_at.is_(None),
             FollowUp.due_on <= now.date(),
         )).all()
     sent = 0
-    for fu in due:
+    lately = now - timedelta(days=config.FOLLOWUP_DUE_DAYS)
+    for fu, same in services.ask_once(db, list(due)):
+        # Several photos of one disease are one question. Where another of them
+        # was asked about in the last few days, this one waits its turn.
+        if fu.reminded_at or any(f.reminded_at and f.reminded_at > lately for f in same):
+            continue
         problem = db.get(Problem, fu.problem_id)
         target = problem.target if problem else None
         name = tr(kb.targets[target]["names"], farm.lang) if target and target in kb.targets else ""
@@ -713,9 +718,16 @@ def sms_alerts(db: Session, kb: KB, farm: Farm, now: datetime) -> int:
         text, slots = _alert_sms(kb, farm, a)
         sent += text_farm(db, farm, kind="warning", ref=f"alert:{a.id}", text=text,
                           link=app_url("/app/alerts"), now=now, template="alert", slots=slots) in WENT
-    for fu in db.scalars(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
-            Problem.farm_id == farm.id, FollowUp.response.is_(None), FollowUp.due_on <= now.date(),
-            FollowUp.due_on >= now.date() - timedelta(days=FOLLOWUP_SMS_DAYS))).all():
+    waiting = db.scalars(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
+        Problem.farm_id == farm.id, FollowUp.response.is_(None), FollowUp.due_on <= now.date())).all()
+    texted = set(db.scalars(select(SmsLog.ref).where(
+        SmsLog.farm_id == farm.id, SmsLog.kind == "followup", SmsLog.status.in_(WENT),
+        SmsLog.at >= now - timedelta(days=config.FOLLOWUP_DUE_DAYS))).all()) if waiting else set()
+    for fu, same in services.ask_once(db, list(waiting)):
+        # One text for a disease, however many photos of it were taken.
+        if fu.due_on < now.date() - timedelta(days=FOLLOWUP_SMS_DAYS) or any(
+                f"followup:{f.id}" in texted for f in same):
+            continue
         problem = db.get(Problem, fu.problem_id)
         target = problem.target if problem else None
 

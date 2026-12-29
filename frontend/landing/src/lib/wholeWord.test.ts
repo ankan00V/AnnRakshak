@@ -42,6 +42,6 @@ describe("the helper's name", () => {
   it.each(Object.keys(NAME))('is Krishi, in its own letters, wherever it is named in %s', (lang) => {
     const table = TABLES[lang]
     expect(table.krishiName).toBe(NAME[lang])
-    for (const key of ['krishiAsk', 'krishiThinking']) expect(table[key]).toContain(NAME[lang])
+    for (const key of ['krishiAsk', 'krishiThinking', 'tour_krishi_t']) expect(table[key]).toContain(NAME[lang])
   })
 })

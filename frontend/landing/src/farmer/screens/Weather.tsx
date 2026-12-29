@@ -109,12 +109,12 @@ function NowPanel({ v }: { v: WeatherView }) {
   )
   return (
     <section className={`${PANEL} p-2`}>
-      <div className="relative h-[250px] overflow-hidden rounded-[22px] bg-leaf-deep lg:h-[270px]">
+      <div className="relative flex min-h-[250px] overflow-hidden rounded-[22px] bg-leaf-deep lg:min-h-[270px]">
         <img onError={hideBroken} src={night ? '/photos/sunset.webp' : '/photos/landscape.webp'} alt="" width={934} height={442}
           className="absolute inset-0 h-full w-full object-cover object-[center_40%]" />
         <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/25 to-transparent" />
         <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/25" />
-        <div className="relative flex h-full flex-col justify-between p-5 text-white lg:p-6">
+        <div className="relative flex w-full min-w-0 flex-col justify-between gap-5 p-5 text-white lg:p-6">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 drop-shadow">
               <p className="flex min-w-0 items-center gap-1.5 text-[15px] font-semibold">
@@ -133,7 +133,7 @@ function NowPanel({ v }: { v: WeatherView }) {
               </p>
               <div className="pb-1">
                 {/* An old copy has no "now": no sky is named rather than a guessed one. */}
-                {c.code != null && <p className="font-instrument-serif text-[28px] leading-none drop-shadow-sm lg:text-[32px]">{t(wmoKey(c.code))}</p>}
+                {c.code != null && <p className="font-instrument-serif text-[28px] leading-[1.05] drop-shadow-sm lg:text-[32px]">{t(wmoKey(c.code))}</p>}
                 {c.feels != null && <p className="mt-1 text-[15px] drop-shadow">{t('feelsLike').replace('{v}', String(Math.round(c.feels)))}</p>}
               </div>
             </div>

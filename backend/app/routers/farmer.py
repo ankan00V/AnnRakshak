@@ -541,6 +541,8 @@ def home(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB 
         .where(Problem.farm_id == farm.id, Problem.season_no == farm.season_no,
                FollowUp.response.is_(None), FollowUp.due_on <= clock.today())
     ).all()
+    # One card for a disease, however many photos of it the farmer took.
+    due = [f for f, _ in services.ask_once(db, list(due))]
     # Each follow-up card names the problem it asks about; the problem may be
     # older than the eight listed below, so it is looked up on its own.
     asked = {v["id"]: v["name"] for v in services.problem_views(
@@ -553,7 +555,7 @@ def home(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB 
         "problems": services.problem_views(db, kb, list(problems), lang),
         "followups_due": [
             {"id": f.id, "problem_id": f.problem_id, "due_on": f.due_on.isoformat(), "name": asked.get(f.problem_id)}
-            for f in sorted(due, key=lambda f: f.due_on)
+            for f in due
         ],
         "model": vision.model_status(),
     }

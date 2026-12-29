@@ -48,11 +48,11 @@ router = APIRouter(prefix="/api", tags=["weather"], dependencies=[Depends(auth.r
 
 EMAIL_PREFS = ("warnings", "all", "digest", "off")
 SSE_MAX_SECONDS = 300
-PUSH_TEST_TITLE = {"en": "AnnRakshak notifications are on", "hi": "AnnRakshak सूचनाएँ चालू हैं",
+PUSH_TEST_TITLE = {"en": "AnnRakshak notifications are on", "hi": "AnnRakshak की सूचनाएँ चालू हैं",
                    "mr": "AnnRakshak सूचना सुरू आहेत"}
 PUSH_TEST_BODY = {"en": "Weather warnings for your {crop} will reach this phone.",
-                  "hi": "आपकी {crop} के लिए मौसम चेतावनी इस फ़ोन पर आएगी।",
-                  "mr": "तुमच्या {crop} साठी हवामान इशारे या फोनवर येतील."}
+                  "hi": "आपकी {crop} फसल के लिए मौसम चेतावनी इस फ़ोन पर आएगी।",
+                  "mr": "तुमच्या {crop} पिकासाठी हवामान इशारे या फोनवर येतील."}
 
 
 def _farm(db: Session, farm_id: int) -> Farm:
@@ -566,11 +566,12 @@ UNSUB_TEXT = {
             "mr": "तुमच्या शेतांबद्दलचे AnnRakshak चे सर्व ईमेल बंद करायचे? ॲपमधील इशारे येत राहतील."},
     "button": {"en": "Stop emails", "hi": "ईमेल बंद करें", "mr": "ईमेल बंद करा"},
     "done": {"en": "You will not get AnnRakshak emails any more. You can turn them on again in the app, under Alerts.",
-             "hi": "अब आपको AnnRakshak के ईमेल नहीं मिलेंगे। ऐप में चेतावनी वाले हिस्से में इन्हें फिर से चालू कर सकते हैं।",
-             "mr": "आता तुम्हाला AnnRakshak चे ईमेल येणार नाहीत. ॲपमध्ये इशारे या भागात ते पुन्हा सुरू करू शकता."},
+             "hi": "अब आपको AnnRakshak के ईमेल नहीं मिलेंगे। ऐप के 'अलर्ट' में इन्हें फिर से चालू कर सकते हैं।",
+             "mr": "आता तुम्हाला AnnRakshak चे ईमेल येणार नाहीत. ॲपमधील 'सूचना' भागात ते पुन्हा सुरू करू शकता."},
     "expired": {"en": "This link has expired or was already used. You can change emails in the app, under Alerts.",
-                "hi": "यह लिंक पुराना हो गया है या पहले ही इस्तेमाल हो चुका है। ईमेल की सेटिंग ऐप में चेतावनी वाले हिस्से में बदलें।",
-                "mr": "ही लिंक जुनी झाली आहे किंवा आधीच वापरली गेली आहे. ईमेलची सेटिंग ॲपमध्ये इशारे या भागात बदला."},
+                "hi": "यह लिंक पुराना हो गया है या पहले ही इस्तेमाल हो चुका है। ईमेल की सेटिंग ऐप के 'अलर्ट' "
+                      "में बदलें।",
+                "mr": "ही लिंक जुनी झाली आहे किंवा आधीच वापरली गेली आहे. ईमेलची सेटिंग ॲपमधील 'सूचना' भागात बदला."},
 }
 """The unsubscribe page, in the farm's own language (the eight machine-translated
 ones through tr(), like every email it is reached from)."""

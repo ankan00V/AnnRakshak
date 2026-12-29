@@ -388,7 +388,7 @@ function Shell() {
 
       {farmId != null && (
         <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-soil-dark/10 pb-[env(safe-area-inset-bottom)] lg:hidden">
-          <div className="max-w-md mx-auto grid grid-cols-5">
+          <div className="max-w-md mx-auto grid grid-cols-[repeat(5,minmax(min-content,1fr))]">
             {NAV.map(({ to, icon: Icon, key }) => {
               const on = lit === to
               const isScan = to === '/app/scan'
@@ -401,7 +401,7 @@ function Shell() {
                   to={to} data-tour={`nav-${to.split('/').pop()}`}
                   aria-current={active === to ? 'page' : undefined}
                   onClick={() => { if (to !== active) setTapped({ to }) }}
-                  className={`relative flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2 min-h-[60px] text-center text-[13px] leading-tight font-medium transition-colors active:bg-soil-dark/5 [overflow-wrap:anywhere] ${
+                  className={`relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 min-h-[60px] text-center text-[13px] leading-tight font-medium transition-colors active:bg-soil-dark/5 ${
                     on ? 'text-leaf-deep font-semibold' : 'text-soil-dark/75 hover:text-soil-dark'}`}
                 >
                   {count > 0 && (
@@ -419,8 +419,9 @@ function Shell() {
                       <Icon className="w-5 h-5" strokeWidth={on ? 2.4 : 2} aria-hidden />
                     </span>
                   )}
-                  {/* Two lines at most: "Alerts" in Tamil or Malayalam is one
-                      word wider than the 72px a tab has at 360. */}
+                  {/* Two lines at most. "Alerts" in Tamil or Malayalam is one
+                      word wider than a fifth of a 360px screen: its tab takes
+                      the width it needs rather than splitting the word. */}
                   <span className="max-w-full line-clamp-2">{t(key)}</span>
                 </Link>
               )

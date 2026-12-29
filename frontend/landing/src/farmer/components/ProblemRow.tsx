@@ -40,7 +40,7 @@ export default function ProblemRow({ p, size = 'md' }: { p: ProblemView; size?: 
       </span>
       <span className="min-w-0 flex-1">
         {/* Never a dash for a name: until someone names it, say so. */}
-        <span className="block truncate text-[16px] font-semibold">{p.name ?? t('problemUnnamed')}</span>
+        <span className="block text-[16px] font-semibold leading-snug">{p.name ?? t('problemUnnamed')}</span>
         <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-medium ${STATUS_PILL[s.tone]}`}>
             <Icon className="h-3.5 w-3.5" aria-hidden /> {s.label}

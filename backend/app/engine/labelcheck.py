@@ -24,18 +24,18 @@ VERDICTS = {
     },
     "WRONG_CLASS": {
         "en": "This is {cls}. Your problem is {problem_kind}. Do not spray it for this.",
-        "hi": "यह एक {cls} है। आपकी समस्या {problem_kind} है। इसके लिए इसका छिड़काव न करें।",
+        "hi": "यह {cls} है। आपकी समस्या {problem_kind} है। इसके लिए इसका छिड़काव न करें।",
         "mr": "हे {cls} आहे. तुमची समस्या {problem_kind} आहे. यासाठी याची फवारणी करू नका.",
     },
     "WRONG_CROP": {
         "en": "Our records do not list this product for {crop}. Do not use it here without an officer's advice.",
         "hi": "हमारे रिकॉर्ड में यह उत्पाद {crop} के लिए नहीं है। अधिकारी की सलाह के बिना इसका उपयोग न करें।",
-        "mr": "आमच्या नोंदीत हे उत्पादन {crop} साठी नाही. अधिकाऱ्याच्या सल्ल्याशिवाय वापरू नका.",
+        "mr": "आमच्या नोंदीत हे उत्पादन {crop} पिकासाठी दिलेले नाही. अधिकाऱ्याच्या सल्ल्याशिवाय वापरू नका.",
     },
     "NOT_FOR_TARGET": {
         "en": "Our records do not list this product against {target}. It may not work and wastes money.",
-        "hi": "हमारे रिकॉर्ड में यह उत्पाद {target} के विरुद्ध नहीं है। यह असर नहीं करेगा और पैसा बर्बाद होगा।",
-        "mr": "आमच्या नोंदीत हे उत्पादन {target} विरुद्ध नाही. ते काम करणार नाही व पैसा वाया जाईल.",
+        "hi": "हमारे रिकॉर्ड में यह उत्पाद {target} के लिए नहीं है। हो सकता है यह असर न करे और पैसा बर्बाद हो।",
+        "mr": "आमच्या नोंदीत हे उत्पादन {target} साठी दिलेले नाही. ते कदाचित काम करणार नाही आणि पैसा वाया जाईल.",
     },
     "NOT_IN_RECORDS": {
         "en": "I do not have a record of this product. Ask an expert before using it.",
@@ -45,17 +45,20 @@ VERDICTS = {
     "HERBICIDE": {
         "en": "This is a weed killer (herbicide). It does nothing against pests or diseases and can damage your crop.",
         "hi": "यह खरपतवारनाशक है। यह कीट या रोग पर असर नहीं करता और फसल को नुकसान पहुँचा सकता है।",
-        "mr": "हे तणनाशक आहे. ते कीड किंवा रोगावर काम करत नाही आणि पिकाचे नुकसान करू शकते.",
+        "mr": "हे तणनाशक आहे. ते किडीवर किंवा रोगावर काम करत नाही आणि पिकाचे नुकसान करू शकते.",
     },
     "SEED_ONLY": {
         "en": "Our records list this product for this problem only to treat the seed or seedlings before sowing or transplanting, not to spray on the standing crop.",
         "hi": "हमारे रिकॉर्ड में यह उत्पाद इस समस्या के लिए केवल बुवाई या रोपाई से पहले बीज या पौध के उपचार के लिए है, खड़ी फसल पर छिड़कने के लिए नहीं।",
-        "mr": "आमच्या नोंदीत हे उत्पादन या समस्येसाठी फक्त पेरणी किंवा पुनर्लागवडीपूर्वी बियाणे किंवा रोपांवर प्रक्रियेसाठी आहे, उभ्या पिकावर फवारण्यासाठी नाही.",
+        "mr": "आमच्या नोंदीत हे उत्पादन या समस्येसाठी फक्त पेरणीपूर्वी किंवा पुनर्लागवडीपूर्वी बियाण्यावर "
+              "किंवा रोपांवर प्रक्रिया करण्यासाठी आहे, उभ्या पिकावर फवारण्यासाठी नाही.",
     },
     "CAUTION": {
         "en": "Our records list this product for this crop and problem, but our advice for it warns: {warning}",
-        "hi": "हमारे रिकॉर्ड में यह उत्पाद इस फसल और समस्या के लिए है, लेकिन इसकी हमारी सलाह चेतावनी देती है: {warning}",
-        "mr": "आमच्या नोंदीत हे उत्पादन या पिकासाठी व समस्येसाठी आहे, पण त्यावरील आमचा सल्ला इशारा देतो: {warning}",
+        "hi": "हमारे रिकॉर्ड में यह उत्पाद इस फसल और समस्या के लिए है, लेकिन हमारी सलाह में इसके बारे में यह "
+              "चेतावनी है: {warning}",
+        "mr": "आमच्या नोंदीत हे उत्पादन या पिकासाठी व समस्येसाठी आहे, पण त्याबाबत आमच्या सल्ल्यात हा इशारा "
+              "आहे: {warning}",
     },
     "HOMEMADE_LISTED": {
         "en": "This is made at home, not a registered product. Our advice for this problem lists it: use the recipe and strength on the advice card.",
@@ -69,7 +72,8 @@ VERDICTS = {
     },
     "NO_DIAGNOSIS": {
         "en": "There is no confirmed problem on this field yet, so there is nothing to spray for. Get a diagnosis first.",
-        "hi": "इस खेत पर अभी कोई पुष्ट समस्या नहीं है, इसलिए छिड़काव का कारण नहीं। पहले निदान कराएँ।",
+        "hi": "इस खेत पर अभी कोई पुष्ट समस्या नहीं है, इसलिए छिड़काव का कोई कारण नहीं है। पहले जाँच कराएँ कि "
+              "समस्या क्या है।",
         "mr": "या शेतावर अद्याप कोणतीही निश्चित समस्या नाही, म्हणून फवारणीचे कारण नाही. आधी निदान करा.",
     },
 }
@@ -78,7 +82,7 @@ TITLES = {
     "stop": {"en": "Do not spray this", "hi": "इसका छिड़काव न करें", "mr": "याची फवारणी करू नका"},
     # Was "I don't recognise this": Bengali and Tamil translated "recognise" as
     # "accept" / "approve" — the opposite of what a farmer needs to hear.
-    "unknown": {"en": "I don't know this product", "hi": "यह मुझे पहचान में नहीं आया", "mr": "हे मला ओळखता आले नाही"},
+    "unknown": {"en": "I don't know this product", "hi": "यह उत्पाद मेरी पहचान में नहीं आया", "mr": "हे मला ओळखता आले नाही"},
     "ok": {"en": "No objection found", "hi": "कोई आपत्ति नहीं मिली", "mr": "कोणताही आक्षेप नाही"},
     "caution": {"en": "Read this warning first", "hi": "पहले यह चेतावनी पढ़ें", "mr": "आधी हा इशारा वाचा"},
     # A home preparation the card does not list looks like "unknown" (neither
@@ -99,15 +103,16 @@ CLASS_WORDS = {
     "herbicide": {"en": "a weed killer (herbicide)", "hi": "खरपतवारनाशक", "mr": "तणनाशक"},
 }
 PROBLEM_KIND = {
-    "disease": {"en": "a fungal or bacterial disease", "hi": "फफूँद या जीवाणु रोग", "mr": "बुरशी किंवा जिवाणूजन्य रोग"},
+    "disease": {"en": "a fungal or bacterial disease", "hi": "फफूँद या जीवाणु रोग", "mr": "बुरशीजन्य किंवा "
+                                                                                          "जिवाणूजन्य रोग"},
     "virus": {"en": "a virus spread by insects", "hi": "कीटों से फैलने वाला वायरस", "mr": "कीटकांमुळे पसरणारा विषाणू"},
     "pest": {"en": "an insect pest", "hi": "कीट", "mr": "कीड"},
     "deficiency": {"en": "a nutrient shortage, which no pesticide treats",
                    "hi": "पोषक तत्व की कमी, जिसे कोई कीटनाशक ठीक नहीं करता",
-                   "mr": "अन्नद्रव्यांची कमतरता, जी कोणतेही कीटकनाशक दूर करत नाही"},
+                   "mr": "कोणत्याही कीटकनाशकाने दूर न होणारी अन्नद्रव्यांची कमतरता"},
     "disorder": {"en": "a crop disorder, not a pest or disease, which no pesticide treats",
                  "hi": "फसल का विकार, कीट या रोग नहीं, जिसे कोई कीटनाशक ठीक नहीं करता",
-                 "mr": "पिकाचा विकार, कीड किंवा रोग नाही, जो कोणतेही कीटकनाशक दूर करत नाही"},
+                 "mr": "कीड किंवा रोग नसलेला, कोणत्याही कीटकनाशकाने बरा न होणारा पिकाचा विकार"},
 }
 # Which pesticide classes can plausibly act on each problem kind. A virus has no
 # chemical cure, but its insect vector does, so insecticides are not a class

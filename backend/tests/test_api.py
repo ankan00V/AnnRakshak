@@ -505,7 +505,7 @@ def test_an_officer_can_ask_the_farmer_for_a_new_photo(client, monkeypatch):
     summary = client.get("/api/officials/summary").json()["totals"]
     assert (summary["confirmed"], summary["corrected"], summary["field_accuracy"]) == (0, 0, None)
     rows = [p for p in client.get("/api/farms/1/home?lang=hi").json()["problems"] if p["target"] is None]
-    assert rows and rows[0]["name"] == "कृपया दूसरी फ़ोटो लें"
+    assert rows and rows[0]["name"] == "कृपया दूसरी फोटो लें"
 
 
 def test_the_farmer_is_asked_for_a_new_photo_in_their_language(client, monkeypatch):

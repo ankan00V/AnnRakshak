@@ -244,7 +244,7 @@ export default function Login() {
           <div className="grid grid-cols-2 gap-2">
             {(['farmer', 'expert'] as const).map((r) => (
               <button key={r} onClick={() => void demo(r)} disabled={demoBusy !== null}
-                className="min-h-[44px] rounded-full bg-white text-[13px] font-semibold text-[#1f3a26] ring-1 ring-[#e8b450]/50 transition hover:bg-[#fff8e8] disabled:opacity-60">
+                className="min-h-[44px] rounded-[22px] bg-white px-3 py-1 text-[13px] font-semibold leading-tight text-[#1f3a26] ring-1 ring-[#e8b450]/50 transition hover:bg-[#fff8e8] disabled:opacity-60">
                 {demoBusy === r ? '…' : t(r === 'farmer' ? 'authDemoFarmer' : 'authDemoExpert')}
               </button>
             ))}

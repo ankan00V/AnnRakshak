@@ -278,7 +278,7 @@ function Alternatives({ alts }: { alts: TargetView[] }) {
       <ul className="mt-2 space-y-2">
         {alts.map((a) => (
           <li key={a.id} className="flex items-center gap-3 text-[14px]">
-            <span className="min-w-0 flex-1 truncate">{a.name}</span>
+            <span className="min-w-0 flex-1 leading-snug">{a.name}</span>
             <span className="h-2 w-24 overflow-hidden rounded-full bg-soil-dark/[0.08]">
               <span className="block h-full rounded-full bg-[#4b8b3b]/50" style={{ width: `${Math.round((a.confidence ?? 0) * 100)}%` }} />
             </span>
@@ -350,15 +350,15 @@ function DoubtDoctor({ r }: { r: DiagnoseResult }) {
       <div className="rounded-[28px] bg-[#1d4a2c] p-5 text-white lg:p-6">
         <div className="flex items-start justify-between gap-3">
           <p className="flex items-center gap-2 text-[15px] font-semibold text-white/85">
-            <HelpCircle className="h-5 w-5" aria-hidden />
+            <HelpCircle className="h-5 w-5 shrink-0" aria-hidden />
             {t('oneQuestion')}
           </p>
           <ListenButton text={c.question} lang={lang} label={t('listen')} stopLabel={t('stop')} compact tone="light" />
         </div>
         <p className="mt-3 text-[21px] font-medium leading-snug">{c.question}</p>
-        <div className="mt-5 grid grid-cols-3 gap-2">
+        <div className="mt-5 flex gap-2">
           {([['yes', t('yes'), 'bg-white text-[#1d4a2c]'], ['no', t('no'), 'bg-white text-[#1d4a2c]'], ['unknown', t('cantTell'), 'bg-white/10 text-white ring-1 ring-white/30']] as const).map(([a, label, cls]) => (
-            <button key={a} onClick={() => answer(a)} disabled={busy !== null} className={`min-h-[56px] rounded-2xl text-[16px] font-semibold ${cls}`}>
+            <button key={a} onClick={() => answer(a)} disabled={busy !== null} className={`min-h-[56px] flex-[1_0_auto] rounded-2xl px-2 text-[15px] font-semibold leading-tight ${cls}`}>
               {busy === a ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : label}
             </button>
           ))}

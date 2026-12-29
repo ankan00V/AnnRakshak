@@ -49,11 +49,12 @@ export default function AdvisoryView({ advisory }: { advisory: Advisory }) {
   return (
     <div className="space-y-4">
       <section className="rounded-[28px] bg-[#fdf0ed] p-5 ring-1 ring-[#9a2f17]/10 lg:p-6">
-        <div className="flex items-center gap-3">
+        {/* The button drops to its own line where a language's words need the room. */}
+        <div className="flex flex-wrap items-center gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#f9dcd5] text-[#9a2f17]">
             <Ban className="h-6 w-6" aria-hidden />
           </span>
-          <h2 className="min-w-0 flex-1 text-[20px] font-semibold tracking-tight text-[#9a2f17] sm:text-[22px]">{t('whatToAvoid')}</h2>
+          <h2 className="min-w-0 flex-1 basis-[7.5rem] text-[20px] font-semibold tracking-tight text-[#9a2f17] sm:text-[22px]">{t('whatToAvoid')}</h2>
           <ListenButton text={speech} lang={lang} label={t('listen')} stopLabel={t('stop')} />
         </div>
         <ul className="mt-4 space-y-2.5">
@@ -293,8 +294,8 @@ function Backing({ kind, source }: { kind: 'registered' | 'recommended' | 'natur
   }[kind]
   const Icon = look.icon
   return (
-    <span title={source} className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[13px] font-semibold ${look.cls}`}>
-      <Icon className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{look.label}</span>
+    <span title={source} className={`inline-flex max-w-full items-center gap-1 rounded-[13px] px-2 py-0.5 text-[13px] font-semibold leading-tight ${look.cls}`}>
+      <Icon className="h-3 w-3 shrink-0" aria-hidden /> <span className="min-w-0">{look.label}</span>
     </span>
   )
 }

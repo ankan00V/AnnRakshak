@@ -167,7 +167,7 @@ D = {
     ("cotton_whitefly", "pyriproxyfen_10ec"): ("keep", reg("I", "Cotton", "Whitefly", "500–700 ml", "500", 50), {"timing": {
         # Whiteflies have nymphs, not hoppers: the word was copied from the planthopper card.
         "en": "Only after the threshold is crossed; acts on eggs and young nymphs.",
-        "hi": "केवल आर्थिक सीमा पार होने के बाद ही; यह अंडों और छोटे शिशु कीटों (निम्फ) पर असर करता है।",
+        "hi": "केवल सीमा पार होने के बाद; यह अंडों और छोटे शिशु कीटों (निम्फ) पर असर करता है।",
         "mr": "फक्त आर्थिक नुकसान पातळी ओलांडल्यानंतरच; हे अंडी व लहान पिल्लांवर (निम्फ) काम करते.",
     }}),
     ("cotton_whitefly", "diafenthiuron_50wp"): ("keep", reg("I", "Cotton", "Whiteflies, aphids, thrips, jassids", "600 g", "500–1000", 21), {}),
@@ -266,7 +266,7 @@ ADD = {
         {"dose_per_litre": 1.0, "dose_unit": "ml", "water_l_per_acre": 200, "timing": {
             "en": "Spray when the first spots with rings appear on the lower leaves.",
             "hi": "निचली पत्तियों पर छल्लेदार धब्बे पहली बार दिखें तब छिड़कें।",
-            "mr": "खालच्या पानांवर वर्तुळाकार ठिपके पहिल्यांदा दिसताच फवारा.",
+            "mr": "खालच्या पानांवर वलये असलेले ठिपके पहिल्यांदा दिसताच फवारा.",
         }})],
     # The list gives 0.5 + 0.4 g a.i. and 20.0 of formulation without saying per
     # how much seed, so no dose is written here: the label carries it.
@@ -381,7 +381,7 @@ ADD = {
         reg("I", "Cotton", "Jassids, aphid, whitefly, cotton mealy bug (Phenacoccus)", "375 ml", "500", None),
         {"dose_per_litre": 0.75, "dose_unit": "ml", "water_l_per_acre": 200, "timing": {
             "en": "Only when more than 40 plants an acre have a stem fully covered; spray the colonies on the stems and branches, and the border weeds next to them.",
-            "hi": "केवल तब, जब प्रति एकड़ 40 से ज़्यादा पौधों का एक तना पूरा ढका हो; तनों और शाखाओं पर झुंडों पर, और उनके पास मेड़ के खरपतवारों पर छिड़कें।",
+            "hi": "केवल तब, जब प्रति एकड़ 40 से ज़्यादा पौधों का एक-एक तना पूरा ढका हो; तनों और शाखाओं पर लगे झुंडों पर, और पास की मेड़ के खरपतवारों पर छिड़कें।",
             "mr": "फक्त एकरी 40 पेक्षा जास्त झाडांचे एक खोड पूर्ण झाकलेले असल्यास; खोड व फांद्यांवरील वसाहतींवर, आणि शेजारच्या बांधावरील तणांवर फवारा.",
         }})],
     "cotton_grey_mildew": [("mefentrifluconazole_pyraclostrobin_sc",

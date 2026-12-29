@@ -297,12 +297,13 @@ export function TourProvider({ children }: { children: ReactNode }) {
             </span>
             <h2 id="tour-ask-title" className="relative mt-4 text-xl font-semibold leading-snug">{t('tourInviteTitle')}</h2>
             <p className="relative mt-1.5 text-[15px] text-cream/75 leading-snug">{t('tourInviteBody')}</p>
-            <div className="relative mt-6 flex gap-2">
+            {/* Side by side when both labels fit, one above the other when a language needs the width. */}
+            <div className="relative mt-6 flex flex-wrap gap-2">
               <button onClick={start} autoFocus
-                className="flex-1 min-h-[50px] rounded-full bg-ochre text-soil-dark text-[15px] font-semibold hover:brightness-105">
+                className="flex-auto min-h-[50px] px-5 rounded-full bg-ochre text-soil-dark text-[15px] font-semibold hover:brightness-105">
                 {t('tourStart')}
               </button>
-              <button onClick={later} className="min-h-[50px] px-6 rounded-full border border-cream/25 text-[15px] font-medium hover:bg-cream/10">
+              <button onClick={later} className="flex-auto min-h-[50px] px-5 rounded-full border border-cream/25 text-[15px] font-medium hover:bg-cream/10">
                 {t('tourLater')}
               </button>
             </div>

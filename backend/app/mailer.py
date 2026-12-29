@@ -55,7 +55,7 @@ SANS = "-apple-system,'Segoe UI',Roboto,'Noto Sans','Noto Sans Devanagari',Arial
 SERIF = "Georgia,'Noto Serif','Noto Serif Devanagari',serif"
 
 T = {
-    "motto": {"en": "Protector of the Harvest", "hi": "फ़सल का रक्षक", "mr": "पिकांचा रक्षक"},
+    "motto": {"en": "Protector of the Harvest", "hi": "फसल का रक्षक", "mr": "पिकांचा रक्षक"},
     # the summary
     "digest_subject": {"en": "Your {crop} today: {top}", "hi": "आज आपकी फसल ({crop}): {top}",
                        "mr": "आज तुमचे पीक {crop}: {top}"},
@@ -90,16 +90,16 @@ T = {
     "s_best": {"en": "Spray {when}", "hi": "{when} छिड़काव करें", "mr": "{when} फवारणी करा"},
     "s_best_why": {"en": "Dry and calm then", "hi": "तब मौसम सूखा और शांत रहेगा", "mr": "तेव्हा हवामान कोरडे व शांत असेल"},
     "s_none": {"en": "Don't spray yet", "hi": "अभी छिड़काव न करें", "mr": "आत्ता फवारणी करू नका"},
-    "s_none_why": {"en": "No dry, calm spell in the next 48 hours", "hi": "अगले 48 घंटे में सूखा, शांत समय नहीं",
+    "s_none_why": {"en": "No dry, calm spell in the next 48 hours", "hi": "अगले 48 घंटों में सूखा, शांत समय नहीं",
                    "mr": "पुढील 48 तासांत कोरडी, शांत वेळ नाही"},
-    "p_none": {"en": "Nothing favoured now", "hi": "अभी किसी का ख़तरा नहीं", "mr": "सध्या कशाचाही धोका नाही"},
+    "p_none": {"en": "Nothing favoured now", "hi": "अभी किसी का खतरा नहीं", "mr": "सध्या कशाचाही धोका नाही"},
     "p_none_why": {"en": "The weather is not setting up a pest or disease", "hi": "मौसम किसी कीट या रोग के अनुकूल नहीं",
-                   "mr": "हवामान कोणत्याही कीड किंवा रोगाला पोषक नाही"},
+                   "mr": "हवामान कोणत्याही किडीला किंवा रोगाला पोषक नाही"},
     "p_also": {"en": "Also watch: {names}", "hi": "इन पर भी नज़र रखें: {names}", "mr": "यांच्यावरही लक्ष ठेवा: {names}"},
     "now_line": {"en": "Now {temp}° · humidity {rh}% · wind {wind} km/h",
-                 "hi": "अभी {temp}° · नमी {rh}% · हवा {wind} किमी/घं",
+                 "hi": "अभी {temp}° · नमी {rh}% · हवा {wind} किमी/घंटा",
                  "mr": "आत्ता {temp}° · आर्द्रता {rh}% · वारा {wind} किमी/तास"},
-    "soil_line": {"en": "Soil pH {ph}, {band}", "hi": "मिट्टी: pH (सामू) {ph}, {band}",
+    "soil_line": {"en": "Soil pH {ph}, {band}", "hi": "मिट्टी का pH {ph}, {band}",
                   "mr": "माती: सामू (pH) {ph}, {band}"},
     "moisture": {"en": "moisture {pct}%", "hi": "नमी {pct}%", "mr": "ओलावा {pct}%"},
     # A map or a model is not a measurement, and the email says which it is:
@@ -118,7 +118,7 @@ T = {
     "do_now": {"en": "Do now", "hi": "अभी करें", "mr": "आत्ता करा"},
     # alerts are on
     "test_subject": {"en": "AnnRakshak: email alerts are on for {crop}", "hi": "AnnRakshak: {crop} के लिए ईमेल अलर्ट चालू",
-                     "mr": "AnnRakshak: {crop} साठी ईमेल सूचना सुरू"},
+                     "mr": "AnnRakshak: {crop} पिकासाठी ईमेल सूचना सुरू"},
     "test_title": {"en": "Email alerts are on", "hi": "ईमेल अलर्ट चालू हैं", "mr": "ईमेल सूचना सुरू आहेत"},
     "test_warn": {"en": "Warnings: the moment they come", "hi": "चेतावनी: आते ही तुरंत", "mr": "इशारे: येताच लगेच"},
     "test_daily": {"en": "Summary: every morning at 6", "hi": "सारांश: हर सुबह 6 बजे", "mr": "सारांश: दररोज सकाळी 6 वाजता"},
@@ -134,7 +134,7 @@ T = {
                   "hi": "किसी को न बताएँ। AnnRakshak या KVK से कोई इसे कभी नहीं माँगेगा।",
                   "mr": "कोणालाही सांगू नका. AnnRakshak किंवा KVK कडून कोणीही तो कधीही मागणार नाही."},
     "otp_ignore": {"en": "Didn't ask for it? Ignore this email.", "hi": "आपने नहीं माँगा? इस ईमेल को अनदेखा करें।",
-                   "mr": "तुम्ही मागितला नाही? हा ईमेल दुर्लक्षित करा."},
+                   "mr": "तुम्ही कोड मागितला नव्हता? या ईमेलकडे दुर्लक्ष करा."},
     "newdev_subject": {"en": "New sign-in to your AnnRakshak officer account",
                        "hi": "आपके AnnRakshak अधिकारी खाते में नए डिवाइस से साइन-इन",
                        "mr": "तुमच्या AnnRakshak अधिकारी खात्यात नवीन डिव्हाइसवरून साइन-इन"},
@@ -144,10 +144,11 @@ T = {
     "newdev_when": {"en": "When: {when}", "hi": "कब: {when}", "mr": "केव्हा: {when}"},
     "newdev_browser": {"en": "Browser: {browser}", "hi": "ब्राउज़र: {browser}", "mr": "ब्राउझर: {browser}"},
     "newdev_ok": {"en": "If this was you, there is nothing to do.",
-                  "hi": "अगर यह आप थे, तो कुछ करने की ज़रूरत नहीं है।",
+                  "hi": "अगर आपने ही साइन इन किया था, तो कुछ करने की ज़रूरत नहीं है।",
                   "mr": "हे तुम्हीच असाल तर काही करण्याची गरज नाही."},
     "newdev_not_you": {"en": "If it was not you, tell your district office today: this account can open farmers' cases.",
-                       "hi": "अगर यह आप नहीं थे, तो आज ही अपने ज़िला कार्यालय को बताएँ: यह खाता किसानों के मामले खोल सकता है।",
+                       "hi": "अगर आपने साइन इन नहीं किया था, तो आज ही अपने ज़िला कार्यालय को बताएँ: इस खाते से "
+                             "किसानों के मामले खोले जा सकते हैं।",
                        "mr": "हे तुम्ही नसाल तर आजच तुमच्या जिल्हा कार्यालयाला कळवा: हे खाते शेतकऱ्यांची प्रकरणे उघडू शकते."},
 }
 

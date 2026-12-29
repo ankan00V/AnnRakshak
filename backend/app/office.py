@@ -65,7 +65,7 @@ from app.models import (
 ADVISORY_REASON = {
     "advisory": {
         "en": "{officer}, district agriculture office: {name} is spreading in {district}. Check your field.",
-        "hi": "{officer}, जिला कृषि कार्यालय: {district} में {name} फैल रहा है। अपना खेत जाँचें।",
+        "hi": "{officer}, ज़िला कृषि कार्यालय: {district} में {name} फैल रहा है। अपना खेत जाँचें।",
         "mr": "{officer}, जिल्हा कृषी कार्यालय: {district} मध्ये {name} पसरत आहे. तुमचे शेत तपासा.",
     },
     "inspection": {
@@ -1490,8 +1490,15 @@ def followup_outcomes(db: Session, kb: KB, *, demo: bool, officer: User | None, 
     ).all()
     by: dict[str, Counter] = {}
     silent = []
-    for fu, target, farm in rows:
+    # A farmer who took several photos of one disease has one question to
+    # answer: the unanswered ones count, and are rung about, once.
+    waiting: set[tuple] = set()
+    for fu, target, farm in sorted(rows, key=lambda r: (r[0].due_on, r[0].id)):
         key = target or "unknown"
+        if fu.response is None and target:
+            if (farm.id, target) in waiting:
+                continue
+            waiting.add((farm.id, target))
         c = by.setdefault(key, Counter())
         c["due"] += 1
         if fu.response:

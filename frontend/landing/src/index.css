@@ -5,6 +5,9 @@
 @tailwind components;
 @tailwind utilities;
 
+/* An icon keeps its size when the words beside it run long. */
+svg.lucide { flex-shrink: 0; }
+
 * {
   margin: 0;
   padding: 0;
