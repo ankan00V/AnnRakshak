@@ -20,7 +20,6 @@ import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } fr
 import { PANEL, RISK, wmoKey } from '../tokens'
 import SprayTimes from '../components/SprayTimes'
 import { WeatherAge } from '../components/WeatherSource'
-import { sourceParts } from '../weatherSource'
 import { useHome } from '../useHome'
 
 type T = ReturnType<typeof useFarmer>['t']
@@ -122,7 +121,6 @@ function NowPanel({ v }: { v: WeatherView }) {
                 <span className="truncate">{v.location.district}</span>
               </p>
               <WeatherAge v={v} />
-              <p className="mt-0.5 pl-[22px] text-[13px] opacity-80">{sourceParts(v, t).join(' · ')}</p>
             </div>
             {speech && <ListenButton text={speech} lang={lang} label={t('listen')} stopLabel={t('stop')} tone="light" />}
           </div>
