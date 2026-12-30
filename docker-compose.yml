@@ -28,7 +28,7 @@ services:
   # for a farmer without it. Caddy gets and renews the certificate itself for
   # SITE_ADDRESS (deploy/Caddyfile says what it does with the live streams).
   proxy:
-    image: caddy:2.10-alpine
+    image: caddy:2.11-alpine
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env (the DNS name farmers open)}
       # Only behind a load balancer: its address ranges (deploy/Caddyfile).
