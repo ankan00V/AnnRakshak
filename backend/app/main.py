@@ -8,13 +8,15 @@ import hmac
 import logging
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from contextlib import asynccontextmanager
+from typing import TypeVar
 
+from anyio import to_thread
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
-from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 from starlette.middleware.gzip import GZipMiddleware, GZipResponder
@@ -285,6 +287,18 @@ def _redis_answers() -> bool:
     return r is not None and bool(r.ping())
 
 
+_T = TypeVar("_T")
+
+
+async def _within(seconds: float, fn: Callable[[], _T]) -> _T:
+    """What `fn` returns, or a TimeoutError once `seconds` have passed.
+
+    The thread is left behind, not waited for: run_in_threadpool holds on to it
+    until it is done whatever the clock says, so a probe with a three-second
+    limit took as long as the hung database it was asking about."""
+    return await asyncio.wait_for(to_thread.run_sync(fn, abandon_on_cancel=True), seconds)
+
+
 @app.get("/ready")
 async def ready():
     """Can this process serve a farmer right now: /health says it is running,
@@ -301,14 +315,14 @@ async def ready():
     them all out of rotation at once would turn a degraded service into none."""
     checks: dict[str, str] = {}
     try:
-        await asyncio.wait_for(run_in_threadpool(_database_answers), READY_TIMEOUT_S)
+        await _within(READY_TIMEOUT_S, _database_answers)
         checks["database"] = "ok"
     except Exception as e:  # noqa: BLE001 - any failure, the timeout included, is "not ready"
         log.warning("not ready: database %s", type(e).__name__)
         checks["database"] = "unreachable"
     if config.REDIS_URL:
         try:
-            up = await asyncio.wait_for(run_in_threadpool(_redis_answers), READY_TIMEOUT_S)
+            up = await _within(READY_TIMEOUT_S, _redis_answers)
         except Exception:  # noqa: BLE001
             up = False
         checks["redis"] = "ok" if up else "unreachable (each container on its own memory)"
