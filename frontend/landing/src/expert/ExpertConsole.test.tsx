@@ -78,8 +78,12 @@ describe('sending a sample to a laboratory', () => {
 
     const verdict = screen.getAllByRole('combobox').find((s) => s !== where)!
     await userEvent.selectOptions(verdict, 'rice_blast')
-    await userEvent.click(screen.getByRole('button', { name: /resolve|send|confirm/i }))
+    const send = screen.getByRole('button', { name: /correct and send/i })
+    expect(send).toBeDisabled()   // a decision says what it rests on
+    await userEvent.click(screen.getByRole('button', { name: 'The photo' }))
+    await userEvent.click(send)
     expect(calls.resolve).toHaveBeenCalledWith(5, expect.objectContaining({
+      reasons: ['photo'],
       final_label: 'rice_blast', referred_to_lab: true, lab_id: 'kvk_sakoli',
     }))
   })

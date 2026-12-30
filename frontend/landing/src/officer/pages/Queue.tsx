@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle, ArrowRight, ArrowUpDown, Bell, BookmarkPlus, CheckCircle2, CheckSquare, Clock, Filter, FlaskConical, Inbox, Keyboard, Loader2, PenLine, Search, Square, Timer, Users, X,
+  AlertTriangle, ArrowRight, ArrowUpDown, Bell, BookmarkPlus, CheckCircle2, CheckSquare, Clock, Filter, FlaskConical, Hourglass, Inbox, Keyboard, Loader2, MessageSquareText, Minus, PenLine, Search, Square, Timer, TrendingDown, Users, X,
 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
@@ -505,6 +505,34 @@ function ago(iso: string | null, now: number, t: OT) {
   return t('offDaysAgo', { n: Math.round(m / 1440) })
 }
 
+const NEWS = {
+  got_worse: { icon: TrendingDown, cls: 'bg-[#fdf0ed] text-[#b5381c]' },
+  improved: { icon: CheckCircle2, cls: 'bg-[#eef6ea] text-[#2f6a39]' },
+  no_change: { icon: Minus, cls: 'bg-[#fdf5e6] text-[#9a6210]' },
+  replied: { icon: MessageSquareText, cls: 'bg-sky-50 text-sky-800' },
+} as const
+
+/** What the farmer last said about this case, filled in until it is read, and
+ *  whether the officer is waiting on them. */
+function FarmerMarks({ c, t }: { c: CaseListItem; t: OT }) {
+  const n = c.news ? NEWS[c.news] : null
+  return (
+    <>
+      {n && (
+        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${n.cls} ${c.news_unread ? 'ring-1 ring-current' : ''}`}>
+          <n.icon className="h-3.5 w-3.5" aria-hidden /> {t(`offMark_${c.news}`)}
+          {c.news_unread && <span className="sr-only">{t('offUnread')}</span>}
+        </span>
+      )}
+      {(c.waiting_on_farmer ?? 0) > 0 && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#fdf5e6] px-2.5 py-0.5 text-[12px] font-medium text-[#9a6210]">
+          <Hourglass className="h-3.5 w-3.5" aria-hidden /> {t('offWaitingFarmer')}
+        </span>
+      )}
+    </>
+  )
+}
+
 /** One case on the list: the photo, who and where, why it is here, how long it
  *  has waited, and the way into it. */
 function QueueRow({ c, t, slaHours, compact, active, picked, onPick, onOpen }: {
@@ -535,6 +563,7 @@ function QueueRow({ c, t, slaHours, compact, active, picked, onPick, onOpen }: {
             {c.model_top ? ` · ${c.model_top.name} ${Math.round((c.model_top.confidence ?? 0) * 100)}%` : ''}
           </span>
           <span className="mt-1 flex flex-wrap gap-1.5">
+            <FarmerMarks c={c} t={t} />
             <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-medium ${audit ? 'bg-[#f1ede2] text-soil-dark/80' : 'bg-sky-50 text-sky-800'}`}>{reasonText(c.reason, t)}</span>
             <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-medium ${c.assigned_name ? 'bg-[#eef6ea] text-[#2f6a39]' : 'bg-[#fdf5e6] text-[#9a6210]'}`}>
               {c.assigned_name ?? t('offUnassigned')}
@@ -587,6 +616,11 @@ function AnsweredRow({ c, t, compact, active, onOpen }: {
               corrected ? 'bg-[#fdf5e6] text-[#9a6210]' : 'bg-[#eef6ea] text-[#2f6a39]'}`}>
               {corrected ? <PenLine className="h-3.5 w-3.5" aria-hidden /> : <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />}
               {t(`offVerdict_${v.verdict}`)} · {v.name ?? v.final_label.replace(/_/g, ' ')}
+            </span>
+          )}
+          {c.closed_better && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#eef6ea] px-2.5 py-0.5 text-[13px] font-semibold text-[#2f6a39]">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> {t('offClosedBetter')}
             </span>
           )}
           {v?.referred_to_lab && (

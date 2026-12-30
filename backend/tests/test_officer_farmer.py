@@ -8,13 +8,14 @@ office.today_list)."""
 # ruff: noqa: F811  (the sign-in fixtures are imported from test_auth and used as arguments)
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi import Response
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app import auth, clock, desk, services, talk
+from app import auth, clock, desk, evidence, services, talk
 from app.config import UPLOAD_DIR
 from app.db import SessionLocal
 from app.kb import get_kb
@@ -611,3 +612,22 @@ def test_everything_said_goes_with_the_farmer(w):
         for model in (CaseMessage, CaseOpinion, FarmerContact):
             assert db.scalar(select(model.id)) is None
         assert not (UPLOAD_DIR / name).exists()
+
+
+def test_every_message_to_an_officer_can_be_worded(client, monkeypatch):
+    """A line that names something its sender never passes raises in the thread
+    that sends it, where nobody is watching: four of them did."""
+    case = SimpleNamespace(id=7, problem_id=0, response_due_at=None)
+    with SessionLocal() as db:
+        for why in desk.KINDS:
+            for lang in ("en", "hi", "mr", "bn", "ta", "te", "kn", "ml", "gu", "pa"):
+                m = desk.message(db, case, why, lang, services.office_now())
+                assert m["title"] and m["body"] and "{" not in m["title"] + m["body"]
+
+
+def test_the_same_question_is_not_offered_twice(client):
+    """Two field checks can ask the farmer the same thing about different pairs."""
+    kb = get_kb()
+    farm = SimpleNamespace(crop="rice")
+    asked = evidence._to_ask(kb, farm, ["rice_sheath_blight", "rice_blast", "rice_bacterial_leaf_blight"], set(), "en")
+    assert len({a["question"] for a in asked}) == len(asked) > 0

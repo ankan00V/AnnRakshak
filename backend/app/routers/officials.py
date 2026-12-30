@@ -1073,10 +1073,10 @@ def record_followup(followup_id: int, body: FollowUpAnswerIn, request: Request, 
 
 
 @router.get("/followups")
-def followups(request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+def followups(request: Request, lang: str = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     """Better, the same, worse or silent at day four, by problem, and the fields
     to ring: those this officer may open."""
-    return office.followup_outcomes(db, kb, demo=_demo(request, db), officer=_me(request, db))
+    return office.followup_outcomes(db, kb, demo=_demo(request, db), officer=_me(request, db), lang=lang)
 
 
 @router.get("/sms")

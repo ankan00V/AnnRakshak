@@ -485,6 +485,9 @@ export interface FarmerContact {
 
 export interface FarmDossier {
   farm: Farm & FarmerContact
+  contacts?: ContactRow[]
+  sprays?: Spray[]
+  followups_due?: { id: number; problem_id: number; due_on: string; name: string | null }[]
   /** Whether this officer may give the field a trap or probe key now. */
   may_add_device: boolean
   open_problems: number
@@ -722,6 +725,7 @@ export interface ProblemView {
   } | null
   lab_referral: LabReferral | null
   followup: { id: number; due_on: string; due: boolean } | null
+  questions?: FarmerQuestion[]
 }
 
 export interface Home {
@@ -731,6 +735,8 @@ export interface Home {
   alerts: AlertView[]
   problems: ProblemView[]
   followups_due: { id: number; problem_id: number; due_on: string; name: string | null }[]
+  /** What the officer has asked and not been told yet. */
+  questions?: FarmerQuestion[]
   model: { is_stub: boolean; model_version: string }
 }
 
@@ -767,7 +773,9 @@ export interface TrapReading {
   per_trap_night: number
 }
 
-export interface CaseListItem extends CaseBrief {
+export interface CaseListItem extends CaseBrief, Partial<CaseMarks> {
+  /** Closed on the farmer's word that the crop is better, with no diagnosis. */
+  closed_better?: boolean
   created_at: string | null
   farm_id: number
   farmer_name: string
@@ -808,6 +816,9 @@ export interface CaseVerdict {
   referred_to_lab: boolean
   on: string | null
   amended_at: string | null
+  reasons?: VerdictReason[] | null
+  /** When the farmer first opened it; null: not yet. */
+  seen_at?: string | null
 }
 
 /** The numbers the console's badges carry, counted over the viewer's own queue. */
@@ -836,6 +847,104 @@ export interface SweepJob {
   finished_at: string | null
 }
 
+export type Treated = 'yes' | 'partly' | 'no'
+export type FollowUpSaid = 'improved' | 'no_change' | 'got_worse'
+export interface Spray { product: string | null; on: string }
+
+/** What a queue row and a case say about the farmer (talk.row_marks). */
+export interface CaseMarks {
+  news: FollowUpSaid | 'replied' | null
+  news_at: string | null
+  news_unread: boolean
+  waiting_on_farmer: number
+}
+
+/** One question to the farmer and what came back (talk.for_officer). */
+export interface CaseMessage {
+  id: number
+  key: string
+  kind: 'photo' | 'choice' | 'words'
+  question: string
+  asked_by: string
+  asked_at: string
+  seen_at: string | null
+  withdrawn: boolean
+  waiting: boolean
+  answer: string | null
+  answer_name: string | null
+  answer_text: string | null
+  translated: boolean
+  photo: string | null
+  /** What the model makes of a photo sent as an answer. */
+  reading: { target?: string | null; name?: string | null; confidence?: number | null; outcome?: string } | null
+  answered_at: string | null
+}
+
+export interface ReadyQuestion { key: string; kind: 'photo' | 'choice' | 'words'; text: string; choices: string[] }
+
+/** A question on the farmer's own screen (talk.for_farmer). */
+export interface FarmerQuestion {
+  id: number
+  problem_id: number
+  case_id: number
+  key: string
+  kind: 'photo' | 'choice' | 'words'
+  question: string
+  asked_by: string
+  asked_at: string
+  choices: { key: string; text: string }[]
+  /** "Yes" is only useful with the name of what was sprayed. */
+  wants_words: boolean
+}
+
+export interface ContactRow {
+  id: number; case_id: number | null; kind: 'call' | 'visit'; outcome: 'reached' | 'no_answer'
+  note: string | null; by: string; at: string
+}
+
+export interface Opinion {
+  id: number; asked_by: string; adviser_id: number; adviser: string; note: string | null
+  label: string | null; name: string | null; reply: string | null; answered_at: string | null
+}
+
+export interface Sign {
+  source: 'field' | 'weather' | 'stage' | 'trap' | 'nearby' | 'history'
+  supports: boolean
+  text?: string
+  answer?: string
+  days?: number
+  needed?: number
+  stage?: string
+  count?: number
+  km?: number
+}
+
+/** What speaks for and against each likely cause (app/evidence.py). */
+export interface Evidence {
+  candidates: { target: string; name: string; signature: string; photo: string | null; confidence: number | null; signs: Sign[] }[]
+  ask: { key: string; question: string; yes: string; no: string }[]
+  /** Labels the farmer's own field check speaks against, and the question. */
+  ruled_out: Record<string, string>
+  /** The label the form may start from; null when the model was not sure. */
+  suggested: string | null
+}
+
+export type VerdictReason = 'photo' | 'field_answer' | 'weather' | 'nearby' | 'farmer_call' | 'visit' | 'lab' | 'experience'
+
+export interface TodayItem {
+  kind: 'worse' | 'replied' | 'opinion' | 'opinion_back' | 'no_reply' | 'better' | 'silent' | 'lab_late' | 'unseen'
+  farm_id: number; farmer: string; village: string | null; district: string; crop: string; name: string | null
+  since: string | null; case_id?: number; followup_id?: number; unread: boolean; by?: string | null
+}
+
+/** Which farmers need this officer today, and what came of their verdicts. */
+export interface TodayList {
+  items: TodayItem[]
+  total: number
+  after: { days: number; given: number; improved: number; no_change: number; got_worse: number
+    not_tried: number; no_answer: number; not_due: number }
+}
+
 export interface CaseBundle {
   case: CaseBrief & { created_at: string | null }
   farm: Farm & FarmerContact
@@ -853,7 +962,7 @@ export interface CaseBundle {
   doubt_doctor: { question: string; answer: string; cue_id: string }[]
   /** What the farmer wrote when they escalated this, in their own words. */
   farmer_report: { question: string; answer: string }[]
-  followups: { due_on: string; response: string | null }[]
+  followups: { due_on: string; response: string | null; treated?: Treated | null; on?: string | null; by_phone?: boolean }[]
   trap_readings: {
     target: string
     recorded_on: string
@@ -864,6 +973,19 @@ export interface CaseBundle {
   }[]
   recent_alerts: AlertView[]
   farm_history: { final_label: string; verdict: string; on: string | null }[]
+  /** What the farmer has put on the field this season, newest first. */
+  sprays?: Spray[]
+  /** The farmer's last word on this case, and whether the officer has read it. */
+  news?: CaseMarks
+  /** Their last answer about the crop was "better": the case may be closed on it. */
+  says_better?: boolean
+  conversation?: CaseMessage[]
+  contacts?: ContactRow[]
+  opinions?: Opinion[]
+  may_ask_colleague?: boolean
+  /** This officer was asked for a view: they read the case and decide nothing. */
+  advising?: boolean
+  evidence?: Evidence
   candidate_labels: TargetView[]
   icar_referral: IcarTech[]
   satellite: CaseSatellite | null
@@ -1348,7 +1470,7 @@ export interface LiveEvent {
   /** 'verdict': an expert has answered a case this farm sent. It is the
    *  answer to a question the farmer asked, not a forecast, so it arrives
    *  whatever the hour and points at the verdict itself. */
-  type: 'notice' | 'alert' | 'verdict' | 'followup'
+  type: 'notice' | 'alert' | 'verdict' | 'followup' | 'question'
   id: number
   severity: Severity
   title: string
@@ -1547,10 +1669,10 @@ export interface SamplePhoto {
 export interface FollowupOutcomes {
   days: number
   silent_after_days: number
-  totals: { due: number; answered: number; improved: number; no_change: number; got_worse: number; silent: number }
-  by_target: { target: string; name: string; due: number; answered: number; improved: number; no_change: number;
-    got_worse: number; silent: number }[]
-  silent: { farm_id: number; farmer: string; village: string | null; district: string; name: string;
+  totals: { due: number; answered: number; improved: number; no_change: number; got_worse: number; not_tried?: number; silent: number }
+  by_target: { target: string; name: string | null; due: number; answered: number; improved: number; no_change: number;
+    got_worse: number; not_tried?: number; silent: number }[]
+  silent: { farm_id: number; farmer: string; village: string | null; district: string; name: string | null;
     due_on: string; days_overdue: number }[]
 }
 

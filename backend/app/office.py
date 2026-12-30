@@ -1496,7 +1496,7 @@ after that is a field somebody should ring."""
 
 
 def followup_outcomes(db: Session, kb: KB, *, demo: bool, officer: User | None, days: int = 30,
-                      today: date | None = None) -> dict:
+                      today: date | None = None, lang: str = "en") -> dict:
     """What farmers said when asked whether the treatment worked, by problem.
 
     The only evidence that the advice this app gives does anything — "X of the
@@ -1537,9 +1537,9 @@ def followup_outcomes(db: Session, kb: KB, *, demo: bool, officer: User | None, 
             c["silent"] += 1
             silent.append({"id": fu.id, "farm_id": farm.id, "farmer": farm.farmer_name, "village": farm.village,
                            "district": farm.district, "target": key,
-                           "name": tr(kb.targets[key]["names"], "en") if key in kb.targets else "Not named",
+                           "name": tr(kb.targets[key]["names"], lang) if key in kb.targets else None,
                            "due_on": fu.due_on.isoformat(), "days_overdue": (today - fu.due_on).days})
-    targets = [{"target": t, "name": tr(kb.targets[t]["names"], "en") if t in kb.targets else "Not named",
+    targets = [{"target": t, "name": tr(kb.targets[t]["names"], lang) if t in kb.targets else None,
                 "due": c["due"], "answered": c["answered"], "improved": c["improved"],
                 "no_change": c["no_change"], "got_worse": c["got_worse"], "not_tried": c["not_tried"],
                 "silent": c["silent"]}

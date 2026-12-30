@@ -178,11 +178,14 @@ def _to_ask(kb: KB, farm: Farm, ids: list[str], answered: set[str], lang: str) -
     first = [c for i, a in enumerate(ids) for b in ids[i + 1:] if (c := kb.cue_for(a, b))]
     rest = [c for c in kb.cues if ids and ids[0] in c["pair"]
             and all(kb.targets.get(t, {}).get("crop") == farm.crop for t in c["pair"])]
-    out, seen = [], set(answered)
+    # By its words, not its id: two checks can ask the farmer the same thing
+    # about different pairs, and asked twice it reads as nobody listening.
+    said = {c["id"]: tr(c["question"], "en") for c in kb.cues}
+    out, seen = [], {said[i] for i in answered}
     for c in first + rest:
-        if c["id"] in seen:
+        if said[c["id"]] in seen:
             continue
-        seen.add(c["id"])
+        seen.add(said[c["id"]])
         yes = c["yes_means"]
         no = next(t for t in c["pair"] if t != yes)
         out.append({"key": f"cue:{c['id']}", "question": tr(c["question"], lang),
