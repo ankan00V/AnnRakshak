@@ -16,7 +16,7 @@
     "driver.js": "^1.8.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.45.0",
-    "react": "^19.2.8",
+    "react": "^19.3.1",
     "react-dom": "^19.2.8",
     "react-leaflet": "^5.0.0",
     "react-router-dom": "^7.18.3"
@@ -27,7 +27,7 @@
     "@testing-library/user-event": "^14.6.8",
     "@types/leaflet": "^1.9.22",
     "@types/node": "^24.13.3",
-    "@types/react": "^19.2.18",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
     "autoprefixer": "^10.5.6",
