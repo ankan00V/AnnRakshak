@@ -1016,6 +1016,16 @@ def _field_to_write(request: Request, db: Session, farm: Farm | None) -> tuple[F
     return farm, me
 
 
+def _field_to_work(request: Request, db: Session, farm: Farm | None) -> tuple[Farm, User | None]:
+    """A field this officer may write for the farmer on: the rule for being
+    shown the number (auth.works_farm). Reading a case nobody has taken opens
+    the field too, and that is not a reason to have rung its farmer."""
+    farm, me = _field_to_write(request, db, farm)
+    if me is not None and not auth.works_farm(me, farm, db):
+        raise HTTPException(403, "this field is a colleague's to work")
+    return farm, me
+
+
 class ContactIn(BaseModel):
     kind: Literal["call", "visit"]
     outcome: Literal["reached", "no_answer"] = "reached"
@@ -1027,16 +1037,14 @@ class ContactIn(BaseModel):
 def add_contact(farm_id: int, body: ContactIn, request: Request, db: Session = Depends(get_db)):
     """Write down a call to this farmer or a visit to the field. Only for whoever
     the field is work for: the rule for being shown the number."""
-    farm, me = _field_to_write(request, db, db.get(Farm, farm_id))
-    if me is not None and not auth.works_farm(me, farm, db):
-        raise HTTPException(403, "this field is a colleague's to work")
+    farm, me = _field_to_work(request, db, db.get(Farm, farm_id))
     if body.case_id is not None:
         case = db.get(Case, body.case_id)
         if case is None or db.get(Problem, case.problem_id).farm_id != farm.id:
             raise HTTPException(422, "that case is not on this field")
     talk.contacted(db, farm, me, kind=body.kind, outcome=body.outcome, note=body.note, case_id=body.case_id)
     db.commit()
-    return talk.contacts(db, farm)
+    return talk.contacts(db, farm, me)
 
 
 class FollowUpAnswerIn(BaseModel):
@@ -1053,7 +1061,7 @@ def record_followup(followup_id: int, body: FollowUpAnswerIn, request: Request, 
     written down with it."""
     fu = db.get(FollowUp, followup_id)
     problem = db.get(Problem, fu.problem_id) if fu else None
-    farm, me = _field_to_write(request, db, db.get(Farm, problem.farm_id) if problem else None)
+    farm, me = _field_to_work(request, db, db.get(Farm, problem.farm_id) if problem else None)
     if fu.response is not None:
         raise HTTPException(409, "the farmer has already answered this")
     talk.contacted(db, farm, me, kind="call", outcome="reached", note=body.note)

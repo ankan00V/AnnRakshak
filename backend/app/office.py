@@ -1366,16 +1366,25 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en", viewer: User
     ).all()[:10]
     labs = services.latest_referrals(db, [c.problem_id for c in confirmations])
     answered = [a for a in alerts if a.outcome in ("found", "nothing_found")]
+    names = {p.id: p.target for p in problems}
+    due = db.scalars(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
+        Problem.farm_id == farm.id, Problem.season_no == farm.season_no, FollowUp.response.is_(None),
+        FollowUp.due_on <= clock.today()).order_by(FollowUp.id)).all()
     return {
         # The number is what the dossier is for: ringing the farmer back before
         # sending a scout. Whoever may open the farm reads the rest of it.
         "farm": services.farm_view(kb, farm, lang) | farmer_contact(db, farm, viewer),
         # What the office has already heard: the calls and visits, and what the
         # farmer has put on the field.
-        "contacts": talk.contacts(db, farm),
+        "contacts": talk.contacts(db, farm, viewer),
         "sprays": [services.spray_view(x) for x in db.scalars(
             select(SprayLog).where(SprayLog.farm_id == farm.id, SprayLog.season_no == farm.season_no)
             .order_by(SprayLog.sprayed_at.desc()).limit(10)).all()],
+        # Asked in the app and not answered yet: what to ask when ringing, and
+        # where to write the answer down.
+        "followups_due": [{"id": f.id, "problem_id": f.problem_id, "due_on": f.due_on.isoformat(),
+                           "name": tr(kb.targets[t]["names"], lang) if (t := names.get(f.problem_id)) in kb.targets
+                           else None} for f, _ in services.ask_once(db, due)],
         # Whether to offer the form at all, rather than refuse it once filled in.
         "may_add_device": devices.may_add(viewer, farm, db),
         "open_problems": sum(1 for p in problems if p.status == "open"),
@@ -1659,7 +1668,7 @@ def today_list(db: Session, kb: KB, *, demo: bool, officer: User | None, lang: s
     # row already is being rung about that.
     here = {i["farm_id"] for i in items}
     for fu, target, farm in _silent(db, demo=demo, officer=officer, today=day):
-        if farm.id not in here:
+        if farm.id not in here and (officer is None or auth.works_farm(officer, farm, db)):
             items.append(row("silent", farm, target, datetime.combine(fu.due_on, datetime.min.time()),
                              followup_id=fu.id, unread=False))
 

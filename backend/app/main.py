@@ -214,7 +214,7 @@ def media(name: str, request: Request, db: Session = Depends(get_db)):
     ).first()
     path = UPLOAD_DIR / name
     me = current_user(request, db)
-    if farm is None or not path.exists() or not (can_open_farm(me, farm, db) or talk.advises_farm(db, farm, me)):
+    if farm is None or not path.exists() or not (can_open_farm(me, farm, db) or talk.advises_photo(db, name, me)):
         raise HTTPException(404, "not found")
     # Private: a shared cache must not hand this to the next person through it.
     return FileResponse(path, media_type="image/jpeg",

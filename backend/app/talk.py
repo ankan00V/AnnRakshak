@@ -517,7 +517,14 @@ def contacted(db: Session, farm: Farm, by: User | None, *, kind: str, outcome: s
     return row
 
 
-def contacts(db: Session, farm: Farm, limit: int = 12) -> list[dict]:
+def contacts(db: Session, farm: Farm, viewer: User | None, limit: int = 12) -> list[dict]:
+    """The calls and visits, for whoever the field is work for. What a farmer
+    said on the telephone is theirs and that officer's; a case nobody has taken
+    is read by every officer in the state."""
+    from app import auth  # noqa: PLC0415
+
+    if not auth.works_farm(viewer, farm, db):
+        return []
     rows = db.scalars(select(FarmerContact).where(FarmerContact.farm_id == farm.id)
                       .order_by(FarmerContact.id.desc()).limit(limit)).all()
     return [{"id": c.id, "case_id": c.case_id, "kind": c.kind, "outcome": c.outcome, "note": c.note,
@@ -586,20 +593,26 @@ def give_opinion(db: Session, kb: KB, op: CaseOpinion, by: User, *, label: str, 
 
 
 def advises(db: Session, case_id: int, user: User | None) -> bool:
-    """Whether this officer has been asked about this case, and it is still open
-    for them to look at."""
-    return user is not None and db.scalar(
-        select(CaseOpinion.id).join(Case, Case.id == CaseOpinion.case_id)
-        .where(CaseOpinion.case_id == case_id, CaseOpinion.asked_to == user.id, Case.status == "open")
-        .limit(1)) is not None
+    """Whether this officer has been asked about this case and has not said yet.
+    It ends when they answer, when the case does, and when the office no longer
+    vouches for them."""
+    return _asked_of(db, user, CaseOpinion.case_id == case_id)
 
 
-def advises_farm(db: Session, farm: Farm, user: User | None) -> bool:
-    """The same, for the photographs on it (main.media)."""
-    return user is not None and user.role == "expert" and db.scalar(
+def advises_photo(db: Session, name: str, user: User | None) -> bool:
+    """The same, for a photograph of that case's problem and no other on the
+    farm (main.media)."""
+    return _asked_of(db, user, Case.problem_id.in_(
+        select(Diagnosis.problem_id).where(Diagnosis.image_path == name)))
+
+
+def _asked_of(db: Session, user: User | None, *where) -> bool:
+    from app import auth  # noqa: PLC0415
+
+    profile = auth.expert_profile(db, user)
+    return profile is not None and bool(profile.verified) and db.scalar(
         select(CaseOpinion.id).join(Case, Case.id == CaseOpinion.case_id)
-        .join(Problem, Problem.id == Case.problem_id)
-        .where(Problem.farm_id == farm.id, CaseOpinion.asked_to == user.id, Case.status == "open")
+        .where(CaseOpinion.asked_to == user.id, CaseOpinion.answered_at.is_(None), Case.status == "open", *where)
         .limit(1)) is not None
 
 

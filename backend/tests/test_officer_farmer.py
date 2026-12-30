@@ -371,6 +371,14 @@ def test_a_call_is_written_down_only_by_whoever_the_field_is_work_for(w):
     assert "case" not in colleague.post(url, json={"kind": "call"}).text   # the farm's own door says no
     unplaced = w.case(assigned=False)[1]   # now they may read the field, and still not ring it
     assert colleague.post(url, json={"kind": "call"}).status_code == 403
+    # Nor write the farmer's answer for them, nor read what others were told.
+    fu = w.due(ago=5)
+    assert colleague.post(f"/api/officials/followups/{fu}/answer", json={"response": "improved"}).status_code == 403
+    assert not [i for i in w.today(colleague) if i["kind"] == "silent"]
+    w.officer.post(url, json={"kind": "call", "note": "his son is ill"})
+    assert "his son is ill" not in colleague.get(f"/api/officials/farms/{w.farm_id}").text
+    assert "his son is ill" not in colleague.get(f"/api/cases/{unplaced}").text
+    assert w.bundle()["contacts"][0]["note"] == "his son is ill"
     assert w.officer.post(url, json={"kind": "visit", "case_id": 9999}).status_code == 422
     assert w.officer.post(url, json={"kind": "visit", "case_id": unplaced}).status_code == 201
 
@@ -382,6 +390,8 @@ def test_a_silent_farmer_is_rung_and_their_answer_written_down(w):
     fu = w.due(ago=5)
     item = w.today()[0]
     assert (item["kind"], item["followup_id"]) == ("silent", fu)
+    dossier = w.officer.get(f"/api/officials/farms/{w.farm_id}").json()
+    assert [f["id"] for f in dossier["followups_due"]] == [fu]
     r = w.officer.post(f"/api/officials/followups/{fu}/answer",
                        json={"response": "got_worse", "treated": "yes", "note": "Spots on every leaf"})
     assert r.status_code == 200 and r.json()["case_id"]
@@ -460,6 +470,38 @@ def test_a_second_opinion_reads_the_case_and_changes_nothing_on_it(w):
     assert b["opinions"][0]["label"] == "rice_brown_spot" and b["verdict"] is None
     assert [i["kind"] for i in w.today()] == ["opinion_back"]
     assert w.row().assigned_to == w.officer_id
+
+
+def test_an_adviser_sees_that_cases_photographs_until_they_have_answered(w):
+    from app.models import ExpertProfile
+
+    w.says("got_worse")   # so there is something to ask about
+    m = w.ask("photo_close")
+    w.answer(m["id"], files={"image": ("a.jpg", jpeg(leaf(5)), "image/jpeg")})
+    mine = w.bundle()["photos"][0]
+    other_problem, _ = w.case()
+    with SessionLocal() as db:
+        name = "0" * 32 + ".jpg"
+        (UPLOAD_DIR / name).write_bytes(jpeg(leaf(6)))
+        db.add(Diagnosis(problem_id=other_problem, topk=[], gate_outcome="escalate", gate_reason="x",
+                         confidence=0, model_version="t", is_stub=False, image_path=name))
+        db.commit()
+    cid = _officer("Dr. Rao", "rao@kvk.test")
+    colleague = _signed_in(cid)
+    w.officer.post(f"/api/cases/{w.case_id}/opinion", json={})
+    oid = w.bundle(colleague)["opinions"][0]["id"]
+    assert colleague.get(mine).status_code == 200
+    assert w.officer.get(f"/media/{name}").status_code == 200
+    assert colleague.get(f"/media/{name}").status_code == 404   # another problem on the same farm
+    with SessionLocal() as db:
+        db.get(ExpertProfile, cid).verified = False
+        db.commit()
+    assert colleague.get(mine).status_code == 404
+    with SessionLocal() as db:
+        db.get(ExpertProfile, cid).verified = True
+        db.commit()
+    assert colleague.post(f"/api/cases/{w.case_id}/opinion/{oid}", json={"label": "rice_blast"}).status_code == 200
+    assert colleague.get(mine).status_code == 404 and colleague.get(f"/api/cases/{w.case_id}").status_code == 404
 
 
 def test_an_officer_who_leaves_is_not_waited_on(w):

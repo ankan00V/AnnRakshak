@@ -2266,7 +2266,7 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en", viewer: User 
         "news": talk.row_marks(db, [case])[case.id],
         "says_better": case.status == "open" and says_better(db, case),
         "conversation": talk.for_officer(db, kb, case, lang),
-        "contacts": talk.contacts(db, farm),
+        "contacts": talk.contacts(db, farm, viewer),
         "opinions": talk.opinions(db, kb, case, lang),
         "may_ask_colleague": case.status == "open" and bool(talk.advisers(db, kb, case, viewer)),
         "evidence": evidence.for_case(db, kb, case, last, lang),
