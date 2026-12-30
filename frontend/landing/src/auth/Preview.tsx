@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { BadgeCheck, MapPin, Sprout } from 'lucide-react'
 import { useFarmer } from '../farmer/FarmerContext'
 import { fieldPhoto } from '../farmer/fieldPhoto'
-import { bcp47, LANGS } from '../lib/i18n'
+import { dateLocale, LANGS } from '../lib/i18n'
 import BrandMark from '../ui/BrandMark'
 import type { Draft, DraftField } from './progress'
 
@@ -45,7 +45,9 @@ export function Handset({ children }: { children: ReactNode }) {
   )
 }
 
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase()
+/** "Dr. S. Kale" is SK, not DS: a title is how someone is addressed, not part of their name. */
+const TITLE = /^(shri|smt\.?|kumari|dr\.?|prof\.?|er\.?|mr\.?|mrs\.?|ms\.?)\s+/i
+const initials = (name: string) => name.trim().replace(TITLE, '').split(/\s+/).slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase()
 
 /** Something not yet filled in: a soft bar where the words will be. */
 function Pending({ w = 'w-24', tone = 'bg-white/35' }: { w?: string; tone?: string }) {
@@ -130,7 +132,7 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 function FieldRow({ f, lang, acresLabel }: { f: DraftField; lang: string; acresLabel: string }) {
   const photo = fieldPhoto({ crop: f.crop })
-  const sown = f.sowing ? new Date(f.sowing).toLocaleDateString(bcp47(lang as never), { day: 'numeric', month: 'short' }) : ''
+  const sown = f.sowing ? new Date(f.sowing).toLocaleDateString(dateLocale(lang as never), { day: 'numeric', month: 'short' }) : ''
   return (
     <div className="flex items-center gap-2.5 rounded-[14px] bg-white p-1.5 ring-1 ring-black/[0.04] animate-fadein">
       <span className="h-11 w-11 shrink-0 overflow-hidden rounded-[10px] bg-[#dfe6d3]">

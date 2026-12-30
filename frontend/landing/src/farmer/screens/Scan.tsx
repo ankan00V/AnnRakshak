@@ -3,19 +3,19 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowRight, Camera, CheckCircle2, CloudOff, Focus, Hand, ImagePlus, Loader2, ScanLine, Sun, Video, X,
+  ArrowRight, Camera, CloudOff, Focus, Hand, ImagePlus, Loader2, ScanLine, Sun, Video, X,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
-import type { ProblemView } from '../../api/types'
+import type { ProblemView, SamplePhoto } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { shrink } from '../../lib/image'
-import { EVENT, pendingPhotos, queuePhoto, type OutboxChange } from '../../lib/outbox'
-import { ErrorBox } from '../../ui/kit'
+import { EVENT, newId, pendingPhotos, queuePhoto, type OutboxChange } from '../../lib/outbox'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import ProblemRow from '../components/ProblemRow'
-import { PanelHead, hideBroken } from '../ui'
+import { FarmerError, hideBroken, PanelHead } from '../ui'
 import { PANEL } from '../tokens'
 import type { Lang } from '../../api/types'
 
@@ -44,14 +44,20 @@ export default function Scan() {
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
   const [blob, setBlob] = useState<Blob | null>(null)
+  // This photo's own name, from its first send on. An upload that times out
+  // on a slow link may still have reached the server; the retry — a second
+  // tap, or the outbox later — carries the same name and gets that answer
+  // back, instead of the one leaf becoming two problems and two cases.
+  const [ref, setRef] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [step, setStep] = useState(0)
+  // The sample photo being checked on a shared demo field, while it is.
+  const [opening, setOpening] = useState<string | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [saved, setSaved] = useState(false)
   const [waiting, setWaiting] = useState(0)
   const [scenario, setScenario] = useState('')
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const farm = home.data?.farm
   const reloadHome = useRef(home.reload)
   useEffect(() => { reloadHome.current = home.reload })
@@ -62,24 +68,24 @@ export default function Scan() {
   // The crop comes from the gate as well as from Home: on a shared field the
   // samples are the whole screen, and they must not wait on a second request.
   const sampleCrop = demoFarm?.crop ?? (farm?.is_demo ? farm.crop : null)
-  const samples = useAsync(() => (sampleCrop ? api.samples(sampleCrop) : Promise.resolve([])),
-    [sampleCrop])
+  const samples = useAsync(() => (sampleCrop ? api.samples(sampleCrop, lang) : Promise.resolve([])),
+    [sampleCrop, lang])
   // A handful, one per problem, not the whole scoring set.
   const shown = useMemo(() => {
     const seen = new Set<string>()
     return (samples.data ?? []).filter((x) => !seen.has(x.true_class) && seen.add(x.true_class)).slice(0, 8)
   }, [samples.data])
-  const steps = t('scanningSteps').split('|')
+  // Named by the set each photo really came from. The strip used to say "ICAR
+  // test photos" over cotton and soybean, which have no ICAR photos at all.
+  const sources = [...new Set(shown.map((s) => s.source_name))].join(', ')
+  // What is being done while the answer is on its way. Listed, not ticked off
+  // on a timer: the screen cannot see which of these the server is on, and a
+  // tick it cannot vouch for is theatre that also held every answer back ~2 s.
+  const steps = t('scanSteps').split('|')
 
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview)
   }, [preview])
-
-  useEffect(() => {
-    if (!busy) return
-    const id = setInterval(() => setStep((s) => Math.min(s + 1, steps.length - 1)), 650)
-    return () => clearInterval(id)
-  }, [busy, steps.length])
 
   // Photos from this field still waiting for signal, kept current as the
   // outbox sends them (the shell sends; this only counts).
@@ -107,6 +113,7 @@ export default function Scan() {
     setSaved(false)
     const small = await shrink(f)
     setBlob(small)
+    setRef(newId())
     setPreview(URL.createObjectURL(small))
   }
   const clear = () => {
@@ -116,22 +123,18 @@ export default function Scan() {
 
   const run = async () => {
     if (!blob) return
-    setStep(0)
     setBusy(true)
     setError(null)
     try {
-      const [r] = await Promise.all([
-        api.diagnose(farmId!, blob, lang, isStub ? scenario || undefined : undefined),
-        new Promise((res) => setTimeout(res, 1900)), // let the farmer see what is being checked
-      ])
+      const r = await api.diagnose(farmId!, blob, lang, isStub ? scenario || undefined : undefined, ref)
       setResult(r)
-      navigate('/app/result')
+      navigate(`/app/result/${r.problem_id}`)
     } catch (e) {
       // No signal at the edge of the field: keep the photo on the phone and
       // send it when there is, rather than losing what they walked out to take.
       if (e instanceof ApiError && e.status === 0 && !isStub) {
         try {
-          await queuePhoto(farmId!, blob, lang)
+          await queuePhoto(farmId!, blob, lang, ref)
           clear()
           setSaved(true)
           setBusy(false)
@@ -140,6 +143,21 @@ export default function Scan() {
       }
       setError(e as Error)
       setBusy(false)
+    }
+  }
+
+  /** A sample photo on a shared demo field: checked by the real model and gate,
+   *  and shown as an example. Nothing is saved — the field is everyone's. */
+  const openExample = async (s: SamplePhoto) => {
+    setOpening(s.url)
+    setError(null)
+    try {
+      setResult(await api.example(farmId!, s.url, lang))
+      navigate('/app/result')
+    } catch (e) {
+      setError(e as Error)
+    } finally {
+      setOpening(null)
     }
   }
 
@@ -162,40 +180,48 @@ export default function Scan() {
 
   const samplesEl = !busy && (demoFarm ? true : !preview) && shown.length > 0 && (
     <section className={`${PANEL} p-5`}>
-      <PanelHead title={t('samplesTitle')} />
+      <PanelHead title={demoFarm ? t('demoSamplesTitle') : t('samplesHeldOut')}
+        sub={t('samplesFrom').replace('{sources}', sources)} />
       {/* Three across on a phone: at four, a 12px label has ~60px and "white
           stem borer" could only be clipped. */}
       <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-4 lg:grid-cols-3">
-        {shown.map((s) => {
-          const Frame = demoFarm ? 'span' : 'button'
-          return (
-            <Frame key={s.url}
-              {...(demoFarm ? {} : { onClick: async () => pick(await (await fetch(s.url)).blob()) })}
-              className="block text-left">
-              <span className="relative block">
-                <img src={s.url} alt={s.true_class} loading="lazy" className="aspect-square w-full rounded-2xl object-cover ring-1 ring-soil-dark/10" />
-                {s.expected && s.expected !== 'advise' && (
-                  <span className={`absolute inset-x-1 bottom-1 rounded-md px-1 py-0.5 text-center text-[12px] font-semibold leading-tight ${EXPECT_TINT[s.expected]}`}>
-                    {t(`expect_${s.expected}`)}
-                  </span>
-                )}
-              </span>
-              <span className="mt-1 block text-[13px] leading-snug text-soil-dark/80 [overflow-wrap:anywhere]">
-                {s.true_class.replace(/^(rice|maize|cotton|soybean)_/, '').replace(/_/g, ' ')}
-              </span>
-            </Frame>
-          )
-        })}
+        {shown.map((s) => (
+          // Every photo is a button. On a demo visitor's own field it becomes
+          // the photo to check; on a shared one it opens as an example, since
+          // that field takes no photo of anyone's.
+          <button key={s.url} type="button" disabled={opening !== null}
+            onClick={demoFarm ? () => void openExample(s) : async () => pick(await (await fetch(s.url)).blob())}
+            className="block text-left disabled:cursor-wait">
+            <span className="relative block">
+              <img src={s.url} alt={s.name} loading="lazy" className="aspect-square w-full rounded-2xl object-cover ring-1 ring-soil-dark/10" />
+              {s.expected && s.expected !== 'advise' && (
+                <span className={`absolute inset-x-1 bottom-1 rounded-md px-1 py-0.5 text-center text-[13px] font-semibold leading-tight ${EXPECT_TINT[s.expected]}`}>
+                  {t(`expect_${s.expected}`)}
+                </span>
+              )}
+              {opening === s.url && (
+                <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-leaf-deep/55">
+                  <Loader2 className="h-8 w-8 animate-spin text-white" aria-label={t('scanCheck')} />
+                </span>
+              )}
+            </span>
+            <span aria-hidden className="mt-1 block text-[13px] leading-snug text-soil-dark/80 [overflow-wrap:anywhere]">
+              {s.name}
+            </span>
+          </button>
+        ))}
       </div>
     </section>
   )
 
-  // A shared demo field cannot take a photo: the samples are the screen.
+  // A shared demo field cannot take a photo: the samples are the screen, and
+  // each opens as an example result that is shown and never saved.
   if (demoFarm) {
     return (
       <div className="space-y-6">
-        <DemoNotice title={t('demoScanTitle')} body={t('demoScanBody')} />
         {samplesEl}
+        {error && <FarmerError error={error} />}
+        <DemoNotice body={t('demoSamplesBody')} />
       </div>
     )
   }
@@ -262,15 +288,17 @@ export default function Scan() {
           {inputs}
           <div className="p-3 sm:p-4">
             {busy ? (
-              <ol className="space-y-2.5 rounded-[20px] bg-[#f5f7f1] p-4" aria-live="polite">
-                {steps.map((s, i) => (
-                  <li key={s} className={`flex items-center gap-2.5 text-[15px] transition-opacity ${i <= step ? 'opacity-100' : 'opacity-40'}`}>
-                    {i < step ? <CheckCircle2 className="h-5 w-5 text-[#4b8b3b]" />
-                      : i === step ? <Loader2 className="h-5 w-5 animate-spin text-ochre" /> : <ScanLine className="h-5 w-5" />}
-                    {s}
-                  </li>
-                ))}
-              </ol>
+              <div role="status" className="flex items-start gap-3 rounded-[20px] bg-[#f5f7f1] p-4">
+                <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-ochre" aria-hidden />
+                <ul className="space-y-2">
+                  {steps.map((s) => (
+                    <li key={s} className="flex items-center gap-2.5 text-[15px]">
+                      <ScanLine className="h-5 w-5 shrink-0 text-soil-dark/60" aria-hidden />
+                      {s}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : preview ? (
               <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
                 <button onClick={run}
@@ -294,7 +322,7 @@ export default function Scan() {
                 </button>
               </div>
             )}
-            {error && <div className="mt-3"><ErrorBox offlineLabel={t('offline')} error={error} /></div>}
+            {error && <div className="mt-3"><FarmerError error={error} /></div>}
             {waiting > 0 && !saved && (
               <p role="status" className="mt-3 flex items-center gap-2 text-[14px] text-[#7a4f12]">
                 <CloudOff className="h-4 w-4 shrink-0" aria-hidden />
@@ -308,7 +336,12 @@ export default function Scan() {
             <p id="scan-demo-model" className="text-[13px] text-[#8a5a17]">{t('demoModel')}</p>
             <div role="group" aria-labelledby="scan-demo-model" className="mt-2 flex flex-wrap gap-1.5">
               {SCENARIOS.map((s) => (
-                <button key={s.id} type="button" onClick={() => setScenario(s.id)} aria-pressed={scenario === s.id}
+                <button key={s.id} type="button" onClick={() => {
+                  // Another forced outcome is another check of the photo, not
+                  // a resend of the last one: it needs a name of its own.
+                  setScenario(s.id)
+                  setRef(newId())
+                }} aria-pressed={scenario === s.id}
                   className={`min-h-[44px] rounded-full px-4 text-[13px] font-medium ${scenario === s.id ? 'bg-ochre text-soil-dark' : 'bg-white ring-1 ring-soil-dark/15'}`}>
                   {s.label[lang]}
                 </button>
@@ -366,7 +399,7 @@ function LivePanel() {
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15">
             <Video className="h-7 w-7" aria-hidden />
           </span>
-          <span className="rounded-full bg-ember px-2.5 py-0.5 text-[12px] font-bold tracking-wide">LIVE</span>
+          <span className="rounded-full bg-ember px-2.5 py-0.5 text-[13px] font-bold tracking-wide">{t('liveBadge')}</span>
         </div>
         <h2 className="mt-8 text-[22px] font-semibold leading-tight">{t('liveCta')}</h2>
         <p className="mt-1.5 text-[15px] leading-snug text-white/85">{t('liveCtaSub')}</p>

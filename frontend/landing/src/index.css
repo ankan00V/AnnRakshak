@@ -1,9 +1,12 @@
-// Copyright (c) 2026 Ankan Ghosh
-// All rights reserved.
+/* Copyright (c) 2026 Ankan Ghosh
+   All rights reserved. */
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* An icon keeps its size when the words beside it run long. */
+svg.lucide { flex-shrink: 0; }
 
 * {
   margin: 0;

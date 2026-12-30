@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """A place name from a geocoder cannot be longer than the farm can hold.
 
 `reverse()` and `search()` return names from someone else's database --
@@ -31,27 +34,30 @@ def test_the_limits_are_the_ones_the_module_publishes():
     assert len(LONG) > max(geo.PLACE_LIMITS.values())
 
 
-def test_a_long_village_from_a_reverse_lookup_is_dropped(monkeypatch):
-    monkeypatch.setattr(geo, "_big_data_cloud",
-                        lambda c, lat, lon: {"state": "Maharashtra", "district": "Bhandara", "village": LONG})
-    out = geo.reverse(21.17, 79.65)
+def test_a_long_village_from_a_reverse_lookup_is_dropped():
+    out = geo.reverse(21.17, 79.65, {"state": "Maharashtra", "district": "Bhandara", "village": LONG})
     assert out["district"] == "Bhandara"      # the parts that fit still arrive
     assert out["state"] == "Maharashtra"
     assert out["village"] is None             # and the one that does not is simply unknown
 
 
 def test_a_long_district_from_a_reverse_lookup_is_dropped(monkeypatch):
-    monkeypatch.setattr(geo, "_big_data_cloud",
-                        lambda c, lat, lon: {"state": LONG, "district": LONG, "village": "Sakoli"})
+    monkeypatch.setattr(geo, "_nominatim", lambda c, lat, lon: {"state": LONG, "district": LONG, "village": "Sakoli"})
     out = geo.reverse(21.17, 79.65)
     assert (out["state"], out["district"]) == (None, None)
     assert out["village"] == "Sakoli"
 
 
-def test_a_name_that_fits_is_untouched(monkeypatch):
-    monkeypatch.setattr(geo, "_big_data_cloud",
-                        lambda c, lat, lon: {"state": "Maharashtra", "district": "Bhandara", "village": "Sakoli"})
-    assert geo.reverse(21.17, 79.65) == {"state": "Maharashtra", "district": "Bhandara", "village": "Sakoli"}
+@pytest.mark.parametrize("name", ["Ward No. 5", "Sector 12", "Chak 4/B"])
+def test_a_village_the_forms_would_refuse_is_dropped(name):
+    """The form is filled in from this answer (app.names holds its rule)."""
+    out = geo.reverse(21.17, 79.65, {"state": "Maharashtra", "district": "Bhandara", "village": name})
+    assert out["village"] is None and out["district"] == "Bhandara"
+
+
+def test_a_name_that_fits_is_untouched():
+    assert geo.reverse(21.17, 79.65, {"state": "Maharashtra", "district": "Bhandara", "village": "Sakoli"}) == {
+        "state": "Maharashtra", "district": "Bhandara", "village": "Sakoli", "source": "bigdatacloud"}
 
 
 def test_a_search_hit_the_form_could_not_accept_is_not_offered(monkeypatch):

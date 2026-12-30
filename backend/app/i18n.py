@@ -4,12 +4,17 @@
 """Languages for farmers across India.
 
 English, Hindi and Marathi are authored by hand in the knowledge base (the
-PS is Maharashtra's). The other eight languages Sarvam speaks — Bengali,
-Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi, Odia — are machine
-translated ONCE from the approved English with Sarvam-Translate, placeholders
-protected, and saved to kb/i18n/<lang>.json: a reviewable, committed
-translation memory (English source -> translation). Nothing is translated on
-the request path; a string missing from memory shows in English.
+PS is Maharashtra's). Seven more are in the menu: Bengali, Tamil, Telugu,
+Kannada, Malayalam, Gujarati and Punjabi. They are machine translated ONCE
+from the approved English (IndicTrans2, Bhashini or Sarvam-Translate;
+translate_i18n.py), placeholders protected, and saved to kb/i18n/<lang>.json:
+a reviewable, committed translation memory (English source -> translation).
+Nothing is translated on the request path; a string missing from memory shows
+in English.
+
+Odia has a memory too and is not in the menu (LANGS): our voice provider
+has no Odia voice yet. A farmer who types Odia to
+Krishi is still answered in it (TEXT_LANGS).
 
 Never machine translated: pesticide verdicts (app.engine.labelcheck), which
 stay exactly as authored — English in the new languages until reviewed.
@@ -74,14 +79,63 @@ def lookup(english: str, lang: str) -> str | None:
     return (glossary_name(english, lang) if lang not in AUTHORED else None) or memory(lang).get(english)
 
 
+AI_REVIEWER = re.compile(
+    r"\bAI\b|claude|anthropic|gpt|openai|gemini|\bbard\b|copilot|llm|llama|mistral|mixtral|gemma|qwen|"
+    r"deepseek|groq|sarvam|indictrans|ai4bharat|bhashini|\bnllb\b|google|\bbing\b|deepl|yandex|"
+    r"microsoft|azure|\bmt\b|machine|back-translat|\bmodel\b|\bbot\b|chatbot|automat|\bauto\b",
+    re.I)
+"""A reviewer name that is a model, not a person. An AI reading its own
+back-translation is a check, not a review: it cannot tell a Tamil farmer's
+word for "weed killer" from a dictionary's, and twice it approved a line that
+said the opposite of the English. So its pass never unlocks a pesticide
+warning, whatever the file says.
+
+The list carries the engines this project itself translates with (Sarvam,
+IndicTrans2, Bhashini) and the one Krishi runs on (Groq), since those are the
+names most likely to end up in --reviewer when a sheet was filled by a
+machine, as well as the common translation services and chat models. The
+short ones are whole words, so a surname such as Botre or Automkar is not
+caught."""
+
+
+ROLE_WORDS = frozenset({
+    "native", "speaker", "speakers", "reviewer", "reviewers", "review", "reviewed", "translator", "human",
+    "person", "someone", "anonymous", "unknown", "team", "expert", "language", "the", "a", "an", "of", "by",
+    "and", "na", "none", "odiya", "oriya", "bangla", *(n.lower() for n in ENGLISH_NAMES.values()),
+    # "native speaker (ta)": a language code says which language, not who.
+    *TEXT_LANGS,
+})
+"""Words that say what a reviewer is, not who. "native speaker" was the old
+default review_translations.py wrote on every import, whoever or whatever had
+filled the sheet in; three marks in Bengali and Punjabi carried it from an AI
+reading pass. A label made only of these words names nobody."""
+
+
+def is_native_review(reviewer: str | None) -> bool:
+    """A person approved the line: a name, not a role and not a model.
+    "S. Murugan, native Tamil speaker" counts; "native speaker" does not."""
+    if not reviewer or AI_REVIEWER.search(reviewer):
+        return False
+    words = re.findall(r"[^\W\d_]+", reviewer.lower())
+    return any(w not in ROLE_WORDS for w in words)
+
+
 @lru_cache
 def reviewed(lang: str) -> frozenset[str]:
     """English lines a native speaker has approved or corrected for `lang`
-    (review_translations.py --import)."""
+    (review_translations.py --import --reviewer NAME).
+
+    A line counts only when the file also says who approved it and that
+    someone is a person: a "reviewed" entry with no name, or an AI's name,
+    is ignored. Lines that were once marked by an AI pass kept showing the
+    machine Tamil of "Do not spray this" as if a farmer's neighbour had read
+    it."""
     f = MEMORY_DIR / f"{lang}.json"
     if lang in AUTHORED or not f.exists():
         return frozenset()
-    return frozenset(json.loads(f.read_text(encoding="utf-8")).get("reviewed") or [])
+    data = json.loads(f.read_text(encoding="utf-8"))
+    by = data.get("reviewed_by") or {}
+    return frozenset(x for x in data.get("reviewed") or [] if is_native_review(by.get(x)))
 
 
 def lookup_reviewed(english: str, lang: str) -> str | None:
@@ -336,6 +390,10 @@ def kept_order(out: str, count: int) -> bool:
 
 SPELLING = {
     "bn": {"\u09ae\u09b0\u09b8\u09c1\u09ae": "\u09ae\u09b0\u09b6\u09c1\u09ae"},  # season: both are correct, pick one
+    "pa": {"\u0a21\u0a3c": "\u0a5c"},  # Bhashini writes the letter rra as dda with a dot, which is not a letter
+    "od": {"\u0b2f\u0b3c": "\u0b5f",  # the letter yya, written as ya with a dot
+           "\u0b15 \"\u0b23": "\u0b15\u0b23",  # "what" came back split by a quotation mark
+           " |": "\u0964"},  # the full stop, typed as a vertical bar
 }
 """One spelling per word, where a language has more than one correct one.
 
@@ -352,6 +410,18 @@ def house_spelling(out: str, lang: str) -> str:
     return out
 
 
+def _finished(text: str, out: str, names: list[str], lang: str) -> str | None:
+    """A translator's answer made ready to show, or None when it cannot be:
+    a marker lost, shuffled away from its unit, or an engine that looped."""
+    holes = sum(1 for n in names if n != BRAND and not n.startswith(NUM))
+    if holes > 1 and UNIT_BOUND.search(text) and not kept_order(out, holes):
+        return None  # shuffled: better in English than with the wrong number
+    out = house_spelling(tidy(text, out), lang)
+    if runaway(text, out):
+        return None  # a looping engine: better in English than forty repeats
+    return join_endings(restore(out, names) or "", lang) or None if names else out
+
+
 def machine_translate(text: str, lang: str) -> str | None:
     from app import voice  # noqa: PLC0415  (Sarvam, key pool)
 
@@ -359,16 +429,10 @@ def machine_translate(text: str, lang: str) -> str | None:
         return text  # numbers, units, symbols: nothing to translate
     safe, names = protect(text, lang)
     try:
-        out = voice.translate(safe, "en", lang)
+        out = voice.translate(safe, "en", lang, accept=lambda x: bool(_finished(text, x, names, lang)))
     except Exception:  # noqa: BLE001  one failed string must not stop the batch
         return None
-    holes = sum(1 for n in names if n != BRAND and not n.startswith(NUM))
-    if holes > 1 and UNIT_BOUND.search(text) and not kept_order(out, holes):
-        return None  # shuffled: better in English than with the wrong number
-    out = house_spelling(tidy(text, out), lang)
-    if runaway(text, out):
-        return None  # a looping engine: better in English than forty repeats
-    return join_endings(restore(out, names), lang) if names else out
+    return _finished(text, out, names, lang)
 
 
 SENTENCE_END = re.compile(r"[.।॥|!?]+\s*$")

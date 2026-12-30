@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Every target that is caused by a named organism carries its EPPO code.
 
 An EPPO code is the identifier that does not move. Scientific names do: this

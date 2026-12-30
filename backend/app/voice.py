@@ -22,16 +22,19 @@ at runtime; they are read out exactly as authored in labelcheck.VERDICTS.
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
 import hashlib
 import itertools
 import threading
 import time
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app import bhashini, cache
+from app import bhashini, bodylimit, cache
 from app.auth import require_user
 from app.config import (
     DATA_DIR,
@@ -42,12 +45,49 @@ from app.config import (
     SARVAM_TRANSLATE_MODEL,
     SARVAM_TTS_MODEL,
 )
+from app.db import let_go
 
 TTS_CACHE = DATA_DIR / "tts"
 MAX_TTS_CHARS = 2400  # REST limit is 2,500
 PAID_TTS_PER_MINUTE = 120  # cached audio is free and not counted
+PAID_TTS_GUESTS_PER_MINUTE = 40
+"""The part of it the shared demo accounts may use, all together (only somebody
+signed in is read aloud to), for the reason PAID_TRANSLATE_GUESTS_PER_MINUTE gives."""
+PAID_TRANSLATE_PER_MINUTE = 120
+"""Platform-wide cap on paid (Sarvam) translation, whoever asks for it: the
+backstop on what the key pool can be made to spend in a minute."""
+PAID_TRANSLATE_GUESTS_PER_MINUTE = 20
+"""The part of that cap that visitors may use — anyone not signed in, and the
+shared one-tap demo accounts, all together. They were one bucket with the
+farmers, so a script on the landing page's Krishi, or a demo tab left in a
+loop, used the minute up and a signed-in farmer's question went untranslated.
+Now visitors stop at this many and the rest of the minute is the farmers'."""
+TRANSLATE_PER_MINUTE = 30
+"""One account's translations a minute: an officer reading a farmer's note,
+not a script running the key pool dry."""
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
+
+_GUEST = contextvars.ContextVar("voice_guest", default=False)
+
+
+@contextlib.contextmanager
+def as_guest(guest: bool = True):
+    """Count the paid speech and translation made inside this block as a
+    visitor's (PAID_TTS_GUESTS_PER_MINUTE, PAID_TRANSLATE_GUESTS_PER_MINUTE). Used around a request's own work: the
+    route runs in one worker thread, so the flag reaches the call the
+    request ends up making, however deep, and no other request's."""
+    token = _GUEST.set(guest)
+    try:
+        yield
+    finally:
+        _GUEST.reset(token)
+
+
+def is_guest(user) -> bool:
+    """Whether a caller's paid calls come out of the visitors' share: nobody
+    signed in, or a shared demo account."""
+    return user is None or bool(getattr(user, "is_demo", False))
 
 
 class VoiceUnavailable(RuntimeError):
@@ -136,6 +176,8 @@ def _first(calls: list) -> object:
 def _sarvam_tts(text: str, lang: str, pace: float) -> bytes:
     from app.limits import limit  # noqa: PLC0415
 
+    if _GUEST.get():
+        limit("sarvam:tts:paid:guests", PAID_TTS_GUESTS_PER_MINUTE, 60)
     limit("sarvam:tts:paid", PAID_TTS_PER_MINUTE, 60)  # platform-wide cap on paid synthesis
     resp = pool.call(lambda c: c.text_to_speech.convert(
         text=text, language_code=SARVAM_LANG[lang], model=SARVAM_TTS_MODEL,
@@ -183,6 +225,11 @@ def stt(audio: bytes, filename: str, lang: str | None) -> dict:
 
 
 def _sarvam_translate(text: str, source: str, target: str) -> str:
+    from app.limits import limit  # noqa: PLC0415
+
+    if _GUEST.get():  # visitors first, so a visitor refused here leaves the farmers' minute untouched
+        limit("sarvam:translate:paid:guests", PAID_TRANSLATE_GUESTS_PER_MINUTE, 60)
+    limit("sarvam:translate:paid", PAID_TRANSLATE_PER_MINUTE, 60)  # the paid pool is everybody's
     resp = pool.call(lambda c: c.text.translate(
         input=text[:1900], source_language_code=SARVAM_LANG[source],
         target_language_code=SARVAM_LANG[target], model=SARVAM_TRANSLATE_MODEL, mode="formal",
@@ -190,12 +237,26 @@ def _sarvam_translate(text: str, source: str, target: str) -> str:
     return resp.translated_text
 
 
-def translate(text: str, source: str, target: str) -> str:
+def translate(text: str, source: str, target: str, accept=None) -> str:
+    """`accept` is the caller's own check on an answer. One it turns down
+    counts as that provider failing, so the next is asked: Bhashini writes
+    the marker XX0XX out in Bengali letters, which is an answer and not an
+    error, and Sarvam, which keeps it, was never reached."""
     if source == target or not text.strip():
         return text
+    let_go()
     makers = {"bhashini": lambda: bhashini.translate(text[:1900], source, target),
               "sarvam": lambda: _sarvam_translate(text, source, target)}
-    return _first([(n, makers[n]) for n in _providers()])
+
+    def checked(name):
+        def run():
+            out = makers[name]()
+            if accept and not accept(out):
+                raise ValueError(f"{name} returned a translation that failed its check")
+            return out
+        return run
+
+    return _first([(n, checked(n)) for n in _providers()])
 
 
 def status() -> dict:
@@ -218,11 +279,12 @@ def voice_status():
 
 @router.post("/tts", dependencies=[Depends(require_user)])
 def tts_endpoint(body: TTSIn, request: Request):
-    from app.limits import client_ip, limit  # noqa: PLC0415
+    from app.limits import caller, limit  # noqa: PLC0415
 
-    limit(f"tts:{client_ip(request)}", 90, 60)
+    limit(f"tts:{caller(request)}", 90, 60)
     try:
-        return Response(tts(body.text, body.lang), media_type="audio/wav")
+        with as_guest(is_guest(getattr(request.state, "ar_user", None))):
+            return Response(tts(body.text, body.lang), media_type="audio/wav")
     except VoiceUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:  # upstream failure: say so, don't pretend
@@ -231,16 +293,19 @@ def tts_endpoint(body: TTSIn, request: Request):
 
 @router.post("/stt", dependencies=[Depends(require_user)])
 async def stt_endpoint(request: Request, audio: UploadFile = File(...), lang: str | None = Form(None)):
-    from app.limits import client_ip, limit  # noqa: PLC0415
+    from app.limits import caller, limit  # noqa: PLC0415
 
-    limit(f"stt:{client_ip(request)}", 30, 60)
-    data = await audio.read()
+    limit(f"stt:{caller(request)}", 30, 60)
+    # Read in capped chunks: a bare read() pulled the whole file into memory
+    # before the size was even looked at.
+    data = await bodylimit.read_capped(audio, bodylimit.AUDIO_BYTES, "audio too long — keep it under 30 seconds")
     if not data:
         raise HTTPException(422, "empty audio")
-    if len(data) > 5 * 1024 * 1024:
-        raise HTTPException(413, "audio too long — keep it under 30 seconds")
     try:
-        return stt(data, audio.filename or "speech.webm", lang if lang in SARVAM_LANG else None)
+        # Off the event loop: the provider may take many seconds, and every
+        # other request on this server would wait with it.
+        return await run_in_threadpool(stt, data, audio.filename or "speech.webm",
+                                       lang if lang in SARVAM_LANG else None)
     except VoiceUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:
@@ -254,9 +319,15 @@ class TranslateIn(BaseModel):
 
 
 @router.post("/translate", dependencies=[Depends(require_user)])
-def translate_endpoint(body: TranslateIn):
+def translate_endpoint(body: TranslateIn, request: Request):
+    """A paid call like speech, so counted like speech: the one-tap demo
+    account could otherwise loop it and leave farmers with no translation."""
+    from app.limits import caller, limit  # noqa: PLC0415
+
+    limit(f"translate:{caller(request)}", TRANSLATE_PER_MINUTE, 60)
     try:
-        return {"text": translate(body.text, body.source, body.target)}
+        with as_guest(is_guest(getattr(request.state, "ar_user", None))):
+            return {"text": translate(body.text, body.source, body.target)}
     except VoiceUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:

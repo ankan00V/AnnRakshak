@@ -125,7 +125,7 @@ PREPARATIONS = {
         "recipe_source": "DPPQS advisory on brown planthopper in rice",
     },
     "pau_neem_extract": {
-        "name": {"en": "PAU homemade neem extract", "hi": "पीएयू घरेलू नीम अर्क", "mr": "पीएयू घरगुती कडुनिंब अर्क"},
+        "name": {"en": "PAU homemade neem extract", "hi": "पीएयू का घरेलू नीम अर्क", "mr": "पीएयू घरगुती कडुनिंब अर्क"},
         "recipe": {
             "en": ["Take 4 kg of the tips of neem shoots: leaves, green twigs and fruits.",
                    "Boil them in 10 litres of water for 30 minutes.",
@@ -133,8 +133,8 @@ PREPARATIONS = {
             "hi": ["नीम की टहनियों के 4 किलो सिरे लें: पत्तियाँ, हरी टहनियाँ और फल।",
                    "इन्हें 10 लीटर पानी में 30 मिनट उबालें।",
                    "मलमल के कपड़े से छान लें और बताई गई मात्रा में इस्तेमाल करें।"],
-            "mr": ["कडुनिंबाच्या फांद्यांची 4 किलो टोके घ्या: पाने, हिरव्या फांद्या आणि फळे.",
-                   "ती 10 लिटर पाण्यात 30 मिनिटे उकळा.",
+            "mr": ["कडुनिंबाच्या फांद्यांचे 4 किलो शेंडे घ्या: पाने, हिरव्या डहाळ्या आणि फळे.",
+                   "ते 10 लिटर पाण्यात 30 मिनिटे उकळा.",
                    "मलमलच्या कापडाने गाळून घ्या आणि दिलेल्या प्रमाणात वापरा."],
         },
         "recipe_source": f"{PAU} (cotton chapter)",
@@ -149,7 +149,7 @@ PREPARATIONS = {
                    POISON["en"].format(what="Tobacco is")],
             "hi": ["एक बर्तन में 20 लीटर देसी गाय का मूत्र लें।",
                    "इसमें 500 ग्राम कुचला हुआ तंबाकू, 500 ग्राम हरी मिर्च, 250 ग्राम लहसुन और 5 किलो कुटी हुई नीम की पत्तियाँ डालें। अच्छी तरह हिलाएँ।",
-                   "इसे उबालें, ठंडा होने दें, और 48 घंटे किण्वन के लिए रख दें।",
+                   "इसे उबालें, ठंडा होने दें, और 48 घंटे खमीर उठने के लिए रख दें।",
                    "कपड़े से छान लें। 3 महीने के अंदर इस्तेमाल करें।",
                    POISON["hi"].format(what="तंबाकू")],
             "mr": ["एका भांड्यात 20 लिटर देशी गाईचे गोमूत्र घ्या.",
@@ -172,7 +172,7 @@ PREPARATIONS = {
                    POISON["en"].format(what="Datura is")],
             "hi": ["नीम, करंज, सीताफल, अरंडी और धतूरे की 2-2 किलो पत्तियाँ कूटकर चटनी बना लें।",
                    "इस चटनी को 10 लीटर देसी गाय के मूत्र में डालें और झाग आने तक उबालें।",
-                   "छान लें, फिर दिन में दो बार हिलाते हुए 48 घंटे छाया में किण्वन के लिए रखें।",
+                   "छान लें, फिर दिन में दो बार हिलाते हुए 48 घंटे छाया में खमीर उठने के लिए रखें।",
                    "एक महीने के अंदर इस्तेमाल करें।",
                    POISON["hi"].format(what="धतूरा")],
             "mr": ["कडुनिंब, करंज, सीताफळ, एरंड आणि धोत्र्याची प्रत्येकी 2 किलो पाने ठेचून चटणी करा.",
@@ -194,7 +194,7 @@ PREPARATIONS = {
                    "Filter through a cloth."],
             "hi": ["5 किलो नीम की पत्तियाँ कूटकर चटनी बना लें।",
                    "100 लीटर पानी में यह चटनी, 5 लीटर देसी गाय का मूत्र और 1 किलो ताज़ा गोबर मिलाएँ।",
-                   "दिन में दो बार हिलाते हुए 2 से 4 दिन किण्वन के लिए रखें।",
+                   "दिन में दो बार हिलाते हुए 2 से 4 दिन खमीर उठने के लिए रखें।",
                    "कपड़े से छान लें।"],
             "mr": ["5 किलो कडुनिंबाची पाने ठेचून चटणी करा.",
                    "100 लिटर पाण्यात ही चटणी, 5 लिटर देशी गाईचे गोमूत्र आणि 1 किलो ताजे शेण मिसळा.",
@@ -202,7 +202,7 @@ PREPARATIONS = {
                    "कापडाने गाळून घ्या."],
         },
         "dose": {"en": "The whole 100 litres is enough for one acre: spray it as it is, without adding water.",
-                 "hi": "पूरा 100 लीटर एक एकड़ के लिए काफ़ी है: इसे बिना और पानी मिलाए वैसे ही छिड़कें।",
+                 "hi": "पूरा 100 लीटर एक एकड़ के लिए काफ़ी है: इसमें और पानी मिलाए बिना ऐसे ही छिड़कें।",
                  "mr": "संपूर्ण 100 लिटर एका एकरासाठी पुरेसे आहे: त्यात आणखी पाणी न मिसळता तसेच फवारा."},
         "per_acre": {"amount": 100, "unit": "L"},
         "recipe_source": NF,
@@ -248,7 +248,7 @@ PREPARATIONS = {
         },
         "dose": {"en": "Mix it all into 200 litres of water and spray one acre.",
                  "hi": "यह सब 200 लीटर पानी में मिलाकर एक एकड़ में छिड़कें।",
-                 "mr": "हे सर्व 200 लिटर पाण्यात मिसळून एक एकर फवारा."},
+                 "mr": "हे सर्व 200 लिटर पाण्यात मिसळून एका एकरावर फवारा."},
         "per_acre": {"batches": 1},
         "recipe_source": NF,
     },
@@ -259,16 +259,36 @@ PREPARATIONS = {
                    "Keep a small piece of copper dipped in it for those 3 to 5 days."],
             "hi": ["5 लीटर खट्टी छाछ लें, 3 से 5 दिन पुरानी।",
                    "इन 3 से 5 दिनों में इसमें तांबे का एक छोटा टुकड़ा डुबोकर रखें।"],
-            "mr": ["5 लिटर आंबट ताक घ्या, 3 ते 5 दिवस जुने.",
+            "mr": ["3 ते 5 दिवस जुने 5 लिटर आंबट ताक घ्या.",
                    "त्या 3 ते 5 दिवसांत त्यात तांब्याचा एक छोटा तुकडा बुडवून ठेवा."],
         },
         "dose": {"en": "Mix the 5 litres of buttermilk into 100 litres of water, stir in 50 g of turmeric powder, and spray one acre.",
                  "hi": "5 लीटर छाछ को 100 लीटर पानी में मिलाएँ, 50 ग्राम हल्दी पाउडर घोलें, और एक एकड़ में छिड़कें।",
-                 "mr": "5 लिटर ताक 100 लिटर पाण्यात मिसळा, 50 ग्रॅम हळद पूड विरघळवा, आणि एक एकर फवारा."},
+                 "mr": "5 लिटर ताक 100 लिटर पाण्यात मिसळा, 50 ग्रॅम हळद पूड घालून ढवळा, आणि एका एकरावर फवारा."},
         "per_acre": {"amount": 5, "unit": "L", "water_l": 100},
         "recipe_source": NF,
     },
 }
+
+# What a farmer calls each preparation, for the spray check
+# (app.kb.KB.homemade_match). "Neem oil" is the oil itself, from the kitchen or
+# the kolhu, not the registered Azadirachtin 0.15% EC: that product keeps
+# "azadirachtin", "nimbecidine" and "1500 ppm", and a query naming it ("neem
+# oil 1500 ppm") still reaches it, because the longer match wins.
+ALIASES = {
+    "nske_5": ["nske", "nske 5%", "neem seed kernel extract", "neem kernel extract", "neem seed extract",
+               "निंबोळी अर्क", "नीम बीज अर्क", "नीम गिरी अर्क", "निंबोळी"],
+    "neem_oil": ["neem oil", "neem tel", "नीम तेल", "नीम का तेल", "निंबोळी तेल", "कडुनिंब तेल", "लिंबोळी तेल"],
+    "pau_neem_extract": ["neem extract", "neem leaf extract", "नीम अर्क", "कडुनिंब अर्क"],
+    "agniastra": ["agniastra", "agniastram", "अग्निास्त्र", "अग्निअस्त्र", "अग्नीअस्त्र"],
+    "brahmastra": ["brahmastra", "brahmastram", "ब्रह्मास्त्र"],
+    "neemastra": ["neemastra", "neemastram", "नीमास्त्र", "निमास्त्र"],
+    "dashparni_ark": ["dashparni", "dashparni ark", "dashparni arka", "दशपर्णी", "दशपर्णी अर्क"],
+    "sonthastra": ["sonthastra", "sonthastram", "सोंठास्त्र", "सुंठास्त्र"],
+    "khatti_lassi": ["khatti lassi", "sour buttermilk", "buttermilk spray", "खट्टी लस्सी", "खट्टी छाछ", "आंबट ताक"],
+}
+for _k, _v in PREPARATIONS.items():
+    _v["aliases"] = ALIASES[_k]
 
 # Who stands behind each preparation (see the module note).
 BACKING = {"nske_5": "recommended", "neem_oil": "recommended", "pau_neem_extract": "recommended",
@@ -297,20 +317,29 @@ def nf(prep: str, timing: dict) -> dict:
 
 
 NF_PEST = {"en": "Spray it as a preventive every 15 days to a month, as the natural farming protocol advises, before the pest builds up.",
-           "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, कीट बढ़ने से पहले हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
-           "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलनुसार, कीड वाढण्यापूर्वी दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."}
-NF_FUNGUS = {"en": "Spray it as a preventive every 15 days to a month while the weather favours the disease, as the natural farming protocol advises.",
-             "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, जब तक मौसम इस रोग के अनुकूल हो, हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
-             "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलनुसार, हवामान या रोगाला पोषक असेपर्यंत दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."}
+           "hi": "प्राकृतिक खेती के प्रोटोकॉल के अनुसार, कीट बढ़ने से पहले ही बचाव के लिए 15 दिन से एक महीने के अंतर पर छिड़कते रहें।",
+           "mr": "नैसर्गिक शेतीच्या पद्धतीनुसार, कीड वाढण्यापूर्वी प्रतिबंधासाठी 15 दिवस ते एका महिन्याच्या अंतराने फवारा."}
+# The protocol gives Sonthastra and sour buttermilk "for the control of
+# fungus", naming no disease. So the card says that, rather than let a
+# traditional recipe read as tested on this one.
+NF_FUNGUS = {"en": "A traditional recipe the natural farming protocol gives for fungal diseases in general; it has not been tested on this disease. If you use it, spray it as a preventive every 15 days to a month while the weather favours the disease.",
+             "hi": "प्राकृतिक खेती के प्रोटोकॉल में फफूँद रोगों के लिए सामान्य रूप से दिया गया पारंपरिक नुस्खा; इस रोग पर इसकी जाँच नहीं हुई है। अगर इस्तेमाल करें, तो जब तक मौसम इस रोग के अनुकूल हो, हर 15 दिन से एक महीने में बचाव के लिए छिड़कें।",
+             "mr": "नैसर्गिक शेतीच्या प्रोटोकॉलमध्ये बुरशीजन्य रोगांसाठी सर्वसाधारणपणे दिलेली पारंपरिक कृती; या रोगावर तिची चाचणी झालेली नाही. वापरल्यास, हवामान या रोगाला पोषक असेपर्यंत दर 15 दिवस ते एक महिन्याने प्रतिबंधासाठी फवारा."}
 
 # What the protocol names each preparation for, and the targets that are that.
-SUCKING_PESTS = ["cotton_aphid", "cotton_jassid", "cotton_whitefly", "rice_brown_planthopper", "maize_aphid"]
+SUCKING_PESTS = ["cotton_aphid", "cotton_jassid", "cotton_whitefly", "rice_brown_planthopper", "maize_aphid",
+                 "cotton_thrips", "cotton_mealybug"]
 STEM_BORERS = ["rice_yellow_stem_borer", "rice_white_stem_borer", "maize_stem_borer"]
 CATERPILLARS = ["maize_fall_armyworm", "soybean_tobacco_caterpillar", "rice_skipper"]
-FUNGAL_LEAF = ["rice_blast", "rice_brown_spot", "rice_sheath_blight", "rice_false_smut",
-               "maize_turcicum_leaf_blight", "maize_maydis_leaf_blight", "maize_common_rust",
-               "maize_curvularia_leaf_spot", "maize_gray_leaf_spot", "maize_banded_leaf_sheath_blight",
-               "cotton_alternaria_leaf_spot", "soybean_rust", "soybean_frogeye_leaf_spot",
+# The protocol names no disease, so these go only to the leaf spots and
+# blights, where the spray lands on what it is meant for. They were also on
+# false smut (inside the flower), sheath blight and banded leaf and sheath
+# blight (in the soil and the leaf sheath) and the two rusts, with nothing in
+# the protocol or behind it for any of them.
+FUNGAL_LEAF = ["rice_blast", "rice_brown_spot",
+               "maize_turcicum_leaf_blight", "maize_maydis_leaf_blight",
+               "maize_curvularia_leaf_spot", "maize_gray_leaf_spot",
+               "cotton_alternaria_leaf_spot", "cotton_grey_mildew", "soybean_frogeye_leaf_spot",
                "soybean_cercospora_leaf_blight", "soybean_septoria_brown_spot", "soybean_target_spot"]
 NATURAL = {
     # 8a Agniastra: leaf roller, stem borer, fruit borer, pod borer.  8d Dashparni ark: borers, caterpillars.
@@ -355,11 +384,12 @@ HOMEMADE = {
     ],
     "cotton_aphid": [nske(SUCKING, APEDA)],
     "cotton_jassid": [nske(SUCKING, APEDA)],
+    "cotton_thrips": [nske(SUCKING, APEDA)],
     "cotton_leaf_curl": [nske(VECTOR, APEDA)],
     "soybean_tobacco_caterpillar": [nske({
         "en": "Spray while the caterpillars are small, when you first see leaves eaten from the underside.",
         "hi": "इल्लियाँ छोटी हों तभी छिड़कें, जब पत्ते नीचे से खाए हुए पहली बार दिखें।",
-        "mr": "अळ्या लहान असतानाच फवारा, पाने खालून खाल्लेली पहिल्यांदा दिसताच.",
+        "mr": "पाने खालून खाल्लेली दिसताच, अळ्या लहान असतानाच फवारा.",
     }, SOY)],
     "soybean_yellow_mosaic": [nske(VECTOR, SOY)],
     "soybean_rust": [neem_oil(10, {
@@ -373,12 +403,12 @@ HOMEMADE = {
                   "mr": "एका एकरासाठी 100 लिटर पाण्यात 4 लिटर अर्क."}, {"amount": 4, "unit": "L", "water_l": 100}, {
             "en": "Spray at the first sign of hoppers, aiming at the base of the plants with a knapsack sprayer. Repeat if needed.",
             "hi": "फुदके दिखते ही छिड़कें, नैपसैक स्प्रेयर से पौधों के निचले हिस्से की ओर। ज़रूरत हो तो दोहराएँ।",
-            "mr": "तुडतुडे दिसताच फवारा, नॅपसॅक पंपाने चुडांच्या बुडख्याकडे. गरज असल्यास पुन्हा फवारा.",
+            "mr": "तुडतुडे दिसताच पाठीवरच्या पंपाने चुडांच्या बुडख्यावर फवारा. गरज असल्यास पुन्हा फवारा.",
         }, f"{PAU} (organic farming chapter)"),
         neem_oil(5, {
             "en": "Spray the base of the plants, where the hoppers sit. It cuts egg-laying rather than killing outright.",
             "hi": "पौधों के निचले हिस्से पर छिड़कें, जहाँ फुदके बैठते हैं। यह मारने से ज़्यादा अंडे देना कम करता है।",
-            "mr": "चुडांच्या बुडख्यावर फवारा, जिथे तुडतुडे बसतात. हे मारण्यापेक्षा अंडी घालणे कमी करते.",
+            "mr": "चुडांच्या बुडख्यावर, जिथे तुडतुडे बसतात तिथे फवारा. याने तुडतुडे मरण्यापेक्षा त्यांचे अंडी घालणे कमी होते.",
         }, BPH),
         nske({
             "en": "While the count is still below about 10 hoppers per hill; aim at the base of the plants.",

@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Loader2, MessageSquare, Send, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import { scrollBehavior } from '../lib/motion'
 import type { DarpanAnswer } from '../api/types'
+import { useOT } from './lang'
 
 type Turn = { asked: string; answer?: DarpanAnswer; error?: string }
 
@@ -16,6 +18,7 @@ type Turn = { asked: string; answer?: DarpanAnswer; error?: string }
  *  built from a number the server has just computed, with the link to the
  *  screen those numbers came from. */
 export default function Darpan() {
+  const { t, lang } = useOT()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -27,20 +30,20 @@ export default function Darpan() {
     if (open && !hello) api.darpanHello().then(setHello).catch(() => setHello(null))
   }, [open, hello])
 
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }) }, [turns, busy])
+  useEffect(() => { end.current?.scrollIntoView({ behavior: scrollBehavior() }) }, [turns, busy])
 
   const ask = async (question: string) => {
     const q = question.trim()
     if (!q || busy) return
     setText('')
     setBusy(true)
-    setTurns((t) => [...t, { asked: q }])
+    setTurns((all) => [...all, { asked: q }])
     try {
       const answer = await api.darpanAsk(q)
-      setTurns((t) => t.map((turn, i) => (i === t.length - 1 ? { ...turn, answer } : turn)))
+      setTurns((all) => all.map((turn, i) => (i === all.length - 1 ? { ...turn, answer } : turn)))
     } catch (e) {
       const message = (e as Error).message
-      setTurns((t) => t.map((turn, i) => (i === t.length - 1 ? { ...turn, error: message } : turn)))
+      setTurns((all) => all.map((turn, i) => (i === all.length - 1 ? { ...turn, error: message } : turn)))
     } finally {
       setBusy(false)
     }
@@ -61,9 +64,9 @@ export default function Darpan() {
       <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-soil-dark/10 bg-leaf-deep text-cream rounded-t-3xl">
         <span>
           <span className="block text-sm font-semibold">Darpan</span>
-          <span className="block text-[12px] text-cream/70">दर्पण · your district, as it stands</span>
+          <span className="block text-[12px] text-cream/70">दर्पण · {t('offDarpanTag')}</span>
         </span>
-        <button onClick={() => setOpen(false)} aria-label="Close Darpan" className="text-cream/70 hover:text-cream">
+        <button onClick={() => setOpen(false)} aria-label={t('offDarpanClose')} className="text-cream/70 hover:text-cream">
           <X className="w-4 h-4" />
         </button>
       </header>
@@ -94,7 +97,7 @@ export default function Darpan() {
             {turn.answer && (
               <div className="w-fit max-w-[92%] rounded-2xl bg-cream px-3 py-2.5">
                 {turn.answer.lines.map((line, j) => (
-                  <p key={j} className={`text-sm text-soil-dark/85 ${j ? 'mt-1.5' : ''}`}>{line}</p>
+                  <p key={j} lang="en" className={`text-sm text-soil-dark/85 ${j ? 'mt-1.5' : ''}`}>{line}</p>
                 ))}
                 {turn.answer.go.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -113,18 +116,19 @@ export default function Darpan() {
 
         {busy && (
           <p className="flex items-center gap-2 text-sm text-soil-dark/70">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" /> reading the district…
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> {t('offDarpanReading')}
           </p>
         )}
+        {lang !== 'en' && <p className="text-[13px] text-soil-dark/70">{t('offDarpanEnglish')}</p>}
         <div ref={end} />
       </div>
 
       <form onSubmit={(e) => { e.preventDefault(); ask(text) }}
         className="flex items-center gap-2 border-t border-soil-dark/10 p-3">
         <input value={text} onChange={(e) => setText(e.target.value)}
-          placeholder="Ask about your district…"
+          placeholder={t('offDarpanAsk')}
           className="flex-1 min-h-[40px] rounded-full border border-soil-dark/15 bg-cream/50 px-4 text-sm" />
-        <button type="submit" disabled={busy || !text.trim()} aria-label="Ask Darpan"
+        <button type="submit" disabled={busy || !text.trim()} aria-label={t('offDarpanSend')}
           className="w-10 h-10 shrink-0 rounded-full bg-leaf-deep text-cream flex items-center justify-center disabled:opacity-50">
           <Send className="w-4 h-4" />
         </button>

@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { useState } from 'react'
-import { AlertTriangle, Bug, CalendarClock, CheckCircle2, CloudRain, Eye, Loader2, Radar, Search } from 'lucide-react'
+import { AlertTriangle, Bug, CalendarClock, CheckCircle2, ClipboardCheck, CloudRain, Eye, Loader2, Megaphone, Radar, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
 import ReportSheet from './ReportSheet'
@@ -13,12 +13,16 @@ import { useFarmer } from '../FarmerContext'
 import { RISK } from '../tokens'
 import { PestPhoto } from '../ui'
 
-const TRIGGER_ICON: Record<string, typeof CloudRain> = {
+export const TRIGGER_ICON: Record<string, typeof CloudRain> = {
   weather: CloudRain,
   'weather+phenology': CloudRain,
   phenology: CalendarClock,
   trap: Bug,
   spread: Radar,
+  // The district office's own messages: an advisory and a request to check.
+  // Without these the card fell back to an eye and printed "trig_officer".
+  officer: Megaphone,
+  inspection: ClipboardCheck,
 }
 
 /** An alert is a task, not a notification: it stays until the farmer records
@@ -100,7 +104,7 @@ export default function AlertCard({ alert, onDone }: {
         <ol className="mt-2.5 space-y-2.5">
           {alert.tasks.map((task, i) => (
             <li key={i} className="flex gap-2.5 text-[15px] leading-snug text-soil-dark">
-              <span className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e3efd9] text-[12px] font-semibold text-[#2f6a39]">
+              <span className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e3efd9] text-[13px] font-semibold text-[#2f6a39]">
                 {i + 1}
               </span>
               {task}

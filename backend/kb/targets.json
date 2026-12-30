@@ -16,8 +16,8 @@
   },
   "signature": {
    "en": "Spindle-shaped spots pointed at both ends, grey-white centre, brown edge. Neck blast blackens the node below the panicle.",
-   "hi": "दोनों सिरों पर नुकीले, आँख जैसे धब्बे; बीच में राख जैसा सफेद, किनारा भूरा।",
-   "mr": "दोन्ही टोकांना टोकदार, डोळ्याच्या आकाराचे ठिपके; मध्यभागी राखाडी-पांढरा, कडा तपकिरी."
+   "hi": "दोनों सिरों पर नुकीले, आँख जैसे धब्बे; बीच में राख जैसा सफेद, किनारा भूरा। गर्दन झोंका में बाली के नीचे की गाँठ काली पड़ जाती है।",
+   "mr": "दोन्ही टोकांना टोकदार, डोळ्याच्या आकाराचे ठिपके; मध्यभागी राखाडी-पांढरे, कडा तपकिरी. मानमोडी (नेक ब्लास्ट) झाल्यास लोंबीखालची गाठ काळी पडते."
   },
   "note": "Photo model since v3 (2026-09-15): leaf and neck blast from the Crop Diseases compilation, trained with background randomisation; held-out recall 0.91 (leaf) and 1.00 (neck) on unseen field backgrounds. Lab-style source photos — expert confirmations are the field test."
  },
@@ -80,8 +80,8 @@
   },
   "signature": {
    "en": "Oval greenish-grey patches with brown borders on the leaf sheath near the water line, spreading upward like snake skin.",
-   "hi": "पानी की सतह के पास तने के आवरण पर भूरे किनारे वाले हरे-धूसर धब्बे, साँप की केंचुल जैसे।",
-   "mr": "पाण्याच्या पातळीजवळ खोडाच्या आवरणावर तपकिरी कडांचे हिरवट-राखाडी चट्टे, सापाच्या कातीसारखे."
+   "hi": "पानी की सतह के पास तने के आवरण पर भूरे किनारे वाले हरे-धूसर धब्बे, साँप की केंचुल जैसे, जो ऊपर की ओर फैलते हैं।",
+   "mr": "पाण्याच्या पातळीजवळ खोडाच्या आवरणावर तपकिरी कडांचे अंडाकृती हिरवट-राखाडी चट्टे, सापाच्या कातीसारखे दिसतात व वर पसरत जातात."
   }
  },
  {
@@ -122,7 +122,7 @@
   },
   "signature": {
    "en": "Yellow-orange leaves from the tip down, stunted plants with fewer shoots, in patches across the field.",
-   "hi": "नोक से पीली-नारंगी पत्तियाँ, पौधे बौने और कम कल्ले, खेत में टुकड़ों में।",
+   "hi": "नोक से नीचे की ओर पीली-नारंगी पड़ती पत्तियाँ, पौधे बौने और कम कल्ले, खेत में जगह-जगह।",
    "mr": "टोकापासून पिवळी-नारिंगी पाने, खुजी रोपे व कमी फुटवे, शेतात पट्ट्या-पट्ट्यांत."
   },
   "note": "Not in the ICAR training images, so a photo cannot settle it yet; handled by risk alerts, inspection tasks and expert review."
@@ -166,7 +166,7 @@
   "signature": {
    "en": "Dead heart: the central shoot dries and pulls out easily. At heading, white empty panicles.",
    "hi": "मृत गोभ: बीच की पत्ती सूखकर आसानी से खिंच जाती है। बाली के समय सफेद खाली बालियाँ।",
-   "mr": "मेलेला गाभा: मधला कोंब वाळून सहज उपसतो. लोंबीच्या वेळी पांढऱ्या पोकळ लोंब्या."
+   "mr": "मेलेला गाभा: मधला कोंब वाळून सहज निघून येतो. लोंबीच्या वेळी पांढऱ्या पोकळ लोंब्या."
   }
  },
  {
@@ -250,7 +250,7 @@
   "signature": {
    "en": "Raised cinnamon-brown powdery rust spots on both leaf surfaces that rub off on your finger.",
    "hi": "पत्ती की दोनों सतहों पर उभरे दालचीनी रंग के चूर्णी दाने, उंगली पर रंग लग जाता है।",
-   "mr": "पानाच्या दोन्ही बाजूंवर उंचावलेले दालचिनी रंगाचे भुकटीदार फोड, बोटाला रंग लागतो."
+   "mr": "पानाच्या दोन्ही बाजूंवर उठावदार दालचिनी रंगाचे भुकटीदार फोड, बोटाला रंग लागतो."
   },
   "note": "Photo model since v3 (2026-09-15): PlantVillage common rust, trained with background randomisation; held-out recall 1.00 on unseen field backgrounds. Lab-style source photos — expert confirmations are the field test."
  },
@@ -335,7 +335,7 @@
   },
   "signature": {
    "en": "Rows of small shot holes across the leaf, then a dried central shoot (dead heart); tunnels in the stem.",
-   "hi": "पत्ती पर एक कतार में छोटे-छोटे छेद, फिर बीच की गोभ सूखना; तने में सुरंग।",
+   "hi": "पत्ती पर एक कतार में छोटे-छोटे छेद, फिर बीच की गोभ सूख जाती है (मृत गोभ); तने में सुरंग।",
    "mr": "पानावर एका रांगेत लहान छिद्रे, नंतर मधला कोंब वाळणे; खोडात बोगदे."
   },
   "note": "Not in the ICAR training images, so a photo cannot settle it yet; handled by risk alerts, inspection tasks and expert review."
@@ -357,8 +357,8 @@
   },
   "signature": {
    "en": "Flowers with the petals webbed shut; pink larvae inside green bolls; stained, damaged lint.",
-   "hi": "गुलाब जैसे बंद फूल (पंखुड़ियाँ जाले से बंधी); हरे टिंडों में गुलाबी सुंडी।",
-   "mr": "गुलाबासारखी मिटलेली फुले (पाकळ्या जाळ्याने बांधलेल्या); हिरव्या बोंडांत गुलाबी अळी."
+   "hi": "गुलाब जैसे बंद फूल (पंखुड़ियाँ जाले से बंधी); हरे टिंडों में गुलाबी सुंडी; रुई दागदार और खराब।",
+   "mr": "गुलाबासारखी मिटलेली फुले (पाकळ्या जाळ्याने बांधलेल्या); हिरव्या बोंडांत गुलाबी अळी; डागाळलेला, खराब झालेला कापूस."
   }
  },
  {
@@ -378,8 +378,8 @@
   },
   "signature": {
    "en": "Large round holes in squares and bolls with the larva's rear end hanging out; green-brown striped larvae.",
-   "hi": "पुड़ी और टिंडों में बड़े गोल छेद, इल्ली का पिछला भाग बाहर; हरी-भूरी धारीदार इल्लियाँ।",
-   "mr": "पाते व बोंडांवर मोठी गोल छिद्रे, अळीचा मागचा भाग बाहेर; हिरवट-तपकिरी पट्टेदार अळ्या."
+   "hi": "पुड़ियों और टिंडों में बड़े गोल छेद, इल्ली का पिछला भाग बाहर; हरी-भूरी धारीदार इल्लियाँ।",
+   "mr": "पात्यांवर व बोंडांवर मोठी गोल छिद्रे, अळीचा मागचा भाग बाहेर; हिरवट-तपकिरी पट्टेदार अळ्या."
   }
  },
  {
@@ -420,7 +420,7 @@
   },
   "signature": {
    "en": "Leaf edges curl down and turn yellow then reddish-brown (hopper burn); pale green young hoppers walk sideways under leaves.",
-   "hi": "पत्तियों के किनारे नीचे मुड़कर पीले फिर लाल-भूरे; नीचे की सतह पर हरे शिशु तिरछे चलते हैं।",
+   "hi": "पत्तियों के किनारे नीचे मुड़कर पहले पीले, फिर लाल-भूरे हो जाते हैं; नीचे की सतह पर इसके हल्के हरे शिशु तिरछे चलते हैं।",
    "mr": "पानांच्या कडा खाली वळून पिवळ्या व नंतर लालसर-तपकिरी; खालच्या बाजूस हिरवी पिल्ले तिरपी चालतात."
   }
  },
@@ -462,8 +462,8 @@
   },
   "signature": {
    "en": "Two neat ring cuts around the leaf stalk or stem; the part above wilts and hangs; larva tunnels inside the stem.",
-   "hi": "पत्ती के डंठल या तने पर दो गोल कटाव; ऊपर का भाग मुरझाकर लटकता है।",
-   "mr": "पानाच्या देठावर किंवा खोडावर दोन गोल काप; वरचा भाग सुकून लोंबकळतो."
+   "hi": "पत्ती के डंठल या तने पर दो गोल कटाव; ऊपर का भाग मुरझाकर लटकता है; इल्ली तने के अंदर सुरंग बनाती है।",
+   "mr": "पानाच्या देठावर किंवा खोडावर दोन गोल काप; वरचा भाग सुकून लोंबकळतो; अळी खोड आतून पोखरते."
   }
  },
  {
@@ -483,8 +483,8 @@
   },
   "signature": {
    "en": "Young larvae in groups scrape leaves to a papery net; older larvae eat whole leaves at night.",
-   "hi": "छोटी इल्लियाँ झुंड में पत्ती खुरचकर जाली बना देती हैं; बड़ी रात में पूरी पत्ती खाती हैं।",
-   "mr": "लहान अळ्या समूहाने पाने खरवडून जाळी करतात; मोठ्या रात्री संपूर्ण पाने खातात."
+   "hi": "छोटी इल्लियाँ झुंड में पत्ती खुरचकर जाली बना देती हैं; बड़ी इल्लियाँ रात में पूरी पत्तियाँ खा जाती हैं।",
+   "mr": "लहान अळ्या समूहाने पाने खरवडून जाळी करतात; मोठ्या अळ्या रात्री संपूर्ण पाने खातात."
   }
  },
  {
@@ -505,7 +505,7 @@
   "signature": {
    "en": "Small tan to reddish-brown spots on the underside of lower leaves with raised powdery pustules; early leaf drop.",
    "hi": "निचली पत्तियों की निचली सतह पर छोटे भूरे-लाल धब्बे, उभरे चूर्णी दाने; पत्तियाँ जल्दी झड़ती हैं।",
-   "mr": "खालच्या पानांच्या खालच्या बाजूस लहान तपकिरी-लालसर ठिपके, उंचावलेले भुकटीदार फोड; पानगळ."
+   "mr": "खालच्या पानांच्या खालच्या बाजूस लहान तपकिरी-लालसर ठिपके, उठावदार भुकटीदार फोड; पाने लवकर गळतात."
   }
  },
  {
@@ -546,8 +546,8 @@
   },
   "signature": {
    "en": "Pure white moth with no wing spots resting on leaves; larvae cause dead hearts and white empty panicles like the yellow stem borer.",
-   "hi": "बिना धब्बों वाला शुद्ध सफेद पतंगा पत्तियों पर; इल्ली पीले तना छेदक जैसे मृत गोभ और सफेद बालियाँ करती है।",
-   "mr": "पंखांवर ठिपके नसलेला पूर्ण पांढरा पतंग पानांवर; अळ्यांमुळे पिवळ्या खोडकिड्यासारखे मेलेले गाभे व पांढऱ्या लोंब्या."
+   "hi": "पत्तियों पर बैठा शुद्ध सफेद पतंगा, पंखों पर कोई धब्बा नहीं; पीले तना छेदक की तरह इसकी इल्ली से भी मृत गोभ और सफेद खाली बालियाँ बनती हैं।",
+   "mr": "पानांवर बसलेला, पंखांवर ठिपके नसलेला पूर्ण पांढरा पतंग; अळ्यांमुळे पिवळ्या खोडकिड्यासारखे मेलेले गाभे व पांढऱ्या पोकळ लोंब्या."
   }
  },
  {
@@ -610,7 +610,7 @@
   "signature": {
    "en": "Angular, water-soaked spots between leaf veins that turn brown-black; black streaks on stems and bolls.",
    "hi": "पत्ती की शिराओं के बीच कोणीय, पानी-भीगे धब्बे जो भूरे-काले हो जाते हैं; तनों और टिंडों पर काली धारियाँ।",
-   "mr": "पानांच्या शिरांमध्ये कोनदार, पाणथळ ठिपके जे तपकिरी-काळे होतात; खोड व बोंडांवर काळ्या रेषा."
+   "mr": "पानांच्या शिरांमध्ये पाण्याने भिजल्यासारखे कोनदार ठिपके, नंतर ते तपकिरी-काळे होतात; खोड व बोंडांवर काळ्या रेषा."
   }
  },
  {
@@ -670,7 +670,7 @@
   },
   "signature": {
    "en": "Brown round spots with target-like rings, often with a yellow edge; the oldest leaves are hit first.",
-   "hi": "निशाने जैसे छल्लों वाले भूरे गोल धब्बे, अक्सर पीले किनारे के साथ; सबसे पुरानी पत्तियाँ पहले।",
+   "hi": "निशाने जैसे छल्लों वाले भूरे गोल धब्बे, अक्सर पीले किनारे के साथ; सबसे पहले सबसे पुरानी पत्तियों पर।",
    "mr": "नेमबाजीच्या लक्ष्यासारख्या वलयांचे तपकिरी गोल ठिपके, अनेकदा पिवळ्या कडेसह; सर्वात जुनी पाने आधी."
   }
  },
@@ -692,7 +692,7 @@
   "signature": {
    "en": "Clusters of small green-black insects under young leaves; leaves crinkle and curl down, and sticky honeydew turns black with sooty mould.",
    "hi": "नई पत्तियों के नीचे छोटे हरे-काले कीटों के झुंड; पत्तियाँ सिकुड़कर नीचे मुड़ती हैं, चिपचिपा रस काली फफूँद से काला हो जाता है।",
-   "mr": "कोवळ्या पानांखाली लहान हिरव्या-काळ्या किडींचे थवे; पाने आकसून खाली वळतात, चिकट स्राव काळ्या बुरशीने काळा होतो."
+   "mr": "कोवळ्या पानांखाली लहान हिरव्या-काळ्या किडींचे पुंजके; पाने आकसून खाली वळतात, चिकट स्राव काळ्या बुरशीने काळा होतो."
   }
  },
  {
@@ -712,7 +712,7 @@
   },
   "signature": {
    "en": "Small round spots with a grey-white centre and a narrow purple-red border, like a frog's eye, on upper leaves.",
-   "hi": "ऊपरी पत्तियों पर धूसर-सफ़ेद बीच और पतले बैंगनी-लाल किनारे वाले छोटे गोल धब्बे, मेंढक की आँख जैसे।",
+   "hi": "ऊपरी पत्तियों पर धूसर-सफेद बीच और पतले बैंगनी-लाल किनारे वाले छोटे गोल धब्बे, मेंढक की आँख जैसे।",
    "mr": "वरच्या पानांवर राखाडी-पांढरा मध्य व अरुंद जांभळट-लाल कडा असलेले लहान गोल ठिपके, बेडकाच्या डोळ्यासारखे."
   }
  },
@@ -734,7 +734,7 @@
   "signature": {
    "en": "Small irregular dark-brown spots on the lower leaves, with yellowing around them; spreads upward.",
    "hi": "निचली पत्तियों पर छोटे अनियमित गहरे भूरे धब्बे, आसपास पीलापन; ऊपर की ओर फैलता है।",
-   "mr": "खालच्या पानांवर लहान अनियमित गडद तपकिरी ठिपके, भोवती पिवळेपणा; वरच्या दिशेने पसरतो."
+   "mr": "खालच्या पानांवर लहान अनियमित गडद तपकिरी ठिपके, भोवती पिवळेपणा; वरच्या दिशेने पसरतात."
   }
  },
  {
@@ -755,7 +755,7 @@
   "signature": {
    "en": "Long, narrow, rectangular grey-tan spots that stop at the leaf veins, starting on the lower leaves.",
    "hi": "लंबे, पतले, आयताकार धूसर-भूरे धब्बे जो शिराओं पर रुक जाते हैं, निचली पत्तियों से शुरू।",
-   "mr": "लांब, अरुंद, आयताकृती राखाडी-तपकिरी ठिपके जे शिरांपाशी थांबतात, खालच्या पानांपासून सुरुवात."
+   "mr": "शिरांपाशी थांबणारे लांब, अरुंद, आयताकृती राखाडी-तपकिरी ठिपके, खालच्या पानांपासून सुरुवात."
   }
  },
  {
@@ -771,7 +771,7 @@
   },
   "signature": {
    "en": "White, pink or green-yellow mould on the cob, starting at the tip or where insects have fed; grains rot.",
-   "hi": "भुट्टे पर सफ़ेद, गुलाबी या हरी-पीली फफूँद, सिरे से या कीट के खाए स्थान से शुरू; दाने सड़ते हैं।",
+   "hi": "भुट्टे पर सफेद, गुलाबी या हरी-पीली फफूँद, सिरे से या कीट के खाए स्थान से शुरू; दाने सड़ते हैं।",
    "mr": "कणसावर पांढरी, गुलाबी किंवा हिरवट-पिवळी बुरशी, टोकापासून किंवा किडींनी खाल्लेल्या जागेपासून सुरू; दाणे कुजतात."
   }
  },
@@ -792,7 +792,7 @@
   },
   "signature": {
    "en": "White scraped streaks running along the veins, and pale tunnels inside the leaf; a badly hit field looks burnt.",
-   "hi": "शिराओं के साथ-साथ खुरची हुई सफ़ेद धारियाँ और पत्ती के अंदर पीली सुरंगें; ज़्यादा प्रकोप में खेत झुलसा हुआ दिखता है।",
+   "hi": "शिराओं के साथ-साथ खुरची हुई सफेद धारियाँ और पत्ती के अंदर फीकी सुरंगें; ज़्यादा प्रकोप में खेत झुलसा हुआ दिखता है।",
    "mr": "शिरांच्या दिशेने खरवडलेल्या पांढऱ्या रेषा आणि पानाच्या आत फिकट बोगदे; जास्त प्रादुर्भावात शेत करपल्यासारखे दिसते."
   }
  },
@@ -814,7 +814,7 @@
   "signature": {
    "en": "Thin water-soaked streaks between the veins, dark green turning yellow-brown, see-through against the light.",
    "hi": "शिराओं के बीच पतली गीली-सी धारियाँ, गहरे हरे से पीले-भूरे होती हुई, रोशनी में आर-पार दिखती हैं।",
-   "mr": "शिरांमधील बारीक ओलसर रेषा, गडद हिरव्या ते पिवळसर तपकिरी, प्रकाशात आरपार दिसतात."
+   "mr": "शिरांमधील बारीक, पाण्याने भिजल्यासारख्या रेषा, गडद हिरव्या ते पिवळसर तपकिरी, प्रकाशात आरपार दिसतात."
   }
  },
  {
@@ -877,7 +877,7 @@
   "signature": {
    "en": "Round brown spots with a pale centre and darker rings inside, like a target, with a yellow ring outside. Lower leaves go first and drop early.",
    "hi": "गोल भूरे धब्बे — बीच हल्का, अंदर गहरे छल्ले, निशाने जैसे — बाहर पीला घेरा। पहले नीचे की पत्तियाँ, जो जल्दी झड़ जाती हैं।",
-   "mr": "गोल तपकिरी ठिपके — मध्य फिकट, आत गडद वलये, लक्ष्यासारखे — बाहेर पिवळे वलय. आधी खालची पाने, ती लवकर गळतात."
+   "mr": "गोल तपकिरी ठिपके — मध्य फिकट, आत गडद वलये, नेमबाजीच्या लक्ष्यासारखे — बाहेर पिवळे वलय. आधी खालची पाने, ती लवकर गळतात."
   },
   "note": "Photo model from v5 (2026-09-23): 1,000+ Alabama field photos from ASDID (Wadkar et al., COMPAG 2022), leaves shot on the plant and laid on grass or card. New to the app with this import — treat the first season's calls as provisional and lean on the expert trigger."
  },
@@ -943,7 +943,7 @@
   "signature": {
    "en": "Small angular water-soaked spots with a yellow halo on the young top leaves; they dry dark brown and the dead centres tear out, leaving the leaf ragged. Worst after cool windy rain.",
    "hi": "ऊपर की नई पत्तियों पर छोटे कोणदार, पानी-भीगे धब्बे जिनके चारों ओर पीला घेरा; सूखकर गहरे भूरे होते हैं और बीच का मरा भाग फटकर गिर जाता है, पत्ती कटी-फटी लगती है। ठंडी, हवा वाली बारिश के बाद सबसे ज़्यादा।",
-   "mr": "वरच्या कोवळ्या पानांवर लहान कोनाकृती पाणथळ ठिपके, भोवती पिवळे वलय; वाळून गडद तपकिरी होतात व मधला मेलेला भाग फाटून पडतो, पान फाटके दिसते. थंड, वाऱ्याच्या पावसानंतर सर्वाधिक."
+   "mr": "वरच्या कोवळ्या पानांवर लहान पाण्याने भिजल्यासारखे कोनाकृती ठिपके, भोवती पिवळे वलय; वाळून गडद तपकिरी होतात व मधला मेलेला भाग फाटून पडतो, पान फाटके दिसते. थंड, वाऱ्याच्या पावसानंतर सर्वाधिक."
   },
   "note": "Photo model from v5 (2026-09-23): 1,000+ Alabama field photos from ASDID (Wadkar et al., COMPAG 2022), leaves shot on the plant and laid on grass or card. New to the app with this import — treat the first season's calls as provisional and lean on the expert trigger."
  },
@@ -1000,5 +1000,152 @@
    "mr": "कोवळी पाने वाटीसारखी, पट्ट्यासारखी किंवा सुरकुतलेली येतात, शिरा फिकट आणि वाढ खुंटते; खालची जुनी पाने मात्र सामान्य दिसतात. नुकतीच फवारणी झालेल्या शेताकडील कडेला सर्वाधिक, आत जाताना कमी होत जाते."
   },
   "note": "Photo model from v6 (2026-09-23): 281 photos from SAR-CLD-2024 (Mendeley b3jy2p6k8w). New to the app — the first season's calls are provisional."
+ },
+ {
+  "id": "rice_gall_midge",
+  "crop": "rice",
+  "kind": "pest",
+  "tier": "inspection",
+  "agent": "Orseolia oryzae (gall midge, a fly)",
+  "eppo": {
+   "code": "PACHOR",
+   "name": "Orseolia oryzae"
+  },
+  "names": {
+   "en": "Rice gall midge",
+   "hi": "धान की गॉल मिज (गंगई)",
+   "mr": "भातावरील गादमाशी"
+  },
+  "signature": {
+   "en": "A tiller turns into a long, hollow, pale silvery tube like an onion leaf (a silver shoot) instead of bearing a panicle.",
+   "hi": "कल्ले में बाली की जगह प्याज़ की पत्ती जैसी लंबी, खोखली, चाँदी जैसी सफेद नली बन जाती है (सिल्वर शूट)।",
+   "mr": "फुटव्याला लोंबीऐवजी कांद्याच्या पातीसारखी लांब, पोकळ, चंदेरी नळी येते (सिल्व्हर शूट)."
+  }
+ },
+ {
+  "id": "cotton_thrips",
+  "crop": "cotton",
+  "kind": "pest",
+  "tier": "inspection",
+  "agent": "Thrips tabaci (thrips)",
+  "eppo": {
+   "code": "THRITB",
+   "name": "Thrips tabaci"
+  },
+  "names": {
+   "en": "Cotton thrips",
+   "hi": "कपास का थ्रिप्स",
+   "mr": "कापसावरील फुलकिडे"
+  },
+  "signature": {
+   "en": "Tiny slender straw-coloured insects under the leaves; the underside turns silvery with rusty-brown patches, and young leaves wrinkle and curl upwards.",
+   "hi": "पत्तियों के नीचे बहुत छोटे, पतले, भूसे के रंग के कीट; निचली सतह चाँदी जैसी हो जाती है और उस पर जंग जैसे भूरे धब्बे पड़ते हैं; नई पत्तियाँ सिकुड़कर ऊपर की ओर मुड़ती हैं।",
+   "mr": "पानांखाली अगदी लहान, बारीक, वाळलेल्या पेंढ्याच्या रंगाचे किडे; खालची बाजू चंदेरी होऊन तांबूस-तपकिरी चट्टे, आणि कोवळी पाने आकसून वर वळतात."
+  }
+ },
+ {
+  "id": "cotton_mealybug",
+  "crop": "cotton",
+  "kind": "pest",
+  "tier": "inspection",
+  "agent": "Phenacoccus solenopsis (mealybug)",
+  "eppo": {
+   "code": "PHENSO",
+   "name": "Phenacoccus solenopsis"
+  },
+  "names": {
+   "en": "Cotton mealybug",
+   "hi": "कपास का मिलीबग",
+   "mr": "कापसावरील पिठ्या ढेकूण"
+  },
+  "signature": {
+   "en": "White, waxy, cottony insects in clusters on stems, branches and bolls; leaves curl, the plant is stunted, and black sooty mould grows on the sticky honeydew.",
+   "hi": "तनों, शाखाओं और टिंडों पर झुंड में सफेद, मोम जैसे, रुई जैसे कीट; पत्तियाँ मुड़ती हैं, पौधा बौना रहता है, और चिपचिपे मधुरस पर काली फफूँद उगती है।",
+   "mr": "खोड, फांद्या व बोंडांवर पुंजक्यांनी पांढरे, मेणचट, कापसासारखे किडे; पाने वळतात, झाड खुरटे राहते, आणि चिकट मधुरसावर काळी बुरशी वाढते."
+  }
+ },
+ {
+  "id": "cotton_grey_mildew",
+  "crop": "cotton",
+  "kind": "disease",
+  "tier": "inspection",
+  "agent": "Ramulariopsis gossypii, formerly Ramularia areola (fungus)",
+  "eppo": {
+   "code": "RAMUGO",
+   "name": "Ramulariopsis gossypii"
+  },
+  "names": {
+   "en": "Grey mildew",
+   "hi": "कपास का दहिया रोग (ग्रे मिल्ड्यू)",
+   "mr": "कापसावरील दहिया रोग"
+  },
+  "signature": {
+   "en": "Pale, angular spots boxed in by the veins of the older lower leaves, with a white-grey powdery growth underneath; the leaves yellow and drop early.",
+   "hi": "पुरानी निचली पत्तियों पर शिराओं से घिरे फीके, कोणीय धब्बे, नीचे सफेद-धूसर चूर्ण जैसी परत; पत्तियाँ पीली होकर जल्दी गिरती हैं।",
+   "mr": "जुन्या खालच्या पानांवर शिरांनी वेढलेले फिकट, कोनीय ठिपके, खाली पांढरट-राखाडी भुकटीसारखी वाढ; पाने पिवळी पडून लवकर गळतात."
+  }
+ },
+ {
+  "id": "soybean_stem_fly",
+  "crop": "soybean",
+  "kind": "pest",
+  "tier": "inspection",
+  "agent": "Melanagromyza sojae (stem fly)",
+  "eppo": {
+   "code": "MEAGSO",
+   "name": "Melanagromyza sojae"
+  },
+  "names": {
+   "en": "Soybean stem fly",
+   "hi": "सोयाबीन की तना मक्खी",
+   "mr": "सोयाबीनवरील खोडमाशी"
+  },
+  "signature": {
+   "en": "Young plants wilt and dry; split the stem and a zig-zag reddish-brown tunnel runs inside it, with a tiny white maggot or brown pupa.",
+   "hi": "छोटे पौधे मुरझाकर सूखते हैं; तना चीरने पर अंदर टेढ़ी-मेढ़ी लाल-भूरी सुरंग, उसमें छोटी सफेद इल्ली या भूरा प्यूपा।",
+   "mr": "लहान रोपे कोमेजून वाळतात; खोड चिरल्यास आत नागमोडी तांबूस-तपकिरी बोगदा, त्यात लहान पांढरी अळी किंवा तपकिरी कोष."
+  }
+ },
+ {
+  "id": "soybean_anthracnose",
+  "crop": "soybean",
+  "kind": "disease",
+  "tier": "inspection",
+  "agent": "Colletotrichum truncatum (fungus)",
+  "eppo": {
+   "code": "COLLDU",
+   "name": "Colletotrichum truncatum"
+  },
+  "names": {
+   "en": "Anthracnose and pod blight",
+   "hi": "एन्थ्रेक्नोज़ (फली झुलसा)",
+   "mr": "अँथ्रॅक्नोज (शेंगा करपा)"
+  },
+  "signature": {
+   "en": "Irregular brown to black patches on stems, leaf veins and pods; the pods turn brown, carry tiny black dots and hold shrivelled seed.",
+   "hi": "तनों, पत्ती की शिराओं और फलियों पर अनियमित भूरे से काले धब्बे; फलियाँ भूरी हो जाती हैं, उन पर छोटे काले बिंदु दिखते हैं और दाने सिकुड़ जाते हैं।",
+   "mr": "खोड, पानांच्या शिरा व शेंगांवर अनियमित तपकिरी ते काळे चट्टे; शेंगा तपकिरी होऊन त्यांवर बारीक काळे ठिपके, आणि दाणे सुरकुतलेले."
+  }
+ },
+ {
+  "id": "soybean_charcoal_rot",
+  "crop": "soybean",
+  "kind": "disease",
+  "tier": "inspection",
+  "agent": "Macrophomina phaseolina (fungus)",
+  "eppo": {
+   "code": "MCPHPH",
+   "name": "Macrophomina phaseolina"
+  },
+  "names": {
+   "en": "Charcoal rot",
+   "hi": "चारकोल सड़न (जड़ व तना सड़न)",
+   "mr": "खोडकूज (चारकोल रॉट)"
+  },
+  "signature": {
+   "en": "Plants yellow and wilt in patches, often in a dry spell; peel the lower stem and root and the inside is grey, peppered with tiny black specks like charcoal dust.",
+   "hi": "पौधे जगह-जगह पीले होकर मुरझाते हैं, अक्सर सूखे दौर में; निचले तने और जड़ की छाल हटाने पर अंदर का भाग स्लेटी दिखता है, कोयले की धूल जैसे छोटे काले कणों से भरा हुआ।",
+   "mr": "झाडे पट्ट्यांनी पिवळी पडून कोमेजतात, बहुधा कोरड्या काळात; खालच्या खोडाची व मुळाची साल काढल्यास आतला भाग राखाडी, कोळशाच्या भुकटीसारख्या बारीक काळ्या कणांनी भरलेला."
+  }
  }
 ]

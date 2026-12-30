@@ -10,7 +10,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#1f3d2b" />
     <meta name="description" content="AnnRakshak — early detection and management of crop diseases and pests, in the farmer’s own language." />
-    <link rel="manifest" href="./manifest.webmanifest" />
+    <!-- Absolute, like the icons below: a relative href resolves under the
+         page, so a first visit from a shared /signup/farmer or /app/history/12
+         link asked for /signup/manifest.webmanifest, got a 404, and the farmer
+         got no install prompt and no app icon. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon-64.png" type="image/png" sizes="64x64" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

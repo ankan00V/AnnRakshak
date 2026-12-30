@@ -51,7 +51,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const muted = useRef(store.get(TOUR_MUTED_KEY) === '1')
   const where = useRef(pathname)
   useEffect(() => { where.current = pathname }, [pathname])
-  const [asking, setAsking] = useState(false)
+  // Answered (taken or put off) for this account, in this sitting. The answer
+  // is also written down (seenKey); this is what redraws the screen for it.
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null)
+  const [openedAt] = useState(() => Date.now())
 
   // The step on screen: its popover's parts, and a token so a late 'ended'
   // from a previous step's clip can never move the tour on.
@@ -71,11 +74,11 @@ export function TourProvider({ children }: { children: ReactNode }) {
     window.addEventListener('offline', down)
     return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
   }, [])
-  useEffect(() => {
-    if (!me || farmId == null || !online || store.get(seenKey) === '1') return
-    const age = me.created_at ? (Date.now() - Date.parse(me.created_at)) / 864e5 : Infinity
-    if (me.is_demo || age <= NEW_ACCOUNT_DAYS) setAsking(true)
-  }, [me, farmId, seenKey, online])
+  // Worked out, not set from an effect: an effect that set it drew the screen
+  // twice, once without the offer and once with it.
+  const age = me?.created_at ? (openedAt - Date.parse(me.created_at)) / 864e5 : Infinity
+  const asking = !!me && farmId != null && online && answeredFor !== seenKey
+    && store.get(seenKey) !== '1' && (me.is_demo || age <= NEW_ACCOUNT_DAYS)
 
   // ...but not over the live field check. That screen takes the whole display
   // and the camera with it, and a farmer standing in their field with the phone
@@ -139,7 +142,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
   }
 
   const start = useCallback(() => {
-    setAsking(false)
+    setAnsweredFor(seenKey)
     store.set(seenKey, '1')
     tour.current?.destroy()
     // Unlock audio inside this tap (see `audio` above).
@@ -278,7 +281,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
   const later = () => {
     store.set(seenKey, '1')
-    setAsking(false)
+    setAnsweredFor(seenKey)
   }
 
   return (
@@ -294,12 +297,13 @@ export function TourProvider({ children }: { children: ReactNode }) {
             </span>
             <h2 id="tour-ask-title" className="relative mt-4 text-xl font-semibold leading-snug">{t('tourInviteTitle')}</h2>
             <p className="relative mt-1.5 text-[15px] text-cream/75 leading-snug">{t('tourInviteBody')}</p>
-            <div className="relative mt-6 flex gap-2">
+            {/* Side by side when both labels fit, one above the other when a language needs the width. */}
+            <div className="relative mt-6 flex flex-wrap gap-2">
               <button onClick={start} autoFocus
-                className="flex-1 min-h-[50px] rounded-full bg-ochre text-soil-dark text-[15px] font-semibold hover:brightness-105">
+                className="flex-auto min-h-[50px] px-5 rounded-full bg-ochre text-soil-dark text-[15px] font-semibold hover:brightness-105">
                 {t('tourStart')}
               </button>
-              <button onClick={later} className="min-h-[50px] px-6 rounded-full border border-cream/25 text-[15px] font-medium hover:bg-cream/10">
+              <button onClick={later} className="flex-auto min-h-[50px] px-5 rounded-full border border-cream/25 text-[15px] font-medium hover:bg-cream/10">
                 {t('tourLater')}
               </button>
             </div>
@@ -332,7 +336,7 @@ export function TourButton({ variant }: { variant: 'sidebar' | 'row' }) {
       </span>
       <span className="flex-1 min-w-0">
         <span className="block text-sm font-semibold">{t('tourMenu')}</span>
-        <span className="block text-xs text-soil-dark/55">{t('tourInviteBody')}</span>
+        <span className="block text-[13px] text-soil-dark/75">{t('tourInviteBody')}</span>
       </span>
       <span className="text-leaf-deep">→</span>
     </button>

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Every value the app can produce fits the column that stores it.
 
 This exists because one did not. `diagnosis.model_version` was VARCHAR(80) and
@@ -166,9 +169,9 @@ def test_a_farmers_own_words_fit_the_column_that_keeps_them():
 def test_a_satellite_providers_polygon_id_is_bounded_by_its_column():
     """The other id this app stores on someone else's say-so. Theirs are
     24-character ObjectIds, but the response is not a contract."""
-    from app.watch import POLYGON_ID_MAX
+    from app.polygons import POLYGON_ID_MAX
 
-    assert POLYGON_ID_MAX == width("farm", "agro_polygon_id")
+    assert POLYGON_ID_MAX == width("farm", "agro_polygon_id") == width("polygon_to_delete", "polygon_id")
 
 
 def test_columns_sized_exactly_to_their_contents_are_ones_that_cannot_grow():
@@ -187,30 +190,5 @@ def test_columns_sized_exactly_to_their_contents_are_ones_that_cannot_grow():
         assert width(table, column) == expected, f"{table}.{column} changed size; is it still fixed-length?"
 
 
-def test_a_column_that_grew_an_index_gets_one_on_a_database_that_already_exists():
-    """create_all() builds a table's indexes with the table, and nothing after.
-
-    A column that earns an index later — because the query reading it turned
-    out to be on a hot path — would get one only on a database created after
-    the change. An older one stays correct and quietly gets slower, which is
-    the kind of thing nobody finds until the row count does it for them."""
-    from sqlalchemy import inspect, text
-
-    from app.db import ADDED_INDEXES, Base, engine, init_db
-
-    Base.metadata.drop_all(bind=engine)
-    init_db()
-    with engine.begin() as conn:  # an older database: the indexes were never made
-        for name in ADDED_INDEXES:
-            conn.execute(text(f"DROP INDEX {name}"))
-    insp = inspect(engine)
-    for name, (table, _) in ADDED_INDEXES.items():
-        assert not any(ix["name"] == name for ix in insp.get_indexes(table))
-
-    init_db()  # the upgrade
-
-    insp = inspect(engine)
-    for name, (table, column) in ADDED_INDEXES.items():
-        found = [ix for ix in insp.get_indexes(table) if ix["name"] == name]
-        assert found, f"{name} was not created on {table}"
-        assert found[0]["column_names"] == [column]
+# A column that grows an index after its table exists: test_schema_drift.py,
+# which now checks every index the models declare rather than a hand-kept list.

@@ -15,6 +15,8 @@
  *  handing back blank frames.
  */
 
+import { encodeFrame } from './frameEncoder'
+
 export const MAX_VIDEO_BYTES = 200 * 1024 * 1024
 export const MAX_VIDEO_SECONDS = 180
 
@@ -33,8 +35,8 @@ export type Grabber = {
   readonly duration: number
   /** The file's own length, so a screen can say when it watched only part of it. */
   readonly full: number
-  /** A JPEG of the frame at `at` seconds, base64 without the data: prefix. */
-  grab(at: number): Promise<string | null>
+  /** A JPEG of the frame at `at` seconds, as bytes (see frameEncoder). */
+  grab(at: number): Promise<ArrayBuffer | null>
   close(): void
 }
 
@@ -121,21 +123,13 @@ export async function openVideo(file: File, v: HTMLVideoElement,
 
   const duration = Math.min(full, MAX_VIDEO_SECONDS)
 
-  const grab = async (at: number): Promise<string | null> => {
+  const grab = async (at: number): Promise<ArrayBuffer | null> => {
     if (closed) return null
     await seek(v, Math.max(0, Math.min(at, duration)))
     if (closed || v.readyState < 2 || !v.videoWidth) return null
-    const scale = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight))
-    canvas.width = Math.round(v.videoWidth * scale)
-    canvas.height = Math.round(v.videoHeight * scale)
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-    ctx.drawImage(v, 0, 0, canvas.width, canvas.height)
-    try {
-      return canvas.toDataURL('image/jpeg', quality).split(',')[1] || null
-    } catch {
-      return null  // a tainted canvas should be impossible for a local file
-    }
+    // Encoded off the page's thread where the browser can, as the camera's
+    // frames are: the farmer is watching this same element play.
+    return encodeFrame(v, maxSide, quality, canvas)
   }
 
   return { duration, full, grab, close }

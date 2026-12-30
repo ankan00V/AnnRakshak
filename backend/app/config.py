@@ -10,7 +10,10 @@ file is a bug.
 
 from __future__ import annotations
 
+import json
 import os
+import re
+from email.utils import parseaddr
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -56,10 +59,36 @@ service into an HTTP client for whoever asks — including at addresses only thi
 machine can reach. A leading dot matches any host under that domain. Set
 ANNRAKSHAK_PUSH_HOSTS to add a self-hosted push service."""
 
-TRUST_PROXY = _flag("ANNRAKSHAK_TRUST_PROXY", False)
-"""Whether X-Forwarded-For may be believed. On behind a load balancer or
-reverse proxy that sets it; off otherwise, because a client can send that
-header itself and a per-IP limit that believes it is no limit at all."""
+def _hops(name: str) -> int:
+    """How many proxies in front of this server append to X-Forwarded-For:
+    off is none, on is one, a number is that many."""
+    raw = (os.environ.get(name) or "").strip().lower()
+    if raw.isdigit():
+        return int(raw)
+    return 1 if raw in ("on", "true", "yes") else 0
+
+
+TRUST_PROXY = _hops("ANNRAKSHAK_TRUST_PROXY")
+"""How many proxies in front of this process set X-Forwarded-For: 0 for none,
+1 for the usual TLS proxy on the same host ("on" means 1).
+
+Each proxy appends the address it saw to the right of that header, and a
+client can write anything it likes to the left. So the caller is read from
+the right, this many hops in — never from the left, which is whoever the
+caller said they were. Left at 0 behind a proxy, every request seems to come
+from the proxy, and one stranger asking for twenty codes locks the whole
+state out of sign-in."""
+TRUST_PROXY_SET = os.environ.get("ANNRAKSHAK_TRUST_PROXY") is not None
+"""Whether the operator said anything at all; production must (start_checks)."""
+
+LOG_FORMAT = (os.environ.get("ANNRAKSHAK_LOG_FORMAT") or ("json" if PROD else "text")).strip().lower()
+"""json on a server, one object per line with a request id (app/logs.py);
+text on a laptop, where a person reads them as they scroll past."""
+
+METRICS_TOKEN = (os.environ.get("ANNRAKSHAK_METRICS_TOKEN") or "").strip()
+"""The bearer token a scraper presents for /metrics in production (app/metrics.py).
+Unset there, /metrics answers 404 to everyone: request rates and outbound counts
+are not a secret, and they are not public business either."""
 
 PUBLIC_DOCS = _flag("ANNRAKSHAK_PUBLIC_DOCS", not PROD)
 """/docs and /openapi.json. On for a laptop and for a judge reading the API;
@@ -99,6 +128,14 @@ GROQ_MODEL = "openai/gpt-oss-20b"
 matcher managed 16, and refused all 4 off-topic questions. ~0.5 s on Groq."""
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 LLM_TIMEOUT_S = 10.0
+"""The longest one request to Groq may take."""
+LLM_CONNECT_S = 3.0
+"""The longest to wait for Groq to pick up at all. A network that swallows
+packets never says no, and ten seconds of silence is no better than three."""
+LLM_QUESTION_S = 20.0
+"""All the model's time in one question, over every call and every key. With
+the service hung, twelve keys at ten seconds each kept a farmer waiting two
+minutes for the fixed answer the app had ready all along."""
 OPENWEATHER_API_KEY = os.environ.get("OPENWEATHER_API_KEY")
 AGRO_API_KEY = os.environ.get("AGRO_API_KEY")  # AgroMonitoring: satellite NDVI and soil per field  # optional; Open-Meteo is the keyless fallback
 MOSDAC_USERNAME = os.environ.get("MOSDAC_USERNAME")
@@ -118,6 +155,13 @@ SARVAM_LANG = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN", "bn": "bn-IN", "ta":
 KB_DIR = BACKEND_DIR / "kb"
 DATA_DIR = Path(os.environ.get("ANNRAKSHAK_DATA_DIR", BACKEND_DIR / ".data"))
 UPLOAD_DIR = DATA_DIR / "uploads"
+CONFIRMED_EXPORT_DIR = Path(os.environ.get("ANNRAKSHAK_CONFIRMED_DIR",
+                                           BACKEND_DIR.parent / "data" / "processed" / "confirmed"))
+"""Where ml/export_confirmed.py copies expert-confirmed farmer photos for the
+next training run, one file per photo named c<confirmation>_d<diagnosis>.jpg.
+The copies are still the farmer's photographs: erasing the farmer, or deleting
+the field, removes them here too (erasure.forget_photos)."""
+CONFIRMED_MANIFEST = CONFIRMED_EXPORT_DIR.parent / "confirmed.csv"
 WEATHER_CACHE_DIR = DATA_DIR / "weather"
 DB_URL = os.environ.get("ANNRAKSHAK_DB_URL", f"sqlite:///{DATA_DIR / 'annrakshak.db'}")
 
@@ -150,67 +194,128 @@ another" is the worst answer the app can give, so above this bar an unfamiliar
 photo goes to an expert instead of back to the farmer. Measured on the 44
 out-of-scope photos in the familiarity check: 32 of them fall below it."""
 
+BLUR_BAR = 29.8
+"""Below this sharpness (variance of the Laplacian at vision.SHARP_WORK px) a
+photo is too blurred to read, and the farmer is asked to hold steady and take
+it again (BLURRY). Fitted by ml/fit_photo_checks.py (2026-12-16) to turn away
+1% of genuine validation photos. On the test photos it turns away
+1.4% of genuine ones and, of the same photos damaged as a hurried
+phone would: blur4 79%, blur6 100%, blur2 29%, jpeg10 1%.
+Light blur (2 px) mostly passes: the model still reads it about as well, and
+the gate's own bars handle the rest."""
+
+MIN_HUE_SPREAD = 2.71
+"""A photo the model finds unfamiliar goes to an expert only if it looks like
+a plant: plenty of plant colour (CLEARLY_VEGETATION) and more than one colour
+in it. Green cloth, a painted wall or a phone screen showing green is one hue
+from edge to edge; a field photo, however strange, has yellowing, veins,
+lesions, soil and sky. Below this circular spread of hue (vision.hue_spread)
+an unfamiliar photo is sent back instead of queued for a person. Fitted by
+ml/fit_photo_checks.py (2026-12-16) below all but 1% of genuine validation
+photos (0.8% of test photos); a genuine photo meets it only if it is also
+unfamiliar."""
+
+TARGET_PRECISION = 0.95
+"""How often a class the app answers on its own should be right. ml/tune_gate.py
+chooses each class's bar to reach it on the validation photos; a class that
+falls short on the test photos at that bar is named on the model card and in
+the README (gate.short_of_target), not averaged away into the pooled figure."""
+
 TARGET_GATE = {
-    "cotton_alternaria_leaf_spot": 0.95,
-    "maize_ear_rot": 0.95,
-    "maize_maydis_leaf_blight": 0.85,
+    "cotton_alternaria_leaf_spot": 0.75,
+    "maize_maydis_leaf_blight": 0.75,
     "maize_turcicum_leaf_blight": 0.95,
-    "rice_bacterial_leaf_streak": 0.85,
-    "rice_bacterial_panicle_blight": 0.85,
+    "rice_bacterial_leaf_streak": 0.95,
+    "rice_bacterial_panicle_blight": 0.95,
     "rice_blast": 0.95,
     "rice_downy_mildew": 0.95,
     "rice_hispa": 0.95,
     "rice_sheath_blight": 0.95,
-    "rice_tungro": 0.95,
-    "soybean_frogeye_leaf_spot": 0.75,
-    "soybean_rust": 0.75,
+    "rice_tungro": 0.90,
+    "soybean_rust": 0.90,
     "soybean_septoria_brown_spot": 0.95,
-    "soybean_tobacco_caterpillar": 0.80,
+    "soybean_tobacco_caterpillar": 0.95,
     "soybean_yellow_mosaic": 0.95,
 }
 """Classes the model names less reliably than the rest must clear a higher
 bar before the app advises them — in the photo gate and for a 'strong' view
-in the live walk. Measured by ml/tune_gate.py on held-out images (2026-11-18),
-choosing the lowest bar reaching 0.95 precision, or, where no bar
+in the live walk. Chosen by ml/tune_gate.py on the validation photos (2026-12-24),
+the lowest bar reaching 0.95 precision, or, where no bar
 reaches it, the bar that does best — those are marked (best) and want more
-field photographs rather than more arithmetic:
-cotton alternaria leaf spot 0.833 -> 0.875 at 0.95 (recall 0.875) (best);
-maize ear rot 0.947 -> 0.973 at 0.95 (recall 1.000);
-maize maydis leaf blight 0.917 -> 0.955 at 0.85 (recall 0.913);
-maize turcicum leaf blight 0.908 -> 0.945 at 0.95 (recall 0.776) (best);
-rice bacterial leaf streak 0.932 -> 0.976 at 0.85 (recall 0.976);
-rice bacterial panicle blight 0.810 -> 0.887 at 0.85 (recall 1.000) (best);
-rice blast 0.836 -> 0.937 at 0.95 (recall 0.667) (best);
-rice downy mildew 0.747 -> 0.919 at 0.95 (recall 0.740) (best);
-rice hispa 0.905 -> 0.969 at 0.95 (recall 0.841);
-rice sheath blight 0.827 -> 0.859 at 0.95 (recall 0.824) (best);
-rice tungro 0.917 -> 0.963 at 0.95 (recall 0.799);
-soybean frogeye leaf spot 0.946 -> 0.950 at 0.75 (recall 0.925);
-soybean rust 0.944 -> 0.957 at 0.75 (recall 0.820);
-soybean septoria brown spot 0.673 -> 0.900 at 0.95 (recall 0.587) (best);
-soybean tobacco caterpillar 0.942 -> 0.952 at 0.80 (recall 0.845);
-soybean yellow mosaic 0.884 -> 0.963 at 0.95 (recall 0.631).
+field photographs rather than more arithmetic. Validation precision at the
+global gate -> at the bar, then the same bar on the test photos, which no
+choice looked at:
+cotton alternaria leaf spot 0.938 -> 1.000 at 0.75 (recall 0.789); test 14/17;
+maize maydis leaf blight 0.864 -> 0.905 at 0.75 (recall 0.905) (best); test 20/22;
+maize turcicum leaf blight 0.795 -> 0.879 at 0.95 (recall 0.829) (best); test 52/55;
+rice bacterial leaf streak 0.894 -> 0.974 at 0.95 (recall 0.881); test 37/37;
+rice bacterial panicle blight 0.855 -> 0.902 at 0.95 (recall 0.979) (best); test 47/53;
+rice blast 0.825 -> 0.942 at 0.95 (recall 0.651) (best); test 312/333;
+rice downy mildew 0.753 -> 0.892 at 0.95 (recall 0.763) (best); test 57/62;
+rice hispa 0.879 -> 0.953 at 0.95 (recall 0.823); test 190/196;
+rice sheath blight 0.823 -> 0.930 at 0.95 (recall 0.707) (best); test 61/71;
+rice tungro 0.913 -> 0.951 at 0.90 (recall 0.836); test 312/330;
+soybean rust 0.919 -> 0.954 at 0.90 (recall 0.741); test 222/224;
+soybean septoria brown spot 0.634 -> 0.789 at 0.95 (recall 0.349) (best); test 21/24;
+soybean tobacco caterpillar 0.896 -> 0.953 at 0.95 (recall 0.696); test 215/220;
+soybean yellow mosaic 0.854 -> 0.914 at 0.95 (recall 0.681) (best); test 77/80.
 Between GATE and this bar the gate asks the look-alike question or sends the
 photo to an expert. Drop an entry once expert confirmations show the class
 holds up on farmers' field photos."""
 assert all(v >= GATE for v in TARGET_GATE.values())
 
 
+HEALTHY_GATE = 0.92
+"""How sure one photo must be before the farmer is told the plant is healthy.
+
+The other bars are about right answers per answer given (TARGET_PRECISION), and
+at GATE "healthy" passes that easily. But its mistakes are the costliest the
+app can make: a sick plant called healthy gets no advice, no follow-up and no
+expert while the disease spreads. So it has a bar of its own, chosen by
+ml/tune_gate.py on the validation photos (2026-12-24) as the lowest that stops
+70% of those misses: 15 sick plants called healthy at GATE, 4 at this
+bar. On the test photos, which no choice looked at, 27 became 9, and 117 of
+962 healthy plants go to an expert instead of being told so."""
+
+
 def gate_for(target: str) -> float:
+    if target.endswith("_healthy"):
+        return max(HEALTHY_GATE, TARGET_GATE.get(target, GATE))
     return TARGET_GATE.get(target, GATE)
+
+
+MIN_TEST_PHOTOS = 30
+"""Held-out photos a class must have been scored on before the app advises it
+on its own. Seven photos all right is still a 95% lower bound near 0.59: no
+bar measured on so few means anything. Below this a class is asked about
+(when a field question separates it from the runner-up) or sent to an expert,
+and the model card shows it as still learning."""
+
+FEW_TEST_PHOTOS: dict[str, int] = {
+    "cotton_alternaria_leaf_spot": 28,
+    "maize_aphid": 7,
+    "maize_curvularia_leaf_spot": 7,
+    "maize_downy_mildew": 8,
+    "maize_maydis_leaf_blight": 23,
+    "rice_false_smut": 22,
+    "rice_skipper": 7,
+    "rice_white_stem_borer": 7,
+}
+"""Classes the deployed model was scored on fewer than MIN_TEST_PHOTOS test
+photos of, with the count. Counted by ml/tune_gate.py on the test split (2026-12-24).
+Drop an entry once more photos (or expert confirmations) take it past the
+minimum."""
 
 
 CONFIRM_LOOKALIKE: dict[str, str] = {
     "rice_blast": "rice_brown_spot",
-    "rice_sheath_blight": "rice_bacterial_leaf_blight",
 }
 """Classes that stay below the target precision at every bar, and whose
 mistakes are mostly one look-alike that a field question separates. When the
 model names one of these above its bar, the farmer is asked that question
 before the advice (LOOKALIKE_CONFIRM); the answer settles it the way it does
-for two close guesses. Measured by ml/tune_gate.py on held-out images (2026-11-18):
-rice blast: 22 of 349 advised were wrong, 13 of them rice brown spot;
-rice sheath blight: 10 of 71 advised were wrong, 5 of them rice bacterial leaf blight."""
+for two close guesses. Measured by ml/tune_gate.py on the validation photos (2026-12-24):
+rice blast: 12 of 206 advised were wrong, 9 of them rice brown spot."""
 
 
 def lookalike_for(target: str) -> str | None:
@@ -229,9 +334,10 @@ PRIOR_MAX_BIAS = 0.05
 """Cap on the additive nudge a label's local confirmation history may apply to
 a model confidence before the gate sees it."""
 
-# The nudge must never move a prediction across a gate band on its own:
-# smaller than MARGIN, it cannot turn an ambiguous pair into a clear one;
-# smaller than GATE - FLOOR, it cannot carry an escalation to advice.
+# The nudge re-ranks close guesses; gate.decide judges every bar and every gap
+# on the model's own confidence when the nudge would raise it (gate.evidence),
+# so history never carries a prediction across a bar. Keeping the cap well
+# under MARGIN also keeps the re-ranking to guesses that were close anyway.
 assert PRIOR_MAX_BIAS < MARGIN
 assert PRIOR_MAX_BIAS < GATE - FLOOR
 
@@ -244,9 +350,28 @@ MAX_RISK_ALERTS_PER_FARM_PER_DAY = 3
 """Weather/phenology alerts per farm per day. Spread and trap alerts bypass
 this: a confirmed neighbour or a trap over threshold is stronger evidence."""
 
+MAX_FARMS_PER_ACCOUNT = 20
+"""Fields one farmer's account may hold. Sign-up takes up to six; a family
+working twenty plots is a large holding. Every field is a weather lookup on
+each sweep, and the email, push and diagnosis allowances are counted per
+field, so an account with no ceiling could multiply all of them at will."""
+FARMS_ADDED_PER_DAY = 10
+"""Fields one account may add in a day, under the ceiling above: a farmer
+setting up a season adds a few; a script adds them all at once."""
+
 MAX_ADVISORIES_PER_OFFICER_PER_HOUR = 12
 """An advisory reaches every farm of a crop in a district. A dozen an hour is a
 busy outbreak; more than that is a mistake or a script."""
+DEMO_SIGNINS_PER_ADDRESS = 30
+"""One-tap demo sign-ins from one address in a quarter hour. A demo's
+allowances are kept per session, so that one judge's loop does not starve the
+next; this is what stops a script making itself a fresh session, and a fresh
+allowance, on every request. A room of judges on one network is well inside it."""
+DEMO_SIGNINS_UNPLACED = 300
+"""One-tap demo sign-ins in a quarter hour from every caller together, when
+the server cannot tell callers apart (limits.place: every request arrives from
+a tunnel or dev server on this machine). A demo ends with its tab, so a hall of
+judges opening tabs spends a few hundred; a script minting sessions stops here."""
 
 SATELLITE_MAX_AGE_DAYS = 10
 """A greenness drop older than this no longer corroborates today's weather rule:
@@ -283,8 +408,10 @@ supervisor's authority, which is what lets a laptop and a judge's walkthrough
 have somebody who can route a backlog with nobody around to appoint them. Off,
 the post is only the claim the form made and the district office grants both
 (POST /api/officials/officers/{id}/verify). Production sets this off; the first
-supervisor on a new production database comes from seed.py, since by design no
-sign-up can make one."""
+supervisor on a new production database is appointed by whoever runs the
+server, `python -m app.admin make-supervisor`, since by design no sign-up can
+make one and seed.py makes only the demo officer, who never crosses into real
+farmers' cases."""
 # --- Cloudflare Turnstile (the "are you a person" box on sign-in) ---------
 
 TURNSTILE_SITEKEY = os.environ.get("TURNSTILE_SITEKEY", "1x00000000000000000000AA")
@@ -324,6 +451,37 @@ OTP_DIGITS = 6
 OTP_TTL_MINUTES = 5
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_SECONDS = 30
+OTP_WRONG_PER_DEVICE = 10
+"""Wrong codes one device may type for one number or email in a day before it
+is made to wait. A device is the browser that asked for the code (its holder
+cookie) or the address it asked from, so clearing cookies does not start a
+new count; a browser the owner has signed in on before is its own mark
+instead of the address, which a whole village may share (auth._device).
+
+Five tries a code and five codes a quarter hour was 2,400 guesses a day at one
+officer's account, every day. Past this many the device waits OTP_BACKOFF_MINUTES
+after every wrong code, twice as long for every OTP_BACKOFF_STEP more, up to
+OTP_BACKOFF_MAX_HOURS. The wait stops new codes, and codes collected beforehand
+are no way around it: one address may hold only as many live ones as this
+allowance covers, so a wait buys it five guesses at the most (auth._hoarding_wait).
+That is some tens of guesses a day from one place instead of thousands.
+
+It is the guesser who waits, not the number. A pause on the number itself
+was a way to lock a farmer out of their own account for a day: anyone who
+knew the number could type fifteen wrong codes at it."""
+OTP_WRONG_PER_DAY = 30
+"""Wrong codes one number or email may take in a day, from everywhere, before
+it is treated as under attack from many places at once (a single device is
+held to OTP_WRONG_PER_DEVICE well before this). Then a new code for it is sent
+only after the same growing wait, a code is checked only from the browser it
+was issued to, and the owner is told by email. The wait is bounded, the code
+already on the owner's screen still works, and a browser the owner has signed
+in on before (auth.known_device) is not slowed at all: slowed, never locked out."""
+OTP_BACKOFF_MINUTES = 15
+OTP_BACKOFF_STEP = 5
+OTP_BACKOFF_MAX_HOURS = 6
+OTP_LOCK_HOURS = 24
+"""The window wrong codes are counted over."""
 SESSION_HOURS = 24
 
 #: How long a demo session lives on the server. A demo is somebody looking
@@ -337,14 +495,22 @@ SINGLE_SESSION = True
 browser at a time. Demo accounts are exempt: judges share them."""
 COOKIE_SECURE = _flag("ANNRAKSHAK_COOKIE_SECURE", PROD)  # on behind HTTPS
 
-SPENT_CODE_DAYS = int(os.environ.get("ANNRAKSHAK_SPENT_CODE_DAYS") or 1)
+SPENT_CODE_DAYS = max(1, int(os.environ.get("ANNRAKSHAK_SPENT_CODE_DAYS") or 1))
 """How long a used or expired one-time code is kept before the row goes.
 
 A challenge row holds the address the code was sent to — of anyone who ever
 asked for one, including people who never finished signing up. The code is good
 for five minutes, so nothing needs the row a day later, and a table that only
-ever grows is both a bill and a list of everybody's phone number."""
+ever grows is both a bill and a list of everybody's phone number. Never less
+than a day: the day's wrong codes (OTP_WRONG_PER_DEVICE) are counted from these
+rows."""
 
+KNOWN_DEVICE_DAYS = int(os.environ.get("ANNRAKSHAK_KNOWN_DEVICE_DAYS") or 180)
+"""How long a browser stays known to an account after it last signed in there
+(models.OwnBrowser): a season and more, since a farmer may sign in once a
+sowing. Logging out forgets it at once (auth.forget_device), and the mark opens
+nothing: the code is still needed, and the browser waits out its own wrong
+codes like any other."""
 DEAD_SESSION_DAYS = int(os.environ.get("ANNRAKSHAK_DEAD_SESSION_DAYS") or 30)
 """How long a finished session is kept after it expired or was revoked — long
 enough to answer "was this account signed in last week", not forever."""
@@ -358,20 +524,74 @@ QUIET_HOURS = (21, 6)
 """Local hours [start, end) when only warnings are delivered; the rest wait for morning."""
 MAX_PUSH_PER_FARM_PER_DAY = 4
 """Non-warning phone notifications per farm per day. Warnings are never held back."""
-MAX_ALERT_EMAILS_PER_FARM_PER_DAY = 3
+MAX_ALERT_EMAILS_PER_PERSON_PER_DAY = 3
+"""Alert emails that reach one inbox in a day, across all of that person's
+fields. Counted per field, a farmer with three plots could be sent nine."""
+EMAIL_FAILURES_BEFORE_PAUSE = 3
+"""Failed sends in a row to one inbox before the watcher stops asking the
+relay every half hour and tries once every EMAIL_PAUSE_MINUTES instead. A
+failure never uses up the allowance above — a relay that is down for the
+morning must not cost the afternoon's storm warning — and the watcher never
+gives up for the day either; it only asks less often."""
+EMAIL_PAUSE_MINUTES = 60
+
+ALERT_OPEN_DAYS = 1
+"""How long an alert waits for the farmer's answer before it closes as
+"expired": the day it was issued and the day after. An alert is "go and look
+now"; one from ten days ago is not a task any more, and a list that only grows
+teaches a farmer to stop reading it. A weather alert waits as long as the
+weather it is about goes on, and closes a day after that (services._keep_open),
+so closing one never loses a warning.
+Officers still see an expired alert counted as no answer, never as nothing found."""
 DIGEST_HOUR = 6
-"""Local hour after which the daily farm summary email goes out."""
+"""Local hour after which the daily farm summary email goes out. It stops at
+the start of the quiet hours: a summary of "your crop today" that could not go
+by then waits for tomorrow's, rather than arriving at 10 pm."""
 PUBLIC_APP_URL = os.environ.get("ANNRAKSHAK_PUBLIC_URL", "http://localhost:5173").rstrip("/")
 
 # Secrets and delivery settings (from .env; see .env.example)
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY")  # PEM; generated into DATA_DIR if unset
-VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:alerts@annrakshak.in")
 SMTP_HOST = os.environ.get("SMTP_HOST")
 SMTP_PORT = int(os.environ.get("SMTP_PORT") or 587)
 SMTP_USER = os.environ.get("SMTP_USER")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
 SMTP_SECURITY = os.environ.get("SMTP_SECURITY", "starttls")  # starttls | ssl | none
 EMAIL_FROM = os.environ.get("EMAIL_FROM") or (f"AnnRakshak <{SMTP_USER}>" if SMTP_USER else "AnnRakshak <alerts@localhost>")
+PROJECT_URL = "https://github.com/ankan00V/AnnRakshak"
+"""Where this project really is: its code, and a page anyone can write to."""
+
+
+def real_address(email_from: str) -> str | None:
+    """The address in "Name <address>" when mail sent to it could arrive: not
+    this laptop's own name, nor the one kept for tests."""
+    address = parseaddr(email_from)[1]
+    host = address.rpartition("@")[2]
+    return address if "." in host and not host.endswith(".test") else None
+
+
+def push_subject(email_from: str, public_url: str) -> str:
+    """How a push service can reach whoever runs this server (RFC 8292's
+    "sub"): the address its emails come from, or its public site.
+
+    It was an address at a domain nobody had registered. A push service with a
+    complaint about our traffic would have written to nobody, and the next
+    thing it does is refuse the notifications. With no mail and no public site
+    this is a laptop, and only a browser on it is being notified."""
+    if address := real_address(email_from):
+        return f"mailto:{address}"
+    # The site alone: the signing library refuses a subject with a path.
+    return public_url if re.fullmatch(r"https://[\w-]+(\.[\w-]+)+", public_url) else "mailto:alerts@localhost"
+
+
+VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT") or push_subject(EMAIL_FROM, PUBLIC_APP_URL)
+GEOCODER_CONTACT = (os.environ.get("ANNRAKSHAK_GEOCODER_CONTACT")
+                    or real_address(VAPID_SUBJECT.removeprefix("mailto:")) or PROJECT_URL).strip()
+"""Who a geocoding service should write to about our traffic (app/geo.py).
+
+OpenStreetMap's Nominatim asks every application to say who it is and how to
+reach it, and bans the ones it cannot reach before it bans the ones it can.
+Defaults to the address push services have for the same reason, and on a server
+with none to the project's own page, which anyone can write to."""
 EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND") or ("smtp" if SMTP_HOST else "outbox")
 """'smtp' sends; 'outbox' writes .eml files to DATA_DIR/outbox (dev and tests)."""
 
@@ -412,14 +632,36 @@ MSG91_TEMPLATES = {
     "followup": os.environ.get("MSG91_TEMPLATE_FOLLOWUP", "").strip(),
     "reply": os.environ.get("MSG91_TEMPLATE_REPLY", "").strip(),
 }
-"""One MSG91 Flow template per kind of message, each tied to a DLT template.
+"""The older setup: one MSG91 Flow template per kind of message. Still read,
+as the English template for the two messages with a single shape — a code
+and a weather warning — so a deployment registered that way keeps working.
+Everything else goes through MSG91_DLT_TEMPLATES below: a DLT template is
+fixed wording with short slots, and one template per kind cannot be both a
+verdict that found a disease and one that found nothing, or Marathi and
+English. Missing templates are found at start-up (sms_problems), not by a
+farmer who never got a code."""
 
-The message is written here, in the farmer's language, and handed to the
-template as variables: `text` (the whole message), `link` (the app link, when
-there is one) and, for the code, `otp` and `mins`. The template registered on
-DLT decides which of them it shows. A message that does not match its
-registered template is dropped by the operator, not by us, so these are
-checked at start-up rather than discovered by a farmer who never got a code."""
+
+def _dlt_templates() -> dict[str, str]:
+    raw = os.environ.get("MSG91_DLT_TEMPLATES", "").strip()
+    try:
+        found = json.loads(raw) if raw else {}
+    except ValueError:
+        found = {}
+    return {str(k): str(v).strip() for k, v in found.items() if str(v).strip()} if isinstance(found, dict) else {}
+
+
+MSG91_DLT_TEMPLATES = _dlt_templates()
+"""One MSG91 Flow template per message and language, as JSON:
+{"warning:mr": "<id>", "verdict:hi": "<id>", ...}. The names and their fixed
+wording are in sms.DLT — register exactly that wording on DLT, with each
+{slot} as a {#var#}. Per language, because a DLT template is fixed text: one
+template cannot be English for one farmer and Marathi for the next."""
+
+MSG91_DLR_SECRET = os.environ.get("MSG91_DLR_SECRET", "").strip()
+"""The last segment of the delivery-report URL registered with MSG91
+(/api/sms/report/<secret>). Without it MSG91 still sends, but 'sent' means
+only that MSG91 took the message, not that a phone got it."""
 
 TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
@@ -451,9 +693,11 @@ every other limit: whatever goes wrong upstream — a loop, a retry storm, a
 stranger texting the inbound number over and over — one phone is never
 flooded and the bill never runs away."""
 
-MAX_ALERT_SMS_PER_FARM_PER_DAY = 3
-"""Alert messages (warnings, verdicts, follow-up questions) to one field in a
-day. Each costs money and each interrupts somebody; three is a bad day."""
+MAX_ALERT_SMS_PER_PERSON_PER_DAY = 3
+"""Alert messages (warnings, verdicts, follow-up questions) to one farmer in a
+day, across all their fields. Each costs money and each interrupts somebody;
+three is a bad day, and a farmer with three plots does not have three times
+the patience."""
 
 SMS_RETRIES = 3
 """Failed attempts at one message before it is given up on. A provider that is
@@ -461,15 +705,24 @@ down for an hour should not lose a warning; one that refuses a message for
 good should not be asked every half hour for ever."""
 
 FOLLOWUP_DUE_DAYS = 4
-CASE_ETA_MINUTES_PER_POSITION = 20
 
 # --- How long one officer may hold a case ---------------------------------
 
 CASE_RESPONSE_HOURS = 8
-"""The clock on one desk. The district's promise to the farmer is 24 hours
+"""The clock on one desk, in office hours (OFFICE_HOURS): about one working
+day. The district's promise to the farmer is 24 hours
 (office.SLA_HOURS); this is the share of it any one officer gets before the
 case moves on by itself. Three desks still fit inside the promise, which is
 where MAX_CASE_HANDOVERS comes from."""
+
+OFFICE_HOURS = (9, 18)
+"""The hours [start, end) of an office day, IST, that a desk's clock runs in.
+On a wall clock a case escalated at 6 pm moved on at 2 am, and the officer it
+left was recorded as having let it lapse while asleep."""
+OFFICE_DAYS_OFF = (6,)
+"""Weekdays (Monday 0) the clock does not run: Sunday."""
+HANDOVER_WARNING_MINUTES = 60
+"""How long before a case moves on that its holder is told it is about to."""
 
 MAX_CASE_HANDOVERS = 3
 """After this many desks have let the clock run out, the case stops being
@@ -478,6 +731,52 @@ staffing problem, and circulating it forever hides that."""
 
 assert CASE_RESPONSE_HOURS * MAX_CASE_HANDOVERS <= 24, \
     "a case must not be able to outlive the district's own 24-hour promise"
+
+# --- A person checks a sample of what the AI advised on its own -----------
+
+AI_AUDIT_RATE = float(os.environ.get("ANNRAKSHAK_AI_AUDIT_RATE", "0.05"))
+"""The share of the model's own confident advice that is also put in front of
+an officer. Two photos in three are advised with no person involved, so
+without this "expert validation" only ever covered what the model was unsure
+of, and a confidently wrong answer was found out by the farmer at the day-4
+follow-up. One in twenty is enough to measure the model's field agreement
+week by week without crowding the queue a farmer is waiting in."""
+
+AI_AUDIT_RATE_UNPROVEN = float(os.environ.get("ANNRAKSHAK_AI_AUDIT_RATE_UNPROVEN", "0.10"))
+"""Double the sample where the model has the least field record: a label this
+district's officers have confirmed fewer than AI_AUDIT_PROVEN times. A new
+class, or a district the app has just reached, is where it is most likely to
+be wrong and least likely that anybody would know."""
+
+AI_AUDIT_PROVEN = 5
+AI_AUDIT_RESPONSE_HOURS = 16
+"""An audit is nobody's emergency: the farmer already has advice. Its desk
+clock is longer, so it never pushes a farmer who is actually waiting off a
+desk, and it never counts against the 24-hour promise. In office hours, like
+CASE_RESPONSE_HOURS: two working days."""
+
+
+# --------------------------------------------------------------------------
+# Field devices (traps and sensors that post by themselves)
+# --------------------------------------------------------------------------
+
+MAX_DEVICES_PER_FARM = int(os.environ.get("ANNRAKSHAK_MAX_DEVICES_PER_FARM") or 8)
+"""Live credentials one field may hold. A field has a handful of traps and one
+weather station; a hundred tokens on one farm is a mistake or an attack."""
+
+DEVICE_QUIET_HOURS = int(os.environ.get("ANNRAKSHAK_DEVICE_QUIET_HOURS") or 48)
+"""After this long without a post a device is shown as gone quiet. Two days,
+because a trap counter speaks once a night and may miss one."""
+
+MAX_DEVICE_POSTS_PER_HOUR = int(os.environ.get("ANNRAKSHAK_DEVICE_POSTS_PER_HOUR") or 120)
+"""Per device. A trap is read once a night and a probe hourly, so this is
+generous by a factor of ten and still stops a stuck firmware loop from filling
+the district's database overnight."""
+
+MAX_SENSOR_DAYS_PER_POST = int(os.environ.get("ANNRAKSHAK_SENSOR_DAYS_PER_POST") or 31)
+"""Daily summaries one request may carry. A device that lost signal for a month
+catches up in one post; an unbounded list was one request that could hold a
+million rows, each of them a separate SELECT."""
 
 
 # --------------------------------------------------------------------------
@@ -508,6 +807,18 @@ def start_checks() -> list[str]:
                         "will not reach anyone")
     if EMAIL_BACKEND == "outbox":
         problems.append("EMAIL_BACKEND is 'outbox': sign-in codes are written to a file, not sent")
+    if not AUTH_ENFORCE:
+        # Kept only so the oldest flow tests can run without signing in. In
+        # front of farmers it opens every farm, case and photograph to anyone.
+        problems.append("ANNRAKSHAK_AUTH is off: every farm, case and photograph is open to anyone "
+                        "without signing in")
+    if not TRUST_PROXY_SET:
+        # Production runs behind a TLS proxy (the camera needs HTTPS). Not
+        # saying how many proxies there are leaves every per-IP limit counting
+        # the proxy, so one caller's sign-in codes use up everyone's.
+        problems.append("ANNRAKSHAK_TRUST_PROXY is not set: say how many proxies stand in front "
+                        "(1 for the usual TLS proxy, 0 for none), or every per-IP limit counts "
+                        "the whole state as one caller")
     if TURNSTILE_SECRET in TURNSTILE_TEST_SECRETS:
         # The quiet one. Leaving the box off is a decision somebody made;
         # leaving Cloudflare's test secret in place looks exactly like having
@@ -517,8 +828,35 @@ def start_checks() -> list[str]:
         # to the district's cases.
         problems.append("TURNSTILE_SECRET is one of Cloudflare's test keys: the box on sign-in "
                         "is shown and answered but refuses nobody")
+    if not REDIS_URL:
+        # The watcher's one-at-a-time lease, the per-IP limits on sign-in
+        # codes and an alert reaching a tab another container holds all live
+        # in Redis. Without it each container is its own leader and its own
+        # limit, and a second one sends every alert, push and SMS twice.
+        problems.append("REDIS_URL is not set: with more than one container every alert goes out from "
+                        "each of them, and every rate limit counts per container")
+    if not VAPID_PRIVATE_KEY:
+        # Generated into DATA_DIR otherwise: one key per container (and a new
+        # one with every lost volume), so phones subscribed through one are
+        # refused by the push service when another sends, and dropped after
+        # five refusals. python -m app.admin vapid-key makes one.
+        problems.append("VAPID_PRIVATE_KEY is not set: each container signs phone notifications with its "
+                        "own key and phones subscribed through another stop hearing (python -m app.admin "
+                        "vapid-key makes one)")
     problems += sms_problems()
     return problems
+
+
+def start_notes() -> list[str]:
+    """Choices worth saying out loud at start-up that are not wrong in
+    themselves, so production starts anyway."""
+    notes = []
+    if SMS_BACKEND == "off":
+        notes.append("SMS_BACKEND is 'off': a farmer with no smartphone and no email gets no warning, no "
+                     "expert answer and no follow-up question, and signs in by email only. For a demo set "
+                     "SMS_BACKEND=outbox (messages are written to DATA_DIR/sms-outbox and shown on the "
+                     "officer's Today page); for farmers, msg91 with DLT templates (see .env.example)")
+    return notes
 
 
 def sms_problems() -> list[str]:
@@ -540,7 +878,8 @@ def sms_problems() -> list[str]:
             missing.append("MSG91_AUTH_KEY")
         if not SMS_SENDER_ID:
             missing.append("SMS_SENDER_ID")
-        missing += [f"MSG91_TEMPLATE_{kind.upper()}" for kind, tid in MSG91_TEMPLATES.items() if not tid]
+        from app import sms  # the message names live with their wording; sms reads this module first
+        missing += [f"MSG91_DLT_TEMPLATES[{name}:en]" for name in sms.DLT if not sms.template_id(name, "en")]
     elif SMS_BACKEND == "twilio":
         missing += [name for name, value in (("TWILIO_ACCOUNT_SID", TWILIO_ACCOUNT_SID),
                                              ("TWILIO_AUTH_TOKEN", TWILIO_AUTH_TOKEN),

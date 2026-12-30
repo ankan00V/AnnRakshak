@@ -13,23 +13,28 @@ building, who is carrying what, what an advisory achieved — and every answer
 carries the link that takes the officer to the screen those numbers came from.
 A question it cannot answer is answered with what it can, never with a guess.
 
-A language model is used for one job, as in Krishi: reading what was typed and
-naming one of the intents below. The reply is checked against that closed list
-before it is used, so the worst a misread can do is open the wrong screen.
+A language model, when there is one, does two jobs. It reads what was typed
+and names one of the intents below, checked against that closed list. And it
+phrases an answer from the same lookups (assistant.darpan): one that names a
+number, a pesticide or a problem no lookup returned is thrown away for the
+fixed sentence written here (app.grounding). With no model Darpan answers all
+the same, from keywords and these sentences.
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import assistant, cropqa, llm, office, services
+from app import assistant, auth, cropqa, llm, office, services
+from app.db import lending
 from app.kb import KB, tr
 from app.models import Alert, Case, Confirmation, ExpertProfile, Farm, Problem, User
+from app import clock
 
 SLA_HOURS = office.SLA_HOURS
 
@@ -108,6 +113,11 @@ INTENTS: dict[str, dict] = {
         "says": ["how many blast cases", "where is fall armyworm", "is pink bollworm rising", "whitefly in my district",
                  "stem borer reports", "blast kitna hai"],
     },
+    "followups": {
+        "label": "whether the advice worked: what farmers said at day four, and who never answered",
+        "says": ["did the advice work", "follow up", "followups", "did the treatment work", "how many improved",
+                 "who did not answer", "outcomes", "ilaj kaam kiya"],
+    },
     "help": {
         "label": "what Darpan can answer",
         "says": ["help", "what can you do", "who are you", "darpan"],
@@ -142,7 +152,26 @@ def _content(text: str) -> set[str]:
     return {w for w in _norm(text).split() if w not in STOP and len(w) > 1}
 
 
-def route(text: str, db: Session) -> tuple[str, dict]:
+_ORDINARY: dict[int, frozenset[str]] = {}
+
+
+def ordinary(kb: KB | None = None) -> frozenset[str]:
+    """The words Darpan's own questions are made of: its intents' examples
+    and labels, and every pest and disease name. Never a farmer's name or a
+    village spelt nearly (assistant.Private.asked): "cases" is spelt nearly
+    as "Casey", and "blast" is not anyone's name to hide."""
+    key = id(kb)
+    if key not in _ORDINARY:
+        # Not the farm intent's examples: "find sunita" names someone.
+        words = {w for name, spec in INTENTS.items()
+                 for x in (spec["label"], *(spec["says"] if name != "farm" else ())) for w in _norm(x).split()}
+        for t in (kb.targets.values() if kb is not None else ()):
+            words.update(_norm(tr(t.get("names"), "en")).split())
+        _ORDINARY[key] = frozenset(words)
+    return _ORDINARY[key]
+
+
+def route(text: str, db: Session, kb: KB | None = None) -> tuple[str, dict]:
     """The intent, and anything named in the question (a district, a farmer).
 
     Keyword first, because the common questions should not wait on a network
@@ -202,9 +231,12 @@ def route(text: str, db: Session) -> tuple[str, dict]:
             return best, args
 
     # Nothing obvious: let the model name one of the intents, and check its reply
-    # against the closed list before trusting it.
+    # against the closed list before trusting it. It needs the intent, not who:
+    # every farmer's and officer's name and every village goes as a marker
+    # ("find Sunitaa Patil in Wadgaon", misspelt, reached the model as typed).
     if llm.enabled():
-        picked = llm.route(text, [(k, v["label"]) for k, v in INTENTS.items()])
+        asked = assistant.people(db).mask_near(text, ordinary(kb))
+        picked = llm.route(asked, [(k, v["label"]) for k, v in INTENTS.items()])
         if picked in INTENTS:
             return picked, args
     return ("district" if args.get("district") else "unknown"), args
@@ -238,7 +270,7 @@ def _me(db: Session, officer: User | None, demo: bool) -> dict:
         .join(Farm, Farm.id == Problem.farm_id)
         .where(Case.assigned_to == officer.id, Case.status == "open", Farm.is_demo.is_(demo))
     ).scalars().all()
-    now = datetime.now()
+    now = clock.now()
     waits = [(now - c.created_at).total_seconds() / 3600 for c in mine if c.created_at]
     return {
         "name": officer.name,
@@ -301,7 +333,12 @@ def _link(label: str, to: str) -> dict:
 
 def answer(db: Session, kb: KB, *, text: str, demo: bool, officer: User | None) -> dict:
     """One answer: lines an officer can read out, and the links behind them."""
-    intent, args = route(text, db)
+    with llm.one_question(), lending(db):
+        return _answer(db, kb, text=text, demo=demo, officer=officer)
+
+
+def _answer(db: Session, kb: KB, *, text: str, demo: bool, officer: User | None) -> dict:
+    intent, args = route(text, db, kb)
     # A question with two parts, or one no intent matches, goes to the
     # assistant, which looks up as many of these as it needs and is checked
     # against what they return (app.assistant). If it cannot answer, the
@@ -315,6 +352,7 @@ def answer(db: Session, kb: KB, *, text: str, demo: bool, officer: User | None) 
         "officers": _officers, "model": _model, "gaps": _gaps, "inputs": _inputs,
         "rainfall": _rainfall, "farm": _farm, "mine": _mine, "brief": _brief,
         "trend": _trend, "performance": _performance, "help": _help, "pest": _pest,
+        "followups": _followups,
     }.get(intent)
     if fn is None:
         return {"intent": "unknown", "lines": [CANNOT],
@@ -349,7 +387,7 @@ def _queue(db, kb, *, demo, args, officer, text):
     me = _me(db, officer, demo)
     districts, how = _scope(args, me)
     rows = _open_cases(db, demo, districts)
-    now = datetime.now()
+    now = clock.now()
     overdue = [c for c, _ in rows if c.created_at and (now - c.created_at) > timedelta(hours=SLA_HOURS)]
     unrouted = [c for c, _ in rows if c.assigned_to is None]
     by_district = Counter(f.district for _, f in rows)
@@ -396,9 +434,9 @@ def _district(db, kb, *, demo, args, officer, text):
                 "go": [_link("District table", "/officer/map")]}
     farms = _farms(db, demo, name)
     rows = _open_cases(db, demo, name)
-    since = date.today() - timedelta(days=7)
+    since = clock.today() - timedelta(days=7)
     farm_ids = {f.id for f in farms}
-    alerts = [a for a in db.scalars(select(Alert).where(Alert.issued_on >= since)).all()
+    alerts = [a for a in db.scalars(select(Alert).where(Alert.live_since(since))).all()
               if a.farm_id in farm_ids]
     high = [a for a in alerts if a.level == "high"]
     pests = Counter(tr(kb.targets[a.target]["names"], "en") for a in high if a.target in kb.targets)
@@ -420,7 +458,7 @@ def _district(db, kb, *, demo, args, officer, text):
 
 
 def _building(db, kb, *, demo, args, officer, text):
-    work = office.worklist(db, kb, demo=demo)
+    work = office.worklist(db, kb, demo=demo, viewer=officer)
     if not work["building"]:
         return {"lines": ["Nothing is building: no high alert in the last seven days."],
                 "go": [_link("Risk outlook", "/officer/advisories")]}
@@ -459,7 +497,7 @@ def _officers(db, kb, *, demo, args, officer, text):
     if not services.is_supervisor(db, officer):
         return _mine(db, kb, demo=demo, args=args, officer=officer, text=text)
     load = services.workload(db, demo=demo)
-    pending = office.pending_officers(db, demo=demo)
+    pending = office.pending_officers(db, demo=demo, viewer=officer)
     carrying = sorted([o for o in load if o["open_cases"]], key=lambda o: -o["open_cases"])
     lines = []
     if carrying:
@@ -486,7 +524,8 @@ def _model(db, kb, *, demo, args, officer, text):
         select(Confirmation.verdict, func.count(Confirmation.id))
         .join(Problem, Problem.id == Confirmation.problem_id)
         .join(Farm, Farm.id == Problem.farm_id)
-        .where(Farm.is_demo.is_(demo)).group_by(Confirmation.verdict)
+        .where(Farm.is_demo.is_(demo), services.judged(Confirmation.final_label))
+        .group_by(Confirmation.verdict)
     ).all()
     counts = {v: n for v, n in confs}
     lines = []
@@ -505,12 +544,31 @@ def _model(db, kb, *, demo, args, officer, text):
 
 
 def _gaps(db, kb, *, demo, args, officer, text):
-    rows = office.gaps(db, demo=demo)
-    if not rows:
+    """The fixed answer, which only the officer reads: the notes on the fields
+    they may open, in the words they were written in."""
+    found = office.gaps(db, kb, demo=demo, viewer=officer)
+    rows, total = found["rows"], found["total"]
+    if not total:
         return {"lines": ["Nothing yet: every case so far fitted a problem the knowledge base knows."],
                 "go": [_link("Model and gaps", "/officer/model")]}
-    lines = [f"{len(rows)} case{'s' if len(rows) != 1 else ''} closed as something the model cannot name:"]
+    lines = [f"{total} case{'s' if total != 1 else ''} closed as something the model cannot name:"]
     lines += [f"· {r['district']} · {r['crop']} — “{(r['note'] or '').strip()[:90]}”" for r in rows[:4]]
+    lines += [f"· {r['district']} · {r['crop']}: {r['cases']}" for r in found["elsewhere"][:4 - len(rows[:4])]]
+    return {"lines": lines, "go": [_link("The whole list", "/officer/model")]}
+
+
+def gaps_counted(db, kb, *, demo, args, officer, text):
+    """The same for the model that writes Darpan's longer answers: how many,
+    where and on which crop, and no note. What an officer wrote about a field
+    ("sprayed 2 ml monocrotophos, no use") would be evidence like any lookup,
+    and its dose one the answer could give."""
+    found = office.gaps(db, kb, demo=demo, viewer=officer)
+    if not found["total"]:
+        return _gaps(db, kb, demo=demo, args=args, officer=officer, text=text)
+    where = Counter({(r["district"], r["crop"]): r["cases"] for r in found["elsewhere"]})
+    where.update((r["district"], r["crop"]) for r in found["rows"])
+    lines = [f"{found['total']} case{'s' if found['total'] != 1 else ''} closed as something the model cannot name:"]
+    lines += [f"· {district} · {crop}: {n}" for (district, crop), n in where.most_common(8)]
     return {"lines": lines, "go": [_link("The whole list", "/officer/model")]}
 
 
@@ -522,8 +580,10 @@ def _inputs(db, kb, *, demo, args, officer, text):
     lines = ["To stock for what is building:"]
     for r in rows[:3]:
         for s in r["suggested"][:2]:
-            by = f", order by {s['order_by']}" if s.get("order_by") else ""
-            lines.append(f"· {r['name']}: {s['quantity']} of {s['input']}{by}.")
+            by = (f", order now — arrives about {s['arrives_by']}" if s.get("order") == "order_now"
+                  else f", order now if more than {s['lead_time_above']} — arrives about {s['arrives_by']}"
+                  if s.get("order") == "order_now_if_above" else "")
+            lines.append(f"· {r['name']}: {s['input']}, {s['quantity']}{by}.")
     if len(lines) == 1:
         lines.append("No ICAR input is listed against the problems building this week.")
     return {"lines": lines, "go": [_link("Inputs", "/officer/inputs")]}
@@ -546,17 +606,31 @@ def _rainfall(db, kb, *, demo, args, officer, text):
                 "go": []}
     lines = [f"· {sub.title()}: {normals['subdivisions'][sub]['mean'].get('jjas', '—')} mm is the "
              "1901–2015 monsoon normal." for sub in (subs or list(normals.get("subdivisions", {}))[:4])]
-    return {"lines": ["Rain against the IMD normal, which is what the risk rules read:"] + lines,
+    return {"lines": ["The IMD monsoon normal for your districts, June to September. "
+                      "Risk alerts read the weather at each field, not this:"] + lines,
             "go": []}
 
 
 def _farm(db, kb, *, demo, args, officer, text):
+    """A farmer or village by name, among the fields this officer may open.
+
+    It searched every farmer in the state, for any verified officer, and
+    handed back names, crops, villages and a link: a directory of farmers by
+    surname, when everywhere else an officer sees only the fields behind the
+    cases on their desk (or, for a supervisor, their side of the demo line).
+    It reads the same rule as the farm list now (auth.farm_ids_for), so a
+    name it finds is a field the link will open, and one it cannot open is
+    not mentioned at all, not even as a count."""
     words = [w for w in _norm(text).split() if len(w) > 2]
     farms = _farms(db, demo)
+    allowed = auth.farm_ids_for(db, officer)  # None only with sign-in switched off
+    if allowed is not None:
+        mine = set(allowed)
+        farms = [f for f in farms if f.id in mine]
     hits = [f for f in farms
             if any(w in _norm(f.farmer_name or "") or w in _norm(f.village or "") for w in words)]
     if not hits:
-        return {"lines": ["I could not find a farmer or village by that name."],
+        return {"lines": ["I could not find a farmer or village by that name among the fields you can open."],
                 "go": [_link("Search the queue", "/officer/queue")]}
     lines = [f"{len(hits)} match{'es' if len(hits) != 1 else ''}:"]
     lines += [f"· {f.farmer_name} — {f.crop}, {f.village or f.district}" for f in hits[:5]]
@@ -590,7 +664,7 @@ def _mine(db, kb, *, demo, args, officer, text):
                      f"{_where(districts, how).lower().removeprefix('in ')} "
                      f"{'is' if len(unrouted) == 1 else 'are'} on nobody's desk.")
     if me["supervisor"]:
-        pending = office.pending_officers(db, demo=demo)
+        pending = office.pending_officers(db, demo=demo, viewer=officer)
         if pending:
             lines.append(f"{len(pending)} officer{'s' if len(pending) != 1 else ''} waiting for you to verify.")
     go = [_link("My queue", "/officer/queue?scope=mine")]
@@ -606,7 +680,7 @@ def _brief(db, kb, *, demo, args, officer, text):
     me = _me(db, officer, demo)
     districts, how = _scope(args, me)
     rows = _open_cases(db, demo, districts)
-    now = datetime.now()
+    now = clock.now()
     overdue = [c for c, _ in rows if c.created_at and (now - c.created_at) > timedelta(hours=SLA_HOURS)]
     opening = f"{_where(districts, how)}, {len(rows)} case{'s' if len(rows) != 1 else ''} open"
     lines = [opening + (f", {len(overdue)} overdue." if overdue else ", none overdue.")]
@@ -616,7 +690,7 @@ def _brief(db, kb, *, demo, args, officer, text):
     if outside:
         lines.append(outside)
 
-    work = office.worklist(db, kb, demo=demo)
+    work = office.worklist(db, kb, demo=demo, viewer=officer)
     building = work.get("building") or []
     if building:
         top = building[:2]
@@ -632,7 +706,7 @@ def _brief(db, kb, *, demo, args, officer, text):
                      f"{'has' if len(unchecked) == 1 else 'have'} had no response."
                      if unchecked else "Every recent advisory has been inspected by someone.")
     if me["supervisor"]:
-        pending = office.pending_officers(db, demo=demo)
+        pending = office.pending_officers(db, demo=demo, viewer=officer)
         if pending:
             lines.append(f"{len(pending)} officer{'s' if len(pending) != 1 else ''} waiting to be verified.")
 
@@ -678,7 +752,7 @@ def _pest(db, kb, *, demo, args, officer, text):
     me = _me(db, officer, demo)
     districts, how = _scope(args, me)
     farms = {f.id: f for f in _farms(db, demo, districts) if f.crop == t["crop"]}
-    today = date.today()
+    today = clock.today()
     week, fortnight = today - timedelta(days=7), today - timedelta(days=14)
 
     reports = db.execute(select(Problem.farm_id, Problem.opened_at)
@@ -689,7 +763,7 @@ def _pest(db, kb, *, demo, args, officer, text):
                           .where(Confirmation.final_label == tid, Problem.farm_id.in_(list(farms) or [-1]),
                                  Confirmation.created_at >= datetime.combine(fortnight, datetime.min.time()))) or 0
     alerts = db.execute(select(Alert.farm_id, Alert.level)
-                        .where(Alert.target == tid, Alert.issued_on > week,
+                        .where(Alert.target == tid, Alert.live_since(week + timedelta(days=1)),
                                Alert.farm_id.in_(list(farms) or [-1]))).all()
     waiting = [c for c, f in _open_cases(db, demo, districts) if f.id in farms and
                db.get(Problem, c.problem_id).target == tid]
@@ -755,6 +829,29 @@ def _performance(db, kb, *, demo, args, officer, text):
             "go": [_link("Officers", "/officer/officers")]}
 
 
+def _followups(db, kb, *, demo, args, officer, text):
+    out = office.followup_outcomes(db, kb, demo=demo, officer=officer)
+    t = out["totals"]
+    if not t["due"]:
+        return {"lines": [f"No follow-up has fallen due in the last {out['days']} days."],
+                "go": [_link("Today", "/officer")]}
+    lines = [f"In the last {out['days']} days {t['due']} follow-ups fell due and {t['answered']} were answered: "
+             f"{t['improved']} better, {t['no_change']} the same, {t['got_worse']} worse."]
+    for r in out["by_target"][:3]:
+        if r["answered"]:
+            lines.append(f"· {r['name']}: {r['improved']} of {r['answered']} better.")
+    if t["silent"] and out["silent"]:
+        first = out["silent"][0]
+        lines.append(f"{t['silent']} never answered after {out['silent_after_days']} days — "
+                     f"longest {first['farmer']} in {first['village'] or first['district']}, "
+                     f"{first['days_overdue']} days. Worth a call.")
+    elif t["silent"]:
+        # The list names only farms this officer may open; none of these is.
+        lines.append(f"{t['silent']} never answered after {out['silent_after_days']} days. "
+                     "None is behind a case on your desk; your supervisor has the list.")
+    return {"lines": lines, "go": [_link("Did the advice work", "/officer#outcomes")]}
+
+
 def _help(db, kb, *, demo, args, officer, text):
     me = _me(db, officer, demo)
     mine = (f" Your districts are {', '.join(me['districts'])}, and that is what I answer about "
@@ -774,7 +871,7 @@ def hello(db: Session, officer: User | None, *, demo: bool = False) -> dict:
     me = _me(db, officer, demo)
     districts, how = _scope({}, me)
     rows = _open_cases(db, demo, districts)
-    now = datetime.now()
+    now = clock.now()
     overdue = sum(1 for c, _ in rows if c.created_at and (now - c.created_at) > timedelta(hours=SLA_HOURS))
 
     who = f", {me['last']}" if me["last"] else ""

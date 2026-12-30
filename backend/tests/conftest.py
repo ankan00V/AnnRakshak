@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 import os
 import sys
 import tempfile
@@ -7,6 +10,10 @@ from urllib.parse import urlsplit
 # Point the app at a throwaway data dir BEFORE app.config is imported.
 _tmp = tempfile.mkdtemp(prefix="annrakshak-test-")
 os.environ["ANNRAKSHAK_DATA_DIR"] = _tmp
+# Erasing an account deletes its photographs' training copies, found by
+# diagnosis id. Test ids start at 1 like the real ones, so left pointing at
+# data/processed this suite would delete real exported photos.
+os.environ["ANNRAKSHAK_CONFIRMED_DIR"] = str(Path(_tmp) / "confirmed")
 # Hermetic: never call the paid Sarvam API from tests (load_dotenv does not
 # override an already-set variable, so an empty value wins over .env).
 os.environ["SARVAM_API_KEY"] = ""
@@ -37,6 +44,11 @@ os.environ["AGRO_API_KEY"] = ""
 os.environ["EMAIL_BACKEND"] = "outbox"
 os.environ["SMTP_HOST"] = ""
 os.environ["REDIS_URL"] = ""  # in-process fallbacks; never the shared Redis
+# A person checks a random sample of the model's own advice. Random has no
+# place in a test that counts cases: off here, and the tests that pin the
+# sample down make the draw certain themselves.
+os.environ["ANNRAKSHAK_AI_AUDIT_RATE"] = "0"
+os.environ["ANNRAKSHAK_AI_AUDIT_RATE_UNPROVEN"] = "0"
 os.environ["ANNRAKSHAK_AUTH"] = "off"  # the older flow tests; tests/test_auth.py switches it on
 # Tests never touch the cloud database or Redis from .env.
 #
@@ -66,3 +78,59 @@ if _requested:
 else:
     os.environ["ANNRAKSHAK_DB_URL"] = f"sqlite:///{Path(_tmp) / 'test.db'}"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pytest  # noqa: E402
+
+import offline  # noqa: E402
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "offline_ok: the test means to exercise what the app does when the network is down")
+
+
+@pytest.fixture(autouse=True)
+def _no_internet(request, monkeypatch):
+    """Every test runs with Open-Meteo answered from tests/offline.py and every
+    other outside host refused. A test that reached for one fails at teardown
+    with the host named, even when the app swallowed the error, unless it is
+    marked as a test of the offline path."""
+    offline.install(monkeypatch)
+    offline.attempts.clear()
+    yield
+    tried = sorted(set(offline.attempts))
+    offline.attempts.clear()
+    if tried and request.node.get_closest_marker("offline_ok") is None:
+        pytest.fail(f"this test tried to reach the internet: {', '.join(tried)}. Answer it in "
+                    "tests/offline.py, monkeypatch the call, or mark the test @pytest.mark.offline_ok.",
+                    pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _desk_news_in_line(monkeypatch):
+    """An officer is told about a case on a thread of its own once the
+    assignment commits (app.desk). In tests it is sent in line, so nothing is
+    still writing when the next test drops the tables."""
+    from app import desk
+
+    monkeypatch.setattr(desk, "_spawn", desk.deliver)
+
+
+@pytest.fixture(autouse=True)
+def _alert_delivery_in_line(monkeypatch):
+    """The same for the outbreak alerts an expert's verdict raises next door
+    (notify.deliver_after_commit): in line, so no thread outlives its test."""
+    from app import notify
+
+    monkeypatch.setattr(notify, "_spawn", notify.deliver_in_background)
+
+
+if _requested and not _requested.startswith("sqlite") and _host not in ("localhost", "127.0.0.1", "::1"):
+    @pytest.fixture(autouse=True)
+    def _seed_may_reset_the_test_database(monkeypatch):
+        """seed.py resets only a database on this machine. A test database on
+        another host (a compose service called `db`, say) has passed the
+        disposable check above, so the seed tests may reset it too."""
+        import seed  # noqa: PLC0415
+
+        monkeypatch.setattr(seed, "LOCAL_HOSTS", (*seed.LOCAL_HOSTS, _host))

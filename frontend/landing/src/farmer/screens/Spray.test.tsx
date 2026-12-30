@@ -109,6 +109,48 @@ describe('the spray check', () => {
     expect(screen.getByRole('button', { name: /spraying now/i })).toBeInTheDocument()
   })
 
+  it('does not dress "no objection" as an approval', async () => {
+    // The green shield-tick is "all clear" on Home and Alerts; under a spray
+    // verdict a farmer at the counter reads it as "approved".
+    labelCheck.mockResolvedValue(verdict({ tone: 'ok', is_veto: false, message: 'No objection found in our records.' }))
+    screenUnderTest()
+    await check()
+
+    const card = (await screen.findByText('No objection found in our records.')).closest('section')!
+    expect(card.querySelector('.lucide-shield-check')).toBeNull()
+    expect(card.textContent).toMatch(/not a safety approval/i)
+  })
+
+  it('shows the card\'s own warning for a registered product it warns about', async () => {
+    labelCheck.mockResolvedValue(verdict({
+      tone: 'caution', is_veto: false, title: 'Read this warning first',
+      message: 'Our records list this product for this crop and problem, but our advice for it warns: Do not spray pyrethroids or repeat neonicotinoids — whitefly resurges after both.',
+    }))
+    screenUnderTest()
+    await check('Imidacloprid')
+
+    expect(await screen.findByRole('heading', { name: 'Read this warning first' })).toBeInTheDocument()
+    const card = screen.getByText(/whitefly resurges/).closest('section')!
+    expect(card.querySelector('.lucide-triangle-alert, .lucide-alert-triangle')).not.toBeNull()
+    expect(card.textContent).toMatch(/not a safety approval/i)
+  })
+
+  it('does not send a farmer to a printed label for a recipe made at home', async () => {
+    // Neem seed kernel extract is made in a bucket: the card's recipe is its
+    // dose, and there is no label to read.
+    labelCheck.mockResolvedValue(verdict({
+      code: 'HOMEMADE_LISTED', tone: 'ok', is_veto: false, homemade: 'nske_5', product: 'Neem seed kernel extract',
+      message: 'The advice card lists this home preparation. Use the recipe and strength on the card.',
+    }))
+    screenUnderTest()
+    await check('NSKE')
+
+    const card = (await screen.findByText(/Use the recipe and strength/)).closest('section')!
+    expect(card.textContent).toMatch(/not a safety approval/i)
+    expect(card.textContent).toMatch(/make it as the card says/i)
+    expect(card.textContent).not.toMatch(/printed label/i)
+  })
+
   it('does not call an unrecognised product safe', async () => {
     // 'unknown' means no record, which is not approval. Nothing on the card
     // may read as one.
@@ -190,3 +232,16 @@ describe('what the product is checked against', () => {
     expect(labelCheck).toHaveBeenLastCalledWith(7, 'Mancozeb', 'en', 'none')
   })
 })
+
+describe('the common bottles in the farmer\'s own script', () => {
+  it('names them in Marathi, with the label\'s spelling under, and checks the label\'s name', async () => {
+    localStorage.setItem('ar.lang.v2', JSON.stringify('mr'))
+    labelCheck.mockResolvedValue(verdict({}))
+    screenUnderTest()
+    const chip = await screen.findByRole('button', { name: /मॅन्कोझेब/ })
+    expect(chip).toHaveTextContent('Mancozeb')
+    await userEvent.click(chip)
+    expect(labelCheck).toHaveBeenCalledWith(7, 'Mancozeb', 'mr', expect.anything())
+  })
+})
+

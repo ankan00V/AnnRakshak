@@ -17,11 +17,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import auth, krishi
+from app import auth, krishi, voice
 from app.db import get_db
 from app.i18n import TEXT_LANGS
 from app.kb import KB, get_kb
-from app.limits import client_ip, limit
+from app.limits import caller, limit
 from app.models import Farm
 
 router = APIRouter(prefix="/api/krishi", tags=["krishi"])
@@ -57,9 +57,21 @@ class AskIn(BaseModel):
 @router.post("/ask")
 def ask(body: AskIn, request: Request, db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     # Open on purpose: a farmer may ask before they hand over a phone number.
-    # Sixty a minute from one address was not that farmer, it was a bill.
-    limit(f"krishi:{client_ip(request)}", 15, 60)
+    # Sixty a minute from one address was not that farmer, it was a bill. A
+    # signed-in farmer is counted as themselves, since a whole village on one
+    # mobile network shares an address; a visitor by the address.
     user = auth.current_user(request, db)
+    limit(f"krishi:{caller(request)}", 15 if user is not None else 30, 60)
+    # A question in Hindi or Tamil is put into English for the matcher, and that
+    # is a paid call out of the pool farmers' own questions use. A visitor's
+    # come out of the visitors' share of it (voice.as_guest), so the landing
+    # page's Krishi under a script cannot leave a signed-in farmer unanswered.
+    with voice.as_guest(voice.is_guest(user)):
+        return _ask(body, user, db, kb)
+
+
+def _ask(body: AskIn, user, db: Session, kb: KB) -> dict:
+    """The answer, for the caller ask() has already counted."""
     if user is not None and user.is_demo:
         if not krishi.demo_allows(body.text, body.topic, body.screen):
             return krishi.demo_reply(user, body.text, _lang(body.lang))

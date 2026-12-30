@@ -11,9 +11,39 @@ data/processed
 ml/artifacts
 ml/artifacts_v1
 ml/reports
-backend/data
+# The server's own runtime data: the SQLite database, farmers' photographs,
+# the outbox, the VAPID signing key, cached weather. This line once read
+# backend/data, which matches nothing, and `docker build .` from a working
+# checkout shipped all of it inside the image. Every spelling of it, anywhere.
+backend/.data
+**/.data
+# Local HTTPS certificates (mkcert) and the server's tests, which are not
+# something a server serving farmers should be carrying either.
+**/.certs
+backend/tests
+.env.*
 .env
+# Everything else .gitignore keeps off the repository is kept out of the image
+# for the same reason: it is one machine's, not the project's. A server log can
+# hold phone numbers and emails, and one written before the redaction fix the
+# SMS callback secret; the review exports are a translator's working copies;
+# a stray note is whatever somebody wrote down. Only READMEs are published.
+**/*.log
+backend/reviews
+**/*.md
+!**/README.md
+**/.DS_Store
+**/.pytest_cache
+**/.ruff_cache
+**/.ipynb_checkpoints
+.freebuff
 .claude
+.agents
+.cursor
+.codex
+.gemini
+.vscode
+.idea
 skills-lock.json
 **/__pycache__
 **/*.pyc

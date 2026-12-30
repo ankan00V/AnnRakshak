@@ -64,7 +64,7 @@ Region identity was checked, not assumed: each file's 1901 actual ÷ (1 + depart
 
 Quirks handled in ingest: the `.xls` exports trip xlrd's strict stream check (data intact, read with `ignore_workbook_corruption`); IMD spells Marathwada "MATATHWADA" in some releases; capitalisation differs between releases.
 
-Maharashtra = four IMD subdivisions — Konkan & Goa, Madhya Maharashtra, Marathwada, Vidarbha. Their 1901-2015 monthly normals (mean, SD) and a district → subdivision map are in `backend/kb/imd_rainfall_normals.json`; the risk engine uses them to say whether this month's rain is abnormal for the farm's subdivision.
+Maharashtra = four IMD subdivisions — Konkan & Goa, Madhya Maharashtra, Marathwada, Vidarbha. Their 1901-2015 monthly normals (mean, SD) and a district → subdivision map are in `backend/kb/imd_rainfall_normals.json`; the farmer's weather screen and the office's rainfall panel use them to say whether this month's rain is unusual for the subdivision (`services.rain_vs_normal`). They are shown beside the risk alerts and do not enter the risk score.
 
 ## 3. MoSPI eSankhyiki — pesticide consumption (ENVSTATS)
 
@@ -87,7 +87,7 @@ Maharashtra = four IMD subdivisions — Konkan & Goa, Madhya Maharashtra, Marath
 - Source: `ppqs.gov.in/divisions/cib-rc/major-uses-of-pesticides`, the Central Insecticides Board & Registration Committee's lists of uses registered under the Insecticides Act, 1968 — insecticides, fungicides, herbicides, bio-fungicides, bio-insecticides and growth regulators, **as on 30.09.2026**. Each row: crop, pest, a.i. and formulation per hectare, water per hectare, waiting period before harvest.
 - Raw PDFs in `data/raw/cibrc/` (`data/verify_doses.py --fetch`). Their tables break apart in text extraction, so each of the 59 chemical rungs was matched to its row by reading it, and the decisions are written into `data/verify_doses.py`, which applies them.
 - **Result: 42 rungs stand on a registered use, 17 were removed.** Of the 42, 12 now name a different product because the one we had was not registered for that crop and pest (e.g. rice brown spot: flutriafol 23% SC and mancozeb 68% + hexaconazole 4% WG; rice bacterial leaf blight: copper hydroxide 53.8% DF; brown planthopper: buprofezin 70% DF), and 8 had their dose or water volume corrected to the registered amount per hectare.
-- Removed, because nothing in the list registers that product on that crop for that pest: copper oxychloride on rice, cotton and soybean; propiconazole on maize and on rice false smut; emamectin and spinetoram on maize; carbendazim for cotton wilt and soybean septoria; validamycin on maize; metalaxyl + mancozeb on rice and soybean; mancozeb on cotton and for maize gray leaf spot / Curvularia. Several of those problems have **no registered foliar spray at all** (maize gray leaf spot and Curvularia leaf spot, banded leaf and sheath blight, cotton wilt and bacterial blight, rice bacterial leaf streak and downy mildew, soybean downy mildew, bacterial blight, septoria and target spot): their advice is the cultural and biological rungs and an expert, which is what the list supports.
+- Removed, because nothing in the list registers that product on that crop for that pest: copper oxychloride on rice, cotton and soybean; propiconazole on maize and on rice false smut; emamectin on maize (spinetoram on maize was removed too, wrongly: the register lists Spinetoram 11.7% SC on maize fall armyworm, 250 ml/ha, 32 days, and it is back since 3 Dec 2026, §3f); carbendazim for cotton wilt and soybean septoria; validamycin on maize; metalaxyl + mancozeb on rice and soybean; mancozeb on cotton and for maize gray leaf spot / Curvularia. Several of those problems have **no registered foliar spray at all** (maize gray leaf spot and Curvularia leaf spot, banded leaf and sheath blight, cotton wilt and bacterial blight, rice bacterial leaf streak and downy mildew, soybean downy mildew, bacterial blight, septoria and target spot): their advice is the cultural and biological rungs and an expert, which is what the list supports.
 - Every remaining rung carries `registration` (source, crop, pest, formulation per ha, water per ha, waiting days) and `verified: true`; the waiting period is shown to the farmer. `tests/test_engine.py` refuses a chemical rung without a registration, on another crop, or with a dose outside the registered range per hectare.
 
 - **Re-read on 18 Nov 2026 for seed treatments, not only sprays.** Four problems that had no chemical rung have a registered use, now added (`ADD` in `data/verify_doses.py`):
@@ -102,6 +102,7 @@ Maharashtra = four IMD subdivisions — Konkan & Goa, Madhya Maharashtra, Marath
 - `backend/kb/registrations.json`: for each of the 53 non-herbicide products in `pesticides.json`, the crop and pests the same CIB&RC lists (as on 30.09.2026) register it for on rice, maize, cotton and soybean, with the register's own wording and the line its block starts on. Read by hand: a script that parsed the PDF text pulled rows from neighbouring products into a block, which for a pesticide verdict is worse than no record.
 - Why: the spray check said "Do not spray this" to any product our advice did not name — carbendazim 50% WP on rice blast and spinetoram 11.7% SC on rice leaf folder are both on the register.
 - Rules: the register's words decide the target ("stem borer" on rice is yellow and white stem borer; a bare "bollworm" is the American bollworm, pink bollworm only where named; a bare "leaf spot" or "leaf blight" covers no disease it does not name, as above); a seed-treatment-only row is not a spray use when the product has spray rows on that crop; copper oxychloride 50% WP and metalaxyl 8% + mancozeb 64% WP are not on the register for these crops.
+- **Checked against the register text (2 Dec 2026).** `data/check_registrations.py` finds each product's block in the register text and diffs the crops it names against `registrations.json`; `tests/test_engine.py` runs it whenever `data/raw/cibrc/` is present. It found rows the hand reading had missed — chlorpyrifos 20% EC on cotton (aphid, bollworm, whitefly), Bt kurstaki on rice and soybean, mefentrifluconazole + pyraclostrobin on cotton grey mildew, ipconazole + metalaxyl on soybean root and charcoal rot — and that most recorded `line` numbers pointed past the block's heading (some into the next product); every `line` is now the heading's line.
 
 ## 3c. Organic options — the CIB&RC bio-pesticide lists (17 Nov 2026)
 
@@ -134,6 +135,20 @@ Maharashtra = four IMD subdivisions — Konkan & Goa, Madhya Maharashtra, Marath
   - dhaincha as a trap crop for girdle beetle.
   Each step shows its source to the farmer.
 - `tests/test_engine.py` requires at least two organic steps for every pest and disease.
+
+## 3f. One rule for every rung, a hazard class, and the card and the spray check agreeing (3 Dec 2026)
+
+- **Each chemical rung's target is named in its own product's register row** (`tests/test_engine.py`). The rows the KB's own reading rule does not let cover a target were carrying one: profenofos 50% EC and thiodicarb 75% WP on pink bollworm (their cotton rows say only "Bollworm(s)", the American bollworm), and mancozeb 75% WP on turcicum and maydis leaf blight (its maize row says a bare "Leaf blight"). In their place, products whose rows name the target: spinetoram 11.7% SC (pink boll worm, 450 ml/ha, 30 days) and cypermethrin 10% EC (pink bollworm, 550–760 ml/ha, 7 days, after 90 days only) for pink bollworm; mefentrifluconazole + pyraclostrobin SC ("Corn: Northern leaf blight, Southern leaf blight", 400–500 ml/ha, 48 days) for both leaf blights, and hexaconazole 4% + zineb 68% WP ("Maize: Maydis leaf blight and Turcicum blight", 1250 g/ha, 43 days) for maydis.
+- **A row against a virus's vector covers the virus** (whitefly: cotton leaf curl and soybean yellow mosaic; green leafhopper: rice tungro), written into `registrations.json`; a row the register marks as a seed treatment carries `"use": "seed"`.
+- **No pest is left with one insecticide while the register carries another**, because every card says never to repeat the same one: spinetoram is back on maize fall armyworm and added for rice leaf folder (250 ml/ha) and yellow stem borer (350–375 ml/ha, both 20 days) and soybean tobacco caterpillar (450 ml/ha, 30 days); thiamethoxam 25% WG for rice white stem borer (100 g/ha, 14 days); diafenthiuron 50% WP for cotton jassid and aphid (600 g/ha, 21 days). Maize stem borer keeps one, and its card's `one_chemical_why` says why.
+- **Soybean yellow mosaic** no longer gets pyriproxyfen + bifenthrin, half of it a pyrethroid, against whitefly: flonicamid 50% WG ("Soybean: Aphids, Jassids, White fly", 200 g/ha, 35 days) and thiamethoxam 30% FS on the next season's seed (6 ml per kg).
+- **Waiting periods:** a spray whose row gives none ("-") says so and sends the farmer to the label (`WAIT_LABEL` in `app/engine/advisory.py`).
+- **WHO hazard class** for every chemical product, from *The WHO Recommended Classification of Pesticides by Hazard, 2019 edition* (raw text in `data/raw/who/`; table and its check in `data/who_hazard.py`). A product is as hazardous as its most hazardous ingredient; ipconazole, mefentrifluconazole and pyraclostrobin are not in the 2019 list and stay unclassed. Class II and worse get a hazard label and fuller protective-clothing advice, and come after the others on the card; nothing is said for the rest, so no product reads as "safe".
+- **Biological steps:** 31 of 38 had no source, and several contradicted the card's own registered option or named a use the register does not carry. Each was taken out (`SUPERSEDED` in `data/organic_practices.py`); where a registered organic option covers it, that row is what the farmer reads; where an NCIPM & DPPQS IPM package names a step (conservation of natural enemies, Trichoderma or Pseudomonas on the seed, the cotton border rows), it replaces it with its source. A step that names a bio-pesticide records which product and whether it goes on the seed (`ingredients`, `use`), and `kb.validate()` refuses an unsourced step, an unnamed product, or a product the card already gives as a registered option.
+- **Natural-farming fungal recipes** (Sonthastra, sour buttermilk) go only to leaf spots and blights and say that the protocol names no disease for them; they are off false smut, sheath blight, banded leaf and sheath blight and the rusts.
+- **The spray check** answers a seed treatment as one, a preparation made at home (neem oil, NSKE and the natural-farming recipes: `aliases` in `homemade.json`) as what it is, and a registered product from a family the card warns against (pyrethroids and neonicotinoids on whitefly) with that warning. Neem oil is no longer an alias of the registered Azadirachtin 0.15% EC. `tests/test_spray_check.py` runs every product the card names through the check and fails on any veto of the card's own advice.
+- **The office indent** puts each microbial pesticide from the ICAR catalogue through the same spray check, and withholds Bt and Metarhizium on maize fall armyworm, which the register does not carry on maize; the farmer's card leaves them out too.
+- **Generators:** each writes its paragraph under `_provenance` in `advisories.json` instead of rewriting a shared note. `data/build_kb.py` runs all five in order, and `tests/test_kb_generators.py` checks that running it twice on the committed KB changes nothing.
 
 ## 4. ICAR Technology repository
 
@@ -547,6 +562,24 @@ study that first used them split them roughly 1,028 with lesions to 768
 without. Without the annotations, labelling the set as blight would be wrong
 for about 4 photos in 10.
 
+## 14. Maharashtra's own sources, and citations that open the document (14 Dec 2026)
+
+- **Seed rates are per state.** `crops.json` keeps a default `seed_kg_per_acre` and a `seed_kg_per_acre_by_state`; `KB.seed_rate` picks the farmer's state, and a whole-field seed treatment uses it. Soybean in Maharashtra: VNMKV Parbhani (AICRP on Soybean), krishi calendar June 2026 (`vnmkv.ac.in/static/documents/calendar/2026/Jun2026.pdf`), 65 kg a hectare = 26 kg an acre. Soybean elsewhere: the national IPM package's 65–75 kg a hectare (§e). Rice and maize still use PAU's rate: no Maharashtra university rate was found (VNMKV's leaflets and calendars give none, PDKV Akola lists no package of practices, MPKV Rahuri's 86 MB Krishidarshani scan is still to be read, BSKKV Dapoli's site did not answer). `kb.validate()` refuses a default rate without a `basis` saying this.
+- **VNMKV extension leaflets** (scanned Marathi, read page by page): *Fall armyworm, a new pest of maize* (43/2021, KVK Khamgaon) and *Soybean production technology* (16/2020, KVK Badnapur). Both say 5 pheromone traps a hectare; the cards said 5 an acre, unsourced, and now follow the leaflets. The soybean leaflet's girdle beetle and tobacco caterpillar doses (chlorantraniliprole 3 ml, thiacloprid 15 ml, spinetoram 9 ml per 10 litres) agree with the register rows the cards rest on, and it is cited on both. The FAW leaflet's thresholds (5–10% damaged plants at seedling to early whorl, 10–20% later) are the card's.
+- **DPPQS fall armyworm advisory to Maharashtra's Director of Agriculture** (12 July 2024, `ppqs.gov.in/sites/default/files/faw_advisory.pdf`) replaces the bare `ppqs.gov.in` citation.
+- **Citations open their document.** 86 of 96 citations were homepages. "AESA-based IPM Package: <crop>" is the NCIPM & DPPQS package NIPHM lists on its IPM Packages page (`niphm.gov.in/IPMPackages/<Crop>.pdf`, the raw copies in `data/raw/ipm/`), and is cited as that; IRRI's fact sheets and TNAU's cotton disease pages are linked page by page. CICR, IIMR, IISR, RKMP and Maize Doctor did not answer on 14 Dec 2026, so their 44 citations keep the publisher's address with a `link_note` saying so; `kb.validate()` refuses a homepage without one.
+
+## 15. Kisan Call Centre calls (pulled 15 Sep 2026)
+
+- Source: data.gov.in resource `cef25fe2-9231-4128-8aec-2c948fedd43f`, "Kisan Call Centre (KCC) transcripts of farmers' queries & answers", Ministry of Agriculture & Farmers Welfare. Pulled by `data/kcc_pull.py` into `data/raw/kcc/` (gitignored): Maharashtra, query type Plant Protection, our four crops, 2010–2025.
+- 262,778 calls: cotton 182,376 · soybean 54,675 · maize 17,748 · rice 7,979. `data/kcc_signals.py` groups them by keyword into `backend/kb/kcc_signals.json`; 135,192 of them matched a pest or disease group.
+- They count **calls, not incidence**: a district with more phones rings more, and an unmatched call is usually a question with no pest in it. So they are shown to officers as a demand signal, and to a farmer as what others on their crop ask about this month. They do not enter the risk score.
+- The answers in the same transcripts are where the trade names in `backend/kb/pesticide_names.json` come from.
+
+## 16. District names (Local Government Directory)
+
+All 785 districts, in English and in each state's own script, from data.gov.in resource `37231365-78ba-44d5-ac22-3deec40b9197`, by `data/lgd_pull.py` into `backend/kb/india_districts.json`.
+
 ## Evaluated and turned down
 
 - **Paddy Field Pest Image Dataset** (Mendeley `y5hwbhrn5m`, 833 originals):
@@ -595,6 +628,6 @@ set of real farmer questions to be measured against, and this is one.
 
 ## Still to come (see MANUAL_DOWNLOADS.md)
 
-District-wise crop production (APY), temperature series, Kisan Call Centre queries, district rainfall normals 1951-2000, and the ICAR technology CSV file (for the cross-check).
+District-wise crop production (APY), temperature series, district rainfall normals 1951-2000, and the ICAR technology CSV file (for the cross-check).
 
 Reachable without manual download: MoSPI eSankhyiki API (`api.mospi.gov.in`) — ENVSTATS has state-wise chemical vs bio-pesticide consumption, useful as the officials' dashboard baseline for "more targeted pesticide use".

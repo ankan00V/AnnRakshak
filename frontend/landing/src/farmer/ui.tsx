@@ -5,6 +5,9 @@ import { useState, type ReactNode } from 'react'
 import {
   Bug, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSun, Moon, Sun,
 } from 'lucide-react'
+import { ErrorBox } from '../ui/kit'
+import { farmerMessage } from './errors'
+import { useFarmer } from './FarmerContext'
 import { wmoKey } from './tokens'
 
 /** The pieces the farmer's tab screens are built from, so Home, Weather and
@@ -75,4 +78,15 @@ export function PestPhoto({ target, className = 'h-16 w-16 sm:h-[76px] sm:w-[88p
  *  designed to fall back to. */
 export const hideBroken = (e: React.SyntheticEvent<HTMLImageElement>) => {
   e.currentTarget.style.visibility = 'hidden'
+}
+
+/** A failed request on a farmer's screen: what happened in the farmer's own
+ *  words (never the server's English, never the bare word "offline"), and a
+ *  way to try again where there is one. */
+export function FarmerError({ error, onRetry }: { error: Error; onRetry?: () => void }) {
+  const { t, lang } = useFarmer()
+  return (
+    <ErrorBox error={error} onRetry={onRetry} retryLabel={t('retry')} offlineLabel={t('offline')}
+      describe={(e) => farmerMessage(e, t, lang)} />
+  )
 }

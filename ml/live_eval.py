@@ -11,6 +11,13 @@ model, not the notebook:
              checks and the two-close-up evidence rule decide the verdict.
 
     .venv/bin/python ml/live_eval.py            -> ml/reports/LIVE_EVAL.md
+    .venv/bin/python ml/live_eval.py --write    also meta.json["measured_live"]
+                                                and the README's model block
+
+The photos are split.json's test photos, which no confidence bar or photo check
+was fitted on (ml/tune_gate.py and ml/fit_photo_checks.py use validation
+photos), so the figures are not in-sample. --write records them with the model
+they ran on; the README quotes them only while that model serves.
 
 A throwaway SQLite database; weather and soil are stubbed (their accuracy is
 not what is measured here); no paid voice calls.
@@ -18,6 +25,7 @@ not what is measured here); no paid voice calls.
 
 from __future__ import annotations
 
+import argparse
 import base64
 import io
 import json
@@ -37,21 +45,23 @@ os.environ.update({"ANNRAKSHAK_DATA_DIR": _tmp, "ANNRAKSHAK_DB_URL": f"sqlite://
 os.environ.pop("ANNRAKSHAK_VISION", None)  # the real model
 sys.path.insert(0, str(ROOT / "backend"))
 
+from fastapi import Response  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "ml"))
 from composite import composite, is_plain  # noqa: E402
+import evaluate  # noqa: E402  how a run is judged and recorded
 from holdout import target_of  # noqa: E402
 from PIL import ImageEnhance  # noqa: E402
 
-from app import services  # noqa: E402
+from app import auth, services  # noqa: E402
 from app.routers import farmer as farmer_router  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.engine import fieldnow, vision  # noqa: E402
 from app.engine.weather import Day, Window  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Farm  # noqa: E402
+from app.models import Farm, User  # noqa: E402
 
 ART = ROOT / "ml" / "artifacts"
 OUT = ROOT / "ml" / "reports" / "LIVE_EVAL.md"
@@ -91,7 +101,7 @@ def camera_view(im: Image.Image, rng: random.Random) -> Image.Image:
     return ImageEnhance.Brightness(v).enhance(rng.uniform(0.88, 1.12))
 
 
-def main() -> None:
+def main(write: bool = False) -> None:
     stub_weather()
     farmer_router.limit = lambda *a, **k: None  # the eval uploads hundreds a minute; a farmer never does
     meta = json.loads((ART / "meta.json").read_text())
@@ -110,19 +120,26 @@ def main() -> None:
     by_class = {cls: ps for cls, ps in by_class.items() if target_of(cls, c2t) is not None}
     crops = sorted({cls.split("_")[0] for cls in by_class})  # every crop the model knows
     with TestClient(app) as c, SessionLocal() as db:
+        # A farmer of its own, signed in the way the app signs one in. The
+        # shared demo account is read-only — a judge's demo must not fill with
+        # an evaluation's thousand diagnoses — and the live walk's socket
+        # refuses an anonymous viewer, correctly; a measurement that turned
+        # either off would not be measuring what a farmer uses.
+        me = User(role="farmer", name="Evaluation farmer", email="eval@annrakshak.invalid", lang="en")
+        db.add(me)
+        db.commit()
         farms = {}
         for crop in crops:
-            f = Farm(farmer_name=f"eval-{crop}", crop=crop, sowing_date=date.today() - timedelta(days=60),
-                     district="Pune", lat=18.52, lon=73.85, area_acres=2, lang="en", is_demo=True)
+            f = Farm(farmer_name=me.name, crop=crop, sowing_date=date.today() - timedelta(days=60),
+                     district="Pune", lat=18.52, lon=73.85, area_acres=2, lang="en", user_id=me.id)
             db.add(f)
             db.commit()
             farms[crop] = f.id
-        # Sign in the way a farmer does. The live walk's socket refuses an
-        # anonymous viewer — correctly — and a measurement that turns that off is
-        # not measuring what a farmer uses.
-        signed_in = c.post("/api/auth/demo", json={"role": "farmer"})
-        if signed_in.status_code != 200:
-            sys.exit(f"could not sign in for the evaluation: {signed_in.status_code} {signed_in.text[:120]}")
+        cookie = Response()
+        auth.start_session(db, me, cookie, "ml/live_eval.py")
+        db.commit()
+        name, _, rest = cookie.headers["set-cookie"].partition("=")
+        c.cookies.set(name, rest.split(";", 1)[0])
 
         status = vision.model_status()
         print("model:", status["model_version"], "stub" if status["is_stub"] else "real")
@@ -131,8 +148,9 @@ def main() -> None:
 
         # ---------------- 1. photo -------------------------------------------------
         photo = []
+        pick = random.Random(7)  # the same photos each run, so two runs of one model agree
         for cls, paths in sorted(by_class.items()):
-            sample = paths if cls in {p.parent.name for p in icar} else random.sample(paths, min(20, len(paths)))
+            sample = paths if cls in {p.parent.name for p in icar} else pick.sample(paths, min(20, len(paths)))
             crop = cls.split("_")[0]
             for p in sample:
                 r = c.post(f"/api/farms/{farms[crop]}/diagnose", files={"image": ("x.jpg", jpeg(p, 1280), "image/jpeg")},
@@ -202,13 +220,26 @@ def main() -> None:
             print(f"  live {cls:32s} frames {sent:2d} verdict {s['verdict']:8s} seen {live[-1]['seen']} possible {live[-1]['possible']}")
 
     report(photo, live, status)
+    if write:
+        record(photo, live, status["model_version"])
+
+
+def record(photo: list[dict], live: list[dict], model_version: str) -> None:
+    """The run into meta.json and the README block, from the same record the
+    model card reads. The model's own checksum is untouched (the weights did
+    not change); meta.json did, so the release is packed again after."""
+    meta = json.loads((ART / "meta.json").read_text())
+    if meta["model_version"] != model_version:
+        sys.exit(f"ml/artifacts now holds {meta['model_version']}, not the {model_version} this run measured")
+    meta["measured_live"] = evaluate.end_to_end(photo, live, model_version)
+    (ART / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+    evaluate.publish(meta)
+    print("wrote ml/artifacts/meta.json (measured_live), ml/measured.json and the README block; "
+          "next: ml/model_release.py pack")
 
 
 def report(photo: list[dict], live: list[dict], status: dict) -> None:
-    def healthy(t):
-        return t.endswith("_healthy")
-
-    lines = [f"# End-to-end accuracy — photo and live video call\n",
+    lines = ["# End-to-end accuracy — photo and live video call\n",
              f"Generated {datetime.now():%Y-%m-%d %H:%M} by `ml/live_eval.py` with model `{status['model_version']}`, "
              "through the real API (confidence gate, Doubt Doctor, live walk). Held-out images only: the ICAR test split "
              "(same as the model report) and up to 20 held-out images per class from the extra sources.\n"]
@@ -217,7 +248,7 @@ def report(photo: list[dict], live: list[dict], status: dict) -> None:
     right = [r for r in adv if r["top"] == r["truth"]]
     oc = Counter(r["outcome"] for r in photo)
     lines += ["## 1. Photo diagnosis\n",
-              f"| Images | Advised | Right when advised | Asked a question | Sent to expert | Asked for a retake |",
+              "| Images | Advised | Right when advised | Asked a question | Sent to expert | Asked for a retake |",
               "|---|---|---|---|---|---|",
               f"| {len(photo)} | {len(adv)} ({100 * len(adv) / len(photo):.0f}%) | **{100 * len(right) / max(1, len(adv)):.1f}%** "
               f"| {oc['clarify']} | {oc['escalate']} | {oc['retake']} |\n"]
@@ -242,16 +273,7 @@ def report(photo: list[dict], live: list[dict], status: dict) -> None:
               "| Class | Frames | Verdict | Seen | Possible | Result |", "|---|---|---|---|---|---|"]
     tally = Counter()
     for r in live:
-        if healthy(r["truth"]):
-            res = "right" if not r["seen"] else "wrong"
-        elif r["truth"] in r["seen"]:
-            res = "right" if len(r["seen"]) == 1 else "right (+ another)"
-        elif r["truth"] in r["possible"] and not r["seen"]:
-            res = "cautious"
-        elif r["seen"]:
-            res = "wrong"
-        else:
-            res = "missed"
+        res = evaluate.walk_result(r["truth"], r["seen"], r["possible"])
         tally[res.split(" ")[0]] += 1
         lines.append(f"| {r['cls']} | {r['frames']} | {r['verdict']} | {', '.join(r['seen']) or '—'} | "
                      f"{', '.join(r['possible']) or '—'} | {res} |")
@@ -270,4 +292,6 @@ def report(photo: list[dict], live: list[dict], status: dict) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--write", action="store_true", help="record the run in meta.json and the README block")
+    main(ap.parse_args().write)

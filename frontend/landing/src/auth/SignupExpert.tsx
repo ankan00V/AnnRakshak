@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ankan Ghosh
 // All rights reserved.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { ApiError, api } from '../api/client'
@@ -11,10 +11,13 @@ import { LANGS } from '../lib/i18n'
 import { useAsync } from '../lib/hooks'
 import { Bone, Card, ErrorBox, Loading } from '../ui/kit'
 import { useAuth } from './AuthContext'
-import { emailOk, phoneOk } from './helpers'
-import { Actions, Chips, CodePanel, Field, FormCard, Input, Primary, Secondary, Select, Steps } from './parts'
+import { emailOk, nameOk, phoneOk } from './helpers'
+import { Actions, Chips, CodePanel, DualList, Field, FormCard, Input, MultiSelect, Primary, Secondary, Select, Steps, TrustDevice } from './parts'
 import { usePublishDraft } from './progress'
-import Turnstile from './Turnstile'
+import { useHumanCheck } from './humanCheck'
+import { deviceId } from './device'
+import { noteTrusted } from './trusted'
+import { isoDay } from '../lib/dates'
 
 /** What an expert is asked, and why: it decides which cases reach them and
  *  whether their verdicts can be trusted. Their post and credentials (the
@@ -27,21 +30,21 @@ export default function SignupExpert() {
   const options = useAsync(() => api.authOptions(lang), [lang])
   const [step, setStep] = useState(0)
   const [f, setF] = useState({
-    name: '', email: '', phone: '',
+    salutation: '', name: '', email: '', phone: '',
     designation: 'kvk_scientist', department: 'state_agri', organisation: '', employeeId: '',
-    qualification: 'msc_agri', experience: '', joinedService: '', postedSince: '',
+    qualification: 'msc_agri', qualificationOther: '', specialityOther: '',
+    experience: '', joinedService: '', postedSince: '',
     officeAddress: '', block: '', pincode: '', officePhone: '',
     reportingName: '', reportingDesignation: '', reportingContact: '', declaration: false,
     state: '', districts: [] as string[], crops: [] as string[], specialities: [] as string[],
     languages: ['mr', 'hi', 'en'] as Lang[],
   })
-  const [query, setQuery] = useState('')
   const [touched, setTouched] = useState(false)
   const [checking, setChecking] = useState(false)
   /** An identifier the server says is already on an account. Held per field so
    *  the complaint can sit under the box it belongs to. */
   const [taken, setTaken] = useState<{ field: string; message: string } | null>(null)
-  const [human, setHuman] = useState<string | null>(null)
+  const human = useHumanCheck(lang)   // one token per code asked for, Resend included
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
     // Editing the field that was rejected clears the rejection; leaving it
     // there under a number the person has just corrected reads as a dead form.
@@ -50,7 +53,8 @@ export default function SignupExpert() {
   }
 
   const bad = {
-    name: f.name.trim().length < 2,
+    salutation: f.salutation === '',
+    name: f.name.trim().length < 2 || !nameOk(f.name),
     email: !emailOk(f.email),
     phone: !phoneOk(f.phone),
     organisation: f.organisation.trim().length < 2,
@@ -65,16 +69,19 @@ export default function SignupExpert() {
     districts: f.districts.length === 0,
     crops: f.crops.length === 0,
     specialities: f.specialities.length === 0,
+    // "Other" is a promise to say what, in words a district office can check.
+    qualificationOther: f.qualification === 'other' && f.qualificationOther.trim().length < 2,
+    specialityOther: f.specialities.includes('other') && f.specialityOther.trim().length < 2,
     languages: f.languages.length === 0,
   }
   const stepOk = [
-    !bad.name && !bad.email && !bad.phone,
-    !bad.organisation && !bad.employeeId && !bad.experience,
+    !bad.salutation && !bad.name && !bad.email && !bad.phone,
+    !bad.organisation && !bad.employeeId && !bad.experience && !bad.qualificationOther,
     // The office and the person who can vouch for them: this is what the
     // district office actually verifies against.
     !bad.officeAddress && !bad.pincode && !bad.reportingName && !bad.reportingDesignation
       && !bad.reportingContact,
-    !bad.districts && !bad.crops && !bad.specialities && !bad.languages,
+    !bad.districts && !bad.crops && !bad.specialities && !bad.specialityOther && !bad.languages,
     !bad.declaration,
   ]
   const show = (k: keyof typeof bad) => touched && bad[k]
@@ -83,11 +90,16 @@ export default function SignupExpert() {
    *  the mobile number are free, because the only check used to live inside the
    *  request for a code: an address typed here came back rejected on the last
    *  step, naming a field three steps behind. A failed check does not block the
-   *  form -- the sign-up itself is still the authority on a duplicate. */
+   *  form -- the sign-up itself is still the authority on a duplicate.
+   *
+   *  Where the "are you a person" box is on, the server answers this only
+   *  behind it, and the box's token is good for one request, which the code
+   *  needs. So the early check is skipped, and a duplicate comes back from
+   *  the request for the code, reopening this step (sendCode below). */
   const next = async () => {
     setTouched(true)
     if (!stepOk[step]) return
-    if (step === 0) {
+    if (step === 0 && !options.data?.turnstile_sitekey) {
       setChecking(true)
       try {
         const r = await api.checkIdentifiers({ email: f.email.trim(), phone: f.phone, lang })
@@ -107,6 +119,12 @@ export default function SignupExpert() {
     window.scrollTo(0, 0)
   }
 
+  // The officer's browser (auth/device.ts): known from sign-up on, so a later
+  // sign-in from another one is reported, and trusted for one tap if asked.
+  const [device, setDevice] = useState<string | undefined>()
+  const [trust, setTrust] = useState(false)
+  useEffect(() => { void deviceId().then(setDevice) }, [])
+
   /** Ask for the code. Two sign-ups can still take the same number between the
    *  check above and this call, so if the server names a field, reopen the step
    *  that holds it with the complaint against the box, rather than reporting a
@@ -114,7 +132,7 @@ export default function SignupExpert() {
   const sendCode = async () => {
     try {
       return await api.requestOtp({ role: 'expert', purpose: 'signup', email: f.email.trim(), phone: f.phone,
-                                    lang, turnstile_token: human })
+                                    lang, turnstile_token: human.spend(), device })
     } catch (e) {
       const err = e as ApiError
       if (err.status === 409 && (err.field === 'email' || err.field === 'phone')) {
@@ -127,20 +145,23 @@ export default function SignupExpert() {
   }
 
   const places = useAsync(() => api.places(), [], 'places')
-  const inState = places.data?.states.find((x) => x.name === f.state)?.districts ?? []
-  const districts = useMemo(
-    () => inState.map((d) => d.name).filter((d) => d.toLowerCase().includes(query.trim().toLowerCase())),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, f.state, places.data],
-  )
+  const inState = (places.data?.states.find((x) => x.name === f.state)?.districts ?? [])
+    .map((d) => d.name).sort((a, b) => a.localeCompare(b))
   const titles = [t('authExpertStep1'), t('authExpertStep2'), t('authExpertStepOffice'),
                   t('authExpertStep3'), t('authFarmerStep4')]
   const o = options.data
   const name = (list: { id: string; name: string }[] | undefined, id: string) => list?.find((x) => x.id === id)?.name ?? id
+  // How the officer is addressed: "Dr. S. Kale", once, whether or not they
+  // also typed the title into their name (the server drops it there too).
+  const title = f.salutation && o ? name(o.salutations, f.salutation) : ''
+  const bare = title && f.name.trim().toLowerCase().startsWith(`${title.toLowerCase()} `) ? f.name.trim().slice(title.length).trim() : f.name.trim()
+  const fullName = [title, bare].filter(Boolean).join(' ')
+  const qualificationName = f.qualification === 'other' ? f.qualificationOther.trim() : o ? name(o.qualifications, f.qualification) : ''
+  const specialityNames = f.specialities.map((x) => (x === 'other' ? f.specialityOther.trim() : o ? name(o.specialities, x) : x)).filter(Boolean)
 
   // The profile the phone beside the form shows, as it stands.
   usePublishDraft({
-    role: 'expert', name: f.name.trim(), phone: f.phone, place: f.state, fields: [],
+    role: 'expert', name: fullName, phone: f.phone, place: f.state, fields: [],
     post: [o ? name(o.designations, f.designation) : '', f.organisation.trim()].filter(Boolean).join(' · '),
     covers: f.districts,
     crops: f.crops.map((c) => (o ? name(o.crops, c) : c)),
@@ -174,10 +195,20 @@ export default function SignupExpert() {
       {step === 0 && (
         <div className="space-y-4">
           <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
-            <Field label={t('authName')} error={show('name') && t('authFixField')}>
-              <Input value={f.name} onChange={(e) => set('name', e.target.value)} autoComplete="name"
-                placeholder="Dr. S. Kale" invalid={show('name')} />
-            </Field>
+            <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2 items-start">
+              <Field label={t('authSalutation')} error={show('salutation') && t('authPickOne')}>
+                {(aria) => (
+                  <Select {...aria} value={f.salutation} onChange={(v) => set('salutation', v)} invalid={show('salutation')}>
+                    <option value="" disabled>{t('authChoose')}</option>
+                    {(o.salutations ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </Select>
+                )}
+              </Field>
+              <Field label={t('authName')} error={show('name') && t(f.name.trim().length < 2 ? 'authFixField' : 'authLettersOnly')}>
+                <Input value={f.name} onChange={(e) => set('name', e.target.value)} autoComplete="name"
+                  placeholder="S. Kale" invalid={show('name')} />
+              </Field>
+            </div>
             <Field label={t('authMobile')} hint={t('authExpertMobileHint')}
               error={(show('phone') && t('authBadPhone')) || (taken?.field === 'phone' ? taken.message : false)}>
               {(aria) => (
@@ -199,9 +230,10 @@ export default function SignupExpert() {
 
       {step === 1 && (
         <div className="space-y-4">
-          <Field group label={t('authDesignation')}>
-            <Chips value={[f.designation]} onChange={([v]) => set('designation', v)}
-              options={o.designations.map((d) => ({ id: d.id, label: d.name }))} columns={2} />
+          <Field label={t('authDesignation')}>
+            <Select value={f.designation} onChange={(v) => set('designation', v)}>
+              {o.designations.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </Select>
           </Field>
           <Field label={t('authOrganisation')} hint={t('authOrganisationHint')} error={show('organisation') && t('authFixField')}>
             <Input value={f.organisation} onChange={(e) => set('organisation', e.target.value)} autoComplete="organization"
@@ -218,9 +250,22 @@ export default function SignupExpert() {
           </div>
           <Field label={t('authQualification')}>
             <Select value={f.qualification} onChange={(v) => set('qualification', v)}>
-              {o.qualifications.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+              {/* Grouped by level, the way a degree is asked for on a
+                  government form; "Other" last, on its own. */}
+              {[...new Set(o.qualifications.map((q) => q.group ?? ''))].map((g) => {
+                const opts = o.qualifications.filter((q) => (q.group ?? '') === g)
+                  .map((q) => <option key={q.id} value={q.id}>{q.name}</option>)
+                return g ? <optgroup key={g} label={g}>{opts}</optgroup> : opts
+              })}
             </Select>
           </Field>
+          {f.qualification === 'other' && (
+            <Field label={t('authQualificationOther')} hint={t('authQualificationOtherHint')}
+              error={show('qualificationOther') && t('authFixField')}>
+              <Input value={f.qualificationOther} onChange={(e) => set('qualificationOther', e.target.value)}
+                maxLength={120} autoFocus invalid={show('qualificationOther')} />
+            </Field>
+          )}
           <Field label={t('authDepartment')}>
             <Select value={f.department} onChange={(v) => set('department', v)}>
               {(o.departments ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -229,11 +274,11 @@ export default function SignupExpert() {
           <div className="grid grid-cols-2 gap-3 lg:gap-4">
             <Field label={t('authJoinedService')}>
               <Input value={f.joinedService} onChange={(e) => set('joinedService', e.target.value)}
-                type="date" max={new Date().toISOString().slice(0, 10)} />
+                type="date" max={isoDay()} />
             </Field>
             <Field label={t('authPostedSince')}>
               <Input value={f.postedSince} onChange={(e) => set('postedSince', e.target.value)}
-                type="date" max={new Date().toISOString().slice(0, 10)} />
+                type="date" max={isoDay()} />
             </Field>
           </div>
         </div>
@@ -290,7 +335,7 @@ export default function SignupExpert() {
               {(places.data?.states ?? []).map((x) => <option key={x.name}>{x.name}</option>)}
             </Select>
           </Field>
-          <Field group label={`${t('authDistricts')} · ${f.districts.length}`} hint={t('authDistrictsHint')}
+          <Field group label={t('authDistricts')} hint={t('authDistrictsHint')}
             error={show('districts') && t('authPickOne')}>
             {/* No state, no districts to show. Rendering the search box and an
                 empty list made this step look broken: a page of place names
@@ -300,22 +345,11 @@ export default function SignupExpert() {
                 {t('authPickStateFirst')}
               </p>
             ) : (
-              <>
-                <div className="flex gap-2 mb-2">
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('authSearch')} />
-                  <button type="button" onClick={() => set('districts', inState.map((d) => d.name))}
-                    className="px-3 rounded-xl border border-soil-dark/15 text-[13px] font-medium bg-white">{t('authSelectAll')}</button>
-                  <button type="button" onClick={() => set('districts', [])}
-                    className="px-3 rounded-xl border border-soil-dark/15 text-[13px] font-medium bg-white">{t('authClear')}</button>
-                </div>
-                <div className="max-h-56 lg:max-h-72 overflow-y-auto rounded-xl">
-                  <Chips multi value={f.districts} onChange={(v) => set('districts', v)}
-                    options={districts.map((d) => ({ id: d, label: d }))} />
-                </div>
-                {districts.length === 0 && (
-                  <p className="px-1 py-2 text-[13px] text-soil-dark/60">{t('authNoDistrictMatch')}</p>
-                )}
-              </>
+              <DualList all={inState} value={f.districts} onChange={(v) => set('districts', v)}
+                invalid={show('districts')}
+                labels={{ from: f.state, picked: t('authDistrictsPicked'), search: t('authSearch'),
+                          addAll: t('authSelectAll'), clear: t('authClear'), noMatch: t('authNoDistrictMatch'),
+                          none: t('authDistrictsNone') }} />
             )}
           </Field>
           <Field group label={t('authCrops')} error={show('crops') && t('authPickOne')}>
@@ -323,9 +357,18 @@ export default function SignupExpert() {
               options={o.crops.map((c) => ({ id: c.id, label: c.name }))} />
           </Field>
           <Field group label={t('authSpecialities')} error={show('specialities') && t('authPickOne')}>
-            <Chips multi columns={2} wide={3} value={f.specialities} onChange={(v) => set('specialities', v)}
-              options={o.specialities.map((s) => ({ id: s.id, label: s.name }))} />
+            {(aria) => (
+              <MultiSelect {...aria} value={f.specialities} onChange={(v) => set('specialities', v)}
+                placeholder={t('authPickSpecialities')} invalid={show('specialities')}
+                options={o.specialities.map((x) => ({ id: x.id, label: x.name }))} />
+            )}
           </Field>
+          {f.specialities.includes('other') && (
+            <Field label={t('authSpecialityOther')} error={show('specialityOther') && t('authFixField')}>
+              <Input value={f.specialityOther} onChange={(e) => set('specialityOther', e.target.value)}
+                maxLength={120} invalid={show('specialityOther')} />
+            </Field>
+          )}
           <Field group label={t('authLanguages')} error={show('languages') && t('authPickOne')}>
             <Chips multi value={f.languages} onChange={(v) => set('languages', v)}
               options={LANGS.map((l) => ({ id: l.code, label: l.label }))} />
@@ -336,23 +379,24 @@ export default function SignupExpert() {
       {step === 4 && (
         <div className="space-y-4">
           <Card className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-soil-dark/50 font-semibold mb-2">{t('authReview')}</p>
+            <p className="text-[13px] uppercase tracking-wider text-soil-dark/75 font-semibold mb-2">{t('authReview')}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-              <dt className="text-soil-dark/55">{t('authName')}</dt><dd className="font-medium">{f.name}</dd>
-              <dt className="text-soil-dark/55">{t('authWorkEmail')}</dt><dd className="break-all">{f.email.trim()}</dd>
-              <dt className="text-soil-dark/55">{t('authDesignation')}</dt>
+              <dt className="text-soil-dark/75">{t('authName')}</dt><dd className="font-medium">{fullName}</dd>
+              <dt className="text-soil-dark/75">{t('authWorkEmail')}</dt><dd className="break-all">{f.email.trim()}</dd>
+              <dt className="text-soil-dark/75">{t('authDesignation')}</dt>
               <dd>{name(o.designations, f.designation)} · {f.organisation}</dd>
-              <dt className="text-soil-dark/55">{t('authEmployeeId')}</dt>
-              <dd>{f.employeeId} · {name(o.qualifications, f.qualification)} · {f.experience} y</dd>
-              <dt className="text-soil-dark/55">{t('authDistricts')}</dt>
+              <dt className="text-soil-dark/75">{t('authEmployeeId')}</dt>
+              <dd>{f.employeeId} · {qualificationName}</dd>
+              <dt className="text-soil-dark/75">{t('authExperience')}</dt><dd>{f.experience}</dd>
+              <dt className="text-soil-dark/75">{t('authDistricts')}</dt>
               <dd>{f.districts.length > 4 ? `${f.districts.slice(0, 4).join(', ')} +${f.districts.length - 4}` : f.districts.join(', ')}</dd>
-              <dt className="text-soil-dark/55">{t('authCrops')}</dt>
+              <dt className="text-soil-dark/75">{t('authCrops')}</dt>
               <dd>{f.crops.map((c) => name(o.crops, c)).join(', ')}</dd>
-              <dt className="text-soil-dark/55">{t('authSpecialities')}</dt>
-              <dd>{f.specialities.map((s) => name(o.specialities, s)).join(', ')}</dd>
-              <dt className="text-soil-dark/55">{t('authOfficeAddress')}</dt>
+              <dt className="text-soil-dark/75">{t('authSpecialities')}</dt>
+              <dd>{specialityNames.join(', ')}</dd>
+              <dt className="text-soil-dark/75">{t('authOfficeAddress')}</dt>
               <dd>{[f.officeAddress, f.block, f.pincode].filter(Boolean).join(', ')}</dd>
-              <dt className="text-soil-dark/55">{t('authReporting')}</dt>
+              <dt className="text-soil-dark/75">{t('authReporting')}</dt>
               <dd>{f.reportingName} · {f.reportingDesignation}</dd>
             </dl>
             <button type="button" onClick={() => setStep(0)} className="mt-3 text-[13px] text-leaf-deep font-medium">
@@ -367,7 +411,7 @@ export default function SignupExpert() {
           {/* Put your name to it. An officer is asking to read other people's
               fields; this is the sentence they are held to. */}
           <Card className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-soil-dark/50 font-semibold">
+            <p className="text-[13px] uppercase tracking-wider text-soil-dark/75 font-semibold">
               {t('authDeclarationTitle')}
             </p>
             <p className="mt-1.5 text-[13px] leading-snug text-soil-dark/80">{t('authDeclaration')}</p>
@@ -377,30 +421,41 @@ export default function SignupExpert() {
               {t('authDeclarationAgree')}
             </label>
             {show('declaration') && (
-              <p className="mt-1.5 text-[12px] text-ember">{t('authPickOne')}</p>
+              <p className="mt-1.5 text-[13px] text-ember">{t('authPickOne')}</p>
             )}
           </Card>
-          <Turnstile lang={lang} onToken={setHuman} />
+          {human.box}
           <CodePanel
-            blocked={!f.declaration}
+            blocked={!f.declaration || human.waiting}
             sendLabel={t('authSendCodeTo').replace('{to}', f.email.trim())}
             request={() => sendCode()}
-            verify={async (challenge_id, code) => signIn(await api.signupExpert({
-              challenge_id, code, name: f.name.trim(), phone: f.phone, lang,
-              designation: f.designation, department: f.department,
-              organisation: f.organisation.trim(), employee_id: f.employeeId.trim(),
-              joined_service_on: f.joinedService || null, posted_since: f.postedSince || null,
-              office_address: f.officeAddress.trim(), block: f.block.trim() || null,
-              state: f.state, pincode: f.pincode.trim(),
-              office_phone: f.officePhone.trim() || null,
-              reporting_name: f.reportingName.trim(),
-              reporting_designation: f.reportingDesignation.trim(),
-              reporting_contact: f.reportingContact.trim(), declaration: f.declaration,
-              qualification: f.qualification, experience_years: Number(f.experience),
-              districts: f.districts, crops: f.crops, specialities: f.specialities, languages: f.languages,
-            }))}
+            verify={async (challenge_id, code) => {
+              const me = await api.signupExpert({
+                challenge_id, code, name: f.name.trim(), salutation: f.salutation, phone: f.phone, lang, device,
+                designation: f.designation, department: f.department,
+                organisation: f.organisation.trim(), employee_id: f.employeeId.trim(),
+                joined_service_on: f.joinedService || null, posted_since: f.postedSince || null,
+                office_address: f.officeAddress.trim(), block: f.block.trim() || null,
+                state: f.state, pincode: f.pincode.trim(),
+                office_phone: f.officePhone.trim() || null,
+                reporting_name: f.reportingName.trim(),
+                reporting_designation: f.reportingDesignation.trim(),
+                reporting_contact: f.reportingContact.trim(), declaration: f.declaration,
+                qualification: f.qualification, experience_years: Number(f.experience),
+                qualification_other: f.qualification === 'other' ? f.qualificationOther.trim() : null,
+                speciality_other: f.specialities.includes('other') ? f.specialityOther.trim() : null,
+                districts: f.districts, crops: f.crops, specialities: f.specialities, languages: f.languages,
+              })
+              // On top of a sign-up that has already happened: if it fails, they are still in.
+              if (trust) {
+                const browser = await deviceId()
+                if (browser) await api.deviceTrust(browser, lang).then(() => noteTrusted('expert'), () => undefined)
+              }
+              signIn(me)
+            }}
             submitLabel={t('authCreate')}
           />
+          <TrustDevice checked={trust} onChange={setTrust} />
         </div>
       )}
 

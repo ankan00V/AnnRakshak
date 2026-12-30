@@ -8,6 +8,12 @@ Protocol (JSON messages):
   server -> {"type": "ready", "context": {...}, "guide": {...}, "photo_model": true}
   client -> {"type": "frame", "seq": 7, "data": "<base64 JPEG, <=400 KB>", "at": 12.0}
              ("at": seconds into the file, video only — where a finding was seen)
+  client -> the same frame as one binary message: FRAME_TAG, seq (uint32), at
+             (float64, NaN for none), all big-endian, then the JPEG itself —
+             a third smaller than base64 in JSON, and no encoding on the phone
+  client -> {"type": "where", "lat": ..., "lon": ..., "accuracy": ...}
+             (walk only, once: the GPS fix, which the call no longer waits for)
+  server -> {"type": "context", "context": {...}}                     (the reply to it)
   server -> {"type": "frame", "seq": 7, "quality": {...}, "counted": bool, "advanced": bool,
              "live": {"top": [...]} | null, "guide": {...}}
   server -> {"type": "ask", "cue_id", "question", "candidates"}      (at most once)
@@ -39,7 +45,9 @@ import contextlib
 import json
 import logging
 import math
+import re
 import secrets
+import struct
 import time
 from dataclasses import dataclass
 
@@ -106,16 +114,43 @@ def _number(v: object, lo: float, hi: float) -> float | None:
     return f if math.isfinite(f) and lo <= f <= hi else None
 
 
+FRAME_TAG = 0x01
+"""The first byte of a binary frame message, so another kind of binary message
+can be added later without being mistaken for a photograph."""
+FRAME_HEADER = struct.Struct(">BId")
+
+
+def binary_frame(data: bytes) -> dict | None:
+    """A frame sent as bytes, as the same message a JSON frame is, or None.
+
+    The phone used to encode each frame on its main thread, base64 it into JSON
+    and send it a third bigger than it is; on a cheap Android that was the
+    preview stuttering every 650 ms, and on the uplink a third more data. Now
+    the frame arrives as the JPEG itself behind a 13-byte header."""
+    if len(data) <= FRAME_HEADER.size:
+        return None
+    tag, seq, at = FRAME_HEADER.unpack_from(data)
+    if tag != FRAME_TAG:
+        return None
+    return {"type": "frame", "seq": seq, "jpeg": data[FRAME_HEADER.size:],
+            "at": None if math.isnan(at) else at}
+
+
 async def _receive(ws: WebSocket, seconds: float) -> dict | None:
     """The next message, or None for something that was not one.
 
-    receive_json raises on text that is not JSON and on a binary frame, and a
-    list or a bare string parses perfectly well and then has no .get. Any of
-    them used to end the call with an unhandled error — and, because the error
-    skipped the parking below, took the farmer's walk with it."""
+    Text must be a JSON object; bytes must be a frame (binary_frame). Text that
+    is not JSON, a list or a bare string, or bytes of some other shape used to
+    end the call with an unhandled error — and, because the error skipped the
+    parking below, took the farmer's walk with it."""
+    message = await asyncio.wait_for(ws.receive(), seconds)
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(message.get("code", 1000), message.get("reason"))
+    if message.get("bytes") is not None:
+        return binary_frame(message["bytes"])
     try:
-        msg = await asyncio.wait_for(ws.receive_json(), seconds)
-    except (ValueError, KeyError):
+        msg = json.loads(message.get("text") or "")
+    except ValueError:
         return None
     return msg if isinstance(msg, dict) else None
 
@@ -811,14 +846,43 @@ def live_summary(farm_id: int, scan_id: int, lang: str = "en", db: Session = Dep
     return live.render(db, kb, db.get(Farm, farm_id), scan, lang if lang in LANGS else "en")
 
 
+_LOCAL_ORIGIN = re.compile(r"https?://(localhost|127\.0\.0\.1)(:\d+)?")
+
+
+def _own_origin(origin: str) -> bool:
+    """Whether a browser page at `origin` is this app.
+
+    The session cookie rides along on a WebSocket opened from any site — a
+    socket is not subject to CORS — so without this a page elsewhere could
+    open a farmer's walk in the farmer's name, and only the cookie's SameSite
+    setting would stand in the way. The app's own pages: the host this
+    request came to (one origin serves app and API), the public address, the
+    origins named in ANNRAKSHAK_ORIGINS, and, off production, a dev server on
+    this machine."""
+    if origin in (config.PUBLIC_APP_URL, *config.ALLOWED_ORIGINS):
+        return True
+    return not config.PROD and _LOCAL_ORIGIN.fullmatch(origin) is not None
+
+
+def _from_here(ws: WebSocket) -> bool:
+    """A socket opened by the app's own page. A program, not a browser, sends
+    no Origin, and has only the cookie it was given; cross-site forgery is a
+    browser's problem and the browser always says where the page is."""
+    origin = (ws.headers.get("origin") or "").rstrip("/")
+    if not origin:
+        return True
+    host = ws.headers.get("host") or ""
+    if host and origin.split("://", 1)[-1] == host:
+        return True
+    return _own_origin(origin)
+
+
 @router.websocket("/live/{farm_id}")
 async def live_ws(ws: WebSocket, farm_id: int):
-    await ws.accept()
     # Before anything that waits: the order connections arrive in is what
     # decides which of two reconnections with the same token gets the walk.
     opened = time.time()
     kb = get_kb()
-    _listen_lazily()
 
     def may_open(db: Session) -> tuple[str | None, str, int | None]:
         """Whether this call may happen, the field's own language, and who is
@@ -828,20 +892,33 @@ async def live_ws(ws: WebSocket, farm_id: int):
         if farm is None:
             return "FARM_NOT_FOUND", "en", None
         user = auth.ws_user(ws, db)
-        if not auth.can_open_farm(user, farm, db):
-            return "NOT_ALLOWED", "en", None
+        if config.AUTH_ENFORCE and user is None:
+            return "SIGN_IN", "en", None
         # A live walk records a scan against the field it is pointed at, and
         # the shared demo fields are everybody's. Reading one is fine; walking
         # one with a camera writes to what the next visitor sees.
         if auth.is_shared_demo(farm):
             return "DEMO_READ_ONLY", "en", None
+        # A walk is written onto the field's record as the farmer's own look
+        # at it, so it is the farmer's to take. An officer may read the field;
+        # an officer's walk would be filed as the farmer's observation.
+        if not auth.may_change_farm(user, farm):
+            return "NOT_ALLOWED", "en", None
         return None, farm.lang, (user.id if user else None)
 
+    # Who is calling is settled before the socket is accepted, so a stranger
+    # or another site's page is turned away at the handshake (the browser sees
+    # a refused connection) and never holds an open socket here.
+    if not _from_here(ws):
+        await ws.close(code=1008)
+        return
     refusal, farm_lang, user_id = await _in_db(may_open)
     if refusal:
-        await ws.send_json({"type": "error", "code": refusal})
-        await ws.close(code=1000 if refusal == "FARM_NOT_FOUND" else 1008)
+        log.info("live: refused a walk on farm %s (%s)", farm_id, refusal)
+        await ws.close(code=1008)
         return
+    await ws.accept()
+    _listen_lazily()
 
     # A socket that connects and then says nothing is not a call and is not
     # charged as one: counting it would let anyone hold every place in the
@@ -991,11 +1068,13 @@ async def live_ws(ws: WebSocket, farm_id: int):
                     if sess.frames >= MAX_FRAMES or time.monotonic() - began > MAX_SECONDS:
                         await ws.send_json({"type": "error", "code": "SESSION_LIMIT"})
                         continue
-                    try:
-                        jpeg = base64.b64decode(msg.get("data") or "", validate=True)
-                    except (binascii.Error, ValueError):
-                        await ws.send_json({"type": "error", "code": "BAD_FRAME", "seq": msg.get("seq")})
-                        continue
+                    jpeg = msg.get("jpeg")      # a binary frame: the bytes themselves
+                    if jpeg is None:
+                        try:
+                            jpeg = base64.b64decode(msg.get("data") or "", validate=True)
+                        except (binascii.Error, ValueError):
+                            await ws.send_json({"type": "error", "code": "BAD_FRAME", "seq": msg.get("seq")})
+                            continue
                     if not jpeg or len(jpeg) > MAX_FRAME_BYTES:
                         await ws.send_json({"type": "error", "code": "FRAME_SIZE", "seq": msg.get("seq")})
                         continue
@@ -1033,12 +1112,12 @@ async def live_ws(ws: WebSocket, farm_id: int):
                 elif kind == "finish":
                     to_expert = bool(msg.get("send_to_expert"))
 
-                    def save(db: Session):
+                    def save(db: Session, ctx=ctx, lang=lang, to_expert=to_expert):
                         farm = db.get(Farm, farm_id)
                         # Minutes have passed. The session that opened this call may
                         # have been signed out, revoked or expired since; a walk that
                         # is nobody's any more is not written to anybody's field.
-                        if farm is None or not auth.can_open_farm(auth.ws_user(ws, db), farm, db):
+                        if farm is None or not auth.may_change_farm(auth.ws_user(ws, db), farm):
                             return None
                         return live.finish(db, kb, farm, sess, ctx, lang, to_expert)
 
@@ -1077,6 +1156,22 @@ async def live_ws(ws: WebSocket, farm_id: int):
                     live.relang(kb, sess, lang)
                     ctx = live.localize_context(kb, ctx, lang)
                     await ws.send_json({"type": "lang", "lang": lang, "context": ctx, "guide": sess.guide()})
+                elif kind == "where" and sess.mode == "walk" and ctx.get("location", {}).get("source") != "gps":
+                    # The phone's GPS fix, sent when it came rather than waited
+                    # for: the call used to sit up to six seconds on a
+                    # high-accuracy fix before it dialled, camera up and nobody
+                    # telling the farmer what to point it at. Taken once; the
+                    # context (weather here, distance from the field) is redone
+                    # around it and is what the walk is saved with.
+                    lat, lon = _number(msg.get("lat"), -90, 90), _number(msg.get("lon"), -180, 180)
+                    if lat is not None and lon is not None:
+                        accuracy = _number(msg.get("accuracy"), 0, 1_000_000)
+
+                        def relocate(db: Session, lat=lat, lon=lon, accuracy=accuracy, lang=lang):
+                            return live.context(db, kb, db.get(Farm, farm_id), lat, lon, accuracy, lang)
+
+                        ctx = await _in_db(relocate)
+                        await ws.send_json({"type": "context", "context": ctx})
                 elif kind == "ping":
                     await ws.send_json({"type": "pong"})
         except WebSocketDisconnect:

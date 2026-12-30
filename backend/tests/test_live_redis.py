@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """A dropped live call, picked back up on whichever container the phone reaches.
 
 Behind a load balancer the reconnection usually lands on a different API

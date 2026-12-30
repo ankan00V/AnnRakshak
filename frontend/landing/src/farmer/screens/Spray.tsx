@@ -2,17 +2,26 @@
 // All rights reserved.
 
 import { useEffect, useRef, useState } from 'react'
-import { Ban, ChevronDown, FlaskConical, HelpCircle, Info, Leaf, Loader2, Search, ShieldCheck, Sparkles, SprayCan } from 'lucide-react'
+import { AlertTriangle, Ban, ChevronDown, FileSearch, FlaskConical, HelpCircle, Info, Leaf, Loader2, Search, Sparkles, SprayCan } from 'lucide-react'
 import { api } from '../../api/client'
 import type { LabelVerdict } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
-import { ErrorBox, ListenButton, VoiceButton } from '../../ui/kit'
+import { bcp47 } from '../../lib/i18n'
+import { ListenButton, VoiceButton } from '../../ui/kit'
+import { FarmerError } from '../ui'
 import DemoNotice, { useReadOnlyFarm } from '../components/DemoNotice'
 import { useFarmer } from '../FarmerContext'
+import { useHome } from '../useHome'
 import SprayTimes from '../components/SprayTimes'
 import { PANEL } from '../tokens'
 
-const QUICK = ['Mancozeb', 'Copper oxychloride', 'Emamectin', 'Tricyclazole', 'Chlorantraniliprole', 'Glyphosate']
+/** Six common bottles: the name printed on the label, which is what the check
+ *  matches, and the same name written in the farmer's own script. A farmer
+ *  who reads only Devanagari could not tell these chips apart. */
+const QUICK = [
+  ['Mancozeb', 'qcMancozeb'], ['Copper oxychloride', 'qcCopperOxychloride'], ['Emamectin', 'qcEmamectin'],
+  ['Tricyclazole', 'qcTricyclazole'], ['Chlorantraniliprole', 'qcChlorantraniliprole'], ['Glyphosate', 'qcGlyphosate'],
+] as const
 
 export default function Spray() {
   const { farmId, lang, t } = useFarmer()
@@ -23,7 +32,7 @@ export default function Spray() {
   const [note, setNote] = useState<string | null>(null)
   const asked = useRef(0) // a note that arrives after a newer check is dropped
   const [error, setError] = useState<Error | null>(null)
-  const home = useAsync(() => api.home(farmId!, lang), [farmId, lang], ['home', farmId!, lang].join(':'))
+  const home = useHome()
   const weather = useAsync(() => api.weather(farmId!, lang), [farmId, lang], ['weather', farmId!, lang].join(':'))
   const readOnly = useReadOnlyFarm() !== null
   const [logged, setLogged] = useState<string | null>(null)
@@ -115,7 +124,7 @@ export default function Spray() {
   // here; this was the one that did not.
   if (readOnly) return <DemoNotice />
 
-  const tone = v ? TONE[v.tone === 'stop' ? 'stop' : v.tone === 'unknown' ? 'unknown' : 'ok'] : null
+  const tone = v ? TONE[v.tone in TONE ? v.tone : 'unknown'] : null
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
@@ -132,7 +141,7 @@ export default function Spray() {
               </span>
               <span className="min-w-0">
                 <label htmlFor="spray-target" className="block text-[14px] font-medium text-soil-dark/80">{t('forProblem')}</label>
-                {!latest && home.data && <span className="block text-[12px] text-soil-dark/65">{t('noDiagnosisYet')}</span>}
+                {!latest && home.data && <span className="block text-[13px] text-soil-dark/65">{t('noDiagnosisYet')}</span>}
               </span>
             </div>
             <span className="relative mt-2.5 block">
@@ -174,7 +183,7 @@ export default function Spray() {
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder={t('productName')}
-                  className="min-h-[56px] w-full rounded-full bg-[#f5f7f1] pl-12 pr-4 text-[16px] ring-1 ring-soil-dark/10 placeholder:text-soil-dark/55 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]"
+                  className="min-h-[56px] w-full rounded-full bg-[#f5f7f1] pl-12 pr-4 text-[16px] ring-1 ring-soil-dark/10 placeholder:text-soil-dark/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]"
                 />
               </div>
               <VoiceButton lang={lang} label={t('speak')} recordingLabel={t('recording')} onText={(txt) => {
@@ -191,18 +200,20 @@ export default function Spray() {
 
           <p className="mt-5 text-[14px] text-soil-dark/75">{t('sprayCommon')}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {QUICK.map((p) => (
+            {QUICK.map(([p, key]) => (
               <button key={p} onClick={() => {
                 setQ(p)
                 check(p)
-              }} className="min-h-[44px] rounded-full bg-white px-4 text-[14px] font-medium ring-1 ring-soil-dark/15 transition-colors hover:bg-[#f5f7f1] active:bg-[#eef3e6]">
-                {p}
+              }} className="flex min-h-[44px] flex-col items-start justify-center rounded-2xl bg-white px-4 py-1.5 text-left text-[15px] font-medium leading-tight ring-1 ring-soil-dark/15 transition-colors hover:bg-[#f5f7f1] active:bg-[#eef3e6]">
+                <span lang={lang === 'en' ? undefined : bcp47(lang)}>{t(key)}</span>
+                {/* The label's own spelling as well, to match against the bottle. */}
+                {t(key) !== p && <span lang="en" className="text-[13px] font-normal text-soil-dark/75">{p}</span>}
               </button>
             ))}
           </div>
         </section>
 
-        {error && <ErrorBox offlineLabel={t('offline')} error={error} />}
+        {error && <FarmerError error={error} />}
 
         {/* One live region that stays mounted, so a farmer who asked by voice
             hears the verdict come back, the AI note when it follows, and a
@@ -222,17 +233,28 @@ export default function Spray() {
             <section className={`rounded-[28px] p-5 animate-fadein lg:p-6 ${tone.box}`}>
               <div className="flex items-start gap-3">
                 <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${tone.icon}`}>
-                  {v.tone === 'stop' ? <Ban className="h-7 w-7" aria-hidden /> : v.tone === 'unknown' ? <HelpCircle className="h-7 w-7" aria-hidden /> : <ShieldCheck className="h-7 w-7" aria-hidden />}
+                  {/* No shield and no tick for "no objection": the same green
+                      shield-tick means "all clear" on Home and Alerts, and a
+                      farmer at the dealer's counter reads it as "approved".
+                      A search that found nothing against it is what it is. */}
+                  {v.tone === 'stop' ? <Ban className="h-7 w-7" aria-hidden />
+                    : v.tone === 'caution' ? <AlertTriangle className="h-7 w-7" aria-hidden />
+                    : v.tone === 'unknown' ? <HelpCircle className="h-7 w-7" aria-hidden />
+                    : <FileSearch className="h-7 w-7" aria-hidden />}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-[22px] font-semibold leading-tight">
-                    {v.title ?? (v.tone === 'stop' ? t('vetoTitle') : v.tone === 'unknown' ? t('unknownTitle') : t('noObjectionTitle'))}
+                  <h2 lang={v.title && v.in_english ? 'en' : undefined} className="text-[22px] font-semibold leading-tight">
+                    {v.title ?? (v.tone === 'stop' ? t('vetoTitle') : v.tone === 'caution' ? t('cautionTitle') : v.tone === 'unknown' ? t('unknownTitle') : t('noObjectionTitle'))}
                   </h2>
                   {v.product && <p className={`mt-1 text-[14px] ${tone.sub}`}>{v.product}</p>}
+                  {/* A kitchen preparation has no printed label to decide its dose:
+                      the card's recipe and strength do. */}
+                  {!v.is_veto && <p className={`mt-1 text-[14px] font-medium ${tone.sub}`}>{t(v.homemade ? 'homemadeNotApproval' : 'noObjectionNotApproval')}</p>}
                 </div>
-                <ListenButton text={v.message} lang={lang} label={t('listen')} stopLabel={t('stop')} compact tone={v.tone === 'stop' ? 'light' : 'dark'} />
+                <ListenButton text={v.message} lang={v.in_english ? 'en' : lang} label={t('listen')} stopLabel={t('stop')} compact tone={v.tone === 'stop' ? 'light' : 'dark'} />
               </div>
-              <p className="mt-4 text-[16px] leading-relaxed">{v.message}</p>
+              <p className="mt-4 text-[16px] leading-relaxed" lang={v.in_english ? 'en' : undefined}>{v.message}</p>
+              {v.in_english && <p className={`mt-2 text-[13px] ${tone.sub}`}>{t('sprayInEnglish')}</p>}
               {note && (
                 <div className={`mt-4 rounded-[20px] p-4 ${v.tone === 'stop' ? 'bg-white/10' : 'bg-white/80'}`}>
                   <p className={`flex items-center gap-1.5 text-[13px] font-semibold ${tone.sub}`}>
@@ -282,5 +304,8 @@ export default function Spray() {
 const TONE = {
   stop: { box: 'bg-[#9a2f17] text-white', icon: 'bg-white/15 text-white', sub: 'text-white/80' },
   unknown: { box: 'bg-[#fbf0dc] text-soil-dark ring-1 ring-ochre/30', icon: 'bg-[#f6e2bb] text-[#8a5a17]', sub: 'text-soil-dark/70' },
-  ok: { box: 'bg-white text-soil-dark ring-2 ring-[#4b8b3b]/30', icon: 'bg-[#e3efd9] text-[#2f6a39]', sub: 'text-soil-dark/70' },
+  // A registered use the card itself warns about (a neonicotinoid on whitefly).
+  caution: { box: 'bg-[#fbe5bd] text-soil-dark ring-2 ring-[#c98a1e]/40', icon: 'bg-[#f6d08a] text-[#7a4f12]', sub: 'text-soil-dark/75' },
+  // Neutral, not green: "no objection found" is not an approval.
+  ok: { box: 'bg-white text-soil-dark ring-1 ring-soil-dark/15', icon: 'bg-[#eeeae0] text-soil-dark/80', sub: 'text-soil-dark/70' },
 } as const

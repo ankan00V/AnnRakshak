@@ -24,9 +24,9 @@ const STEPS = [
   },
   {
     src: '/photos/phone-treat.webp',
-    alt: 'landStep3Alt',
-    title: 'landStep3',
-    line: 'landStep3Line',
+    alt: 'landStep3LadderAlt',
+    title: 'landStep3Ladder',
+    line: 'landStep3LadderLine',
   },
 ]
 
@@ -57,7 +57,7 @@ export default function HowItWorks() {
         <div className="relative px-5 py-12 md:px-10 lg:px-[4.4vw] lg:py-[clamp(40px,3.6vw,72px)]">
           <Reveal>
             <h2 className="font-display text-[32px] leading-[1.08] tracking-[-0.01em] text-balance lg:text-[clamp(28px,2.35vw,46px)]">
-              {t('landHowTitle')}
+              {t('landHowTitleRight')}
             </h2>
           </Reveal>
 

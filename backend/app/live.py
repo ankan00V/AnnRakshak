@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import copy
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,6 +22,7 @@ from app.engine import fieldnow, risk, vision
 from app.engine.livescan import LiveSession
 from app.kb import KB, tr, trl
 from app.models import Diagnosis, Farm, LiveScan, Problem, SensorReading
+from app import clock
 
 FAR_FROM_FARM_KM = 2.0  # GPS further than this from the registered farm is flagged
 
@@ -31,7 +32,7 @@ FAR_FROM_FARM_KM = 2.0  # GPS further than this from the registered farm is flag
 # --------------------------------------------------------------------------
 
 def soil_ph_for(db: Session, farm: Farm, lat: float, lon: float, lang: str) -> dict | None:
-    since = date.today() - timedelta(days=14)
+    since = clock.today() - timedelta(days=14)
     sensor = db.scalars(select(SensorReading).where(
         SensorReading.farm_id == farm.id, SensorReading.soil_ph.is_not(None), SensorReading.on >= since,
     ).order_by(SensorReading.on.desc())).first()
@@ -52,7 +53,7 @@ def soil_ph_for(db: Session, farm: Farm, lat: float, lon: float, lang: str) -> d
 def soil_moisture_for(db: Session, farm: Farm, modelled: dict | None) -> dict | None:
     recent = db.scalars(select(SensorReading).where(
         SensorReading.farm_id == farm.id, SensorReading.soil_moisture_pct.is_not(None),
-        SensorReading.on >= date.today() - timedelta(days=2),
+        SensorReading.on >= clock.today() - timedelta(days=2),
     ).order_by(SensorReading.on.desc())).first()
     if recent:
         return {"value_pct": recent.soil_moisture_pct, "how": "measured", "source": "your field sensor",
@@ -88,7 +89,7 @@ def context(db: Session, kb: KB, farm: Farm, lat: float | None, lon: float | Non
     dist = services.haversine_km(lat, lon, farm.lat, farm.lon) if gps else 0.0
     now = fieldnow.conditions_now(lat, lon, lang)
     window = services.weather_for(db, farm)
-    today = date.today()
+    today = clock.today()
     forecast = None
     if window:
         ahead = [d for d in window.days if d.on > today][:3]
@@ -164,8 +165,10 @@ def restore_session(kb: KB, state: dict) -> LiveSession:
 def classify(img) -> list[tuple[str, float]]:
     """Top-3 targets for one close-up, calibrated — the same model as the photo path."""
     model = vision._real_model()
-    preds, _, fam = model.analyse(img, with_heatmap=False)
-    return preds if model.is_familiar(fam) else []  # not a crop view: nothing to record
+    look = model.look(img, with_heatmap=False)
+    if not model.screens_ready or model.other_plant(look.feature, look.familiarity):
+        return []  # no screens to trust, or a weed in view: nothing to record
+    return look.preds if model.is_familiar(look.familiarity) else []  # not a crop view
 
 
 MIN_HEALTHY_VIEWS = 2
@@ -229,6 +232,19 @@ def finish(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang: 
         raise
 
 
+def _escalation_reason(finding_reason: str) -> str:
+    """The reason an expert and the officer read for a walk's 'possible'
+    finding. Too few views, a minority of them or a look-alike are all "the
+    walk did not show enough"; a class with too few test photos was shown
+    plainly and is held back for the model's sake, which is the photo gate's
+    FEW_TEST_PHOTOS and is named as that."""
+    if finding_reason == "FEW_TEST_PHOTOS":
+        return "FEW_TEST_PHOTOS"
+    if finding_reason in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE"):
+        return "LIVE_FEW_VIEWS"
+    return "NOT_PHOTO_DIAGNOSABLE"
+
+
 def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang: str,
             send_to_expert: bool, keep: Callable[[bytes], str]) -> dict:
     f = sess.findings(kb)
@@ -242,7 +258,7 @@ def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang:
         db.add(problem)
         db.flush()
         frames = sess.evidence_for(t)
-        for i, jpeg in enumerate(frames or [None]):
+        for jpeg in frames or [None]:
             db.add(Diagnosis(
                 problem_id=problem.id, image_path=keep(jpeg) if jpeg else None,
                 topk=[{"target": t, "confidence": item["confidence"]}],
@@ -262,15 +278,14 @@ def _record(db: Session, kb: KB, farm: Farm, sess: LiveSession, ctx: dict, lang:
         problem = Problem(farm_id=farm.id)
         db.add(problem)
         db.flush()
+        reason = _escalation_reason(item["reason"])
         for jpeg in sess.evidence_for(t) or [None]:
             db.add(Diagnosis(
                 problem_id=problem.id, image_path=keep(jpeg) if jpeg else None,
                 topk=[{"target": t, "confidence": item["confidence"]}], gate_outcome="escalate",
-                gate_reason="LIVE_FEW_VIEWS" if item["reason"] in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE") else "NOT_PHOTO_DIAGNOSABLE",
-                confidence=item["confidence"], model_version=model_version, is_stub=False,
+                gate_reason=reason, confidence=item["confidence"], model_version=model_version, is_stub=False,
             ))
-        case = services.escalate(db, problem, "LIVE_FEW_VIEWS" if item["reason"] in ("FEW_VIEWS", "MINORITY_VIEWS", "LOOKALIKE")
-                                 else "NOT_PHOTO_DIAGNOSABLE")
+        case = services.escalate(db, problem, reason)
         problem_ids.append(problem.id)
         possible_out.append(item | {"name": tr(kb.targets[t]["names"], lang), "problem_id": problem.id,
                                     "case": services.case_brief(db, case)})
@@ -398,7 +413,7 @@ S = {
     "how_card": {"en": "from your Soil Health Card", "hi": "आपके मृदा स्वास्थ्य कार्ड से", "mr": "तुमच्या मृदा आरोग्य पत्रिकेतून"},
     "how_estimated": {"en": "estimated from the soil map, not measured in your field",
                       "hi": "मिट्टी के नक्शे से अनुमान, आपके खेत में मापा नहीं गया",
-                      "mr": "माती नकाशावरून अंदाज, तुमच्या शेतात मोजलेला नाही"},
+                      "mr": "मातीच्या नकाशावरून अंदाज, तुमच्या शेतात मोजलेला नाही"},
     "stage": {"en": "Your {crop} is at the {stage} stage, day {das}.",
               "hi": "आपकी {crop} फसल {stage} अवस्था में है, {das}वाँ दिन।",
               "mr": "तुमचे {crop} पीक {stage} अवस्थेत आहे, {das}वा दिवस."},
@@ -421,15 +436,15 @@ S = {
     # not contradict it.
     "unclear_video": {
         "en": "I could not read enough of this video to tell whether your plants are healthy.",
-        "hi": "इस वीडियो से मैं इतना नहीं पढ़ पाया कि बता सकूँ कि आपके पौधे स्वस्थ हैं या नहीं।",
-        "mr": "तुमची रोपे निरोगी आहेत की नाही हे सांगण्याइतके या व्हिडिओतून मला वाचता आले नाही.",
-        "bn": "আপনার গাছ সুস্থ কি না তা বলার মতো যথেষ্ট এই ভিডিও থেকে আমি পড়তে পারিনি।",
-        "ta": "உங்கள் செடிகள் ஆரோக்கியமாக உள்ளனவா என்று சொல்லும் அளவுக்கு இந்த வீடியோவை என்னால் படிக்க முடியவில்லை.",
-        "te": "మీ మొక్కలు ఆరోగ్యంగా ఉన్నాయో లేదో చెప్పగలిగేంతగా ఈ వీడియోను నేను చదవలేకపోయాను.",
-        "kn": "ನಿಮ್ಮ ಗಿಡಗಳು ಆರೋಗ್ಯವಾಗಿವೆಯೇ ಎಂದು ಹೇಳುವಷ್ಟು ಈ ವೀಡಿಯೊವನ್ನು ನನಗೆ ಓದಲು ಆಗಲಿಲ್ಲ.",
-        "ml": "നിങ്ങളുടെ ചെടികൾ ആരോഗ്യമുള്ളതാണോ എന്ന് പറയാൻ വേണ്ടത്ര ഈ വീഡിയോ എനിക്ക് വായിക്കാനായില്ല.",
-        "gu": "તમારા છોડ સ્વસ્થ છે કે નહીં તે કહી શકાય એટલું આ વીડિયોમાંથી હું વાંચી શક્યો નહીં.",
-        "pa": "ਤੁਹਾਡੇ ਬੂਟੇ ਤੰਦਰੁਸਤ ਹਨ ਜਾਂ ਨਹੀਂ, ਇਹ ਦੱਸਣ ਜੋਗਾ ਮੈਂ ਇਸ ਵੀਡੀਓ ਵਿੱਚੋਂ ਨਹੀਂ ਪੜ੍ਹ ਸਕਿਆ।",
+        "hi": "इस वीडियो में मुझे इतना साफ़ नहीं दिखा कि बता सकूँ कि आपके पौधे स्वस्थ हैं या नहीं।",
+        "mr": "तुमची रोपे निरोगी आहेत की नाही हे सांगण्याइतके या व्हिडिओत मला नीट दिसले नाही.",
+        "bn": "এই ভিডিওতে আপনার গাছ যথেষ্ট পরিষ্কার দেখা যায়নি, তাই গাছ সুস্থ কি না বলতে পারছি না।",
+        "ta": "உங்கள் செடிகள் ஆரோக்கியமாக உள்ளனவா என்று சொல்லும் அளவுக்கு இந்த வீடியோ தெளிவாக இல்லை.",
+        "te": "మీ మొక్కలు ఆరోగ్యంగా ఉన్నాయో లేదో చెప్పేంతగా ఈ వీడియోలో నాకు కనిపించలేదు.",
+        "kn": "ನಿಮ್ಮ ಗಿಡಗಳು ಆರೋಗ್ಯವಾಗಿವೆಯೇ ಎಂದು ಹೇಳುವಷ್ಟು ಈ ವಿಡಿಯೋದಲ್ಲಿ ನನಗೆ ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಲಿಲ್ಲ.",
+        "ml": "നിങ്ങളുടെ ചെടികൾ ആരോഗ്യമുള്ളതാണോ എന്ന് പറയാൻ വേണ്ടത്ര വ്യക്തമായി ഈ വീഡിയോയിൽ എനിക്ക് കാണാനായില്ല.",
+        "gu": "આ વિડિયોમાં એટલું સ્પષ્ટ દેખાયું નહીં કે તમારા છોડ તંદુરસ્ત છે કે નહીં તે હું કહી શકું.",
+        "pa": "ਇਸ ਵੀਡੀਓ ਵਿੱਚ ਮੈਨੂੰ ਇੰਨਾ ਸਾਫ਼ ਨਹੀਂ ਦਿਸਿਆ ਕਿ ਦੱਸ ਸਕਾਂ ਕਿ ਤੁਹਾਡੇ ਬੂਟੇ ਸਿਹਤਮੰਦ ਹਨ ਜਾਂ ਨਹੀਂ।",
     },
     # What the camera showed was a crop, read well enough — only not the one
     # this field is registered to. "Could not see your plants" would be false.
@@ -438,22 +453,22 @@ S = {
               "Choose the right field, or change the crop for this field.",
         "hi": "मुझे जो दिखा वह {seen} जैसा लगता है, पर यह खेत {crop} के लिए दर्ज है। "
               "सही खेत चुनें, या इस खेत की फसल बदलें।",
-        "mr": "मला जे दिसले ते {seen} सारखे वाटते, पण हे शेत {crop} साठी नोंदवलेले आहे. "
-              "योग्य शेत निवडा, किंवा या शेताचे पीक बदला.",
+        "mr": "मला जे दिसले ते {seen} सारखे वाटते, पण हे शेत {crop} पिकासाठी नोंदवलेले आहे. योग्य शेत निवडा, "
+              "किंवा या शेताचे पीक बदला.",
         "bn": "আমি যা দেখলাম তা {seen}-এর মতো লাগছে, কিন্তু এই জমি {crop}-এর জন্য নথিভুক্ত। "
               "সঠিক জমি বেছে নিন, অথবা এই জমির ফসল বদলান।",
         "ta": "நான் பார்த்தது {seen} போல் தெரிகிறது, ஆனால் இந்த வயல் {crop} என்று பதிவாகியுள்ளது. "
               "சரியான வயலைத் தேர்ந்தெடுங்கள், அல்லது இந்த வயலின் பயிரை மாற்றுங்கள்.",
-        "te": "నేను చూసినది {seen} లాగా ఉంది, కానీ ఈ పొలం {crop} కోసం నమోదైంది. "
-              "సరైన పొలాన్ని ఎంచుకోండి, లేదా ఈ పొలం పంటను మార్చండి.",
-        "kn": "ನಾನು ನೋಡಿದ್ದು {seen} ರಂತೆ ಕಾಣುತ್ತದೆ, ಆದರೆ ಈ ಹೊಲ {crop} ಎಂದು ನೋಂದಣಿಯಾಗಿದೆ. "
-              "ಸರಿಯಾದ ಹೊಲವನ್ನು ಆಯ್ಕೆಮಾಡಿ, ಅಥವಾ ಈ ಹೊಲದ ಬೆಳೆಯನ್ನು ಬದಲಾಯಿಸಿ.",
+        "te": "నాకు కనిపించింది {seen} లాగా ఉంది, కానీ ఈ పొలం {crop} పంటకు నమోదై ఉంది. సరైన పొలాన్ని "
+              "ఎంచుకోండి, లేదా ఈ పొలం పంటను మార్చండి.",
+        "kn": "ನಾನು ನೋಡಿದ್ದು {seen} ಬೆಳೆಯಂತೆ ಕಾಣುತ್ತದೆ, ಆದರೆ ಈ ಹೊಲ {crop} ಎಂದು ನೋಂದಣಿಯಾಗಿದೆ. ಸರಿಯಾದ ಹೊಲವನ್ನು "
+              "ಆಯ್ಕೆ ಮಾಡಿ, ಅಥವಾ ಈ ಹೊಲದ ಬೆಳೆಯನ್ನು ಬದಲಾಯಿಸಿ.",
         "ml": "ഞാൻ കണ്ടത് {seen} പോലെ തോന്നുന്നു, പക്ഷേ ഈ വയൽ {crop} എന്നാണ് രേഖപ്പെടുത്തിയിരിക്കുന്നത്. "
               "ശരിയായ വയൽ തിരഞ്ഞെടുക്കുക, അല്ലെങ്കിൽ ഈ വയലിലെ വിള മാറ്റുക.",
         "gu": "મને જે દેખાયું તે {seen} જેવું લાગે છે, પણ આ ખેતર {crop} માટે નોંધાયેલું છે. "
               "સાચું ખેતર પસંદ કરો, અથવા આ ખેતરનો પાક બદલો.",
-        "pa": "ਮੈਨੂੰ ਜੋ ਦਿਖਿਆ ਉਹ {seen} ਵਰਗਾ ਲੱਗਦਾ ਹੈ, ਪਰ ਇਹ ਖੇਤ {crop} ਲਈ ਦਰਜ ਹੈ। "
-              "ਸਹੀ ਖੇਤ ਚੁਣੋ, ਜਾਂ ਇਸ ਖੇਤ ਦੀ ਫ਼ਸਲ ਬਦਲੋ।",
+        "pa": "ਮੈਨੂੰ ਜੋ ਦਿਸਿਆ, ਉਹ {seen} ਵਰਗਾ ਲੱਗਦਾ ਹੈ, ਪਰ ਇਹ ਖੇਤ {crop} ਲਈ ਦਰਜ ਹੈ। ਸਹੀ ਖੇਤ ਚੁਣੋ, ਜਾਂ ਇਸ ਖੇਤ "
+              "ਦੀ ਫਸਲ ਬਦਲੋ।",
     },
     "healthy": {"en": "All the plants I saw look healthy.", "hi": "जितने पौधे मैंने देखे, सब स्वस्थ दिखते हैं।",
                 "mr": "मी पाहिलेली सर्व रोपे निरोगी दिसतात."},
@@ -461,11 +476,11 @@ S = {
                  "hi": "मैं अभी कैमरे से {crop} के रोग नहीं पहचान सकता।",
                  "mr": "मी अजून कॅमेऱ्यावरून {crop} पिकाचे रोग ओळखू शकत नाही."},
     "expert_sent": {"en": "Your close-up photos have gone to an expert.",
-                    "hi": "आपकी पास की फोटो विशेषज्ञ को भेज दी गई हैं।",
-                    "mr": "तुमचे जवळचे फोटो तज्ज्ञांकडे पाठवले आहेत."},
+                    "hi": "पास से ली गई आपकी फोटो विशेषज्ञ को भेज दी गई हैं।",
+                    "mr": "तुमचे जवळून घेतलेले फोटो तज्ज्ञांकडे पाठवले आहेत."},
     "risk": {"en": "But the weather shows {name} may come: {reason} To prevent it: {x}",
              "hi": "लेकिन मौसम बताता है कि {name} आ सकता है: {reason} बचाव के लिए: {x}",
-             "mr": "पण हवामानानुसार {name} येऊ शकतो: {reason} प्रतिबंधासाठी: {x}"},
+             "mr": "पण हवामानानुसार {name} चा प्रादुर्भाव होऊ शकतो: {reason} प्रतिबंधासाठी: {x}"},
     "no_risk": {"en": "No weather risk for your crop in the coming days.",
                 "hi": "आने वाले दिनों में आपकी फसल के लिए मौसम से कोई खतरा नहीं।",
                 "mr": "येत्या दिवसांत तुमच्या पिकाला हवामानामुळे धोका नाही."},

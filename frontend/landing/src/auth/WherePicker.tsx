@@ -4,9 +4,11 @@
 import { useEffect, useState } from 'react'
 import { Loader2, LocateFixed, MapPin, Search } from 'lucide-react'
 import { api } from '../api/client'
-import type { PlaceHit, StatePlaces } from '../api/types'
+import type { PlaceAt, PlaceHit, StatePlaces } from '../api/types'
 import { useFarmer } from '../farmer/FarmerContext'
+import { lookUpPlace } from '../lib/geocode'
 import { useAsync } from '../lib/hooks'
+import { placeOk } from './helpers'
 import { Field, Input, Select } from './parts'
 
 export interface Where {
@@ -17,6 +19,9 @@ export interface Where {
   lat: number | null
   lon: number | null
   fromGps: boolean
+  /** The farmer said they are standing in the field. Until they do, the phone's
+   *  spot is where they are, not where the field is. */
+  inField?: boolean
 }
 
 /** Where the field is, anywhere in India.
@@ -26,23 +31,37 @@ export interface Where {
  *  farmer refuses or the phone cannot get a fix, they search for their village,
  *  or pick the state and district from the Government's list — and if their
  *  district is not in it, they type it.
+ *
+ *  Finding the village's name means asking someone else: BigDataCloud from
+ *  this browser, or OpenStreetMap through our server (lib/geocode.ts). The line
+ *  under the button says so before it is pressed, so pressing it is the
+ *  farmer agreeing to it; nothing is asked until then, and what goes is the
+ *  village area, not the spot.
  */
-export default function WherePicker({ value, onChange, showErrors, needPoint }: {
+export default function WherePicker({ value, onChange, showErrors, needPoint, askInField }: {
   value: Where; onChange: (w: Where) => void; showErrors?: boolean
   /** This caller cannot save without the spot itself. Adding a field posts to
    *  a route that takes no place names in its stead, where sign-up's does:
    *  there the server looks the village up when the farmer refuses location,
    *  so sign-up leaves this off and nothing is marked wrong. */
   needPoint?: boolean
+  /** Ask whether the phone is in the field, for a caller that saves the spot
+   *  as the field's own. */
+  askInField?: boolean
 }) {
   const { t } = useFarmer()
   const places = useAsync(() => api.places(), [], 'places')
   const [locating, setLocating] = useState(false)
   const [locError, setLocError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<PlaceHit[] | null>(null)
-  const [searching, setSearching] = useState(false)
+  // The last answer, with the words it answered. What is shown is worked out
+  // from it and from what is typed now, rather than reset from an effect.
+  const [found, setFound] = useState<{ q: string; hits: PlaceHit[] } | null>(null)
+  const typed = query.trim()
+  const hits = typed.length < 3 ? null : found?.hits ?? null
+  const searching = typed.length >= 3 && found?.q !== typed
   const [freeDistrict, setFreeDistrict] = useState(false)
+  const [namedBy, setNamedBy] = useState<PlaceAt['source']>(null)
 
   const states: StatePlaces[] = places.data?.states ?? []
   const districts = states.find((s) => s.name === value.state)?.districts ?? []
@@ -57,11 +76,12 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
       async (p) => {
         const { latitude: lat, longitude: lon } = p.coords
         try {
-          const at = await api.whereAmI(lat, lon)
-          set({ lat, lon, fromGps: true, state: at.state ?? value.state, district: at.district ?? value.district,
+          const at = await api.whereAmI(lat, lon, await lookUpPlace(lat, lon))
+          setNamedBy(at.source)
+          set({ lat, lon, fromGps: true, inField: undefined, state: at.state ?? value.state, district: at.district ?? value.district,
                 village: at.village ?? value.village })
         } catch {
-          set({ lat, lon, fromGps: true })  // the spot is what matters; names can be typed
+          set({ lat, lon, fromGps: true, inField: undefined })  // the spot is what matters; names can be typed
         } finally {
           setLocating(false)
         }
@@ -76,29 +96,29 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
 
   // Village search, a moment after the farmer stops typing.
   useEffect(() => {
-    const q = query.trim()
-    if (q.length < 3) {
-      setHits(null)
-      return
-    }
-    setSearching(true)
+    if (typed.length < 3) return
+    // An answer for words since typed over is not shown under the new ones.
+    let current = true
     const id = window.setTimeout(async () => {
+      let results: PlaceHit[] = []
       try {
-        setHits((await api.findPlace(q)).results)
+        results = (await api.findPlace(typed)).results
       } catch {
-        setHits([])
-      } finally {
-        setSearching(false)
+        /* no signal or no service: the same "nothing found" as an empty answer */
       }
+      if (current) setFound({ q: typed, hits: results })
     }, 450)
-    return () => window.clearTimeout(id)
-  }, [query])
+    return () => {
+      current = false
+      window.clearTimeout(id)
+    }
+  }, [typed])
 
   const pick = (h: PlaceHit) => {
     set({ state: h.state ?? value.state, district: h.district ?? value.district, village: h.name,
-          taluka: h.taluka ?? '', lat: h.lat, lon: h.lon, fromGps: false })
+          taluka: h.taluka ?? '', lat: h.lat, lon: h.lon, fromGps: false, inField: undefined })
     setQuery('')
-    setHits(null)
+    setFound(null)
   }
 
   return (
@@ -117,6 +137,30 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
           {locError ?? (noPoint ? t('authNeedPoint')
             : value.fromGps ? t('authLocationFilled') : t('authFieldHint'))}
         </p>
+        {!value.fromGps && <p className="mt-1 text-[13px] leading-snug text-soil-dark/75">{t('authLocationNotice')}</p>}
+        {/* Most people sign up at home. Taken as the field, that spot fixed the
+            weather, the spray window and the outbreak radius to the house. */}
+        {askInField && value.fromGps && (
+          <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-soil-dark/10" role="group" aria-label={t('locConfirmTitle')}>
+            <p className="text-[15px] font-semibold">{t('locConfirmTitle')}</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {([false, true] as const).map((yes) => (
+                <button key={String(yes)} type="button" aria-pressed={value.inField === yes} onClick={() => set({ inField: yes })}
+                  className={`min-h-[48px] rounded-full px-3 text-[15px] font-medium leading-tight ${value.inField === yes
+                    ? 'bg-leaf-deep text-cream' : 'border border-soil-dark/20 bg-white'}`}>
+                  {t(yes ? 'locConfirmYes' : 'locConfirmNo')}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {/* OpenStreetMap's data is free on one condition: credit where it is shown. */}
+        {value.fromGps && namedBy === 'osm' && (
+          <p className="mt-1 text-[13px] text-soil-dark/75">
+            © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer"
+              className="underline underline-offset-2">OpenStreetMap</a> contributors
+          </p>
+        )}
       </div>
 
       <p className="text-center text-[13px] text-soil-dark/65">{t('authOrType')}</p>
@@ -125,7 +169,7 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
         {(aria) => (<>
         <div className="relative">
           <Input {...aria} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('authSearchVillage')} />
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-soil-dark/35">
+          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-soil-dark/60" aria-hidden>
             {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
           </span>
         </div>
@@ -138,7 +182,7 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
                   <MapPin className="w-4 h-4 text-leaf-deep shrink-0 mt-0.5" />
                   <span className="text-[13px] leading-snug">
                     <span className="font-medium">{h.name}</span>
-                    <span className="block text-soil-dark/55">
+                    <span className="block text-soil-dark/75">
                       {[h.taluka, h.district, h.state].filter(Boolean).join(' · ')}
                     </span>
                   </span>
@@ -148,7 +192,7 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
           </ul>
         )}
         {hits && hits.length === 0 && !searching && (
-          <p className="mt-2 text-[12px] text-soil-dark/55">{t('authNoPlaces')}</p>
+          <p className="mt-2 text-[13px] text-soil-dark/75">{t('authNoPlaces')}</p>
         )}
         </>)}
       </Field>
@@ -187,10 +231,12 @@ export default function WherePicker({ value, onChange, showErrors, needPoint }: 
       {/* Stacked on a narrow phone: side by side, "Taluka / tehsil · optional"
           wrapped to two lines and pushed its box below the village box. */}
       <div className="grid gap-3 min-[400px]:grid-cols-2 min-[400px]:items-end lg:gap-4">
-        <Field label={t('authTaluka')} optional>
+        <Field label={t('authTaluka')} optional
+          error={showErrors && value.taluka.trim() !== '' && !placeOk(value.taluka) && t('authLettersOnly')}>
           <Input value={value.taluka} onChange={(e) => set({ taluka: e.target.value })} />
         </Field>
-        <Field label={t('authVillage')} error={showErrors && value.village.trim().length < 2 && t('authFixField')}>
+        <Field label={t('authVillage')} error={showErrors && (value.village.trim().length < 2 ? t('authFixField')
+          : !placeOk(value.village) && t('authLettersOnly'))}>
           <Input value={value.village} onChange={(e) => set({ village: e.target.value })} />
         </Field>
       </div>

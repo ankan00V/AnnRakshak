@@ -1,17 +1,20 @@
+# Copyright (c) 2026 Ankan Ghosh
+# All rights reserved.
+
 """Live field walk: frame quality, guidance, evidence rules and the WebSocket flow."""
 
 import base64
-import contextlib
 import re
-import io
 import time
-from datetime import date, timedelta
+from datetime import timedelta
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image, ImageFilter
+from PIL import Image
+from starlette.websockets import WebSocketDisconnect
 
+from app import clock
 from app import live, services
 from app.db import Base, SessionLocal, engine
 from app.engine import fieldnow
@@ -20,30 +23,10 @@ from app.engine.livescan import LiveSession, measure
 from app.engine.weather import Day, Window
 from app.kb import get_kb
 from app.main import app
-from app.models import Farm, LiveScan, Problem
+from app.models import Case, Farm, LiveScan, Problem
+from tests.photos import jpeg, leaf
 
 kb = get_kb()
-
-
-def leaf(seed: int, *, blur: float = 0, dark: bool = False, grey: bool = False) -> Image.Image:
-    """A sharp, green, textured frame; each seed is a different view."""
-    rng = np.random.default_rng(seed)
-    base = np.array([128, 128, 128] if grey else [70, 150, 55], dtype=np.float32)
-    # large-scale shading (differs per view) + fine texture (makes it sharp)
-    coarse = np.asarray(Image.fromarray(rng.uniform(0, 255, (4, 5)).astype(np.uint8)).resize((320, 240),
-                                                                                             Image.BICUBIC))
-    shade = (coarse.astype(np.float32) - 128)[..., None] * 0.35
-    a = np.clip(base + shade + rng.normal(0, 6 if grey else 38, (240, 320, 3)), 0, 255)
-    if dark:
-        a *= 0.15
-    im = Image.fromarray(a.astype(np.uint8))
-    return im.filter(ImageFilter.GaussianBlur(blur)) if blur else im
-
-
-def jpeg(im: Image.Image) -> bytes:
-    buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=85)
-    return buf.getvalue()
 
 
 # --- what the call says -------------------------------------------------------
@@ -232,8 +215,8 @@ def test_competing_problems_trigger_the_doubt_doctor_question():
 
 @pytest.fixture()
 def client(monkeypatch):
-    humid = Window([Day(date.today() - timedelta(6 - i), 92, 23, 30, 6.0) for i in range(7)]
-                   + [Day(date.today() + timedelta(i + 1), 93, 23, 29, 8.0) for i in range(3)],
+    humid = Window([Day(clock.today() - timedelta(6 - i), 92, 23, 30, 6.0) for i in range(7)]
+                   + [Day(clock.today() + timedelta(i + 1), 93, 23, 29, 8.0) for i in range(3)],
                    "test", None)
     monkeypatch.setattr(services, "fetch_window", lambda lat, lon: humid)
     monkeypatch.setattr(services, "fetch_month_rain", lambda lat, lon: None)
@@ -250,7 +233,7 @@ def client(monkeypatch):
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:
         with SessionLocal() as db:
-            db.add(Farm(farmer_name="t", crop="rice", sowing_date=date.today() - timedelta(days=60),
+            db.add(Farm(farmer_name="t", crop="rice", sowing_date=clock.today() - timedelta(days=60),
                         district="Bhandara", lat=21.17, lon=79.65, area_acres=2, lang="mr"))
             db.commit()
         yield c
@@ -317,8 +300,15 @@ def test_a_resume_token_is_good_once_and_only_for_its_own_field(client):
 def test_hanging_up_before_saying_anything_is_not_an_error(client):
     """A caller who disconnects while the server is still waiting for their
     opening message leaves none of a call's state behind to clean up."""
+    from app.routers import live as R
+    parked, answered = set(R._parked), set(R._answered)
     with client.websocket_connect("/api/live/1"):
         pass  # gone before "start"
+    assert _settles_at(0) == 0
+    assert set(R._parked) == parked and set(R._answered) == answered  # nothing held for a call that never was
+    with client.websocket_connect("/api/live/1") as ws:  # and the next caller finds the line as it was
+        ws.send_json({"type": "start", "lang": "en"})
+        assert ws.receive_json()["type"] == "ready"
 
 
 def test_a_made_up_resume_token_is_refused_without_breaking_the_call(client):
@@ -336,6 +326,14 @@ def _settles_at(n: int, timeout: float = 2.0) -> int:
     return R._in_progress()
 
 
+def _until_hung_up_on(ws) -> None:
+    """Read until the server ends the call. Waits for the thing itself, where a
+    sleep "surely long enough" was wrong on a busy build machine."""
+    with pytest.raises(WebSocketDisconnect):
+        while True:
+            ws.receive_json()
+
+
 def test_a_socket_that_says_nothing_takes_no_place_in_the_queue(client, monkeypatch):
     """The cap on calls in flight is only worth having if it cannot be filled by
     sockets that never become calls. Opening a connection and going quiet is the
@@ -343,8 +341,8 @@ def test_a_socket_that_says_nothing_takes_no_place_in_the_queue(client, monkeypa
     from app.routers import live as R
 
     monkeypatch.setattr(R, "OPENING_SECONDS", 0.2)
-    with contextlib.suppress(Exception), client.websocket_connect("/api/live/1"):
-        time.sleep(0.5)
+    with client.websocket_connect("/api/live/1") as ws:
+        _until_hung_up_on(ws)
         assert R._in_progress() == 0
     assert _settles_at(0) == 0
     # and the next caller is not turned away because of it
@@ -371,12 +369,11 @@ def test_a_call_gone_quiet_is_let_go_but_not_thrown_away(client, monkeypatch):
     from app.routers import live as R
 
     monkeypatch.setattr(R, "IDLE_SECONDS", 0.3)
-    with contextlib.suppress(Exception), client.websocket_connect("/api/live/1") as ws:
+    with client.websocket_connect("/api/live/1") as ws:
         ws.send_json({"type": "start", "lang": "en"})
         token = ws.receive_json()["resume"]
         ws.send_json({"type": "frame", "seq": 1, "data": base64.b64encode(jpeg(leaf(31))).decode()})
-        ws.receive_json()
-        time.sleep(1.0)   # the phone says nothing at all
+        _until_hung_up_on(ws)   # the phone says nothing more at all
     assert _settles_at(0) == 0, "a silent call kept its place"
 
     with client.websocket_connect("/api/live/1") as ws:
@@ -512,13 +509,13 @@ def test_the_walk_only_claims_what_the_camera_saw(seen, possible, model, healthy
 
 
 def test_soil_health_card_ph_beats_the_soil_map_and_a_sensor_beats_both(client):
-    body = {"farmer_name": "c", "lang": "en", "crop": "maize", "sowing_date": str(date.today() - timedelta(days=40)),
+    body = {"farmer_name": "c", "lang": "en", "crop": "maize", "sowing_date": str(clock.today() - timedelta(days=40)),
             "district": "Pune", "lat": 18.52, "lon": 73.85, "area_acres": 1, "soil_ph": 6.4,
-            "soil_ph_on": str(date.today())}
+            "soil_ph_on": str(clock.today())}
     fid = client.post("/api/farms", json=body).json()["id"]
     ph = client.get(f"/api/farms/{fid}/live/context").json()["soil"]["ph"]
     assert ph["how"] == "card" and ph["value"] == 6.4
-    client.post(f"/api/farms/{fid}/sensor", json=[{"on": str(date.today()), "soil_ph": 7.1,
+    client.post(f"/api/farms/{fid}/sensor", json=[{"on": str(clock.today()), "soil_ph": 7.1,
                                                     "soil_moisture_pct": 31}])
     soil = client.get(f"/api/farms/{fid}/live/context").json()["soil"]
     assert soil["ph"]["how"] == "measured" and soil["ph"]["value"] == 7.1
@@ -552,6 +549,79 @@ def test_a_minority_reading_goes_to_the_expert_not_to_the_farmer():
     assert [x["target"] for x in f["seen"]] == ["rice_brown_spot"]
     other = next(x for x in f["possible"] if x["target"] == "rice_sheath_blight")
     assert other["reason"] == "MINORITY_VIEWS" and other["strong_views"] == 2
+
+
+def test_a_class_with_too_few_test_photos_is_never_seen_on_views_alone():
+    """Maize aphid was scored on 7 test photos. The photo gate never advises it
+    on its own (config.FEW_TEST_PHOTOS); a walk of strong views used to, with
+    the full spray advice, while the model card called it still learning."""
+    assert "maize_aphid" in config.FEW_TEST_PHOTOS
+    strong = min(round(config.gate_for("maize_aphid") + 0.15, 2), 0.97)
+    s = LiveSession(crop="maize", lang="en", can_classify=True)
+    walk(s, lambda img: [("maize_aphid", strong), ("maize_healthy", 0.02), ("maize_common_rust", 0.01)])
+    f = s.findings(kb)
+    assert not f["seen"]
+    aphid = next(x for x in f["possible"] if x["target"] == "maize_aphid")
+    assert aphid["reason"] == "FEW_TEST_PHOTOS" and aphid["strong_views"] >= 2
+    assert live._escalation_reason("FEW_TEST_PHOTOS") == "FEW_TEST_PHOTOS"
+    assert live._escalation_reason("MINORITY_VIEWS") == "LIVE_FEW_VIEWS"
+
+
+def test_the_farmers_answer_settles_a_class_with_too_few_test_photos():
+    """As the photo gate asks FEW_TEST_PHOTOS_CONFIRM: when a field check tells
+    it from the runner-up, the walk asks, and the answer is what lets it be seen."""
+    assert "rice_white_stem_borer" in config.FEW_TEST_PHOTOS
+    strong = min(round(config.gate_for("rice_white_stem_borer") + 0.15, 2), 0.97)
+
+    def classify(img):
+        return [("rice_white_stem_borer", strong), ("rice_yellow_stem_borer", 0.03), ("rice_healthy", 0.01)]
+
+    s = LiveSession(crop="rice", lang="en", can_classify=True)
+    walk(s, classify)
+    cue = s.pending_question(kb)  # far apart, so only the few-photos rule asks
+    assert cue and set(cue["pair"]) == {"rice_white_stem_borer", "rice_yellow_stem_borer"}
+    s.on_answer(cue["id"], "no" if cue["yes_means"] != "rice_white_stem_borer" else "yes")
+    assert [x["target"] for x in s.findings(kb)["seen"]] == ["rice_white_stem_borer"]
+
+    other = LiveSession(crop="rice", lang="en", can_classify=True)
+    walk(other, classify)
+    cue = other.pending_question(kb)
+    other.on_answer(cue["id"], "yes" if cue["yes_means"] != "rice_white_stem_borer" else "no")
+    f = other.findings(kb)
+    assert "rice_white_stem_borer" not in [x["target"] for x in f["seen"]]
+    assert next(x for x in f["possible"] if x["target"] == "rice_white_stem_borer")["reason"] == "FEW_TEST_PHOTOS"
+
+
+def test_a_walk_of_a_class_with_too_few_test_photos_goes_to_an_expert_with_that_reason(client, monkeypatch):
+    with SessionLocal() as db:
+        db.get(Farm, 1).crop = "maize"
+        db.commit()
+    monkeypatch.setattr(live, "classify", lambda img: [("maize_aphid", 0.9), ("maize_healthy", 0.05),
+                                                       ("maize_common_rust", 0.02)])
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "en"})
+        assert ws.receive_json()["type"] == "ready"
+        seq, done = 0, False
+        while not done and seq < 120:
+            ws.send_json({"type": "frame", "seq": seq, "data": base64.b64encode(jpeg(leaf(700 + seq))).decode()})
+            m = ws.receive_json()
+            while m["type"] != "frame":
+                done = done or m["type"] == "steps_done"
+                m = ws.receive_json()
+            seq += 1
+            if not m["guide"]["step"]:
+                done = True
+        ws.send_json({"type": "finish"})
+        m = ws.receive_json()
+        while m["type"] != "summary":
+            m = ws.receive_json()
+        s = m["summary"]
+    assert not s["seen"] and [x["target"] for x in s["possible"]] == ["maize_aphid"]
+    with SessionLocal() as db:
+        p = db.query(Problem).one()
+        assert {d.gate_reason for d in p.diagnoses} == {"FEW_TEST_PHOTOS"}
+        assert {d.gate_outcome for d in p.diagnoses} == {"escalate"}
+        assert db.query(Case).filter_by(problem_id=p.id).one().reason == "FEW_TEST_PHOTOS"
 
 
 def test_a_lab_trained_class_needs_its_own_higher_bar_in_the_live_walk():
@@ -1169,7 +1239,7 @@ def test_a_transplanted_rice_farm_has_one_age_on_the_whole_screen(client, state)
     from the bare date, so one screen said "Flowering · 81 days old" and, right
     below it, "Your crop is 60 days old (Panicle initiation)". Three weeks is a
     whole stage, and the rules are keyed to the stage."""
-    kb, today = get_kb(), date.today()
+    kb, today = get_kb(), clock.today()
     with SessionLocal() as db:
         farm = Farm(farmer_name="tp", crop="rice", sowing_date=today - timedelta(days=60),
                     date_basis="transplanted", state=state, district="Bhandara",
@@ -1194,3 +1264,84 @@ def test_a_transplanted_rice_farm_has_one_age_on_the_whole_screen(client, state)
         assert not any("60 days old" in r["reason"] for r in ctx["risks"])
         if state is None:  # 81 days: inside the stem borer's window, so the sentence is on screen
             assert by_stage
+
+
+# --- binary frames and a GPS fix that comes later -------------------------------
+
+def binary_frame(seq: int, jpeg_bytes: bytes, at: float | None = None) -> bytes:
+    """A frame the way the phone now sends it: the JPEG behind a small header."""
+    import struct
+
+    from app.routers.live import FRAME_TAG
+    return struct.pack(">BId", FRAME_TAG, seq, float("nan") if at is None else at) + jpeg_bytes
+
+
+def test_a_frame_sent_as_bytes_is_read_like_one_sent_as_base64(client):
+    """The phone sends the JPEG itself now, a third smaller than base64 in
+    JSON and with no encoding on its main thread. The walk must not be able
+    to tell the difference."""
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr"})
+        ws.receive_json()
+        ws.send_bytes(binary_frame(1, jpeg(leaf(700))))
+        as_bytes = ws.receive_json()
+        ws.send_json({"type": "frame", "seq": 2, "data": base64.b64encode(jpeg(leaf(701))).decode()})
+        as_text = ws.receive_json()
+    assert as_bytes["type"] == as_text["type"] == "frame"
+    assert as_bytes["seq"] == 1 and as_text["seq"] == 2
+    assert as_bytes["quality"]["ok"] and as_bytes["guide"]["got"] == 1 and as_text["guide"]["got"] == 2
+
+
+def test_a_binary_frame_keeps_where_in_the_video_it_came_from(client):
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr", "mode": "video"})
+        ws.receive_json()
+        for i, seed in enumerate(range(800, 808)):
+            ws.send_bytes(binary_frame(i, jpeg(leaf(seed)), at=i * 2.0))
+            assert ws.receive_json()["type"] == "frame"
+        ws.send_json({"type": "end_of_video"})
+        assert ws.receive_json()["type"] == "steps_done"
+        ws.send_json({"type": "finish"})
+        s = summary_of(ws)
+    assert s["reading"]["mode"] == "video" and s["reading"]["kept"] == 8
+    assert s["seen"][0]["moments"][:3] == [0.0, 2.0, 4.0]
+
+
+def test_bytes_that_are_not_a_frame_are_refused_without_ending_the_call(client):
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr"})
+        ws.receive_json()
+        ws.send_bytes(b"\x07" + b"\x00" * 20)              # another tag
+        assert ws.receive_json()["code"] == "BAD_MESSAGE"
+        ws.send_bytes(binary_frame(3, b""))                # a header and no photo
+        assert ws.receive_json()["code"] == "BAD_MESSAGE"
+        ws.send_bytes(binary_frame(4, b"\x00" * (400_001)))
+        assert ws.receive_json()["code"] == "FRAME_SIZE"
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json()["type"] == "pong"
+
+
+def test_the_gps_fix_can_arrive_after_the_call_has_started(client):
+    """The call no longer waits up to six seconds for a high-accuracy fix
+    before it dials. It starts on the field's own position, and the fix,
+    when it comes, moves the walk's context to where the phone is."""
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr"})
+        assert ws.receive_json()["context"]["location"]["source"] == "farm"
+        ws.send_json({"type": "where", "lat": 21.171, "lon": 79.651, "accuracy": 12})
+        m = ws.receive_json()
+        assert m["type"] == "context"
+        assert m["context"]["location"]["source"] == "gps" and m["context"]["location"]["accuracy_m"] == 12
+        # Taken once: a second fix does not move it again.
+        ws.send_json({"type": "where", "lat": 22.0, "lon": 80.0})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json()["type"] == "pong"
+
+
+def test_a_video_read_at_a_desk_takes_no_gps_fix(client):
+    with client.websocket_connect("/api/live/1") as ws:
+        ws.send_json({"type": "start", "lang": "mr", "mode": "video"})
+        ws.receive_json()
+        ws.send_json({"type": "where", "lat": 12.97, "lon": 77.59})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json()["type"] == "pong"
