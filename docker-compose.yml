@@ -95,7 +95,7 @@ services:
     restart: unless-stopped
 
   db:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: annrakshak
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -139,7 +139,7 @@ services:
   # "Backups and restoring"). Same Postgres image as `db`, so pg_dump always
   # matches the server. Point BACKUP_PATH at storage that leaves the machine.
   backup:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     entrypoint: ["/bin/sh", "/backup.sh"]
     environment:
       PGHOST: db
