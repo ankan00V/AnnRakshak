@@ -117,7 +117,7 @@ services:
     restart: unless-stopped
 
   cache:
-    image: redis:7-alpine
+    image: redis:8-alpine
     # A ceiling, and what goes when it is reached: only keys that expire
     # anyway (cached weather, rate-limit windows), least recently used first.
     # The watcher's lease is renewed every cycle, so it is never the least
