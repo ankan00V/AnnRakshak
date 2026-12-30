@@ -31,6 +31,12 @@ export default function QuestionCard({ q, onDone }: { q: FarmerQuestion; onDone:
     if (shown.current) URL.revokeObjectURL(shown.current)
   }, [])
 
+  // It is read here, wherever "here" is: the officer is told it was opened, and
+  // does not ring a farmer who has gone to the field to look.
+  useEffect(() => {
+    if (!readOnly && navigator.onLine) void api.questionSeen(q.problem_id, q.id).catch(() => undefined)
+  }, [q.problem_id, q.id, readOnly])
+
   const take = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
     e.target.value = ''

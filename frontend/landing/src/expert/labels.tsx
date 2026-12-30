@@ -5,6 +5,9 @@ import { useMemo } from 'react'
 import type { CaseBundle, Lang, TargetView } from '../api/types'
 import { useOT, type OT } from '../officer/lang'
 
+/** Questions a farmer may have waiting at once (talk.MAX_WAITING). */
+export const MAX_WAITING = 3
+
 /** A field on the case page's forms. */
 export const DFIELD = 'mt-1.5 w-full min-h-[46px] rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px] font-normal text-soil-dark ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]'
 export const DAREA = 'mt-1.5 w-full rounded-2xl bg-[#f8f6f0] px-3.5 py-2.5 text-[14px] font-normal ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]'

@@ -680,6 +680,20 @@ def problem_seen(problem_id: int, request: Request, db: Session = Depends(get_db
     return {"seen": talk.seen(db, problem)}
 
 
+@router.post("/problems/{problem_id}/questions/{question_id}/seen")
+def question_seen(problem_id: int, question_id: int, request: Request, db: Session = Depends(get_db)):
+    """The farmer has this question in front of them, on whichever screen shows
+    it. Without this one read on the home page stood as "not opened yet".
+    """
+    problem = _problem(db, problem_id)
+    m = db.get(CaseMessage, question_id)
+    if m is None or m.problem_id != problem.id:
+        raise HTTPException(404, "question not found")
+    if not auth.may_change_farm(auth.current_user(request, db), problem.farm):
+        return {"seen": False}
+    return {"seen": talk.question_seen(db, m)}
+
+
 @router.post("/problems/{problem_id}/questions/{question_id}")
 async def answer_question(
     problem_id: int,

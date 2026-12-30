@@ -364,7 +364,11 @@ def get_case(case_id: int, request: Request, lang: str = "en",
              db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
     case, advising = _case_to_read(request, db, case_id)
     me = auth.current_user(request, db)
-    out = services.case_bundle(db, kb, case, lang, viewer=me) | {"advising": advising}
+    out = services.case_bundle(db, kb, case, lang, viewer=me) | {
+        "advising": advising,
+        # Whether a view is waited for from the one reading. A supervisor asked
+        # for theirs can read the case anyway, and was shown nowhere to say it.
+        "my_opinion_asked": talk.advises(db, case.id, me)}
     if advising:
         # The farmer is their colleague's to ring, and what other advisers said
         # would only colour what this one is about to say.

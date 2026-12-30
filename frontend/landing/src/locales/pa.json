@@ -1880,7 +1880,7 @@
  "offSaidNone": "ਹਾਲੇ ਕੁਝ ਨਹੀਂ।",
  "offAskedBy": "{name} ਨੇ ਪੁੱਛਿਆ, {when}",
  "offNotOpened": "ਹਾਲੇ ਖੋਲ੍ਹਿਆ ਨਹੀਂ",
- "offOpenedOn": "{when} ਨੂੰ ਖੋਲ੍ਹਿਆ",
+ "offOpenedOn": "ਖੋਲ੍ਹਿਆ: {when}",
  "offTakeBack": "ਵਾਪਸ ਲਓ",
  "offTakenBack": "ਵਾਪਸ ਲੈ ਲਿਆ",
  "offAnswerPhoto": "ਜਵਾਬ ਵਿੱਚ ਭੇਜੀ ਫੋਟੋ",

@@ -14,10 +14,8 @@ import { dateLocale } from '../lib/i18n'
 import { Card } from '../ui/kit'
 import { useToast } from '../ui/Toast'
 import { useOT } from '../officer/lang'
-import { DAREA, DFIELD, DGO, noteLang } from './labels'
+import { DAREA, DFIELD, DGO, MAX_WAITING, noteLang } from './labels'
 
-/** Questions a farmer may have waiting at once (talk.MAX_WAITING). */
-const MAX_WAITING = 3
 
 /** A day and a time, as this language writes them. */
 function useWhen() {

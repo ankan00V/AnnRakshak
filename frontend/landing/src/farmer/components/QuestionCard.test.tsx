@@ -11,11 +11,12 @@ import { FarmerProvider } from '../FarmerContext'
 import QuestionCard from './QuestionCard'
 
 const answer = vi.fn()
+const seen = vi.fn()
 let readOnly = false
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
   return { ...real, api: { ...real.api, farms: async () => [{ id: 7, read_only: readOnly }] as Farm[],
-    answerQuestion: (...a: unknown[]) => answer(...a) } }
+    answerQuestion: (...a: unknown[]) => answer(...a), questionSeen: async (...a: unknown[]) => seen(...a) } }
 })
 
 const Q = { id: 4, problem_id: 9, kind: 'choice', question: 'Have you sprayed anything?', asked_by: 'Dr. Kale', wants_words: false,
@@ -29,6 +30,7 @@ function show(over: Partial<FarmerQuestion> = {}, done = vi.fn()) {
 
 beforeEach(() => {
   answer.mockReset().mockResolvedValue({})
+  seen.mockReset()
   readOnly = false
   clearCache()
 })
@@ -41,6 +43,11 @@ describe('a question from the officer', () => {
     expect(answer).toHaveBeenCalledWith(9, 4, 'en', { answer: 'no' })
     expect(await screen.findByText('Sent to the officer.')).toBeInTheDocument()
     await waitFor(() => expect(done).toHaveBeenCalledOnce(), { timeout: 3000 })
+  })
+
+  it('is known to have been opened, wherever it is read', async () => {
+    show()
+    await waitFor(() => expect(seen).toHaveBeenCalledWith(9, 4))
   })
 
   it('asks which one after "yes", and still sends when the name is not known', async () => {

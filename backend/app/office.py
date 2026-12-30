@@ -1619,7 +1619,7 @@ def today_list(db: Session, kb: KB, *, demo: bool, officer: User | None, lang: s
         mine, Case.status == "open", Case.reason != services.AI_AUDIT).order_by(Case.id)).all()
     for case, target, farm in open_cases:
         aside = case.snoozed_until is not None and case.snoozed_until > now
-        if case.news_kind == "got_worse" or (case.news_kind is None and case.reason == "FOLLOWUP_WORSE"):
+        if talk.is_urgent(case):
             if not aside:
                 add("worse", case, farm, target, case.news_at or case.created_at)
         elif case.news_kind == "replied" and not aside:
@@ -1638,7 +1638,8 @@ def today_list(db: Session, kb: KB, *, demo: bool, officer: User | None, lang: s
             items.append(row("opinion", farm, target, op.asked_at, case_id=case.id, unread=True, by=op.asked_name))
         for op, case, target, farm in db.execute(on_side(CaseOpinion, Case, *place).join(
                 CaseOpinion, CaseOpinion.case_id == Case.id).where(
-                Case.status == "open", CaseOpinion.asked_by == officer.id, CaseOpinion.answered_at.is_not(None),
+                # Whoever asked: the view is for the desk the case is on now.
+                Case.status == "open", CaseOpinion.asked_to != officer.id, CaseOpinion.answered_at.is_not(None),
                 Case.assigned_to == officer.id).order_by(CaseOpinion.id)).all():
             add("opinion_back", case, farm, target, op.answered_at, by=op.adviser_name)
 
@@ -1705,13 +1706,21 @@ def _after_verdicts(db: Session, officer: User | None, *, demo: bool, today: dat
         .where(Farm.is_demo.is_(demo), Confirmation.expert_user_id == officer.id,
                Confirmation.final_label.not_in(("healthy", "other", "new_photo")),
                Confirmation.created_at >= clock.now() - timedelta(days=VERDICTS_BACK_DAYS))).scalars().all()
-    asked: dict[int, list[FollowUp]] = {}
-    for f in db.scalars(select(FollowUp).where(FollowUp.problem_id.in_([c.problem_id for c in rows]))
-                        .order_by(FollowUp.id)).all() if rows else []:
-        asked.setdefault(f.problem_id, []).append(f)
+    # By the sick field and not the photo: one answer settles every photo of a
+    # disease (services.respond_followup), whichever of them it was asked on.
+    # And by when it was answered: a question already open when the verdict was
+    # given is due before it, and its answer never counted.
+    about = {p.id: (p.farm_id, p.season_no, p.target) if p.target else (p.id,) for p in db.scalars(
+        select(Problem).where(Problem.farm_id.in_(
+            select(Problem.farm_id).where(Problem.id.in_([c.problem_id for c in rows]))))).all()} if rows else {}
+    asked: dict[tuple, list[FollowUp]] = {}
+    for f in db.scalars(select(FollowUp).where(FollowUp.problem_id.in_(list(about)))
+                        .order_by(FollowUp.responded_at, FollowUp.id)).all() if about else []:
+        asked.setdefault(about[f.problem_id], []).append(f)
     for c in rows:
-        after = [f for f in asked.get(c.problem_id, []) if f.due_on >= c.created_at.date()]
-        said = next((f for f in reversed(after) if f.response), None)
+        after = [f for f in asked.get(about[c.problem_id], [])
+                 if not f.response or (f.responded_at and f.responded_at >= c.created_at)]
+        said = max((f for f in after if f.response), key=lambda f: (f.responded_at, f.id), default=None)
         if said is not None:
             out["not_tried" if said.treated == "no" and said.response != "improved" else said.response] += 1
         elif any(f.due_on <= today for f in after):

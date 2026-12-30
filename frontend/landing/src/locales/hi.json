@@ -1880,7 +1880,7 @@
  "offSaidNone": "अभी कुछ नहीं।",
  "offAskedBy": "{name} ने पूछा, {when}",
  "offNotOpened": "अभी खोला नहीं",
- "offOpenedOn": "{when} को खोला",
+ "offOpenedOn": "खोला गया: {when}",
  "offTakeBack": "वापस लें",
  "offTakenBack": "वापस लिया गया",
  "offAnswerPhoto": "जवाब में भेजी गई फोटो",

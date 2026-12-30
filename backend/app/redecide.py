@@ -79,7 +79,7 @@ import argparse
 from dataclasses import dataclass
 from time import monotonic
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app import cache, office, services
@@ -137,9 +137,18 @@ class Reread:
     new_model: str | None = None
 
 
+def _read_by_a_model():
+    """A clause: the row is a model's decision on the case, not a photo the
+    farmer added to it later ("it got worse", an answer to the officer). Those
+    carry no reading, and taking one for the newest reading counted the case as
+    read by an older model. A crop with no photo model is a decision."""
+    return or_(Diagnosis.model_version != "none", Diagnosis.gate_reason == "CROP_NOT_SUPPORTED")
+
+
 def _newest_diagnosis(db: Session, problem_id: int) -> Diagnosis | None:
     return db.scalars(
-        select(Diagnosis).where(Diagnosis.problem_id == problem_id).order_by(Diagnosis.id.desc())
+        select(Diagnosis).where(Diagnosis.problem_id == problem_id, _read_by_a_model())
+        .order_by(Diagnosis.id.desc())
     ).first()
 
 
@@ -148,10 +157,13 @@ def _photos(db: Session, problem_id: int) -> list[Diagnosis]:
 
     A follow-up photo a farmer attached is evidence too (it carries no model
     reading of its own); a file an earlier pass already read is not counted
-    twice."""
+    twice. A photo of the whole field, sent because an officer asked for one,
+    is not a leaf and is not read as one."""
     seen: set[str] = set()
     out = []
     for d in db.scalars(select(Diagnosis).where(Diagnosis.problem_id == problem_id).order_by(Diagnosis.id)).all():
+        if d.gate_reason == "ANSWERED_FIELD_VIEW":  # app.talk.LEAF_PHOTOS
+            continue
         if d.image_path and d.image_path not in seen and (UPLOAD_DIR / d.image_path).exists():
             seen.add(d.image_path)
             out.append(d)
@@ -206,7 +218,7 @@ def _newest_version():
     """The model_version of a case's newest diagnosis, as a column of the
     query that lists the cases: one round trip for the whole queue instead of
     one per case, which against a remote database is most of the cost."""
-    return (select(Diagnosis.model_version).where(Diagnosis.problem_id == Case.problem_id)
+    return (select(Diagnosis.model_version).where(Diagnosis.problem_id == Case.problem_id, _read_by_a_model())
             .order_by(Diagnosis.id.desc()).limit(1).correlate(Case).scalar_subquery())
 
 

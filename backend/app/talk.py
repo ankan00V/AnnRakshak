@@ -24,10 +24,11 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import clock, desk
+from app.config import UPLOAD_DIR
 from app.kb import KB, tr
 from app.models import (Case, CaseMessage, CaseOpinion, Confirmation, Diagnosis, Farm, FarmerContact,
                         Observation, Problem, User)
@@ -36,6 +37,9 @@ log = logging.getLogger("annrakshak.talk")
 
 NEWS = ("got_worse", "no_change", "improved", "replied")
 """What a farmer can do that their officer must hear about."""
+
+STANDS = {"replied": ("got_worse", "improved"), "no_change": ("got_worse",)}
+"""What a piece of news leaves standing: {what came in: what it does not replace}."""
 
 ASK_WAIT_HOURS = 48
 """How long a case waits on the farmer before it is back in front of the
@@ -235,14 +239,19 @@ def news(db: Session, case: Case, kind: str, now: datetime | None = None, by: Us
     from app import services  # noqa: PLC0415  (services reads this module)
 
     now = now or services.office_now()
-    case.news_kind, case.news_at = kind, now
+    # An answer to a question says nothing about whether the crop is still
+    # getting worse, and "the same" after "worse" is still worse: a farmer who
+    # did what the officer asked used to lose their place at the top for it.
+    if case.news_kind not in STANDS.get(kind, ()):
+        case.news_kind = kind
+    case.news_at = now
     if case.snoozed_until is not None and case.snoozed_until > now:
         case.snoozed_until = None
         case.response_due_at = services.office_deadline(now, services.response_hours(case))
         case.warned_at = None
-    if by is not None and by.id == case.assigned_to:
-        case.news_seen_at = now  # they wrote it down themselves
-    elif case.assigned_to is not None:
+    theirs = by is not None and by.id == case.assigned_to
+    case.news_seen_at = now if theirs else None   # they wrote it down themselves
+    if not theirs and case.assigned_to is not None:
         desk.tell(db, case, case.assigned_to, kind, now)
 
 
@@ -344,10 +353,11 @@ def withdraw(db: Session, m: CaseMessage, by: User | None) -> None:
     """Take a question back before it is answered."""
     from app import office, services  # noqa: PLC0415
 
+    case = db.get(Case, m.case_id)
+    _lock(db, case, m)
     if m.answered_at is not None or m.withdrawn_at is not None:
         raise ValueError("that question is no longer waiting")
     m.withdrawn_at = services.office_now()
-    case = db.get(Case, m.case_id)
     db.flush()
     if case.status == "open" and not waiting(db, CaseMessage.case_id == case.id):
         bring_back(case)
@@ -376,15 +386,26 @@ class AlreadyAnswered(ValueError):
     """The question is answered, taken back, or its case is settled."""
 
 
+def _lock(db: Session, case: Case, m: CaseMessage) -> None:
+    """Hold the case, then the question, and see both as they are now. Always
+    in that order, which is the one a verdict takes them in: the other way
+    round, an answer and a verdict each waited for what the other held."""
+    db.refresh(case, with_for_update=True)
+    db.refresh(m, with_for_update=True)
+
+
 def answer(db: Session, kb: KB, m: CaseMessage, *, choice: str | None = None, text: str | None = None,
            image_bytes: bytes | None = None, lang: str = "en") -> CaseMessage:
     """The farmer's answer, onto the same case and back to the same officer."""
     from app import services  # noqa: PLC0415
 
-    db.refresh(m, with_for_update=True)
     case = db.get(Case, m.case_id)
-    if m.answered_at is not None or m.withdrawn_at is not None or case.status != "open":
-        raise AlreadyAnswered("that question is no longer waiting")
+
+    def still_waiting() -> None:
+        if m.answered_at is not None or m.withdrawn_at is not None or case.status != "open":
+            raise AlreadyAnswered("that question is no longer waiting")
+
+    still_waiting()
     kind, choices = shape(kb, m.question_key)
     said = " ".join((text or "").split())[:500]
     if kind == "photo" and not image_bytes:
@@ -394,15 +415,26 @@ def answer(db: Session, kb: KB, m: CaseMessage, *, choice: str | None = None, te
     if kind == "words" and not said and not image_bytes:
         raise ValueError("write an answer, or send a photo")
     problem = db.get(Problem, m.problem_id)
-    if image_bytes:
+    # Read before anything is locked: the model takes seconds, and an officer
+    # pressing their verdict meanwhile would wait on it.
+    path = services.save_upload(image_bytes) if image_bytes else None
+    reading = _reading(db, kb, problem.farm, image_bytes) if image_bytes else None
+    _lock(db, case, m)
+    try:
+        still_waiting()
+    except AlreadyAnswered:
+        if path:
+            (UPLOAD_DIR / path).unlink(missing_ok=True)   # no row will ever name it
+        raise
+    if path:
         # The photo joins the case's others, so it is kept, shown and erased
         # exactly as they are; the model's view of it stays on the answer.
-        m.image_path = services.save_upload(image_bytes)
+        m.image_path = path
         db.add(Diagnosis(problem_id=problem.id, image_path=m.image_path, topk=[], gate_outcome="escalate",
                          gate_reason="ANSWERED_OFFICER" if m.question_key in LEAF_PHOTOS else "ANSWERED_FIELD_VIEW",
                          confidence=0.0, model_version="none", is_stub=False))
-        m.reading = _reading(db, kb, problem.farm, image_bytes)
-    m.answer = choice if kind == "choice" else "photo" if image_bytes else "words"
+        m.reading = reading
+    m.answer = choice if kind == "choice" else "photo" if path else "words"
     m.answer_text = said or None
     m.answer_lang = services.note_lang(said, lang) if said else None
     m.answered_at = services.office_now()
@@ -448,6 +480,16 @@ def seen(db: Session, problem: Problem) -> bool:
     if changed:
         db.commit()
     return changed
+
+
+def question_seen(db: Session, m: CaseMessage) -> bool:
+    """The farmer has this one question on their screen, wherever that is. The
+    verdict on the same problem is another matter: they have not opened it."""
+    if m.seen_at is not None or m.answered_at is not None or m.withdrawn_at is not None:
+        return False
+    m.seen_at = clock.now()
+    db.commit()
+    return True
 
 
 def for_farmer(db: Session, kb: KB, lang: str, *where) -> list[dict]:
@@ -551,27 +593,35 @@ def advisers(db: Session, kb: KB, case: Case, by: User | None) -> list:
 def ask_colleague(db: Session, kb: KB, case: Case, by: User, note: str | None) -> CaseOpinion:
     """Put the case in front of the best-suited colleague, for a view and not a
     verdict. The router chooses, as it chooses whose case it is."""
-    from app import office  # noqa: PLC0415
+    from app import office, services  # noqa: PLC0415
     from app.engine import assign  # noqa: PLC0415
 
     if case.status != "open":
         raise ValueError("this case is already answered")
-    if db.scalar(select(CaseOpinion.id).where(CaseOpinion.case_id == case.id, CaseOpinion.answered_at.is_(None))):
+    # Asked, and never said: after two days the request is let go, and somebody
+    # else asked. It used to hold the case's one place for ever.
+    asked_now = db.scalars(select(CaseOpinion).where(CaseOpinion.case_id == case.id,
+                                                     CaseOpinion.answered_at.is_(None))).all()
+    late = clock.now() - timedelta(hours=ASK_WAIT_HOURS)
+    if any(o.asked_at > late for o in asked_now):
         raise ValueError("a colleague is already looking at this case")
+    if case.assigned_to is None:
+        services.take_case(db, case, by)   # the answer has to come back to somebody
+    silent = {o.asked_to for o in asked_now}
     pool = advisers(db, kb, case, by)
     # Somebody who has already said is not asked twice while there is anyone else.
-    asked = set(db.scalars(select(CaseOpinion.asked_to).where(CaseOpinion.case_id == case.id)).all())
+    asked = silent | set(db.scalars(select(CaseOpinion.asked_to).where(CaseOpinion.case_id == case.id)).all())
     picked = assign.pick(pool, exclude=asked)
     if picked is None:
         raise ValueError("there is no colleague to ask yet")
     colleague = db.get(User, picked)
+    for o in asked_now:
+        db.delete(o)
     op = CaseOpinion(case_id=case.id, asked_by=by.id, asked_name=by.name[:80], asked_to=picked,
                      adviser_name=colleague.name[:80], note=(note or "").strip()[:400] or None, asked_at=clock.now())
     db.add(op)
     office.record(db, actor=by, action="ask_opinion", subject="case", subject_id=case.id,
                   detail={"to_user_id": picked})
-    from app import services  # noqa: PLC0415
-
     desk.tell(db, case, picked, "opinion", services.office_now())
     db.commit()
     return op
@@ -587,7 +637,10 @@ def give_opinion(db: Session, kb: KB, op: CaseOpinion, by: User, *, label: str, 
     services._check_label(kb, farm, label, reply)
     op.label, op.reply, op.answered_at = label, (reply or "").strip()[:400] or None, clock.now()
     office.record(db, actor=by, action="give_opinion", subject="case", subject_id=case.id, detail={"label": label})
-    desk.tell(db, case, op.asked_by, "opinion_back", services.office_now())
+    # To whoever asked, or whoever has the case now if it has left them.
+    asker = db.get(User, op.asked_by) if op.asked_by else None
+    reads = asker is not None and services.case_is_visible_to(db, case, asker)
+    desk.tell(db, case, op.asked_by if reads else case.assigned_to, "opinion_back", services.office_now())
     db.commit()
     return op
 
@@ -624,13 +677,17 @@ def opinions(db: Session, kb: KB, case: Case, lang: str) -> list[dict]:
              "note": o.note, "label": o.label,
              "name": (services.verdict_name(o.label, lang) or services.name_of(kb, o.label, lang))
              if o.label else None, "reply": o.reply,
+             # Left two days: somebody else may be asked (ask_colleague).
+             "overdue": o.answered_at is None and o.asked_at <= clock.now() - timedelta(hours=ASK_WAIT_HOURS),
              "answered_at": o.answered_at.isoformat() if o.answered_at else None} for o in rows]
 
 
-def drop_opinions(db: Session, user_id: int) -> None:
-    """An officer has left: nobody waits on a view they will not give."""
+def drop_opinions(db: Session, user_id: int, case_id: int | None = None) -> None:
+    """Nobody waits on a view this officer will not give: they have left, or
+    the case (`case_id`) is now theirs to decide."""
+    of_case = [CaseOpinion.case_id == case_id] if case_id is not None else []
     for o in db.scalars(select(CaseOpinion).where(CaseOpinion.asked_to == user_id,
-                                                  CaseOpinion.answered_at.is_(None))).all():
+                                                  CaseOpinion.answered_at.is_(None), *of_case)).all():
         db.delete(o)
 
 
@@ -651,5 +708,12 @@ def row_marks(db: Session, cases: list[Case]) -> dict[int, dict]:
 
 
 def urgent():
-    """SQL: the farmer says it is getting worse, and nobody has answered yet."""
-    return or_(Case.news_kind == "got_worse", Case.reason == "FOLLOWUP_WORSE")
+    """SQL: the farmer says it is getting worse, and nobody has answered yet.
+    Not once they have said it is better, whatever the case was opened for."""
+    return or_(Case.news_kind == "got_worse",
+               and_(Case.reason == "FOLLOWUP_WORSE", or_(Case.news_kind.is_(None), Case.news_kind != "improved")))
+
+
+def is_urgent(case: Case) -> bool:
+    """The same, of a case in hand."""
+    return case.news_kind == "got_worse" or (case.reason == "FOLLOWUP_WORSE" and case.news_kind != "improved")

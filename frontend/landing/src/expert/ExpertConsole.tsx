@@ -216,10 +216,17 @@ export function CaseView({ id, onBack, onResolved, onHandedOff, onTake, onSetAsi
   const { lang } = useOT()
   const bundle = useAsync(() => api.caseBundle(id, lang), [id, lang])
   if (bundle.loading && !bundle.data) return <CaseSkeleton />
-  if (bundle.error) return <OError error={bundle.error} onRetry={bundle.reload} />
-  return <CaseDetail key={id} b={bundle.data!} onBack={onBack} onHandedOff={onHandedOff}
-    onTake={onTake && (async () => { await onTake(); bundle.reload() })} onSetAside={onSetAside}
-    onResolved={() => { bundle.reload(); onResolved() }} onGone={() => { onBack(); onResolved() }} />
+  if (!bundle.data) return <OError error={bundle.error!} onRetry={bundle.reload} />
+  // Asking a question reads the case again. When that fails, what is on the
+  // page stays, with the diagnosis and the notes the officer has begun.
+  return (
+    <>
+      {bundle.error && <Card className="mb-5 p-4"><OError error={bundle.error} onRetry={bundle.reload} /></Card>}
+      <CaseDetail key={id} b={bundle.data} onBack={onBack} onHandedOff={onHandedOff}
+        onTake={onTake && (async () => { await onTake(); bundle.reload() })} onSetAside={onSetAside}
+        onResolved={() => { bundle.reload(); onResolved() }} onGone={() => { onBack(); onResolved() }} />
+    </>
+  )
 }
 
 
@@ -381,9 +388,12 @@ function CaseDetail({ b, onBack, onResolved, onGone, onHandedOff, onTake, onSetA
             </div>
             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] text-soil-dark/75">
               <MapPin className="h-4 w-4 shrink-0" aria-hidden />
-              <Link to={`/officer/farm/${b.farm.id}`} className="font-semibold text-soil-dark hover:text-leaf-deep hover:underline underline-offset-2">
-                {b.farm.farmer_name}
-              </Link>
+              {/* The field's own page is not an adviser's to open. */}
+              {advising ? <span className="font-semibold text-soil-dark">{b.farm.farmer_name}</span> : (
+                <Link to={`/officer/farm/${b.farm.id}`} className="font-semibold text-soil-dark hover:text-leaf-deep hover:underline underline-offset-2">
+                  {b.farm.farmer_name}
+                </Link>
+              )}
               <span>· {b.farm.crop_name} · {b.farm.district} · {b.farm.stage_name}, {b.farm.das} {t('offDays')} · {b.farm.area_acres} {t('offAcres')}</span>
             </p>
             <p className={`mt-2.5 inline-flex rounded-full px-3 py-1 text-[13px] font-medium ${audit ? 'bg-[#f1ede2] text-soil-dark/85' : 'bg-sky-50 text-sky-800'}`}>
@@ -557,7 +567,9 @@ function CaseDetail({ b, onBack, onResolved, onGone, onHandedOff, onTake, onSetA
       {b.satellite && <SatelliteEvidence s={b.satellite} />}
 
       {!advising && <SecondOpinion b={b} onChanged={onResolved} />}
-      {advising ? <GiveOpinion b={b} onSent={onGone} />
+      {(advising || b.my_opinion_asked) && <GiveOpinion b={b} onSent={advising ? onGone : onResolved} />}
+      {b.closed_better && <ClosedBetter c={b.closed_better} />}
+      {advising ? null
         : open ? <div ref={form}><Decision b={b} top={modelTop} label={label} setLabel={setLabel} elapsed={timer.s} onResolved={onResolved} /></div>
         : !waitingOnLab && b.verdict && <VerdictCard b={b} v={b.verdict} mayAmend={boss} onAmended={onResolved} />}
       {/* What was sent where, kept visible after the result is in: the case
@@ -605,6 +617,21 @@ export const triggerWord = (trigger: string, t: OT) => {
   return said === key ? trigger : said
 }
 export const outcomeWord = (outcome: string | null, t: OT) => t(`offOutcome_${outcome ?? 'open'}`)
+
+/** How a case ended that has no verdict: on the farmer's own word. */
+function ClosedBetter({ c }: { c: NonNullable<CaseBundle['closed_better']> }) {
+  const { t, date } = useOT()
+  return (
+    <Card className="bg-[#eef6ea] p-5 lg:p-6">
+      <h2 className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]">
+        <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t('offClosedBetter')}
+      </h2>
+      <p className="mt-1.5 text-[14px] text-soil-dark/80">
+        {[c.by, c.at && date(c.at, { day: 'numeric', month: 'short', year: 'numeric' })].filter(Boolean).join(' · ')}
+      </p>
+    </Card>
+  )
+}
 
 /** The verdict on a resolved case, read back: what was decided, by whom and
  *  when. A resolved case used to show the word "Resolved" and nothing else,
@@ -814,7 +841,7 @@ function Decision({ b, top, label, setLabel, elapsed, onResolved }: {
         <h2 className="text-[20px] font-semibold tracking-tight">{t('offYourDecision')}</h2>
         <p className="mt-1 text-[14px] text-soil-dark/70">{t('offYourDecisionSub')}</p>
       </div>
-      {!b.evidence?.suggested && !label && (
+      {!b.evidence?.suggested && !label && (b.model.hypotheses.length > 0 || b.model.live_reading) && (
         <p className="rounded-2xl bg-[#fdf5e6] p-3.5 text-[14px] text-[#7a4f12]">{t('offNotSure')}</p>
       )}
       <div className="grid gap-4 md:grid-cols-2">

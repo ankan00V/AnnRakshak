@@ -1880,7 +1880,7 @@
  "offSaidNone": "अजून काही नाही.",
  "offAskedBy": "{name} यांनी विचारले, {when}",
  "offNotOpened": "अजून उघडले नाही",
- "offOpenedOn": "{when} रोजी उघडले",
+ "offOpenedOn": "उघडले: {when}",
  "offTakeBack": "मागे घ्या",
  "offTakenBack": "मागे घेतला",
  "offAnswerPhoto": "उत्तरात पाठवलेला फोटो",

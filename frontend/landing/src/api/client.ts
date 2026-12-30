@@ -323,6 +323,9 @@ export const api = {
                    said: { answer?: string; text?: string; photo?: Blob | null }) =>
     req<unknown>(`/api/problems/${problemId}/questions/${questionId}`,
       { method: 'POST', body: form({ lang, answer: said.answer, text: said.text }, said.photo) }),
+  /** This question is in front of the farmer, on whichever screen shows it. */
+  questionSeen: (problemId: number, questionId: number) =>
+    req<{ seen: boolean }>(`/api/problems/${problemId}/questions/${questionId}/seen`, { method: 'POST' }),
   /** The farmer has this problem open: what the officer wrote on it has been read. */
   problemSeen: (problemId: number) => req<{ seen: boolean }>(`/api/problems/${problemId}/seen`, { method: 'POST' }),
 

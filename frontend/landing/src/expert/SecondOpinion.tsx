@@ -16,11 +16,13 @@ import { DAREA, DFIELD, DGO, DQUIET, LabelSelect } from './labels'
 export function SecondOpinion({ b, onChanged }: { b: CaseBundle; onChanged: () => void }) {
   const { t, lang } = useOT()
   const { say, complain } = useToast()
-  const demo = useAuth().me?.is_demo === true
+  const { me } = useAuth()
+  const demo = me?.is_demo === true
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const rows = b.opinions ?? []
-  const waiting = rows.some((o) => !o.answered_at)
+  // Asked of the one reading: they answer it in its own form (GiveOpinion).
+  const rows = (b.opinions ?? []).filter((o) => o.answered_at || o.adviser_id !== me?.id)
+  const waiting = (b.opinions ?? []).some((o) => !o.answered_at && !o.overdue)
   const open = b.case.status === 'open'
   if (!open && rows.length === 0) return null
   const ask = async () => {
@@ -83,7 +85,8 @@ export function GiveOpinion({ b, onSent }: { b: CaseBundle; onSent: () => void }
   const [label, setLabel] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const asked = (b.opinions ?? []).find((o) => !o.answered_at)
+  const { me } = useAuth()
+  const asked = (b.opinions ?? []).find((o) => !o.answered_at && o.adviser_id === me?.id)
   if (!asked) return null
   const send = async () => {
     setBusy(true)

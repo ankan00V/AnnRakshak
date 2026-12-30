@@ -145,8 +145,18 @@ describe('comparing the likely causes', () => {
   })
 })
 
+describe('a farmer with three questions waiting', () => {
+  it('is not asked a fourth from the comparison', () => {
+    const ev = { suggested: null, ruled_out: {}, candidates: [], ask: [{ key: 'cue:b', question: 'Q?', yes: 'A', no: 'B' }] }
+    show(<Compare photo={undefined} chosen="" onAsked={() => {}}
+      b={bundle({ evidence: ev, conversation: ['a', 'c', 'd'].map((key, id) => message({ id, key })) })} />)
+    expect(screen.getByRole('button', { name: 'Ask the farmer' })).toBeDisabled()
+    expect(screen.getByText(/three questions are waiting/i)).toBeInTheDocument()
+  })
+})
+
 describe('a second opinion', () => {
-  const op = { id: 3, adviser: 'Dr. Rao', asked_by: 'Dr. Kale', note: 'Look at the margin', label: null, name: null, reply: null, answered_at: null }
+  const op = { id: 3, adviser_id: 2, adviser: 'Dr. Rao', asked_by: 'Dr. Kale', note: 'Look at the margin', label: null, name: null, reply: null, answered_at: null }
 
   it('says so when there is no colleague to ask', () => {
     show(<SecondOpinion b={bundle({ may_ask_colleague: false })} onChanged={() => {}} />)
@@ -163,8 +173,14 @@ describe('a second opinion', () => {
     expect(screen.getByText('Dr. Rao: Rice blast')).toBeInTheDocument()
   })
 
+  it('lets somebody else be asked once two days have gone by', () => {
+    show(<SecondOpinion b={bundle({ may_ask_colleague: true, opinions: [{ ...op, overdue: true }] })} onChanged={() => {}} />)
+    expect(screen.getByRole('button')).toBeInTheDocument()
+  })
+
   it('takes the view asked for, and leaves', async () => {
     const sent = vi.fn()
+    me = { id: 2 }
     show(<GiveOpinion b={bundle({ advising: true, opinions: [op] })} onSent={sent} />)
     expect(screen.getByText('“Look at the margin”')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByRole('combobox'), 'rice_blast')

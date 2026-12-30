@@ -54,7 +54,8 @@ export default function Today() {
 
   const hour = new Date().getHours()
   const greet = t(hour < 12 ? 'offGoodMorning' : hour < 17 ? 'offGoodAfternoon' : 'offGoodEvening')
-  const first = (me?.name ?? '').trim().split(/\s+/)[0]
+  // With the title when there is one: "Dr." alone is nobody.
+  const first = (me?.name ?? '').trim().match(/^((dr|prof|shri|smt|mr|mrs|ms)\.?\s+)?\S+/i)?.[0]
   const today = new Date().toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
   const w = work.data
   const totals = summary.data?.totals
@@ -89,14 +90,15 @@ export default function Today() {
 
       {work.error && <Card className="p-4"><OError error={work.error} onRetry={work.reload} /></Card>}
 
-      {!w ? <PanelBone rows={6} /> : (
-        <div className={`gap-6 ${SPLIT}`}>
+      {/* The farmers come from a request of their own, and are shown whether or
+          not the office's figures arrive. */}
+      <div className={`gap-6 ${SPLIT}`}>
           <div className={`min-w-0 space-y-6 ${MAIN}`}>
             {farmers.error ? <Card className="p-4"><OError error={farmers.error} onRetry={farmers.reload} /></Card>
               : farmers.data ? <FarmersToday d={farmers.data} /> : <PanelBone rows={5} />}
             {farmers.data && farmers.data.after.given > 0 && <AfterAnswers a={farmers.data.after} />}
 
-            <Card className="p-5 lg:p-6">
+            {w && <Card className="p-5 lg:p-6">
               <h2 className="text-[20px] font-semibold tracking-tight">{t('offRisingThisWeek')}</h2>
               <p className="mt-1 text-[14px] text-soil-dark/70">{t('offRisingSub')}</p>
               {w.building.length === 0 ? (
@@ -123,11 +125,11 @@ export default function Today() {
                   ))}
                 </ul>
               )}
-            </Card>
+            </Card>}
           </div>
 
           <div className={`min-w-0 space-y-6 ${SIDE}`}>
-          <Card className="p-5 lg:p-6">
+          {!w ? !work.error && <PanelBone rows={5} /> : <Card className="p-5 lg:p-6">
             <h2 className="text-[20px] font-semibold tracking-tight">{t('offTheOffice')}</h2>
             <p className="mt-1 text-[14px] text-soil-dark/70">{t('offNeedsAttentionSub', { n: w.sla_hours })}</p>
             <ul className="mt-4 space-y-2">
@@ -180,11 +182,9 @@ export default function Today() {
             </ul>
             {routed && <p className="mt-3 text-[14px] text-leaf-deep">{routed}</p>}
             {routeFailed && <p className="mt-3 text-[14px] text-ember">{routeFailed}</p>}
-          </Card>
-
+          </Card>}
           </div>
-        </div>
-      )}
+      </div>
 
       {summary.data ? <Kpis s={summary.data} /> : !summary.error && <KpisSkeleton />}
       <TrendStrip supervisor={supervisor} />

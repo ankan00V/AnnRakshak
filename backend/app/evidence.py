@@ -17,6 +17,7 @@ defend. Where the knowledge base has nothing to say, nothing is said.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -103,7 +104,10 @@ def _signs(db: Session, kb: KB, farm: Farm, problem: Problem, ids: list[str],
     today = clock.today()
     stage, das = kb.stage_of(farm, today)
     stage_name = next((s["names"] for s in kb.crops[farm.crop]["stages"] if s["key"] == stage), {"en": stage})
+    # Only the weather there has been. What is forecast can warn a farmer, but
+    # it did not put the spots on a leaf that is already photographed.
     window = services.weather_for(db, farm, saved=True)
+    window = window and replace(window, days=[d for d in window.days if d.on <= today])
     near = _nearby(db, farm, ids, today)
     earlier = set(db.scalars(
         select(Confirmation.final_label).join(Problem, Problem.id == Confirmation.problem_id)

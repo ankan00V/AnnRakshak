@@ -1155,12 +1155,16 @@ def place_case(db: Session, case: Case, user_id: int, *, why: str = "assigned", 
     let the clock run out, so the desk comes off the passed-over list. The
     router's own fallbacks do not: it may land back on a slow desk only for
     want of anyone else, and that has to stay on the record."""
-    from app import desk  # noqa: PLC0415  desk sends email and push, and those import this module
+    from app import desk, talk  # noqa: PLC0415  (both import this module)
 
     now = now or office_now()
+    if case.assigned_to != user_id:
+        talk.drop_opinions(db, user_id, case.id)
     case.assigned_to = user_id
     case.assigned_at = now
-    case.response_due_at = office_deadline(now, response_hours(case))
+    # Waiting on the farmer, it is waiting on them for the new desk too, and
+    # that desk's time starts when it is back in front of somebody.
+    case.response_due_at = office_deadline(max(now, case.snoozed_until or now), response_hours(case))
     case.warned_at = None
     if by_hand and case.passed_over and user_id in case.passed_over:
         case.passed_over = [u for u in case.passed_over if u != user_id]
@@ -1401,8 +1405,9 @@ def escalate(db: Session, problem: Problem, reason: str) -> Case:
         # any more: it takes the farmer's reason, the ordinary clock, and the
         # farmer sees it waiting — an audit is invisible to them by design.
         existing.reason = reason
+        _start_news_again(existing, reason)
         if existing.assigned_to is not None:
-            place_case(db, existing, existing.assigned_to)
+            place_case(db, existing, existing.assigned_to, why=_why(reason))
         return existing
     if existing:
         if existing.status == "pending_lab":
@@ -1471,11 +1476,27 @@ def _back_to_the_desk(db: Session, case: Case, farm: Farm, reason: str) -> None:
     travelling and the sweep would take the case off this desk at once. It goes
     back to the officer who sent the sample: they know what was in the bag."""
     case.status, case.reason, case.snoozed_until = "open", reason, None
+    _start_news_again(case, reason)
     if case.assigned_to is None:
         assign_case(db, case, farm)
     else:
-        place_case(db, case, case.assigned_to)
+        place_case(db, case, case.assigned_to, why=_why(reason))
     db.flush()
+
+
+def _start_news_again(case: Case, reason: str) -> None:
+    """What the farmer said before the case came back is not why it is back:
+    "better", from before the sample went, stood on a case that was here
+    because it had got worse."""
+    why = _why(reason)
+    case.news_kind = None if why == "assigned" else why
+    case.news_at = None if why == "assigned" else office_now()
+    case.news_seen_at = None
+
+
+def _why(reason: str) -> str:
+    """What to tell the officer whose own case is back in front of them."""
+    return {"FOLLOWUP_WORSE": "got_worse", "FOLLOWUP_NO_CHANGE": "no_change"}.get(reason, "assigned")
 
 
 def _schedule_followup(db: Session, problem: Problem, today: date | None = None) -> FollowUp:
@@ -2107,7 +2128,7 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
     if others:
         db.execute(sql_delete(FollowUp).where(
             FollowUp.problem_id.in_([p.id for p in others]), FollowUp.response.is_(None)))
-    in_hand = _case_in_hand(db, [problem, *others])
+    in_hand, case = _case_in_hand(db, [problem, *others]), None
     if response == "improved":
         problem.status, problem.resolved_at = "resolved", clock.now()
         # A record an expert still has open is theirs to close.
@@ -2143,6 +2164,8 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
         out["next_followup"] = {"id": nxt.id, "due_on": nxt.due_on.isoformat()}
     if in_hand is not None:
         talk.news(db, in_hand, response, by=by)
+    elif case is not None and by is not None and case.assigned_to == by.id:
+        case.news_seen_at = case.news_at  # they took the answer down themselves
     db.commit()
     return out
 
@@ -2196,6 +2219,13 @@ def _live_reading(kb: KB, case: Case, lang: str) -> dict | None:
     return note | {"name": kb.target_view(target, lang)["name"] if target in kb.targets else None}
 
 
+def _closed_better(db: Session, case: Case) -> dict | None:
+    if case.status != "resolved" or case.resolved_by is None:
+        return None
+    by = db.get(User, case.resolved_by)
+    return {"by": by.name if by else None, "at": case.resolved_at.isoformat() if case.resolved_at else None}
+
+
 def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en", viewer: User | None = None) -> dict:
     from app import office  # noqa: PLC0415  (office reads services lazily too)
 
@@ -2229,6 +2259,8 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en", viewer: User 
     own = db.scalar(select(Confirmation).where(Confirmation.case_id == case.id))
     return {
         "case": case_brief(db, case) | {"created_at": case.created_at.isoformat() if case.created_at else None},
+        # Closed on the farmer's word that it is better, with no verdict.
+        "closed_better": _closed_better(db, case) if own is None else None,
         # Who to ring, once the case is theirs: calling the farmer back is the
         # most ordinary act in extension work. A case nobody has taken is read
         # by every officer in the state, and the number is not theirs yet.

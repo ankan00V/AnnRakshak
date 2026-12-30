@@ -309,8 +309,8 @@ that advises, one that asks a question and one that goes to an expert
 the laptop is not a route: there is no camera walk there.
 
 Tests: `cd backend && ../.venv/bin/python -m pytest -q` and
-`cd frontend/landing && npx vitest run`. On 29 December 2026 that was
-2,539 backend tests passing on a laptop, with 25 skipped, and 477 in the
+`cd frontend/landing && npx vitest run`. On 30 December 2026 that was
+2,590 backend tests passing on a laptop, with 25 skipped, and 504 in the
 frontend. Each skipped one says why: 19 need Postgres or a Redis (CI has both),
 two the trained weights, two raw source files that are not in the repository,
 and two have nothing to check in today's knowledge base. The suites run on the

@@ -905,6 +905,8 @@ export interface ContactRow {
 export interface Opinion {
   id: number; asked_by: string; adviser_id: number; adviser: string; note: string | null
   label: string | null; name: string | null; reply: string | null; answered_at: string | null
+  /** Asked two days ago and not answered: somebody else may be asked. */
+  overdue?: boolean
 }
 
 export interface Sign {
@@ -985,6 +987,10 @@ export interface CaseBundle {
   may_ask_colleague?: boolean
   /** This officer was asked for a view: they read the case and decide nothing. */
   advising?: boolean
+  /** A view is waited for from the officer reading this, whether or not the case is also theirs to work. */
+  my_opinion_asked?: boolean
+  /** Closed on the farmer's word that it is better, with no verdict. */
+  closed_better?: { by: string | null; at: string | null } | null
   evidence?: Evidence
   candidate_labels: TargetView[]
   icar_referral: IcarTech[]

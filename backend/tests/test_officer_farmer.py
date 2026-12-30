@@ -631,3 +631,189 @@ def test_the_same_question_is_not_offered_twice(client):
     farm = SimpleNamespace(crop="rice")
     asked = evidence._to_ask(kb, farm, ["rice_sheath_blight", "rice_blast", "rice_bacterial_leaf_blight"], set(), "en")
     assert len({a["question"] for a in asked}) == len(asked) > 0
+
+
+# --------------------------------------------------------------------------
+# What a review of all this found
+# --------------------------------------------------------------------------
+
+def test_a_case_back_from_the_laboratory_is_back_because_it_got_worse(w):
+    """'Better' from before the sample went stood on the case, and Today listed
+    a crop that was getting worse as one that had recovered."""
+    w.says("improved")
+    with SessionLocal() as db:
+        db.get(Case, w.case_id).status = "pending_lab"
+        db.commit()
+    w.told.clear()
+    w.says("got_worse")
+    assert w.row().status == "open" and w.row().reason == "FOLLOWUP_WORSE"
+    assert [i["kind"] for i in w.today()] == ["worse"]
+    assert w.bundle()["news"]["news"] == "got_worse"
+    assert w.told == [(w.officer_id, "got_worse")]
+
+
+def test_answering_the_officer_does_not_lose_a_worsening_crop_its_place(w):
+    q = w.ask("spread")
+    w.says("got_worse")
+    w.bundle()                       # the officer has read it
+    assert w.answer(q["id"], answer="half").status_code == 200
+    assert w.row().news_kind == "got_worse"
+    assert talk.is_unread(w.row())   # and there is something new to read
+    assert [i["kind"] for i in w.today()] == ["worse"]
+    w.says("improved")
+    assert [i["kind"] for i in w.today()] == ["better"]
+
+
+def test_better_is_not_urgent_whatever_the_case_was_opened_for(w):
+    with SessionLocal() as db:
+        db.get(Case, w.case_id).reason = "FOLLOWUP_WORSE"
+        db.commit()
+    older = w.case(target="rice_brown_spot")[1]
+    with SessionLocal() as db:
+        db.get(Case, older).created_at = clock.now() - timedelta(hours=9)
+        db.commit()
+    assert w.officer.get("/api/cases").json()[0]["id"] == w.case_id
+    w.says("improved")
+    assert w.officer.get("/api/cases").json()[0]["id"] == older
+
+
+def _ask_colleague(w, who=None, case_id=None):
+    return (who or w.officer).post(f"/api/cases/{case_id or w.case_id}/opinion", json={"note": "The margin?"})
+
+
+def test_a_supervisor_who_is_asked_is_shown_where_to_say_it(w):
+    boss = _officer("Dr. Rao", "rao@kvk.test", supervisor=True)
+    assert _ask_colleague(w).status_code == 201
+    b = w.bundle(_signed_in(boss))
+    assert b["advising"] is False and b["my_opinion_asked"] is True
+    assert w.bundle()["my_opinion_asked"] is False
+
+
+def test_an_adviser_who_becomes_the_holder_is_not_waited_on(w):
+    rao = _officer("Dr. Rao", "rao@kvk.test")
+    _ask_colleague(w)
+    with SessionLocal() as db:
+        services.place_case(db, db.get(Case, w.case_id), rao)
+        db.commit()
+        assert db.scalars(select(CaseOpinion)).all() == []
+    assert _ask_colleague(w, _signed_in(rao)).status_code == 201
+
+
+def test_a_view_nobody_gave_in_two_days_is_asked_of_somebody_else(w):
+    first, second = _officer("Dr. Rao", "rao@kvk.test"), _officer("Dr. Iyer", "iyer@kvk.test")
+    _ask_colleague(w)
+    assert _ask_colleague(w).status_code == 409
+    with SessionLocal() as db:
+        op = db.scalar(select(CaseOpinion))
+        was, op.asked_at = op.asked_to, clock.now() - timedelta(hours=49)
+        db.commit()
+    assert _ask_colleague(w).status_code == 201
+    with SessionLocal() as db:
+        assert [o.asked_to for o in db.scalars(select(CaseOpinion))] == [({first, second} - {was}).pop()]
+
+
+def test_the_view_goes_to_the_desk_the_case_is_on_now(w):
+    rao, iyer = _officer("Dr. Rao", "rao@kvk.test"), _officer("Dr. Iyer", "iyer@kvk.test")
+    _ask_colleague(w)
+    with SessionLocal() as db:
+        op = db.scalar(select(CaseOpinion))
+        adviser, holder = op.asked_to, ({rao, iyer} - {op.asked_to}).pop()
+        services.place_case(db, db.get(Case, w.case_id), holder)
+        db.commit()
+        opinion = op.id
+    w.told.clear()
+    r = _signed_in(adviser).post(f"/api/cases/{w.case_id}/opinion/{opinion}", json={"label": "rice_blast"})
+    assert r.status_code == 200, r.text
+    assert w.told == [(holder, "opinion_back")]
+    assert [i["kind"] for i in w.today(_signed_in(holder))] == ["opinion_back"]
+
+
+def test_asking_a_colleague_takes_a_case_nobody_had(w):
+    _officer("Dr. Rao", "rao@kvk.test")
+    with SessionLocal() as db:
+        db.get(Case, w.case_id).assigned_to = None
+        db.commit()
+    assert _ask_colleague(w).status_code == 201
+    assert w.row().assigned_to == w.officer_id
+
+
+def test_a_photo_for_a_question_closed_meanwhile_leaves_no_file(w, monkeypatch):
+    """The verdict landed while the model was reading the photo."""
+    q = w.ask("photo_close")
+    reading = talk._reading
+
+    def verdict_first(db, *a):
+        out = reading(db, *a)
+        with SessionLocal() as other:
+            other.get(Case, w.case_id).status = "resolved"
+            other.commit()
+        return out
+    monkeypatch.setattr(talk, "_reading", verdict_first)
+    before = set(UPLOAD_DIR.glob("*.jpg"))
+    r = w.answer(q["id"], files={"image": ("a.jpg", jpeg(leaf()), "image/jpeg")})
+    assert r.status_code == 409
+    assert set(UPLOAD_DIR.glob("*.jpg")) == before
+
+
+def test_a_case_waiting_on_the_farmer_does_not_reach_a_new_desk_late(w):
+    rao = _officer("Dr. Rao", "rao@kvk.test")
+    w.ask("spread")
+    with SessionLocal() as db:
+        services.reassign_case(db, db.get(Case, w.case_id), rao)
+        db.commit()
+    assert w.row().response_due_at > w.row().snoozed_until
+
+
+def test_weather_still_to_come_is_no_sign_of_what_is_on_the_leaf(w, monkeypatch):
+    from app.engine.weather import Day, Window
+
+    today = clock.today()
+    days = [Day(today + timedelta(days=i), 50 if i <= 0 else 97, 24, 28, 0) for i in range(-7, 7)]
+    monkeypatch.setattr(services, "weather_for", lambda *a, **k: Window(days, "test", clock.now()))
+    for c in w.bundle()["evidence"]["candidates"]:
+        assert not any(s["source"] == "weather" and s["supports"] for s in c["signs"])
+
+
+def test_an_answer_counts_from_when_it_was_given(w):
+    """The question was already open when the verdict came, and was answered on
+    another photo of the same disease."""
+    due = w.due(ago=1)
+    r = w.officer.post(f"/api/cases/{w.case_id}/resolve", json={
+        "verdict": "confirmed", "final_label": "rice_blast", "expert_name": "Dr. Kale", "basis": ["photo"]})
+    assert r.status_code == 200, r.text
+    after = w.officer.get("/api/officials/today").json()["after"]
+    assert after["given"] == 1 and after["got_worse"] == 0
+    other = w.case(target="rice_blast")[0]
+    with SessionLocal() as db:
+        db.get(FollowUp, due).problem_id = other
+        db.commit()
+    w.says("got_worse", fu=due)
+    assert w.officer.get("/api/officials/today").json()["after"]["got_worse"] == 1
+
+
+def test_a_photo_sent_to_the_officer_is_not_an_older_models_reading(w):
+    from app import redecide
+
+    q = w.ask("photo_field")
+    assert w.answer(q["id"], files={"image": ("a.jpg", jpeg(leaf()), "image/jpeg")}).status_code == 200
+    with SessionLocal() as db:
+        assert redecide.stale(db, "test") == []
+        assert redecide._newest_diagnosis(db, w.problem_id).model_version == "test"
+        assert redecide._photos(db, w.problem_id) == []
+
+
+def test_a_question_read_on_the_home_page_is_opened(w):
+    q = w.ask("spread")
+    url = f"/api/problems/{w.problem_id}/questions/{q['id']}/seen"
+    officer = w.officer.post(url)      # looking at the field reads nothing for the farmer
+    assert officer.status_code >= 400 or officer.json() == {"seen": False}
+    assert w.bundle()["conversation"][0]["seen_at"] is None
+    assert w.farmer.post(url).json() == {"seen": True}
+    assert w.bundle()["conversation"][0]["seen_at"]
+
+
+def test_a_case_closed_on_the_farmers_word_says_so(w):
+    w.says("improved")
+    assert w.bundle()["closed_better"] is None
+    assert w.officer.post(f"/api/cases/{w.case_id}/close-better").status_code == 200
+    assert w.bundle()["closed_better"]["by"] == "Dr. Kale"

@@ -9,6 +9,7 @@ import { useAuth } from '../auth/AuthContext'
 import { Card } from '../ui/kit'
 import { useToast } from '../ui/Toast'
 import { useOT, type OT } from '../officer/lang'
+import { MAX_WAITING } from './labels'
 
 function signText(s: Sign, t: OT): string {
   switch (s.source) {
@@ -55,6 +56,7 @@ export default function Compare({ b, photo, chosen, onChoose, onAsked, children 
     }
   }
   const waiting = new Set((b.conversation ?? []).filter((m) => m.waiting).map((m) => m.key))
+  const full = waiting.size >= MAX_WAITING
   const tile = 'aspect-[4/3] w-full rounded-2xl bg-[#eef3e6] object-cover'
   return (
     <Card className="p-5 lg:p-6">
@@ -126,7 +128,7 @@ export default function Compare({ b, photo, chosen, onChoose, onAsked, children 
                   {a.question}
                   <span className="mt-0.5 block text-[13px] text-soil-dark/70">{t('offAskYesNo', { yes: a.yes, no: a.no })}</span>
                 </span>
-                <button onClick={() => void ask(a.key)} disabled={busy !== null || waiting.has(a.key)}
+                <button onClick={() => void ask(a.key)} disabled={busy !== null || full || waiting.has(a.key)}
                   className="flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#1d4a2c] px-4 text-[13px] font-semibold text-white hover:bg-[#245a35] disabled:opacity-50">
                   {busy === a.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircleQuestion className="h-4 w-4" aria-hidden />}
                   {t(waiting.has(a.key) ? 'offWaitingFarmer' : 'offAskTitle')}
@@ -134,6 +136,7 @@ export default function Compare({ b, photo, chosen, onChoose, onAsked, children 
               </li>
             ))}
           </ul>
+          {full && <p className="mt-2 text-[13px] text-soil-dark/75">{t('offAskFull')}</p>}
         </div>
       )}
       {children}
