@@ -381,6 +381,21 @@ def _tell_verdict(db: Session, farm: Farm, problem_id: int, title: str, body: st
     return out
 
 
+def question_asked(db: Session, farm: Farm, problem_id: int, question_id: int, title: str, body: str) -> dict:
+    """The officer has asked something and the case waits on the answer.
+
+    In the app and by push, whatever the hour, as a verdict is: it is about the
+    question this farmer asked. Not by SMS. A reply by text can say 1, 2 or 3,
+    and none of those is a photograph of the underside of a leaf; the officer
+    sees that it has not been opened, and rings."""
+    url = f"/app/history/{problem_id}"
+    broker.publish(farm.id, {"type": "question", "id": question_id, "severity": "warning",
+                             "title": title, "body": body, "url": url})
+    out = push(db, farm.id, _payload(title, body, url, f"question-{question_id}", "warning"))
+    db.commit()
+    return out
+
+
 LAB_TEXT = {
     "title": {"en": "The laboratory has answered", "hi": "प्रयोगशाला का जवाब आ गया है",
               "mr": "प्रयोगशाळेचे उत्तर आले आहे"},

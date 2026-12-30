@@ -41,7 +41,7 @@ from app.routers import farmer as farmer_routes
 
 TABLES = Base.metadata.tables
 ALLOWED = {"farm_device.kind": "trap", "alert.tasks": {"en": ["look"]}, "notice.severity": "info",
-           "confirmation.verdict": "confirmed"}
+           "confirmation.verdict": "confirmed", "farmer_contact.kind": "call", "farmer_contact.outcome": "reached"}
 """The few columns a check constraint limits."""
 
 

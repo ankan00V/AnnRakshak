@@ -836,7 +836,8 @@ def _followups(db, kb, *, demo, args, officer, text):
         return {"lines": [f"No follow-up has fallen due in the last {out['days']} days."],
                 "go": [_link("Today", "/officer")]}
     lines = [f"In the last {out['days']} days {t['due']} follow-ups fell due and {t['answered']} were answered: "
-             f"{t['improved']} better, {t['no_change']} the same, {t['got_worse']} worse."]
+             f"{t['improved']} better, {t['no_change']} the same, {t['got_worse']} worse"
+             + (f", {t['not_tried']} not treated yet." if t["not_tried"] else ".")]
     for r in out["by_target"][:3]:
         if r["answered"]:
             lines.append(f"· {r['name']}: {r['improved']} of {r['answered']} better.")

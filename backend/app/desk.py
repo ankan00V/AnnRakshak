@@ -37,7 +37,14 @@ log = logging.getLogger("annrakshak.desk")
 PENDING = "desk_news"
 """Where a session keeps the messages its transaction owes (Session.info)."""
 
-KINDS = ("assigned", "handed", "warning")
+KINDS = ("assigned", "handed", "warning",
+         # What the farmer did about a case already here (app.talk.NEWS).
+         "got_worse", "no_change", "improved", "replied",
+         # Between two officers: a view asked for, and given.
+         "opinion", "opinion_back")
+
+TO_A_COLLEAGUE = ("opinion", "opinion_back")
+"""Messages for an officer the case is not assigned to."""
 
 T = {
     "today": {"en": "today {time}", "hi": "आज {time} तक", "mr": "आज {time} पर्यंत"},
@@ -60,11 +67,132 @@ T = {
                            "इसे रोककर रखें।",
                      "mr": "{problem}. उत्तर द्या, किंवा प्रयोगशाळेच्या निकालाची किंवा चांगल्या फोटोची वाट "
                            "पाहत असाल तर ते बाजूला ठेवा."},
+    "got_worse_title": {
+        "en": "Worse now: {crop}, {place}", "hi": "हालत बिगड़ी: {crop}, {place}",
+        "mr": "परिस्थिती बिघडली: {crop}, {place}", "bn": "আরও খারাপ হয়েছে: {crop}, {place}",
+        "ta": "மோசமாகிவிட்டது: {crop}, {place}", "te": "పరిస్థితి ముదిరింది: {crop}, {place}",
+        "kn": "ಸ್ಥಿತಿ ಹದಗೆಟ್ಟಿದೆ: {crop}, {place}", "ml": "സ്ഥിതി മോശമായി: {crop}, {place}",
+        "gu": "હાલત બગડી: {crop}, {place}", "pa": "ਹਾਲਤ ਵਿਗੜੀ: {crop}, {place}"},
+    "got_worse_body": {
+        "en": "The farmer says case #{id} got worse.",
+        "hi": "किसान का कहना है कि मामला #{id} में हालत और बिगड़ गई है।",
+        "mr": "प्रकरण #{id}: पिकाची स्थिती बिघडल्याचे शेतकऱ्याने कळवले आहे.",
+        "bn": "কৃষক জানিয়েছেন, কেস #{id}-এ ফসলের অবস্থা আরও খারাপ হয়েছে।",
+        "ta": "கோரிக்கை #{id}: பயிரின் நிலை மோசமாகிவிட்டதாக விவசாயி தெரிவித்துள்ளார்.",
+        "te": "కేసు #{id}: పంట పరిస్థితి మరింత పాడైందని రైతు చెప్పారు.",
+        "kn": "ಪ್ರಕರಣ #{id}: ಬೆಳೆಯ ಸ್ಥಿತಿ ಹದಗೆಟ್ಟಿದೆ ಎಂದು ರೈತರು ತಿಳಿಸಿದ್ದಾರೆ.",
+        "ml": "കേസ് #{id}: വിളയുടെ സ്ഥിതി മോശമായെന്ന് കർഷകൻ അറിയിച്ചു.",
+        "gu": "કેસ #{id}: પાકની હાલત વધુ બગડી હોવાનું ખેડૂતે જણાવ્યું છે.",
+        "pa": "ਕੇਸ #{id}: ਕਿਸਾਨ ਨੇ ਦੱਸਿਆ ਹੈ ਕਿ ਫਸਲ ਦੀ ਹਾਲਤ ਹੋਰ ਵਿਗੜ ਗਈ ਹੈ।"},
+    "no_change_title": {
+        "en": "No change: {crop}, {place}", "hi": "कोई सुधार नहीं: {crop}, {place}",
+        "mr": "फरक नाही: {crop}, {place}", "bn": "কোনো উন্নতি নেই: {crop}, {place}",
+        "ta": "மாற்றம் இல்லை: {crop}, {place}", "te": "మార్పు లేదు: {crop}, {place}",
+        "kn": "ಬದಲಾವಣೆ ಇಲ್ಲ: {crop}, {place}", "ml": "മാറ്റമില്ല: {crop}, {place}",
+        "gu": "કોઈ ફરક નથી: {crop}, {place}", "pa": "ਕੋਈ ਫ਼ਰਕ ਨਹੀਂ: {crop}, {place}"},
+    "no_change_body": {
+        "en": "The farmer says case #{id} is no better.",
+        "hi": "किसान का कहना है कि मामला #{id} में कोई सुधार नहीं हुआ है।",
+        "mr": "प्रकरण #{id}: पिकात सुधारणा नसल्याचे शेतकऱ्याने कळवले आहे.",
+        "bn": "কৃষক জানিয়েছেন, কেস #{id}-এ কোনো উন্নতি হয়নি।",
+        "ta": "கோரிக்கை #{id}: எந்த முன்னேற்றமும் இல்லை என்று விவசாயி தெரிவித்துள்ளார்.",
+        "te": "కేసు #{id}: ఏ మెరుగుదలా లేదని రైతు చెప్పారు.",
+        "kn": "ಪ್ರಕರಣ #{id}: ಯಾವುದೇ ಸುಧಾರಣೆ ಇಲ್ಲ ಎಂದು ರೈತರು ತಿಳಿಸಿದ್ದಾರೆ.",
+        "ml": "കേസ് #{id}: മെച്ചപ്പെട്ടിട്ടില്ലെന്ന് കർഷകൻ അറിയിച്ചു.",
+        "gu": "કેસ #{id}: કોઈ સુધારો થયો નથી એમ ખેડૂતે જણાવ્યું છે.",
+        "pa": "ਕੇਸ #{id}: ਕਿਸਾਨ ਨੇ ਦੱਸਿਆ ਹੈ ਕਿ ਕੋਈ ਸੁਧਾਰ ਨਹੀਂ ਹੋਇਆ।"},
+    "improved_title": {
+        "en": "Better now: {crop}, {place}", "hi": "अब सुधार है: {crop}, {place}",
+        "mr": "आता बरे आहे: {crop}, {place}", "bn": "এখন ভালো: {crop}, {place}",
+        "ta": "இப்போது நன்றாக உள்ளது: {crop}, {place}", "te": "ఇప్పుడు మెరుగైంది: {crop}, {place}",
+        "kn": "ಈಗ ಸುಧಾರಿಸಿದೆ: {crop}, {place}", "ml": "ഇപ്പോൾ മെച്ചപ്പെട്ടു: {crop}, {place}",
+        "gu": "હવે સારું છે: {crop}, {place}", "pa": "ਹੁਣ ਠੀਕ ਹੈ: {crop}, {place}"},
+    "improved_body": {
+        "en": "The farmer says the crop is better. You can close case #{id}.",
+        "hi": "किसान का कहना है कि फसल अब बेहतर है। आप मामला #{id} बंद कर सकते हैं।",
+        "mr": "पीक आता बरे असल्याचे शेतकऱ्याने कळवले आहे. तुम्ही प्रकरण #{id} बंद करू शकता.",
+        "bn": "কৃষক জানিয়েছেন ফসল এখন ভালো আছে। আপনি কেস #{id} বন্ধ করতে পারেন।",
+        "ta": "பயிர் இப்போது நன்றாக உள்ளதாக விவசாயி தெரிவித்துள்ளார். கோரிக்கை #{id}-ஐ நீங்கள் முடிக்கலாம்.",
+        "te": "పంట ఇప్పుడు మెరుగైందని రైతు చెప్పారు. మీరు కేసు #{id}ను మూసివేయవచ్చు.",
+        "kn": "ಬೆಳೆ ಈಗ ಸುಧಾರಿಸಿದೆ ಎಂದು ರೈತರು ತಿಳಿಸಿದ್ದಾರೆ. ನೀವು ಪ್ರಕರಣ #{id} ಮುಚ್ಚಬಹುದು.",
+        "ml": "വിള ഇപ്പോൾ മെച്ചപ്പെട്ടെന്ന് കർഷകൻ അറിയിച്ചു. നിങ്ങൾക്ക് കേസ് #{id} അവസാനിപ്പിക്കാം.",
+        "gu": "પાક હવે સારો હોવાનું ખેડૂતે જણાવ્યું છે. તમે કેસ #{id} બંધ કરી શકો છો.",
+        "pa": "ਕਿਸਾਨ ਨੇ ਦੱਸਿਆ ਹੈ ਕਿ ਫਸਲ ਹੁਣ ਠੀਕ ਹੈ। ਤੁਸੀਂ ਕੇਸ #{id} ਬੰਦ ਕਰ ਸਕਦੇ ਹੋ।"},
+    "replied_title": {
+        "en": "The farmer has answered: {crop}, {place}", "hi": "किसान का जवाब आया: {crop}, {place}",
+        "mr": "शेतकऱ्याचे उत्तर आले: {crop}, {place}", "bn": "কৃষকের উত্তর এসেছে: {crop}, {place}",
+        "ta": "விவசாயி பதிலளித்துள்ளார்: {crop}, {place}", "te": "రైతు జవాబు ఇచ్చారు: {crop}, {place}",
+        "kn": "ರೈತರು ಉತ್ತರಿಸಿದ್ದಾರೆ: {crop}, {place}", "ml": "കർഷകൻ മറുപടി നൽകി: {crop}, {place}",
+        "gu": "ખેડૂતનો જવાબ આવ્યો: {crop}, {place}", "pa": "ਕਿਸਾਨ ਦਾ ਜਵਾਬ ਆਇਆ: {crop}, {place}"},
+    "replied_body": {
+        "en": "Your question on case #{id} is answered. Open it to decide.",
+        "hi": "मामला #{id} पर आपके सवाल का जवाब आ गया है। खोलकर देखें।",
+        "mr": "प्रकरण #{id} मधील तुमच्या प्रश्नाचे उत्तर आले आहे. उघडून पाहा.",
+        "bn": "কেস #{id} নিয়ে আপনার প্রশ্নের উত্তর এসেছে। কেসটি খুলে দেখুন।",
+        "ta": "கோரிக்கை #{id} குறித்த உங்கள் கேள்விக்குப் பதில் வந்துள்ளது. கோரிக்கையைத் திறந்து பாருங்கள்.",
+        "te": "కేసు #{id}పై మీ ప్రశ్నకు జవాబు వచ్చింది. కేసు తెరిచి చూడండి.",
+        "kn": "ಪ್ರಕರಣ #{id} ಕುರಿತ ನಿಮ್ಮ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರ ಬಂದಿದೆ. ಪ್ರಕರಣವನ್ನು ತೆರೆದು ನೋಡಿ.",
+        "ml": "കേസ് #{id} സംബന്ധിച്ച നിങ്ങളുടെ ചോദ്യത്തിന് മറുപടി വന്നു. കേസ് തുറന്നു നോക്കുക.",
+        "gu": "કેસ #{id} અંગેના તમારા પ્રશ્નનો જવાબ આવ્યો છે. કેસ ખોલીને જુઓ.",
+        "pa": "ਕੇਸ #{id} ਬਾਰੇ ਤੁਹਾਡੇ ਸਵਾਲ ਦਾ ਜਵਾਬ ਆ ਗਿਆ ਹੈ। ਕੇਸ ਖੋਲ੍ਹ ਕੇ ਦੇਖੋ।"},
+    "opinion_title": {
+        "en": "A colleague asks what you see: {crop}, {place}",
+        "hi": "एक साथी अधिकारी आपकी राय चाहते हैं: {crop}, {place}",
+        "mr": "एका सहकाऱ्याला तुमचे मत हवे आहे: {crop}, {place}",
+        "bn": "একজন সহকর্মী আপনার মতামত চান: {crop}, {place}",
+        "ta": "சக அதிகாரி ஒருவர் உங்கள் கருத்தைக் கேட்கிறார்: {crop}, {place}",
+        "te": "సహోద్యోగి ఒకరు మీ అభిప్రాయం అడిగారు: {crop}, {place}",
+        "kn": "ಸಹೋದ್ಯೋಗಿಯೊಬ್ಬರು ನಿಮ್ಮ ಅಭಿಪ್ರಾಯ ಕೇಳಿದ್ದಾರೆ: {crop}, {place}",
+        "ml": "ഒരു സഹപ്രവർത്തകൻ നിങ്ങളുടെ അഭിപ്രായം ചോദിക്കുന്നു: {crop}, {place}",
+        "gu": "એક સાથી અધિકારી તમારો અભિપ્રાય માગે છે: {crop}, {place}",
+        "pa": "ਇੱਕ ਸਾਥੀ ਅਧਿਕਾਰੀ ਤੁਹਾਡੀ ਰਾਇ ਚਾਹੁੰਦੇ ਹਨ: {crop}, {place}"},
+    "opinion_body": {
+        "en": "Case #{id} stays with them. Look at it and say what you think.",
+        "hi": "मामला #{id} उन्हीं के पास रहेगा। देखकर अपनी राय दें।",
+        "mr": "प्रकरण #{id} त्यांच्याकडेच राहील. पाहून तुमचे मत सांगा.",
+        "bn": "কেস #{id} তাঁর কাছেই থাকবে। দেখে আপনার মতামত দিন।",
+        "ta": "கோரிக்கை #{id} அவரிடமே இருக்கும். பார்த்துவிட்டு உங்கள் கருத்தைச் சொல்லுங்கள்.",
+        "te": "కేసు #{id} వారి వద్దే ఉంటుంది. చూసి మీ అభిప్రాయం చెప్పండి.",
+        "kn": "ಪ್ರಕರಣ #{id} ಅವರ ಬಳಿಯೇ ಇರುತ್ತದೆ. ನೋಡಿ ನಿಮ್ಮ ಅಭಿಪ್ರಾಯ ತಿಳಿಸಿ.",
+        "ml": "കേസ് #{id} അവരുടെ പക്കൽ തന്നെ തുടരും. നോക്കി നിങ്ങളുടെ അഭിപ്രായം പറയുക.",
+        "gu": "કેસ #{id} તેમની પાસે જ રહેશે. જોઈને તમારો અભિપ્રાય આપો.",
+        "pa": "ਕੇਸ #{id} ਉਨ੍ਹਾਂ ਕੋਲ ਹੀ ਰਹੇਗਾ। ਦੇਖ ਕੇ ਆਪਣੀ ਰਾਇ ਦਿਓ।"},
+    "opinion_back_title": {
+        "en": "Your colleague has answered: {crop}, {place}", "hi": "साथी अधिकारी की राय आ गई: {crop}, {place}",
+        "mr": "सहकाऱ्याचे मत आले: {crop}, {place}", "bn": "সহকর্মীর মতামত এসেছে: {crop}, {place}",
+        "ta": "சக அதிகாரியின் கருத்து வந்துள்ளது: {crop}, {place}",
+        "te": "సహోద్యోగి అభిప్రాయం వచ్చింది: {crop}, {place}",
+        "kn": "ಸಹೋದ್ಯೋಗಿಯ ಅಭಿಪ್ರಾಯ ಬಂದಿದೆ: {crop}, {place}",
+        "ml": "സഹപ്രവർത്തകന്റെ അഭിപ്രായം വന്നു: {crop}, {place}",
+        "gu": "સાથી અધિકારીનો અભિપ્રાય આવ્યો: {crop}, {place}",
+        "pa": "ਸਾਥੀ ਅਧਿਕਾਰੀ ਦੀ ਰਾਇ ਆ ਗਈ: {crop}, {place}"},
+    "opinion_back_body": {
+        "en": "Open case #{id} to read it. The decision is still yours.",
+        "hi": "पढ़ने के लिए मामला #{id} खोलें। फ़ैसला अब भी आपका है।",
+        "mr": "वाचण्यासाठी प्रकरण #{id} उघडा. निर्णय अजूनही तुमचाच आहे.",
+        "bn": "পড়তে কেস #{id} খুলুন। সিদ্ধান্ত এখনও আপনার।",
+        "ta": "படிக்க கோரிக்கை #{id}-ஐத் திறக்கவும். முடிவு இன்னும் உங்களுடையதே.",
+        "te": "చదవడానికి కేసు #{id} తెరవండి. నిర్ణయం ఇప్పటికీ మీదే.",
+        "kn": "ಓದಲು ಪ್ರಕರಣ #{id} ತೆರೆಯಿರಿ. ನಿರ್ಧಾರ ಇನ್ನೂ ನಿಮ್ಮದೇ.",
+        "ml": "വായിക്കാൻ കേസ് #{id} തുറക്കുക. തീരുമാനം ഇപ്പോഴും നിങ്ങളുടേതാണ്.",
+        "gu": "વાંચવા માટે કેસ #{id} ખોલો. નિર્ણય હજી તમારો જ છે.",
+        "pa": "ਪੜ੍ਹਨ ਲਈ ਕੇਸ #{id} ਖੋਲ੍ਹੋ। ਫ਼ੈਸਲਾ ਹਾਲੇ ਵੀ ਤੁਹਾਡਾ ਹੈ।"},
     "needs_look": {"en": "Needs a look", "hi": "जाँच चाहिए", "mr": "तपासणी हवी"},
     "open_case": {"en": "Open the case", "hi": "मामला खोलें", "mr": "प्रकरण उघडा"},
     "why": {"en": "You get this because the case is on your desk at AnnRakshak.",
             "hi": "यह आपको इसलिए मिला क्योंकि यह मामला AnnRakshak पर आपकी डेस्क पर है।",
             "mr": "हे प्रकरण AnnRakshak वर तुमच्या टेबलवर आहे, म्हणून हा संदेश तुम्हाला आला आहे."},
+    "why_colleague": {
+        "en": "You get this because a colleague at AnnRakshak asked for a second opinion.",
+        "hi": "यह आपको इसलिए मिला क्योंकि AnnRakshak पर दूसरी राय माँगी गई है।",
+        "mr": "AnnRakshak वर दुसरे मत मागितले गेले आहे, म्हणून हा संदेश तुम्हाला आला आहे.",
+        "bn": "AnnRakshak-এ দ্বিতীয় মতামত চাওয়া হয়েছে, তাই আপনি এই বার্তা পেয়েছেন।",
+        "ta": "AnnRakshak-இல் இரண்டாவது கருத்து கேட்கப்பட்டதால் இந்தச் செய்தி உங்களுக்கு வந்துள்ளது.",
+        "te": "AnnRakshakలో రెండో అభిప్రాయం అడిగినందున మీకు ఈ సందేశం వచ్చింది.",
+        "kn": "AnnRakshak ನಲ್ಲಿ ಎರಡನೇ ಅಭಿಪ್ರಾಯ ಕೇಳಿರುವುದರಿಂದ ನಿಮಗೆ ಈ ಸಂದೇಶ ಬಂದಿದೆ.",
+        "ml": "AnnRakshak-ൽ രണ്ടാമതൊരു അഭിപ്രായം ചോദിച്ചതിനാലാണ് നിങ്ങൾക്ക് ഈ സന്ദേശം ലഭിച്ചത്.",
+        "gu": "AnnRakshak પર બીજો અભિપ્રાય માગવામાં આવ્યો છે, તેથી તમને આ સંદેશ મળ્યો છે.",
+        "pa": "AnnRakshak ਉੱਤੇ ਦੂਜੀ ਰਾਇ ਮੰਗੀ ਗਈ ਹੈ, ਇਸ ਲਈ ਤੁਹਾਨੂੰ ਇਹ ਸੁਨੇਹਾ ਮਿਲਿਆ ਹੈ।"},
 }
 
 
@@ -154,7 +282,7 @@ def message(db: Session, case, why: str, lang: str, now: datetime) -> dict:
     named = tr(target["names"], lang) if target and target.get("names") else _t("needs_look", lang)
     when = when_words(case.response_due_at or now, now, lang)
     title = _t(f"{why}_title", lang, crop=crop, place=place or "—", id=case.id, when=when)
-    body = _t(f"{why}_body", lang, problem=named, when=when, hours=CASE_RESPONSE_HOURS)
+    body = _t(f"{why}_body", lang, id=case.id, problem=named, when=when, hours=CASE_RESPONSE_HOURS)
     return {"title": title, "body": body, "url": f"/officer/queue?case={case.id}"}
 
 
@@ -167,7 +295,9 @@ def send(db: Session, case_id: int, officer_id: int, why: str, now: datetime) ->
     officer = db.get(User, officer_id)
     sent = {"case": case_id, "officer": officer_id, "why": why, "email": None, "push": 0}
     # Moved on again, or answered, before this went: nothing to tell them.
-    if case is None or officer is None or case.status != "open" or case.assigned_to != officer_id:
+    if case is None or officer is None or case.status != "open":
+        return sent
+    if case.assigned_to != officer_id and why not in TO_A_COLLEAGUE:
         return sent
     lang = officer.lang or "en"
     m = message(db, case, why, lang, now)
@@ -176,15 +306,16 @@ def send(db: Session, case_id: int, officer_id: int, why: str, now: datetime) ->
     if officer.email and not officer.is_demo:
         link = f"{PUBLIC_APP_URL}{m['url']}"
         body = mailer._title(m["title"], m["body"]) + mailer._button(link, _t("open_case", lang))
-        html = mailer._shell(m["title"], body, mailer._e(_t("why", lang)), m["body"], lang)
-        text = mailer._plain([m["title"], m["body"], "", f"{_t('open_case', lang)}: {link}", "", _t("why", lang)])
+        foot = _t("why_colleague" if why in TO_A_COLLEAGUE else "why", lang)
+        html = mailer._shell(m["title"], body, mailer._e(foot), m["body"], lang)
+        text = mailer._plain([m["title"], m["body"], "", f"{_t('open_case', lang)}: {link}", "", foot])
         sent["email"] = mailer.send(officer.email, m["title"], text, html)[0]
     # A phone notification only while the office is open: the clock does not
     # run at night, so neither does the officer's phone. The email is there
     # in the morning, and so is the queue.
     if services.office_open(now):
         sent["push"] = push(db, officer_id, m | {"tag": f"case-{case_id}", "severity": "warning"},
-                            urgent=why == "warning")["sent"]
+                            urgent=why in ("warning", "got_worse"))["sent"]
     return sent
 
 

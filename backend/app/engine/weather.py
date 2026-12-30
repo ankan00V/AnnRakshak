@@ -197,6 +197,12 @@ def too_old(window: Window | None, today: date, now: datetime | None = None) -> 
     return max(d.on for d in window.days) < today
 
 
+def saved_window(lat: float, lon: float) -> Window | None:
+    """What was last read for this spot, without going to the network for it:
+    for a screen that can do without the weather sooner than wait for it."""
+    return _read_cache(round(lat, 2), round(lon, 2))
+
+
 def fetch_window(lat: float, lon: float, *, client: httpx.Client | None = None) -> Window:
     from app.engine import agroweather  # noqa: PLC0415  agroweather's satellite rain reaches the database
 

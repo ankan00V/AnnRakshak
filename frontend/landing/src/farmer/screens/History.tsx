@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ankan Ghosh
 // All rights reserved.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, Camera, Clock, FlaskConical, History as HistoryIcon, Loader2, Phone, UserCheck, UserRound } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import type { LabReferral } from '../../api/types'
@@ -14,6 +14,7 @@ import { HistorySkeleton, ProblemDetailSkeleton } from '../components/Skeletons'
 import AdvisoryView from '../components/AdvisoryView'
 import CloserLook from '../components/CloserLook'
 import { AnswerByTile } from '../components/AnswerBy'
+import QuestionCard from '../components/QuestionCard'
 import { useReadOnlyFarm } from '../components/DemoNotice'
 import LastKnown from '../components/LastKnown'
 import ProblemRow, { problemStatus } from '../components/ProblemRow'
@@ -127,6 +128,13 @@ export function ProblemDetail() {
   // Kept on the phone like every other screen: a diagnosis the farmer already
   // received must still open when they are back in the field without signal.
   const p = useAsync(() => api.problem(Number(id), lang), [id, lang], ['problem', id, lang].join(':'))
+  // The officer sees that it has been opened, and rings the farmers who have
+  // not. Told once the page is up; offline it is simply told another time.
+  const readOnly = useReadOnlyFarm() !== null
+  const shown = p.data?.id
+  useEffect(() => {
+    if (shown !== undefined && !readOnly && navigator.onLine) void api.problemSeen(shown).catch(() => undefined)
+  }, [shown, readOnly])
   if (p.loading && !p.data) return <ProblemDetailSkeleton />
   if (p.error && !p.data) return <FarmerError error={p.error} onRetry={p.reload} />
   const d = p.data!
@@ -141,6 +149,7 @@ export function ProblemDetail() {
       <Link to="/app/history" className="inline-flex min-h-[44px] items-center gap-1.5 text-[15px] font-medium text-leaf-deep">
         <ArrowLeft className="h-5 w-5" aria-hidden /> {t('historyTitle')}
       </Link>
+      {(d.questions ?? []).map((q) => <QuestionCard key={q.id} q={q} onDone={p.reload} />)}
       {/* The photo and who has looked at it beside the advice, which is the
           long part: neither column is left empty whatever the case holds. */}
       <div className="grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]">

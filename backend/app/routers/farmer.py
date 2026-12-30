@@ -18,12 +18,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth, bodylimit, cache, clock, config, devices, geo, llm, names, polygons, services, voice
+from app import auth, bodylimit, cache, clock, config, devices, geo, llm, names, polygons, services, talk, voice
 from app.db import get_db
 from app.limits import client_ip, limit
 from app.engine import labelcheck, vision
 from app.kb import KB, get_kb, tr
-from app.models import Alert, Farm, FarmDevice, FollowUp, Problem, SensorReading, TrapReading
+from app.models import Alert, CaseMessage, Farm, FarmDevice, FollowUp, Problem, SensorReading, TrapReading
 
 # Every /farms/{farm_id}, /problems/{id}, /alerts/{id} and /followups/{id} URL is
 # checked against the signed-in farmer (app.auth.guard); experts may open any farm.
@@ -557,6 +557,8 @@ def home(farm_id: int, lang: Lang = "en", db: Session = Depends(get_db), kb: KB 
             {"id": f.id, "problem_id": f.problem_id, "due_on": f.due_on.isoformat(), "name": asked.get(f.problem_id)}
             for f in due
         ],
+        # What an officer has asked and is waiting to hear.
+        "questions": talk.for_farmer(db, kb, lang, talk.of_farm(farm)),
         "model": vision.model_status(),
     }
 
@@ -666,6 +668,68 @@ def get_problem(problem_id: int, lang: Lang = "en", db: Session = Depends(get_db
     return services.problem_view(db, kb, _problem(db, problem_id), lang)
 
 
+@router.post("/problems/{problem_id}/seen")
+def problem_seen(problem_id: int, request: Request, db: Session = Depends(get_db)):
+    """The farmer has this open, so what was sent about it has been read. Said by
+    the farmer's own screen; an officer looking at the field reads nothing for
+    them, and the shared demo fields belong to nobody."""
+    problem = _problem(db, problem_id)
+    me = auth.current_user(request, db)
+    if not auth.may_change_farm(me, problem.farm):
+        return {"seen": False}
+    return {"seen": talk.seen(db, problem)}
+
+
+@router.post("/problems/{problem_id}/questions/{question_id}/seen")
+def question_seen(problem_id: int, question_id: int, request: Request, db: Session = Depends(get_db)):
+    """The farmer has this question in front of them, on whichever screen shows
+    it. Without this one read on the home page stood as "not opened yet".
+    """
+    problem = _problem(db, problem_id)
+    m = db.get(CaseMessage, question_id)
+    if m is None or m.problem_id != problem.id:
+        raise HTTPException(404, "question not found")
+    if not auth.may_change_farm(auth.current_user(request, db), problem.farm):
+        return {"seen": False}
+    return {"seen": talk.question_seen(db, m)}
+
+
+@router.post("/problems/{problem_id}/questions/{question_id}")
+async def answer_question(
+    problem_id: int,
+    question_id: int,
+    request: Request,
+    answer: str | None = Form(None, max_length=20),
+    text: str | None = Form(None, max_length=2000),
+    lang: Lang = Form("en"),
+    image: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+    kb: KB = Depends(get_kb),
+):
+    """The farmer's answer to what an officer asked: a tap, their own words, or
+    a photo. It goes onto the same case, back to the same officer."""
+    data = await _read_capped(image) if image is not None else None
+
+    def save() -> dict:
+        problem = _problem(db, problem_id)
+        _may_write(db, problem.farm, request)
+        m = db.get(CaseMessage, question_id)
+        if m is None or m.problem_id != problem.id:
+            raise HTTPException(404, "question not found")
+        try:
+            talk.answer(db, kb, m, choice=answer, text=text, image_bytes=data, lang=lang)
+        except talk.AlreadyAnswered as exc:
+            raise HTTPException(409, {"code": "question_closed", "message": str(exc)}) from exc
+        except vision.UnreadableImage as exc:
+            raise HTTPException(422, {"code": "image_unreadable",
+                                      "message": "could not read the image — try another photo"}) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"id": m.id, "waiting": len(talk.for_farmer(db, kb, lang, CaseMessage.problem_id == problem.id))}
+
+    return await run_in_threadpool(save)
+
+
 class FollowUpIn(BaseModel):
     response: Literal["improved", "no_change", "got_worse"]
     lang: Lang = "en"
@@ -686,12 +750,13 @@ async def followup(
     request: Request,
     response: Literal["improved", "no_change", "got_worse"] = Form(...),
     lang: Lang = Form("en"),
+    treated: Literal["yes", "partly", "no"] | None = Form(None),
     note: str | None = Form(None),
     image: UploadFile | None = File(None),
     db: Session = Depends(get_db),
     kb: KB = Depends(get_kb),
 ):
-    """How the crop is doing since the last advice.
+    """How the crop is doing since the last advice, and whether it was done.
 
     "It got worse" sends this to a human, so it carries what the farmer can
     give: a photograph where they can take one, and their own words either
@@ -706,7 +771,7 @@ async def followup(
         _may_write(db, db.get(Problem, fu.problem_id).farm if fu.problem_id else None, request)
         if fu.response is not None:
             raise HTTPException(409, "follow-up already answered")
-        return services.respond_followup(db, kb, fu, response, lang, image_bytes=data, note=note)
+        return services.respond_followup(db, kb, fu, response, lang, image_bytes=data, note=note, treated=treated)
 
     # The database work off the event loop: run here, every other request on
     # the server waited behind one farmer's answer (the photo of a "worse" one

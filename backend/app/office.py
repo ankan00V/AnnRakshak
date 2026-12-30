@@ -30,9 +30,9 @@ import csv
 import io
 import math
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app import browsers
@@ -42,16 +42,21 @@ from app.kb import KB, SEED_USES, tr, trl
 from app.models import (
     Alert,
     Case,
+    CaseMessage,
+    CaseOpinion,
     Confirmation,
     Diagnosis,
     ExpertProfile,
     Farm,
     FarmDevice,
+    FarmerContact,
     FollowUp,
+    LabReferral,
     OfficerAction,
     OfficerAdvisory,
     Problem,
     SmsLog,
+    SprayLog,
     User,
 )
 
@@ -685,6 +690,10 @@ def _release_cases(db: Session, user_id: int, district: str | None = None) -> in
     for case in cases:
         case.assigned_to = None
         case.assigned_at = None
+    if district is None:
+        from app import talk  # noqa: PLC0415  (talk reads this module)
+
+        talk.drop_opinions(db, user_id)
     return len(cases)
 
 
@@ -898,6 +907,10 @@ def forget_words(db: Session, *, farm_ids: list[int], problem_ids: list[int]) ->
                                                           OfficerAction.subject_id.in_(ids))):
             if row.detail and (kept := _without_words(row.detail)) != row.detail:
                 row.detail = kept
+    # And what they wrote to each other about them.
+    if about["case"]:
+        for op in db.scalars(select(CaseOpinion).where(CaseOpinion.case_id.in_(about["case"]))):
+            op.note = op.reply = None
 
 
 # --------------------------------------------------------------------------
@@ -1334,7 +1347,7 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en", viewer: User
     """What an officer needs before ringing a farmer or sending a scout: the
     field, what has been found on it, what it has been warned about, and
     whether anybody went and looked."""
-    from app import devices, services  # noqa: PLC0415  (both import office's siblings)
+    from app import devices, services, talk  # noqa: PLC0415  (all import office's siblings)
 
     problems = db.scalars(
         select(Problem).where(Problem.farm_id == farm.id).order_by(Problem.id.desc())
@@ -1353,10 +1366,25 @@ def farm_dossier(db: Session, kb: KB, farm: Farm, lang: str = "en", viewer: User
     ).all()[:10]
     labs = services.latest_referrals(db, [c.problem_id for c in confirmations])
     answered = [a for a in alerts if a.outcome in ("found", "nothing_found")]
+    names = {p.id: p.target for p in problems}
+    due = db.scalars(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
+        Problem.farm_id == farm.id, Problem.season_no == farm.season_no, FollowUp.response.is_(None),
+        FollowUp.due_on <= clock.today()).order_by(FollowUp.id)).all()
     return {
         # The number is what the dossier is for: ringing the farmer back before
         # sending a scout. Whoever may open the farm reads the rest of it.
         "farm": services.farm_view(kb, farm, lang) | farmer_contact(db, farm, viewer),
+        # What the office has already heard: the calls and visits, and what the
+        # farmer has put on the field.
+        "contacts": talk.contacts(db, farm, viewer),
+        "sprays": [services.spray_view(x) for x in db.scalars(
+            select(SprayLog).where(SprayLog.farm_id == farm.id, SprayLog.season_no == farm.season_no)
+            .order_by(SprayLog.sprayed_at.desc()).limit(10)).all()],
+        # Asked in the app and not answered yet: what to ask when ringing, and
+        # where to write the answer down.
+        "followups_due": [{"id": f.id, "problem_id": f.problem_id, "due_on": f.due_on.isoformat(),
+                           "name": tr(kb.targets[t]["names"], lang) if (t := names.get(f.problem_id)) in kb.targets
+                           else None} for f, _ in services.ask_once(db, due)],
         # Whether to offer the form at all, rather than refuse it once filled in.
         "may_add_device": devices.may_add(viewer, farm, db),
         "open_problems": sum(1 for p in problems if p.status == "open"),
@@ -1468,7 +1496,7 @@ after that is a field somebody should ring."""
 
 
 def followup_outcomes(db: Session, kb: KB, *, demo: bool, officer: User | None, days: int = 30,
-                      today: date | None = None) -> dict:
+                      today: date | None = None, lang: str = "en") -> dict:
     """What farmers said when asked whether the treatment worked, by problem.
 
     The only evidence that the advice this app gives does anything — "X of the
@@ -1503,16 +1531,18 @@ def followup_outcomes(db: Session, kb: KB, *, demo: bool, officer: User | None, 
         c["due"] += 1
         if fu.response:
             c["answered"] += 1
-            c[fu.response] += 1
+            # Not done yet is not the advice failing: counted on its own.
+            c["not_tried" if fu.treated == "no" and fu.response != "improved" else fu.response] += 1
         elif fu.due_on <= today - timedelta(days=FOLLOWUP_SILENT_DAYS):
             c["silent"] += 1
-            silent.append({"farm_id": farm.id, "farmer": farm.farmer_name, "village": farm.village,
+            silent.append({"id": fu.id, "farm_id": farm.id, "farmer": farm.farmer_name, "village": farm.village,
                            "district": farm.district, "target": key,
-                           "name": tr(kb.targets[key]["names"], "en") if key in kb.targets else "Not named",
+                           "name": tr(kb.targets[key]["names"], lang) if key in kb.targets else None,
                            "due_on": fu.due_on.isoformat(), "days_overdue": (today - fu.due_on).days})
-    targets = [{"target": t, "name": tr(kb.targets[t]["names"], "en") if t in kb.targets else "Not named",
+    targets = [{"target": t, "name": tr(kb.targets[t]["names"], lang) if t in kb.targets else None,
                 "due": c["due"], "answered": c["answered"], "improved": c["improved"],
-                "no_change": c["no_change"], "got_worse": c["got_worse"], "silent": c["silent"]}
+                "no_change": c["no_change"], "got_worse": c["got_worse"], "not_tried": c["not_tried"],
+                "silent": c["silent"]}
                for t, c in by.items()]
     targets.sort(key=lambda r: -r["due"])
     total = sum((Counter(by[t]) for t in by), Counter())
@@ -1523,9 +1553,182 @@ def followup_outcomes(db: Session, kb: KB, *, demo: bool, officer: User | None, 
                                                    auth.openable_farms(db, officer))).all())
         silent = [s for s in silent if s["farm_id"] in may]
     return {"days": days, "silent_after_days": FOLLOWUP_SILENT_DAYS,
-            "totals": {k: total[k] for k in ("due", "answered", "improved", "no_change", "got_worse", "silent")},
+            "totals": {k: total[k] for k in ("due", "answered", "improved", "no_change", "got_worse", "not_tried",
+                                           "silent")},
             "by_target": targets,
             "silent": sorted(silent, key=lambda r: -r["days_overdue"])[:20]}
+
+
+# --------------------------------------------------------------------------
+# Today: the farmers who need this officer, and why
+# --------------------------------------------------------------------------
+
+LAB_LATE_DAYS = 14
+"""A sample out longer than this is one to ring the laboratory about."""
+
+UNSEEN_DAYS = 2
+"""Days a verdict may sit unopened before somebody rings."""
+
+VERDICTS_BACK_DAYS = 90
+
+TODAY_KINDS = ("worse", "replied", "opinion", "opinion_back", "no_reply", "better", "silent", "lab_late", "unseen")
+"""In the order they are dealt with: a crop getting worse, then a farmer who has
+done their part and is waiting, then everybody who has to be rung."""
+
+
+def today_list(db: Session, kb: KB, *, demo: bool, officer: User | None, lang: str = "en") -> dict:
+    """Which farmers need this officer today, most urgent first, and what came
+    of the verdicts they gave.
+
+    Today counted cases: open, overdue, waiting for a desk. Nothing on it was a
+    farmer, and nothing said that one had written back, one was getting worse,
+    or that nobody had heard from a third in a week.
+
+    Drawn from the cases this officer's queue lists and the farms they may
+    open, by the same two rules (worklist, auth.openable_farms)."""
+    from app import auth, services, talk  # noqa: PLC0415  (all read this module)
+
+    now, day = services.office_now(), clock.today()
+    boss = officer is None or services.is_supervisor(db, officer)
+    mine = (true() if boss else or_(Case.assigned_to == officer.id, Case.assigned_to.is_(None)))
+    place = (Problem.target, Farm)
+
+    def row(kind: str, farm: Farm, target: str | None, since: datetime | None, **more) -> dict:
+        return {"kind": kind, "farm_id": farm.id, "farmer": farm.farmer_name, "village": farm.village,
+                "district": farm.district, "crop": farm.crop,
+                "name": tr(kb.targets[target]["names"], lang) if target in kb.targets else None,
+                "since": since.isoformat() if since else None, **more}
+
+    def on_side(*what):
+        return (select(*what).select_from(Case).join(Problem, Problem.id == Case.problem_id)
+                .join(Farm, Farm.id == Problem.farm_id).where(Farm.is_demo.is_(demo)))
+
+    items: list[dict] = []
+    taken: set[int] = set()   # one row for a case, under the first thing that is true of it
+
+    def add(kind: str, case: Case, farm: Farm, target: str | None, since: datetime | None, **more) -> None:
+        if case.id not in taken:
+            taken.add(case.id)
+            items.append(row(kind, farm, target, since, case_id=case.id, unread=talk.is_unread(case), **more))
+
+    waiting = dict(db.execute(
+        select(CaseMessage.case_id, func.min(CaseMessage.asked_at)).join(Case, Case.id == CaseMessage.case_id)
+        .where(CaseMessage.answered_at.is_(None), CaseMessage.withdrawn_at.is_(None), Case.status == "open")
+        .group_by(CaseMessage.case_id)).all())
+    open_cases = db.execute(on_side(Case, *place).where(
+        mine, Case.status == "open", Case.reason != services.AI_AUDIT).order_by(Case.id)).all()
+    for case, target, farm in open_cases:
+        aside = case.snoozed_until is not None and case.snoozed_until > now
+        if talk.is_urgent(case):
+            if not aside:
+                add("worse", case, farm, target, case.news_at or case.created_at)
+        elif case.news_kind == "replied" and not aside:
+            add("replied", case, farm, target, case.news_at)
+        elif case.news_kind == "improved":
+            add("better", case, farm, target, case.news_at)
+        asked = waiting.get(case.id)
+        if asked is not None and asked <= now - timedelta(hours=talk.ASK_WAIT_HOURS):
+            add("no_reply", case, farm, target, asked)
+
+    if officer is not None:
+        for op, case, target, farm in db.execute(on_side(CaseOpinion, Case, *place).join(
+                CaseOpinion, CaseOpinion.case_id == Case.id).where(
+                Case.status == "open", CaseOpinion.asked_to == officer.id, CaseOpinion.answered_at.is_(None))
+                .order_by(CaseOpinion.id)).all():
+            items.append(row("opinion", farm, target, op.asked_at, case_id=case.id, unread=True, by=op.asked_name))
+        for op, case, target, farm in db.execute(on_side(CaseOpinion, Case, *place).join(
+                CaseOpinion, CaseOpinion.case_id == Case.id).where(
+                # Whoever asked: the view is for the desk the case is on now.
+                Case.status == "open", CaseOpinion.asked_to != officer.id, CaseOpinion.answered_at.is_not(None),
+                Case.assigned_to == officer.id).order_by(CaseOpinion.id)).all():
+            add("opinion_back", case, farm, target, op.answered_at, by=op.adviser_name)
+
+    for ref, case, target, farm in db.execute(on_side(LabReferral, Case, *place).join(
+            LabReferral, LabReferral.case_id == Case.id).where(
+            mine, LabReferral.status == "pending", Case.status.in_(("open", "pending_lab")),
+            LabReferral.referred_at <= clock.now() - timedelta(days=LAB_LATE_DAYS)).order_by(LabReferral.id)).all():
+        lab = kb.lab(ref.lab_id)
+        add("lab_late", case, farm, target, ref.referred_at, by=kb.lab_name(lab, lang) if lab else None)
+
+    reached = dict(db.execute(select(FarmerContact.farm_id, func.max(FarmerContact.at))
+                              .where(FarmerContact.outcome == "reached",
+                                     FarmerContact.at >= clock.now() - timedelta(days=30))
+                              .group_by(FarmerContact.farm_id)).all())
+    given = (true() if boss else Confirmation.expert_user_id == officer.id)
+    for conf, case, target, farm in db.execute(on_side(Confirmation, Case, *place).join(
+            Confirmation, Confirmation.case_id == Case.id).where(
+            given, auth.openable_farms(db, officer), Case.status.in_(("resolved", "pending_lab")),
+            Confirmation.seen_at.is_(None), Problem.season_no == Farm.season_no,
+            Farm.user_id.is_not(None),   # nobody has the app for a field with no account
+            Confirmation.told_at <= clock.now() - timedelta(days=UNSEEN_DAYS),
+            Confirmation.told_at >= clock.now() - timedelta(days=LAB_LATE_DAYS)).order_by(Confirmation.id)).all():
+        if reached.get(farm.id) is None or reached[farm.id] < conf.told_at:
+            add("unseen", case, farm, target, conf.told_at)
+
+    # The fields that never said whether the treatment worked. A farm with a
+    # row already is being rung about that.
+    here = {i["farm_id"] for i in items}
+    for fu, target, farm in _silent(db, demo=demo, officer=officer, today=day):
+        if farm.id not in here and (officer is None or auth.works_farm(officer, farm, db)):
+            items.append(row("silent", farm, target, datetime.combine(fu.due_on, datetime.min.time()),
+                             followup_id=fu.id, unread=False))
+
+    items.sort(key=lambda i: (TODAY_KINDS.index(i["kind"]), i["since"] or ""))
+    return {"items": items[:40], "total": len(items), "after": _after_verdicts(db, officer, demo=demo, today=day)}
+
+
+def _silent(db: Session, *, demo: bool, officer: User | None, today: date) -> list[tuple]:
+    """(follow-up, target, farm) for each farmer to ring about a treatment:
+    asked, silent for FOLLOWUP_SILENT_DAYS, this season's, one row a disease."""
+    from app import auth, services  # noqa: PLC0415
+
+    rows = db.execute(
+        select(FollowUp, Problem.target, Farm).join(Problem, Problem.id == FollowUp.problem_id)
+        .join(Farm, Farm.id == Problem.farm_id)
+        .where(Farm.is_demo.is_(demo), FollowUp.response.is_(None), Problem.season_no == Farm.season_no,
+               FollowUp.due_on <= today - timedelta(days=FOLLOWUP_SILENT_DAYS),
+               FollowUp.due_on >= today - timedelta(days=30), auth.openable_farms(db, officer))
+        .order_by(FollowUp.id)).all()
+    of = {f.id: (t, farm) for f, t, farm in rows}
+    return [(f, *of[f.id]) for f, _ in services.ask_once(db, [f for f, _, _ in rows])]
+
+
+def _after_verdicts(db: Session, officer: User | None, *, demo: bool, today: date) -> dict:
+    """What farmers said after this officer named a problem: the only way an
+    officer learns whether they were right."""
+    out = Counter()
+    if officer is None:
+        return {"days": VERDICTS_BACK_DAYS, "given": 0, "improved": 0, "no_change": 0, "got_worse": 0,
+                "not_tried": 0, "no_answer": 0, "not_due": 0}
+    rows = db.execute(
+        select(Confirmation).join(Problem, Problem.id == Confirmation.problem_id)
+        .join(Farm, Farm.id == Problem.farm_id)
+        .where(Farm.is_demo.is_(demo), Confirmation.expert_user_id == officer.id,
+               Confirmation.final_label.not_in(("healthy", "other", "new_photo")),
+               Confirmation.created_at >= clock.now() - timedelta(days=VERDICTS_BACK_DAYS))).scalars().all()
+    # By the sick field and not the photo: one answer settles every photo of a
+    # disease (services.respond_followup), whichever of them it was asked on.
+    # And by when it was answered: a question already open when the verdict was
+    # given is due before it, and its answer never counted.
+    about = {p.id: (p.farm_id, p.season_no, p.target) if p.target else (p.id,) for p in db.scalars(
+        select(Problem).where(Problem.farm_id.in_(
+            select(Problem.farm_id).where(Problem.id.in_([c.problem_id for c in rows]))))).all()} if rows else {}
+    asked: dict[tuple, list[FollowUp]] = {}
+    for f in db.scalars(select(FollowUp).where(FollowUp.problem_id.in_(list(about)))
+                        .order_by(FollowUp.responded_at, FollowUp.id)).all() if about else []:
+        asked.setdefault(about[f.problem_id], []).append(f)
+    for c in rows:
+        after = [f for f in asked.get(about[c.problem_id], [])
+                 if not f.response or (f.responded_at and f.responded_at >= c.created_at)]
+        said = max((f for f in after if f.response), key=lambda f: (f.responded_at, f.id), default=None)
+        if said is not None:
+            out["not_tried" if said.treated == "no" and said.response != "improved" else said.response] += 1
+        elif any(f.due_on <= today for f in after):
+            out["no_answer"] += 1
+        else:
+            out["not_due"] += 1
+    return {"days": VERDICTS_BACK_DAYS, "given": len(rows),
+            **{k: out[k] for k in ("improved", "no_change", "got_worse", "not_tried", "no_answer", "not_due")}}
 
 
 # --------------------------------------------------------------------------

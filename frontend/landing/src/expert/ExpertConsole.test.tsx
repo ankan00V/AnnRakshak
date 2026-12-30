@@ -4,6 +4,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { ApiError } from '../api/client'
 import type { CaseBundle, FarmerContact, LabReferral, PlantClinic } from '../api/types'
 import { CaseView } from './ExpertConsole'
 
@@ -11,7 +12,8 @@ import { CaseView } from './ExpertConsole'
 // losing the case, write down what came back, and have a way out when nothing
 // does. Ticking a box used to be all of it.
 
-const calls = { resolve: vi.fn(), result: vi.fn(), withdraw: vi.fn() }
+const calls = { resolve: vi.fn(), result: vi.fn(), withdraw: vi.fn(), opinion: vi.fn() }
+let offline = false
 let bundle: CaseBundle
 let me: { id: number; name: string; is_demo?: boolean; profile?: { supervisor: boolean } }
 
@@ -22,7 +24,9 @@ vi.mock('../api/client', async (orig) => {
     ...real,
     api: {
       ...real.api,
-      caseBundle: async () => bundle,
+      caseBundle: async () => { if (offline) throw new ApiError(0, 'offline'); return bundle },
+      addContact: async () => ({}),
+      giveOpinion: (...a: unknown[]) => calls.opinion(...a),
       officers: async () => [],
       resolveCase: (...a: unknown[]) => calls.resolve(...a),
       recordLabResult: (...a: unknown[]) => calls.result(...a),
@@ -44,7 +48,7 @@ const referral = (over: Partial<LabReferral> = {}): LabReferral => ({
   result_by: null, result_at: null, ...over,
 })
 
-function show(status: string, lab_referral: LabReferral | null, contact: FarmerContact = {}) {
+function show(status: string, lab_referral: LabReferral | null, contact: FarmerContact = {}, over: Partial<CaseBundle> = {}) {
   bundle = {
     case: { id: 5, status, reason: 'BELOW_GATE', queue_position: 1, assigned_to: 1,
       assigned_name: 'Dr. Kale', respond_by: null, handovers: 0, created_at: null },
@@ -55,7 +59,7 @@ function show(status: string, lab_referral: LabReferral | null, contact: FarmerC
     model: { version: null, is_stub: false, gate_reason: 'BELOW_GATE', hypotheses: [] },
     doubt_doctor: [], farmer_report: [], followups: [], trap_readings: [], recent_alerts: [], farm_history: [],
     candidate_labels: [target('rice_blast', 'Rice blast'), target('rice_brown_spot', 'Brown spot')],
-    icar_referral: [], satellite: null, labs: [sakoli, clinic('kvk_baramati', 'KVK Baramati', false)], lab_referral,
+    icar_referral: [], satellite: null, labs: [sakoli, clinic('kvk_baramati', 'KVK Baramati', false)], lab_referral, ...over,
   } as unknown as CaseBundle
   return render(
     <MemoryRouter><CaseView id={5} onBack={() => {}} onResolved={() => {}} onHandedOff={() => {}} onTake={() => {}} onSetAside={() => {}} /></MemoryRouter>,
@@ -65,6 +69,7 @@ function show(status: string, lab_referral: LabReferral | null, contact: FarmerC
 beforeEach(() => {
   Object.values(calls).forEach((f) => f.mockReset())
   me = { id: 1, name: 'Dr. Kale' }
+  offline = false
 })
 
 describe('sending a sample to a laboratory', () => {
@@ -78,8 +83,12 @@ describe('sending a sample to a laboratory', () => {
 
     const verdict = screen.getAllByRole('combobox').find((s) => s !== where)!
     await userEvent.selectOptions(verdict, 'rice_blast')
-    await userEvent.click(screen.getByRole('button', { name: /resolve|send|confirm/i }))
+    const send = screen.getByRole('button', { name: /correct and send/i })
+    expect(send).toBeDisabled()   // a decision says what it rests on
+    await userEvent.click(screen.getByRole('button', { name: 'The photo' }))
+    await userEvent.click(send)
     expect(calls.resolve).toHaveBeenCalledWith(5, expect.objectContaining({
+      reasons: ['photo'],
       final_label: 'rice_blast', referred_to_lab: true, lab_id: 'kvk_sakoli',
     }))
   })
@@ -232,4 +241,48 @@ it('reads back the answer on a resolved case: what, by whom, in which year, and 
   expect(screen.getByText(/drain the field/i)).toHaveClass('whitespace-pre-line')
   expect(screen.getByText(/sample referred to a lab/i)).toBeInTheDocument()
   expect(screen.queryByText('Your decision')).not.toBeInTheDocument()
+})
+
+describe('the case page, when things around it change', () => {
+  const asked = { id: 8, asked_by: 'Dr. Rao', adviser_id: 1, adviser: 'Dr. Kale', note: 'The margin?', label: null, name: null, reply: null, answered_at: null }
+
+  it('keeps a decision half made when the case cannot be read again', async () => {
+    show('open', null)
+    const pick = await screen.findByRole('combobox', { name: /diagnosis/i })
+    await userEvent.selectOptions(pick, 'rice_blast')
+    offline = true
+    await userEvent.click(screen.getByRole('button', { name: 'Called, no answer' }))
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /diagnosis/i })).toHaveValue('rice_blast')
+  })
+
+  it('gives whoever is asked somewhere to say it, though the case is theirs to work too', async () => {
+    show('open', null, {}, { advising: false, my_opinion_asked: true, opinions: [asked] })
+    expect(await screen.findByRole('button', { name: 'Send my view' })).toBeInTheDocument()
+    expect(screen.queryByText('Waiting for Dr. Kale')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sunita' })).toBeInTheDocument()
+  })
+
+  it('does not send an adviser to a field they may not open', async () => {
+    show('open', null, {}, { advising: true, my_opinion_asked: true, opinions: [asked] })
+    expect(await screen.findByText('Sunita')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sunita' })).not.toBeInTheDocument()
+  })
+
+  it('says how a case with no verdict ended', async () => {
+    show('resolved', null, {}, { closed_better: { by: 'Dr. Rao', at: '2026-12-30T10:00:00' } })
+    expect(await screen.findByText('Closed: the farmer said it is better')).toBeInTheDocument()
+    expect(screen.getByText(/Dr\. Rao · /)).toBeInTheDocument()
+  })
+
+  it('does not say the AI was unsure of a photo it never had', async () => {
+    const unsure = 'The AI was not sure, so nothing is chosen for you.'
+    const { unmount } = show('open', null)
+    await screen.findByRole('combobox', { name: /diagnosis/i })
+    expect(screen.queryByText(unsure)).not.toBeInTheDocument()
+    unmount()
+    show('open', null, {}, { model: { version: 'v', is_stub: false, gate_reason: 'BELOW_GATE',
+      hypotheses: [{ id: 'rice_blast', name: 'Rice blast', confidence: 0.3 }] } } as unknown as Partial<CaseBundle>)
+    expect(await screen.findByText(unsure)).toBeInTheDocument()
+  })
 })
