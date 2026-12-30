@@ -22,13 +22,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, load_only
 
-from app import auth, cache, config, geo, notify, office, redecide, services
+from app import auth, cache, config, geo, notify, office, redecide, services, talk
 from app.limits import limit, refund, reserve
 from app.db import get_db
 from app.engine import vision
 from app.engine.gate import short_of_target
 from app.kb import KB, get_kb, tr
-from app.models import Advisory, Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, Problem, User
+from app.models import (Advisory, Alert, Case, Confirmation, Diagnosis, ExpertProfile, Farm, FollowUp, Problem,
+                        User)
 from app import clock
 
 log = logging.getLogger("annrakshak.officials")
@@ -996,6 +997,71 @@ def record_inspection(alert_id: int, body: OutcomeIn, request: Request,
                   detail={"outcome": body.outcome, "note": body.note, "farm_id": farm.id})
     out = services.record_alert_outcome(db, kb, alert, body.outcome, farm.lang or "en", note=body.note)
     return {"id": alert.id, **out}
+
+
+@router.get("/today")
+def today(request: Request, lang: str = "en", db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """The farmers who need this officer today, and what came of their verdicts."""
+    return office.today_list(db, kb, demo=_demo(request, db), officer=_me(request, db), lang=lang)
+
+
+def _field_to_write(request: Request, db: Session, farm: Farm | None) -> tuple[Farm, User | None]:
+    """A field this officer may write on: one they may open, and not one of the
+    shared demo fields, which every visitor reads and nobody writes."""
+    me = _me(request, db)
+    if farm is None or not auth.can_open_farm(me, farm, db):
+        raise HTTPException(404, "farm not found")
+    if auth.is_shared_demo(farm):
+        raise HTTPException(403, {"code": "demo_read_only"})
+    return farm, me
+
+
+class ContactIn(BaseModel):
+    kind: Literal["call", "visit"]
+    outcome: Literal["reached", "no_answer"] = "reached"
+    note: str | None = Field(default=None, max_length=400)
+    case_id: int | None = None
+
+
+@router.post("/farms/{farm_id}/contacts", status_code=201, dependencies=[Depends(auth.refuse_demo)])
+def add_contact(farm_id: int, body: ContactIn, request: Request, db: Session = Depends(get_db)):
+    """Write down a call to this farmer or a visit to the field. Only for whoever
+    the field is work for: the rule for being shown the number."""
+    farm, me = _field_to_write(request, db, db.get(Farm, farm_id))
+    if me is not None and not auth.works_farm(me, farm, db):
+        raise HTTPException(403, "this field is a colleague's to work")
+    if body.case_id is not None:
+        case = db.get(Case, body.case_id)
+        if case is None or db.get(Problem, case.problem_id).farm_id != farm.id:
+            raise HTTPException(422, "that case is not on this field")
+    talk.contacted(db, farm, me, kind=body.kind, outcome=body.outcome, note=body.note, case_id=body.case_id)
+    db.commit()
+    return talk.contacts(db, farm)
+
+
+class FollowUpAnswerIn(BaseModel):
+    response: Literal["improved", "no_change", "got_worse"]
+    treated: Literal["yes", "partly", "no"] | None = None
+    note: str | None = Field(default=None, max_length=400)
+
+
+@router.post("/followups/{followup_id}/answer", dependencies=[Depends(auth.refuse_demo)])
+def record_followup(followup_id: int, body: FollowUpAnswerIn, request: Request, db: Session = Depends(get_db),
+                    kb: KB = Depends(get_kb)):
+    """The farmer answered on the telephone. It goes the way their own tap would
+    (services.respond_followup), so "worse" opens a case, and the call is
+    written down with it."""
+    fu = db.get(FollowUp, followup_id)
+    problem = db.get(Problem, fu.problem_id) if fu else None
+    farm, me = _field_to_write(request, db, db.get(Farm, problem.farm_id) if problem else None)
+    if fu.response is not None:
+        raise HTTPException(409, "the farmer has already answered this")
+    talk.contacted(db, farm, me, kind="call", outcome="reached", note=body.note)
+    office.record(db, actor=me, demo=farm.is_demo, action="record_followup", subject="farm", subject_id=farm.id,
+                  detail={"response": body.response, "treated": body.treated})
+    out = services.respond_followup(db, kb, fu, body.response, farm.lang or "en", note=body.note,
+                                    treated=body.treated, by=me)
+    return {"id": fu.id, "response": body.response, "case_id": out["case"]["id"] if "case" in out else None}
 
 
 @router.get("/followups")

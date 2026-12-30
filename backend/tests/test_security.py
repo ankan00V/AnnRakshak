@@ -1531,7 +1531,7 @@ def test_the_demo_officer_is_refused_by_every_route_that_writes(client):
     assert client.post("/api/auth/demo", json={"role": "expert"}).status_code == 200
     assert client.get(f"/api/cases/{cid}").status_code == 200          # it reads the whole case
     for method, path in writes:
-        url = path.format(case_id=cid, alert_id=1, user_id=1)
+        url = path.format(case_id=cid, alert_id=1, user_id=1, question_id=1, opinion_id=1, farm_id=1, followup_id=1)
         r = client.request(method, url, json={})
         assert r.status_code == 403 and r.json()["detail"] == {"code": "demo_read_only"}, (path, r.text)
 

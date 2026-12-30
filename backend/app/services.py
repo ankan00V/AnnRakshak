@@ -21,7 +21,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
-from sqlalchemy import and_, case as case_when, delete as sql_delete, func, or_, select, update as sql_update
+from sqlalchemy import and_, case as case_when, delete as sql_delete, func, null, or_, select, update as sql_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -50,7 +50,7 @@ from app.distance import haversine_km
 from app.engine import advisory as advisory_engine
 from app.engine import assign, doubt, gate, labelcheck, prior, risk, vision
 from app.engine import phenology
-from app.engine.weather import (WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor,
+from app.engine.weather import (WeatherUnavailable, fetch_month_rain, fetch_window, merge_rain, merge_sensor, saved_window,
                                 too_old)
 from app.kb import KB, tr, trl
 from app.models import (
@@ -58,12 +58,15 @@ from app.models import (
     Advisory,
     Alert,
     Case,
+    CaseMessage,
+    CaseOpinion,
     Confirmation,
     Diagnosis,
     EmailLog,
     ExpertProfile,
     Farm,
     FarmDevice,
+    FarmerContact,
     FollowUp,
     LabelPrior,
     LabReferral,
@@ -726,6 +729,12 @@ def delete_farm(db: Session, farm: Farm) -> None:
         db.execute(sql_delete(Confirmation).where(Confirmation.case_id.in_(cids)))
     if pids:
         db.execute(sql_delete(Confirmation).where(Confirmation.problem_id.in_(pids)))
+    # What was asked and answered on those cases, and every call and visit.
+    if cids:
+        for model in (CaseMessage, CaseOpinion):
+            db.execute(sql_delete(model).where(model.case_id.in_(cids)))
+        db.execute(sql_update(FarmerContact).where(FarmerContact.case_id.in_(cids)).values(case_id=None))
+    db.execute(sql_delete(FarmerContact).where(FarmerContact.farm_id == farm.id))
     # Alerts carry a case id, so they clear before the cases do. A neighbour's
     # warning stays, without the case it came from: the disease was confirmed,
     # and taking the field off the app does not make it any less so.
@@ -1192,6 +1201,16 @@ def take_case(db: Session, case: Case, officer: User) -> None:
     place_case(db, case, officer.id, by_hand=True)
 
 
+def model_read(diagnoses: list[Diagnosis]) -> Diagnosis | None:
+    """The newest reading the model gave, for photographs in order.
+
+    A photo the farmer adds later ("it got worse", an answer to the officer)
+    is kept as a row with no reading on it, and taking the last row for the
+    model's view lost the view: the officer's list of likely causes went empty
+    exactly when the farmer had sent more to judge by."""
+    return next((d for d in reversed(diagnoses) if d.topk), diagnoses[-1] if diagnoses else None)
+
+
 def problem_kind(db: Session, problem: Problem | None, kb: KB) -> str | None:
     """What sort of problem a case is about, for the speciality it wants.
 
@@ -1205,8 +1224,8 @@ def problem_kind(db: Session, problem: Problem | None, kb: KB) -> str | None:
         return None
     target = problem.target
     if not target:
-        last = db.scalars(select(Diagnosis).where(Diagnosis.problem_id == problem.id)
-                          .order_by(Diagnosis.id.desc())).first()
+        last = model_read(db.scalars(select(Diagnosis).where(Diagnosis.problem_id == problem.id)
+                                     .order_by(Diagnosis.id)).all())
         target = last.topk[0]["target"] if last and last.topk else None
     return (kb.targets.get(target) or {}).get("kind") if target else None
 
@@ -1937,8 +1956,14 @@ def problem_views(db: Session, kb: KB, problems: list[Problem], lang: str) -> li
     confs = _latest(db, Confirmation, ids)
     fus = _latest(db, FollowUp, ids, FollowUp.response.is_(None))
     labs = _latest(db, LabReferral, ids)
+    from app import talk  # noqa: PLC0415  (talk reads this module)
+
+    asked: dict[int, list[dict]] = {}
+    for q in talk.for_farmer(db, kb, lang, CaseMessage.problem_id.in_(ids)):
+        asked.setdefault(q["problem_id"], []).append(q)
     return [_problem_view(db, kb, p, lang, diags.get(p.id), advs.get(p.id), cases.get(p.id),
-                          confs.get(p.id), fus.get(p.id), labs.get(p.id)) for p in problems]
+                          confs.get(p.id), fus.get(p.id), labs.get(p.id)) | {"questions": asked.get(p.id, [])}
+            for p in problems]
 
 
 def problem_view(db: Session, kb: KB, problem: Problem, lang: str) -> dict:
@@ -2038,15 +2063,40 @@ def _unchanged_before(db: Session, fu: FollowUp) -> bool:
     problem = db.get(Problem, fu.problem_id)
     prev = db.scalar(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
         _same_trouble(problem), FollowUp.id != fu.id, FollowUp.response.is_not(None),
+        # "The same" from a field nobody had treated yet is not a treatment failing.
+        or_(FollowUp.treated.is_(None), FollowUp.treated != "no"),
         or_(FollowUp.problem_id == fu.problem_id,
             FollowUp.responded_at >= clock.now() - timedelta(days=SAME_TROUBLE_DAYS)))
         .order_by(FollowUp.responded_at.desc().nulls_last(), FollowUp.id.desc()))
     return prev is not None and prev.response == "no_change"
 
 
+TREATED = ("yes", "partly", "no")
+"""What a farmer can say about whether they did what was advised."""
+
+
+def _case_in_hand(db: Session, problems: list[Problem]) -> Case | None:
+    """The case an officer already has open about this trouble, on this photo's
+    record or another's of the same disease on the same field: the first given."""
+    ids = [p.id for p in problems]
+    held = {c.problem_id: c for c in db.scalars(select(Case).where(
+        Case.problem_id.in_(ids), Case.status == "open", Case.reason != AI_AUDIT).order_by(Case.id)).all()}
+    return next((held[i] for i in ids if i in held), None)
+
+
 def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str,
-                     *, image_bytes: bytes | None = None, note: str | None = None) -> dict:
-    fu.response = response
+                     *, image_bytes: bytes | None = None, note: str | None = None,
+                     treated: str | None = None, by: User | None = None) -> dict:
+    """How the crop is doing, from the farmer's tap, their text, or the officer
+    who rang them (`by`).
+
+    Where an officer has a case open about it, the answer goes onto that case
+    and they are told: "worse" used to change nothing they could see, and
+    "better" left them working on a crop that had recovered."""
+    from app import talk  # noqa: PLC0415  (talk reads this module)
+
+    fu.response, fu.treated = response, treated
+    fu.recorded_by = by.id if by else None
     fu.responded_at = clock.now()
     problem = db.get(Problem, fu.problem_id)
     out: dict = {"followup_id": fu.id, "response": response}
@@ -2057,6 +2107,7 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
     if others:
         db.execute(sql_delete(FollowUp).where(
             FollowUp.problem_id.in_([p.id for p in others]), FollowUp.response.is_(None)))
+    in_hand = _case_in_hand(db, [problem, *others])
     if response == "improved":
         problem.status, problem.resolved_at = "resolved", clock.now()
         # A record an expert still has open is theirs to close.
@@ -2067,22 +2118,67 @@ def respond_followup(db: Session, kb: KB, fu: FollowUp, response: str, lang: str
             if p.status == "open" and p.id not in with_expert:
                 p.status, p.resolved_at = "resolved", clock.now()
     elif response == "got_worse":
-        problem.severity = "high"
-        attach_report(db, problem, image_bytes=image_bytes, note=note, reason="FOLLOWUP_WORSE")
-        case = escalate(db, problem, "FOLLOWUP_WORSE")
+        # Onto the case an officer has, whichever photo it was opened for: a
+        # second case would put one sick field in the queue twice.
+        about = db.get(Problem, in_hand.problem_id) if in_hand else problem
+        problem.severity = about.severity = "high"
+        attach_report(db, about, image_bytes=image_bytes, note=note, reason="FOLLOWUP_WORSE")
+        case = in_hand or escalate(db, problem, "FOLLOWUP_WORSE")
         out |= {"case": case_brief(db, case), "message": msg("FOLLOWUP_WORSE", lang)}
+    elif treated == "no":
+        # Nothing has been tried, so nothing has failed: ask again, rather than
+        # send an officer a treatment that "is not working".
+        nxt = _schedule_followup(db, problem)
+        out["next_followup"] = {"id": nxt.id, "due_on": nxt.due_on.isoformat()}
     elif _unchanged_before(db, fu):
         # "The same" a second time in a row is a treatment that is not
         # working. Asked again every four days for ever, it never reached an
         # expert; eight days of no change is the expert's business.
-        attach_report(db, problem, image_bytes=image_bytes, note=note, reason="FOLLOWUP_NO_CHANGE")
-        case = escalate(db, problem, "FOLLOWUP_NO_CHANGE")
+        attach_report(db, db.get(Problem, in_hand.problem_id) if in_hand else problem,
+                      image_bytes=image_bytes, note=note, reason="FOLLOWUP_NO_CHANGE")
+        case = in_hand or escalate(db, problem, "FOLLOWUP_NO_CHANGE")
         out |= {"case": case_brief(db, case), "message": msg("FOLLOWUP_NO_CHANGE", lang)}
     else:
         nxt = _schedule_followup(db, problem)
         out["next_followup"] = {"id": nxt.id, "due_on": nxt.due_on.isoformat()}
+    if in_hand is not None:
+        talk.news(db, in_hand, response, by=by)
     db.commit()
     return out
+
+
+def says_better(db: Session, case: Case) -> bool:
+    """Whether the farmer's last word on this trouble, since the case was
+    opened, is that the crop is better."""
+    problem = db.get(Problem, case.problem_id)
+    last = db.scalar(select(FollowUp).join(Problem, Problem.id == FollowUp.problem_id).where(
+        _same_trouble(problem), FollowUp.response.is_not(None), FollowUp.responded_at >= case.created_at)
+        .order_by(FollowUp.responded_at.desc(), FollowUp.id.desc()).limit(1))
+    return last is not None and last.response == "improved"
+
+
+def close_better(db: Session, case: Case, by: User | None) -> None:
+    """Close a case because the farmer says the crop has recovered.
+
+    With no verdict: nobody has said what it was, and writing one down to be
+    rid of the case would teach the model and the district's counts a guess.
+    Only where the farmer has said so themselves (says_better)."""
+    from app import office, talk  # noqa: PLC0415
+
+    status = db.scalar(select(Case.status).where(Case.id == case.id).with_for_update())
+    if status != "open":
+        raise ValueError("this case is already closed")
+    if not says_better(db, case):
+        raise ValueError("the farmer has not said the crop is better")
+    problem = db.get(Problem, case.problem_id)
+    case.status, case.resolved_at, case.resolved_by = "resolved", clock.now(), by.id if by else None
+    problem.status, problem.resolved_at = "resolved", problem.resolved_at or clock.now()
+    _stop_asking(db, problem)
+    withdraw_referrals(db, [problem.id])
+    talk.close_questions(db, case)
+    office.record(db, actor=by, demo=None if by else bool(problem.farm.is_demo), action="close_better",
+                  subject="case", subject_id=case.id)
+    db.commit()
 
 
 # --------------------------------------------------------------------------
@@ -2105,8 +2201,10 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en", viewer: User 
 
     problem = db.get(Problem, case.problem_id)
     farm = problem.farm
+    from app import evidence, talk  # noqa: PLC0415  (both read this module)
+
     diags = problem.diagnoses
-    last = diags[-1] if diags else None
+    last = model_read(diags)
     # Each photograph once. Earlier re-reads of the queue (app.redecide) added a
     # reading per pass on the same file, and the officer saw one leaf three times.
     seen: set[str] = set()
@@ -2120,7 +2218,10 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en", viewer: User 
         select(Alert).where(Alert.farm_id == farm.id, Alert.season_no == farm.season_no)
         .order_by(Alert.issued_on.desc())
     ).all()[:10]
-    fus = db.scalars(select(FollowUp).where(FollowUp.problem_id == problem.id)).all()
+    fus = db.scalars(select(FollowUp).where(FollowUp.problem_id == problem.id).order_by(FollowUp.id)).all()
+    # What has gone onto the field already, asked before anything more is advised.
+    sprays = db.scalars(select(SprayLog).where(SprayLog.farm_id == farm.id, SprayLog.season_no == farm.season_no)
+                        .order_by(SprayLog.sprayed_at.desc()).limit(10)).all()
     history = db.scalars(
         select(Confirmation).join(Problem, Confirmation.problem_id == Problem.id)
         .where(Problem.farm_id == farm.id, Problem.season_no == farm.season_no, Problem.id != problem.id)
@@ -2157,7 +2258,18 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en", viewer: User 
         "farmer_report": [
             {"question": o.question, "answer": o.answer} for o in obs if o.kind == "field_note"
         ],
-        "followups": [{"due_on": f.due_on.isoformat(), "response": f.response} for f in fus],
+        "followups": [{"due_on": f.due_on.isoformat(), "response": f.response, "treated": f.treated,
+                       "on": f.responded_at.date().isoformat() if f.responded_at else None,
+                       "by_phone": f.recorded_by is not None} for f in fus],
+        "sprays": [spray_view(s) for s in sprays],
+        # Everything said between the office and the farmer about this case.
+        "news": talk.row_marks(db, [case])[case.id],
+        "says_better": case.status == "open" and says_better(db, case),
+        "conversation": talk.for_officer(db, kb, case, lang),
+        "contacts": talk.contacts(db, farm),
+        "opinions": talk.opinions(db, kb, case, lang),
+        "may_ask_colleague": case.status == "open" and bool(talk.advisers(db, kb, case, viewer)),
+        "evidence": evidence.for_case(db, kb, case, last, lang),
         "trap_readings": [
             {"target": t.target, "recorded_on": t.recorded_on.isoformat(), "count": t.count,
              "traps": t.traps, "nights": t.nights, "per_trap_night": round(t.count / (t.traps * t.nights), 1)}
@@ -2177,6 +2289,10 @@ def case_bundle(db: Session, kb: KB, case: Case, lang: str = "en", viewer: User 
         "labs": [kb.lab_view(x, lang, district=farm.district) for x in kb.labs_for(farm.district, farm.crop, (farm.lat, farm.lon))],
         "lab_referral": _case_referral_view(db, kb, case, farm, problem, lang),
     }
+
+
+def spray_view(s: SprayLog) -> dict:
+    return {"product": s.product, "on": s.sprayed_at.date().isoformat()}
 
 
 def farmer_phone(db: Session, farm: Farm) -> str | None:
@@ -2473,12 +2589,16 @@ def refer_to_lab(db: Session, kb: KB, case: Case, conf: Confirmation, farm: Farm
     return referral
 
 
+REASONS = ("photo", "field_answer", "weather", "nearby", "farmer_call", "visit", "lab", "experience")
+"""What a verdict may rest on, as the officer ticks it."""
+
+
 def resolve_case(
     db: Session, kb: KB, case: Case, *, verdict: str, final_label: str, expert_name: str,
     notes: str | None, referred_to_lab: bool, lab_id: str | None = None, today: date | None = None,
-    expert: User | None = None, notes_lang: str | None = None,
+    expert: User | None = None, notes_lang: str | None = None, reasons: list[str] | None = None,
 ) -> dict:
-    from app import office  # noqa: PLC0415  (office reads services lazily too)
+    from app import office, talk  # noqa: PLC0415  (both read services lazily too)
 
     # The row, locked, and its status read again under the lock: two officers
     # answering the same case at once must not both get past this line.
@@ -2499,7 +2619,7 @@ def resolve_case(
     out_already = pending_referral(db, problem.id)
     if out_already and referred_to_lab:
         raise ValueError("a sample from this problem is with a laboratory — record or withdraw that one first")
-    last = problem.diagnoses[-1] if problem.diagnoses else None
+    last = model_read(problem.diagnoses)
     model_label = last.topk[0]["target"] if last and last.topk else None
     if verdict == "confirmed" and model_label and model_label != final_label:
         verdict = "corrected"
@@ -2523,6 +2643,8 @@ def resolve_case(
     conf.notes, conf.notes_i18n = notes, None
     conf.notes_lang = note_lang(notes, notes_lang) if notes else None
     conf.referred_to_lab = bool(conf.referred_to_lab or referred_to_lab)
+    conf.reasons = [r for r in REASONS if r in reasons] if reasons else null()
+    conf.told_at, conf.seen_at = clock.now(), None
     try:
         db.flush()  # the referral below points at this confirmation
     except IntegrityError:
@@ -2538,6 +2660,7 @@ def resolve_case(
     else:
         case.status, case.resolved_at = "resolved", clock.now()
     case.resolved_by = expert.id if expert else None
+    talk.close_questions(db, case)
 
     _teach(db, kb, farm, conf)
     # The neighbours were warned the first time; the same verdict given again
@@ -2549,7 +2672,8 @@ def resolve_case(
     office.record(db, actor=expert, demo=None if expert else bool(farm.is_demo),
                   action="resolve_case", subject="case", subject_id=case.id,
                   detail={"verdict": verdict, "final_label": final_label, "model_label": model_label,
-                          "audit": case.reason == AI_AUDIT, "spread_alerts": spread})
+                          "audit": case.reason == AI_AUDIT, "spread_alerts": spread,
+                          **({"by": conf.reasons} if reasons else {})})
     db.commit()
     _translate_for_farmer(db, conf, farm.lang)
     _notify_verdict(db, kb, farm, problem, final_label)
@@ -2624,6 +2748,8 @@ def amend_case(db: Session, kb: KB, case: Case, *, final_label: str, notes: str 
     conf.referred_to_lab = bool(conf.referred_to_lab or referred_to_lab)
     conf.expert_name, conf.expert_user_id = by.name[:80], by.id
     conf.amended_at = clock.now()
+    if relabelled:
+        conf.told_at, conf.seen_at = clock.now(), None
     office.record(db, actor=by, action="amend_verdict", subject="case", subject_id=case.id,
                   detail={"before": before, "after": {"final_label": conf.final_label,
                                                       "verdict": conf.verdict, "notes": conf.notes,
@@ -2655,6 +2781,11 @@ def case_verdict(kb: KB, conf: Confirmation | None, lang: str,
         "by_laboratory": conf.officer_label is not None, "referred_to_lab": conf.referred_to_lab,
         "on": conf.created_at.isoformat() if conf.created_at else None,
         "amended_at": conf.amended_at.isoformat() if conf.amended_at else None,
+        "reasons": conf.reasons or [],
+        # Only for a verdict sent since this was kept: before that, not knowing
+        # whether it was opened is not the same as knowing it was not.
+        "told_at": conf.told_at.isoformat() if conf.told_at else None,
+        "seen_at": conf.seen_at.isoformat() if conf.seen_at else None,
     }
 
 
@@ -2820,6 +2951,8 @@ def record_lab_result(db: Session, kb: KB, referral: LabReferral, *, result_labe
         _teach(db, kb, farm, conf)
         conf.verdict = "corrected" if conf.model_label and conf.model_label != result_label else "confirmed"
         _withdraw_spread(db, kb, referral.case_id, before)
+    if conf is not None:
+        conf.told_at, conf.seen_at = clock.now(), None
 
     referral.status = "result_recorded"
     referral.result_label = result_label
@@ -3039,10 +3172,14 @@ def store_sensor_readings(db: Session, farm: Farm, readings: list[dict]) -> int:
     return len(readings)
 
 
-def weather_for(db: Session, farm: Farm):
+def weather_for(db: Session, farm: Farm, *, saved: bool = False):
+    """This field's weather. `saved` takes only what is already stored, and
+    only while it is still about now."""
     try:
-        window = fetch_window(farm.lat, farm.lon)
+        window = saved_window(farm.lat, farm.lon) if saved else fetch_window(farm.lat, farm.lon)
     except WeatherUnavailable:
+        return None
+    if saved and (window is None or too_old(window, clock.today())):
         return None
     # Satellite-observed rain for past days (INSAT-3DS via MOSDAC), then the
     # farmer's own sensor or gauge on top: the closer to the field, the later.

@@ -44,12 +44,15 @@ from app.models import (
     Advisory,
     Alert,
     Case,
+    CaseMessage,
+    CaseOpinion,
     Confirmation,
     Diagnosis,
     EmailLog,
     ExpertProfile,
     Farm,
     FarmDevice,
+    FarmerContact,
     FarmerProfile,
     FollowUp,
     KnownDevice,
@@ -149,6 +152,9 @@ EXPORTED = {
     "advisory": "advice",
     "case": "expert_reviews",
     "confirmation": "expert_reviews",
+    "case_message": "expert_questions",
+    "case_opinion": "second_opinions",
+    "farmer_contact": "calls_and_visits",
     "followup": "followups",
     "live_scan": "live_walks",
     "trap_reading": "trap_readings",
@@ -214,10 +220,12 @@ KEPT_WORDS = {
     "case.reason": "the code of why a person was asked",
     "case.passed_over": "ids of officers",
     "case.model_note": "a later model's reading: codes, labels and versions",
+    "case.news_kind": "one of a few codes",
     "confirmation.verdict": "confirmed or corrected",
     "confirmation.model_label": "an id of the knowledge base",
     "confirmation.final_label": "an id of the knowledge base",
     "confirmation.officer_label": "an id of the knowledge base",
+    "confirmation.reasons": "codes the officer ticked",
     "confirmation.expert_name": "the officer who answered",
     "lab_referral.lab_id": "which clinic",
     "lab_referral.status": "one of a few states",
@@ -247,6 +255,11 @@ OFFICERS_ONLY = {
     "case.assigned_to": "the desk a case is on",
     "case.resolved_by": "the officer who gave the verdict",
     "confirmation.expert_user_id": "who gave the verdict",
+    "followup.recorded_by": "who wrote the answer down after a call",
+    "case_message.asked_by": "who asked",
+    "case_opinion.asked_by": "who asked a colleague",
+    "case_opinion.asked_to": "the colleague who was asked",
+    "farmer_contact.actor_id": "who rang or visited",
 }
 """Columns that name an officer and never a farmer. An officer's account goes
 its own way (close_officer: the verdicts are the district's record), so
@@ -346,8 +359,22 @@ def export_account(db: Session, user: User) -> dict:
              "expert": conf.expert_name if conf else None, "notes": conf.notes if conf else None,
              "referred_to_lab": conf.referred_to_lab if conf else None}
             for c in _rows(db, Case, by_problem(Case)) for conf in [confirmations.get(c.id)]],
+        # What an officer asked them, and what they answered.
+        "expert_questions": [
+            {"problem_id": m.problem_id, "question": m.question_key, "in_their_words": m.text, "asked_by": m.asked_name,
+             "asked": _iso(m.asked_at), "you_saw_it": _iso(m.seen_at), "answer": m.answer, "your_words": m.answer_text,
+             "photo": m.image_path, "answered": _iso(m.answered_at)}
+            for m in _rows(db, CaseMessage, by_problem(CaseMessage))],
+        # What one officer asked another about their field.
+        "second_opinions": [
+            {"asked_by": o.asked_name, "asked_of": o.adviser_name, "asked": _iso(o.asked_at), "note": o.note,
+             "label": o.label, "reply": o.reply, "answered": _iso(o.answered_at)}
+            for o in _rows(db, CaseOpinion, CaseOpinion.case_id.in_(
+                select(Case.id).where(Case.problem_id.in_(problem_ids))) if problem_ids else None)],
+        "calls_and_visits": [{"kind": c.kind, "outcome": c.outcome, "note": c.note, "by": c.actor_name, "at": _iso(c.at)}
+                             for c in _rows(db, FarmerContact, by_farm(FarmerContact))],
         "followups": [{"problem_id": f.problem_id, "due_on": _iso(f.due_on), "response": f.response,
-                       "answered": _iso(f.responded_at)} for f in _rows(db, FollowUp, by_problem(FollowUp))],
+                       "treated": f.treated, "answered": _iso(f.responded_at)} for f in _rows(db, FollowUp, by_problem(FollowUp))],
         # Where they stood when they walked their field with the camera on.
         "live_walks": [{"farm_id": w.farm_id, "started": _iso(w.started_at),
                         "location": {"lat": w.lat, "lon": w.lon}, "location_source": w.location_source,
@@ -517,6 +544,12 @@ def erase_account(db: Session, user: User) -> dict:
     # disease in a district.
     for model, where in (
         (Observation, Observation.problem_id.in_(problem_ids) if problem_ids else None),
+        # What was asked about their field and what they answered, every call
+        # and visit, and what officers said to each other about it.
+        (CaseMessage, CaseMessage.problem_id.in_(problem_ids) if problem_ids else None),
+        (CaseOpinion, CaseOpinion.case_id.in_(select(Case.id).where(Case.problem_id.in_(problem_ids)))
+         if problem_ids else None),
+        (FarmerContact, FarmerContact.farm_id.in_(farm_ids) if farm_ids else None),
         (LiveScan, LiveScan.farm_id.in_(farm_ids) if farm_ids else None),
         (Notice, Notice.farm_id.in_(farm_ids) if farm_ids else None),
         # The person's phones, by field and by account: a phone registered by

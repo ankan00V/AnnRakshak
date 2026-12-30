@@ -74,6 +74,7 @@ CHUNK_BYTES = 256 * 1024
 _UPLOADS: tuple[tuple[re.Pattern[str], int], ...] = (
     (re.compile(r"^/api/farms/\d+/diagnose$"), PHOTO_BYTES + FORM_SLACK),
     (re.compile(r"^/api/followups/\d+$"), PHOTO_BYTES + FORM_SLACK),
+    (re.compile(r"^/api/problems/\d+/questions/\d+$"), PHOTO_BYTES + FORM_SLACK),
     (re.compile(r"^/api/alerts/\d+/outcome$"), PHOTO_BYTES + FORM_SLACK),
     (re.compile(r"^/api/voice/stt$"), AUDIO_BYTES + FORM_SLACK),
 )

@@ -34,7 +34,7 @@ from app.headers import SecurityHeaders
 from app.kb import get_kb
 from app import voice
 from app.bodylimit import BodyLimit
-from app import cache, logs, metrics, mosdac, notify, runtime, watch
+from app import cache, logs, metrics, mosdac, notify, runtime, talk, watch
 from app import krishi as krishi_kb
 from app.routers import auth, client_errors, darpan, device, expert, farmer, geo, krishi, live, officials, weather
 from app.routers import sms as sms_replies
@@ -213,7 +213,8 @@ def media(name: str, request: Request, db: Session = Depends(get_db)):
         .where(Diagnosis.image_path == name).limit(1)
     ).first()
     path = UPLOAD_DIR / name
-    if farm is None or not path.exists() or not can_open_farm(current_user(request, db), farm, db):
+    me = current_user(request, db)
+    if farm is None or not path.exists() or not (can_open_farm(me, farm, db) or talk.advises_farm(db, farm, me)):
         raise HTTPException(404, "not found")
     # Private: a shared cache must not hand this to the next person through it.
     return FileResponse(path, media_type="image/jpeg",

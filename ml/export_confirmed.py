@@ -108,6 +108,9 @@ def main() -> None:
             diags = db.scalars(select(Diagnosis).where(Diagnosis.problem_id == conf.problem_id,
                                                         Diagnosis.image_path.is_not(None))).all()
             for d in diags:
+                if d.gate_reason == "ANSWERED_FIELD_VIEW":  # app.talk.LEAF_PHOTOS
+                    skipped["a view of the whole field"] += 1
+                    continue
                 src = UPLOAD_DIR / d.image_path
                 if not src.exists():
                     skipped["image file missing on this server"] += 1
