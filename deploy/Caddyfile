@@ -76,8 +76,15 @@
 	# line itself and a shorter one for everything that is not an upload
 	# (backend/app/bodylimit.py): change them together.
 	@sends_a_body not method GET HEAD OPTIONS CONNECT
-	request_body @sends_a_body {
-		read_timeout 10m
+	#
+	# The second number is what makes ten minutes the whole of it. On its own
+	# read_timeout only limits silence, and starts again with every byte that
+	# comes; with a least rate, in bytes a second, the time allowed is ten
+	# minutes plus what has arrived over that rate. At a billion that adds
+	# 0.02 s to 20 MB. Do not turn it into a real rate with a short time:
+	# that cuts off exactly the slow phones ten minutes is there for.
+	timeouts @sends_a_body {
+		read_timeout 10m 1000000000
 	}
 
 	# The app's numbers are for the scraper on the compose network, which

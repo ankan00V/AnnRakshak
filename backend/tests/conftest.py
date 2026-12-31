@@ -107,6 +107,28 @@ def _no_internet(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _the_minute_does_not_turn_mid_test(monkeypatch):
+    """A rate limit counts by the clock's own minute or hour, so a test whose
+    requests fell on both sides of the turn saw one let through that it
+    expected refused, about once in a few hundred runs. Within one test a
+    window lasts its whole length from the first thing counted in it; a test
+    that moves the clock past that still gets a new one."""
+    import time
+
+    from app import cache
+
+    began: dict[tuple[str, int], float] = {}
+
+    def bucket(key: str, window_s: int) -> str:
+        now = time.time()
+        if not 0 <= now - began.get((key, window_s), -window_s) < window_s:
+            began[key, window_s] = now
+        return f"{cache.NS}rl:{key}:{int(began[key, window_s] // window_s)}"
+
+    monkeypatch.setattr(cache, "_bucket", bucket)
+
+
+@pytest.fixture(autouse=True)
 def _desk_news_in_line(monkeypatch):
     """An officer is told about a case on a thread of its own once the
     assignment commits (app.desk). In tests it is sent in line, so nothing is

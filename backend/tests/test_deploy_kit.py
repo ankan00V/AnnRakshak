@@ -125,7 +125,8 @@ def test_a_body_has_a_deadline_at_the_proxy_and_a_stream_does_not():
     (matcher,) = [line for line in site if line.startswith("@sends_a_body")]
     # The alert stream is a GET, and so is a WebSocket (CONNECT over HTTP/2).
     assert matcher.split()[1:3] == ["not", "method"] and {"GET", "CONNECT"} <= set(matcher.split()[3:])
-    assert blocks["{$SITE_ADDRESS}/request_body @sends_a_body"] == ["read_timeout 10m"]
+    # The rate makes it a deadline: without one it starts again with every byte.
+    assert blocks["{$SITE_ADDRESS}/timeouts @sends_a_body"] == ["read_timeout 10m 1000000000"]
     assert blocks["{$SITE_ADDRESS}/request_body"] == ["max_size 20MB"]   # no deadline on everything
     assert bodylimit.UPLOAD_SECONDS == 600
 
