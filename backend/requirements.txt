@@ -25,5 +25,5 @@ pywebpush==2.5.0
 # The farmer's data report (app/report.py). fpdf2 draws the PDF; uharfbuzz
 # shapes Devanagari and the other Indic scripts, without which the farmer's
 # own language renders as detached pieces. Fonts ship in app/assets/fonts.
-fpdf2==2.8.8
+fpdf2==2.9.0
 uharfbuzz==0.56.0
