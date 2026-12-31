@@ -9,7 +9,7 @@ import {
 import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
 import ReportSheet from '../components/ReportSheet'
-import type { AlertView, CropInfo, Farm, Lang, ProblemView, WeatherView } from '../../api/types'
+import type { AlertView, CropInfo, Farm, Lang, ProblemView, Treated, WeatherView } from '../../api/types'
 import { useAsync } from '../../lib/hooks'
 import { dateLocale } from '../../lib/i18n'
 import { useReadOnlyFarm } from '../components/DemoNotice'
@@ -20,6 +20,7 @@ import { HomeSkeleton } from '../components/Skeletons'
 import LastKnown from '../components/LastKnown'
 import LocationAsk from '../components/LocationAsk'
 import ProblemRow from '../components/ProblemRow'
+import QuestionCard from '../components/QuestionCard'
 import { askKrishi } from '../../krishi/bus'
 import { FarmerError, hideBroken, PanelHead, PestPhoto, PhotoCurve, SkyIcon } from '../ui'
 import { PANEL, RISK, SECONDARY, wmoKey } from '../tokens'
@@ -57,6 +58,7 @@ export default function Home() {
   const crop = crops.data?.find((c) => c.id === d.farm.crop)
   const openAlerts = d.alerts.filter((a) => a.outcome === null || a.outcome === 'snoozed')
   const due = d.followups_due.filter((f) => !answered.includes(f.id))
+  const questions = d.questions ?? []
 
   // The field's own lifecycle: close the season when the crop comes off, and
   // start the next one here rather than registering the plot again.
@@ -117,6 +119,8 @@ export default function Home() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="space-y-6 min-w-0">
           <FieldCard farm={d.farm} stages={crop?.stages ?? []} state={state} several={(farms.data?.length ?? 0) > 1} />
+          {/* A person is waiting on these, so they come before anything the app asks. */}
+          {questions.map((q) => <QuestionCard key={`q${q.id}`} q={q} onDone={home.reload} />)}
           {due.length > 0 && (
             <section className="space-y-3">
               {(allDue ? due : due.slice(0, 2)).map((f) => (
@@ -536,15 +540,19 @@ export function FollowUp({ id, name, dueOn, onDone }: {
   // "It got worse" goes to a district officer, so it asks for a photo and the
   // farmer's own words first rather than sending an empty case.
   const [reporting, setReporting] = useState(false)
+  // Asked first. "The same" from a field nobody had treated yet was read as a
+  // treatment that failed, and sent to an expert as one.
+  const [treated, setTreated] = useState<Treated | null>(null)
   const send = async (r: 'improved' | 'no_change' | 'got_worse',
                       evidence?: { photo: Blob | null; note: string }) => {
+    if (!treated) return
     setBusy(r)
     setFailed(false)
     setMsg(null)
     try {
       let out: { message?: string; next_followup?: { due_on: string } } = {}
       try {
-        out = await api.followup(id, r, lang, evidence)
+        out = await api.followup(id, r, lang, evidence, treated)
       } catch (e) {
         // Already answered: an earlier tap got through and only its reply was
         // lost. The answer is saved — saying "did not save" here is what made
@@ -578,6 +586,7 @@ export function FollowUp({ id, name, dueOn, onDone }: {
   // A saved answer replaces the buttons; a failed one keeps them under the
   // error, so the farmer can try again.
   const done = msg !== null && !failed
+  const did = ([['yes', t('treatedYes')], ['partly', t('treatedPartly')], ['no', t('treatedNo')]] as const)
   const choices = ([['improved', t('improved'), 'bg-leaf text-cream'], ['no_change', t('noChange'), 'bg-white border border-soil-dark/20'], ['got_worse', t('gotWorse'), 'bg-ember text-cream']] as const)
   // The same disease may be asked about again some days later: the date says
   // which round this is.
@@ -585,7 +594,7 @@ export function FollowUp({ id, name, dueOn, onDone }: {
   return (
     <Card className="p-4 border-ochre/40 bg-ochre/5">
       <div className="flex items-baseline justify-between gap-3">
-        <p className="text-sm font-semibold">{t('followupDue')}</p>
+        <p className="text-[16px] font-semibold leading-snug">{t('treatedAsk')}</p>
         <p className="text-[13px] text-soil-dark/75 shrink-0">{when}</p>
       </div>
       {name && <p className="text-[13px] text-soil-dark/75 mt-0.5">{name}</p>}
@@ -596,13 +605,27 @@ export function FollowUp({ id, name, dueOn, onDone }: {
       ) : (
         <>
         {failed && <p role="alert" className="mt-2 text-sm text-ember">{msg}</p>}
-        <div className="mt-3 grid grid-cols-3 gap-2">
+        <div role="group" aria-label={t('treatedAsk')} className="mt-3 grid grid-cols-3 gap-2">
+          {did.map(([k, label]) => (
+            <button key={k} onClick={() => setTreated(k)} aria-pressed={treated === k} disabled={busy !== null}
+              className={`min-h-[48px] rounded-xl px-1 text-[15px] font-medium leading-tight active:brightness-95 ${
+                treated === k ? 'bg-[#2f6a39] text-white' : 'bg-white border border-soil-dark/20'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {treated && (
+        <>
+        <p className="mt-4 text-[16px] font-semibold leading-snug">{t('cropNow')}</p>
+        <div role="group" aria-label={t('cropNow')} className="mt-2.5 grid grid-cols-3 gap-2">
           {choices.map(([r, label, cls]) => (
-            <button key={r} onClick={() => choose(r)} disabled={busy !== null} className={`min-h-[44px] rounded-xl text-sm font-medium active:brightness-95 ${cls}`}>
+            <button key={r} onClick={() => choose(r)} disabled={busy !== null} className={`min-h-[48px] rounded-xl px-1 text-[15px] font-medium leading-tight active:brightness-95 ${cls}`}>
               {busy === r ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : label}
             </button>
           ))}
         </div>
+        </>
+        )}
         </>
       )}
       {reporting && !done && (

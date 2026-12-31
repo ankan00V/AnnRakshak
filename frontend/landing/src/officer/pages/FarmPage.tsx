@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { useState } from 'react'
-import { ArrowLeft, MapPin, Phone, Radio, Sprout } from 'lucide-react'
+import { ArrowLeft, Droplets, MapPin, Phone, Radio, Sprout } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import type { FarmDevice } from '../../api/types'
 import { api } from '../../api/client'
@@ -10,6 +10,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { useAsync } from '../../lib/hooks'
 import { Card, Pill } from '../../ui/kit'
 import { useToast } from '../../ui/Toast'
+import { ContactLine, ContactLog, RecordAnswer } from '../../expert/FarmerTalk'
 import { CallFarmer, outcomeWord, reasonText, triggerWord } from '../../expert/ExpertConsole'
 import { OError, useOT } from '../lang'
 import { PanelBone, pct } from '../panels'
@@ -62,6 +63,8 @@ export default function FarmPage() {
   if (d.error) return <Card className="p-4"><OError error={d.error} onRetry={d.reload} /></Card>
   if (!d.data) return <PanelBone rows={8} />
   const { farm } = d.data
+  // Theirs to ring, and so theirs to write down (auth.works_farm).
+  const mayWrite = !demo && !farm.phone_held
 
   return (
     <>
@@ -99,8 +102,44 @@ export default function FarmPage() {
           <a href="tel:18001801551" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-soil-dark/20 px-4 text-[13px] font-medium">
             <Phone className="w-3.5 h-3.5" /> {t('offKcc')}
           </a>
+          {mayWrite && <ContactLog farmId={farm.id} onDone={d.reload} />}
         </div>
       </Card>
+
+      {/* What the app asked and nobody answered: ring, and write it down here. */}
+      {mayWrite && (d.data.followups_due ?? []).map((f) => (
+        <Card key={f.id} className="bg-[#fdf5e6] p-5">
+          <h2 className="mb-4 text-[17px] font-semibold leading-snug">
+            {t('offRecTitle', { name: f.name ?? farm.crop_name })}
+            <span className="block text-[13px] font-normal text-soil-dark/70">{t('offRecAsked', { date: date(f.due_on) })}</span>
+          </h2>
+          <RecordAnswer id={f.id} onDone={d.reload} />
+        </Card>
+      ))}
+
+      {((d.data.contacts?.length ?? 0) > 0 || (d.data.sprays?.length ?? 0) > 0) && (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <Card className="p-4">
+            <h2 className="text-[13px] font-semibold text-soil-dark/70">{t('offContacts')}</h2>
+            {!d.data.contacts?.length ? <p className="mt-3 text-sm text-soil-dark/70">{t('offNoneRecorded')}</p> : (
+              <div className="mt-3 space-y-2">{d.data.contacts.slice(0, 6).map((c) => <ContactLine key={c.id} c={c} />)}</div>
+            )}
+          </Card>
+          <Card className="p-4">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-soil-dark/70"><Droplets className="h-3.5 w-3.5" aria-hidden /> {t('offSprays')}</h2>
+            {!d.data.sprays?.length ? <p className="mt-3 text-sm text-soil-dark/70">{t('offNoneRecorded')}</p> : (
+              <ul className="mt-3 divide-y divide-soil-dark/10">
+                {d.data.sprays.map((s, i) => (
+                  <li key={i} className="flex justify-between gap-3 py-2 text-sm">
+                    <span className="min-w-0 font-medium">{s.product || t('offSprayUnnamed')}</span>
+                    <span className="shrink-0 tabular-nums text-soil-dark/70">{date(s.on)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4">
