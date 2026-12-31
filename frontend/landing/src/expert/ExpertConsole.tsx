@@ -1,23 +1,28 @@
 // Copyright (c) 2026 Ankan Ghosh
 // All rights reserved.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  Bell, BrainCircuit, Bug, CheckCircle2, Clock, FlaskRound, Hand, HelpCircle, History, Loader2, Lock, MapPin,
+  AlertTriangle, Bell, Bug, CheckCircle2, Clock, Droplets, Eye, EyeOff, FlaskRound, Hand, History, Loader2, Lock, MapPin,
   MessageSquare, PencilLine, Phone, Send, Timer, Users, X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type {
-  CaseBundle, CaseSatellite, CaseBrief, CaseVerdict, FarmerContact, LabReferral, Lang, LiveReading, PlantClinic,
-  TargetView,
+  CaseBundle, CaseSatellite, CaseBrief, CaseVerdict, FarmerContact, LabReferral, LiveReading, PlantClinic,
+  VerdictReason,
 } from '../api/types'
 import { useAsync, useNow } from '../lib/hooks'
 import { useAuth } from '../auth/AuthContext'
 import { Bone, BoneLines, Card, GradCamOverlay, Loading, Pill } from '../ui/kit'
 import { useToast } from '../ui/Toast'
 import { OError, useOT, type OT } from '../officer/lang'
+import { scrollBehavior } from '../lib/motion'
 import DemoOfficerNotice from '../officer/DemoOfficerNotice'
+import Compare from './Compare'
+import { AskFarmer, ContactLog, FarmerSaid, NewsBanner } from './FarmerTalk'
+import { DFIELD, labelName, LabelSelect, noteLang } from './labels'
+import { GiveOpinion, SecondOpinion } from './SecondOpinion'
 
 /** Why a case is on the queue, in the officer's language. A reason the table
  *  has no words for yet still reads as words, never as a code like
@@ -211,10 +216,17 @@ export function CaseView({ id, onBack, onResolved, onHandedOff, onTake, onSetAsi
   const { lang } = useOT()
   const bundle = useAsync(() => api.caseBundle(id, lang), [id, lang])
   if (bundle.loading && !bundle.data) return <CaseSkeleton />
-  if (bundle.error) return <OError error={bundle.error} onRetry={bundle.reload} />
-  return <CaseDetail key={id} b={bundle.data!} onBack={onBack} onHandedOff={onHandedOff}
-    onTake={onTake && (async () => { await onTake(); bundle.reload() })} onSetAside={onSetAside}
-    onResolved={() => { bundle.reload(); onResolved() }} />
+  if (!bundle.data) return <OError error={bundle.error!} onRetry={bundle.reload} />
+  // Asking a question reads the case again. When that fails, what is on the
+  // page stays, with the diagnosis and the notes the officer has begun.
+  return (
+    <>
+      {bundle.error && <Card className="mb-5 p-4"><OError error={bundle.error} onRetry={bundle.reload} /></Card>}
+      <CaseDetail key={id} b={bundle.data} onBack={onBack} onHandedOff={onHandedOff}
+        onTake={onTake && (async () => { await onTake(); bundle.reload() })} onSetAside={onSetAside}
+        onResolved={() => { bundle.reload(); onResolved() }} onGone={() => { onBack(); onResolved() }} />
+    </>
+  )
 }
 
 
@@ -300,8 +312,12 @@ export function CallFarmer({ phone, held, name }: {
   )
 }
 
-function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: {
-  b: CaseBundle; onBack: () => void; onResolved: () => void; onHandedOff: (to: CaseBrief) => void
+function CaseDetail({ b, onBack, onResolved, onGone, onHandedOff, onTake, onSetAside }: {
+  b: CaseBundle; onBack: () => void; onHandedOff: (to: CaseBrief) => void
+  /** Something on the case changed: read it, and the list it is on, again. */
+  onResolved: () => void
+  /** The case is no longer this officer's to read. */
+  onGone: () => void
   onTake?: () => Promise<void>; onSetAside?: () => void
 }) {
   const { t, tn, date, lang } = useOT()
@@ -334,12 +350,22 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
   const demo = me?.is_demo === true
   const mayTake = open && !demo && !!onTake && (b.case.assigned_to === null || mine)
   const live = b.model.live_reading
-  // What the deployed model would answer, when it would answer: chosen for the
-  // officer already, so confirming it is one press.
-  const suggested = live?.outcome === 'retake' ? NEW_PHOTO
-    : live && (live.outcome === 'advise' || live.outcome === 'clarify') && live.target ? live.target : top?.id
+  // What the model would call it: said in the list, and what the verdict is
+  // counted against. It is chosen for the officer only when the model was sure
+  // enough to have told the farmer itself (evidence.suggested). Most cases are
+  // here because it was not, and a 34 per cent guess already filled in is a
+  // decision made for the person whose decision it is.
+  const modelTop = (live && live.outcome !== 'retake' && live.target) || top?.id
+  const [label, setLabel] = useState(b.evidence?.suggested ?? '')
+  const form = useRef<HTMLDivElement>(null)
+  const advising = b.advising === true
+  // Reading a case nobody has taken is not a reason to have rung its farmer.
+  const mayWrite = !demo && !advising && !b.farm.phone_held
+  const choose = (target: string) => {
+    setLabel(target)
+    form.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
+  }
 
-  const pctOf = (c: number | null | undefined) => Math.round((c ?? 0) * 100)
   const take = async () => {
     if (!onTake) return
     setTaking(true)
@@ -362,9 +388,12 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
             </div>
             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] text-soil-dark/75">
               <MapPin className="h-4 w-4 shrink-0" aria-hidden />
-              <Link to={`/officer/farm/${b.farm.id}`} className="font-semibold text-soil-dark hover:text-leaf-deep hover:underline underline-offset-2">
-                {b.farm.farmer_name}
-              </Link>
+              {/* The field's own page is not an adviser's to open. */}
+              {advising ? <span className="font-semibold text-soil-dark">{b.farm.farmer_name}</span> : (
+                <Link to={`/officer/farm/${b.farm.id}`} className="font-semibold text-soil-dark hover:text-leaf-deep hover:underline underline-offset-2">
+                  {b.farm.farmer_name}
+                </Link>
+              )}
               <span>· {b.farm.crop_name} · {b.farm.district} · {b.farm.stage_name}, {b.farm.das} {t('offDays')} · {b.farm.area_acres} {t('offAcres')}</span>
             </p>
             <p className={`mt-2.5 inline-flex rounded-full px-3 py-1 text-[13px] font-medium ${audit ? 'bg-[#f1ede2] text-soil-dark/85' : 'bg-sky-50 text-sky-800'}`}>
@@ -379,8 +408,9 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-soil-dark/[0.07] pt-4">
           <CallFarmer phone={b.farm.phone} held={b.farm.phone_held} name={b.farm.farmer_name} />
+          {mayWrite && <ContactLog farmId={b.farm.id} caseId={b.case.id} onDone={onResolved} />}
         </div>
-        {open && (
+        {open && !advising && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className={`flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold tabular-nums ${
               timer.s > 180 ? 'bg-[#fdf0ed] text-[#b5381c]' : 'bg-[#eef6ea] text-[#2f6a39]'}`}>
@@ -415,8 +445,10 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
         )}
       </Card>
 
-      <div className="grid gap-5 xl:grid-cols-[1.15fr_1fr]">
-        <Card className="p-2">
+      <NewsBanner b={b} onClosed={onResolved} />
+
+      <div className="grid items-start gap-5 xl:grid-cols-[1.15fr_1fr]">
+        <Card className="p-2 xl:sticky xl:top-20">
           {b.photos.length > 0 ? (
             <>
               <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[18px] bg-[#eef3e6]">
@@ -453,71 +485,39 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
           )}
         </Card>
 
-        <div className="space-y-5">
-          <Card className="p-5">
-            <h2 className="flex items-center gap-2 text-[17px] font-semibold">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef3e6] text-[#2f6a39]"><BrainCircuit className="h-5 w-5" aria-hidden /></span>
-              {t('offModelThinks')}
-              {b.model.is_stub && <span className="rounded-full bg-[#fdf5e6] px-2.5 py-0.5 text-[12px] font-semibold text-[#9a6210]">{t('offDemoModel')}</span>}
-            </h2>
-            {b.model.hypotheses.length === 0 ? (
-              <p className="mt-3 text-[14px] text-soil-dark/75">{t('offNoModelOutput')}</p>
-            ) : (
-              <ul className="mt-4 space-y-3">
-                {b.model.hypotheses.map((h, i) => (
-                  <li key={h.id}>
-                    <div className="flex items-baseline justify-between gap-3 text-[14px]">
-                      <span className={i === 0 ? 'font-semibold' : 'text-soil-dark/85'}>{h.name}</span>
-                      <span className={`tabular-nums ${i === 0 ? 'font-semibold' : 'text-soil-dark/70'}`}>{pctOf(h.confidence)}%</span>
-                    </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-soil-dark/[0.07]">
-                      <div className={`h-full rounded-full ${i === 0 ? 'bg-[#2f6a39]' : 'bg-[#2f6a39]/30'}`} style={{ width: `${pctOf(h.confidence)}%` }} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {live && <LiveReadingNote r={live} />}
-            {b.model.version && (
-              <details className="mt-3 text-[12px] text-soil-dark/65">
-                <summary className="cursor-pointer select-none hover:text-soil-dark/85">{t('offModelVersion')}</summary>
-                <p className="mt-1 break-all">{b.model.version}</p>
-              </details>
-            )}
-          </Card>
-
-          {b.farmer_report.length > 0 && (
-            <Card className="bg-[#fdf0ed] p-5">
-              <h2 className="flex items-center gap-2 text-[16px] font-semibold text-[#9a2f17]">
-                <HelpCircle className="h-5 w-5" aria-hidden /> {t('offFarmerReported')}
-              </h2>
-              {b.farmer_report.map((r, i) => (
-                <p key={i} className="mt-2 rounded-xl bg-white/70 p-3 text-[15px] leading-relaxed">“{r.answer}”</p>
-              ))}
-            </Card>
-          )}
-
-          {b.doubt_doctor.length > 0 && (
-            <Card className="bg-[#fdf5e6] p-5">
-              <h2 className="flex items-center gap-2 text-[16px] font-semibold text-[#7a4f12]">
-                <HelpCircle className="h-5 w-5" aria-hidden /> {t('offFarmerFieldAnswer')}
-              </h2>
-              {b.doubt_doctor.map((d, i) => (
-                <div key={i} className="mt-2 rounded-xl bg-white/70 p-3 text-[14px]">
-                  <p className="text-soil-dark/75">“{d.question}”</p>
-                  <p className="mt-1 text-[15px] font-semibold">→ {d.answer === 'unknown' ? t('offCantTell') : d.answer === 'yes' ? t('offYes') : d.answer === 'no' ? t('offNo') : d.answer}</p>
-                </div>
-              ))}
-            </Card>
-          )}
-        </div>
+        <FarmerSaid b={b} onChanged={onResolved} />
       </div>
+
+      <Compare b={b} photo={b.photos[photo]} chosen={label} onChoose={open && !advising ? choose : undefined} onAsked={onResolved}>
+        {live && <LiveReadingNote r={live} />}
+        {b.model.version && (
+          <details className="mt-4 text-[12px] text-soil-dark/65">
+            <summary className="cursor-pointer select-none hover:text-soil-dark/85">{t('offModelVersion')}</summary>
+            <p className="mt-1 break-all">{b.model.version}</p>
+          </details>
+        )}
+      </Compare>
+
+      {open && !advising && <AskFarmer b={b} onChanged={onResolved} />}
 
       {/* The rest of the field's story: what the traps say, what the app has
           already warned about, and what this farm has had before. */}
       <Card className="p-5">
         <h2 className="text-[17px] font-semibold">{t('offThisFarm')}</h2>
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <div className="rounded-2xl bg-[#f8f6f0] p-4">
+            <h3 className="flex items-center gap-1.5 text-[14px] font-semibold"><Droplets className="h-4 w-4 text-[#2f6a39]" aria-hidden /> {t('offSprays')}</h3>
+            {(b.sprays ?? []).length === 0 ? <p className="mt-2 text-[14px] text-soil-dark/70">{t('offNoneRecorded')}</p> : (
+              <ul className="mt-2 space-y-1.5 text-[14px]">
+                {b.sprays!.slice(0, 5).map((s, i) => (
+                  <li key={i} className="flex justify-between gap-3">
+                    <span className="min-w-0 font-medium">{s.product || t('offSprayUnnamed')}</span>
+                    <span className="shrink-0 tabular-nums text-soil-dark/75">{date(s.on)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <div className="rounded-2xl bg-[#f8f6f0] p-4">
             <h3 className="flex items-center gap-1.5 text-[14px] font-semibold"><Bug className="h-4 w-4 text-[#2f6a39]" aria-hidden /> {t('offTrapCounts')}</h3>
             {b.trap_readings.length === 0 ? <p className="mt-2 text-[14px] text-soil-dark/70">{t('offNoneRecorded')}</p> : (
@@ -555,7 +555,7 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
               ))}
               {b.followups.map((f, i) => (
                 <li key={`f${i}`} className="text-soil-dark/80">
-                  {t('offFollowupLine', { date: date(f.due_on), answer: f.response ? f.response.replace(/_/g, ' ') : t('offPending') })}
+                  {t('offFollowupLine', { date: date(f.on ?? f.due_on), answer: followupWord(f, t) })}
                 </li>
               ))}
               {b.farm_history.length === 0 && b.followups.length === 0 && <li className="text-soil-dark/70">{t('offFirstProblem')}</li>}
@@ -566,7 +566,11 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
 
       {b.satellite && <SatelliteEvidence s={b.satellite} />}
 
-      {open ? <Decision b={b} top={suggested} elapsed={timer.s} onResolved={onResolved} />
+      {!advising && <SecondOpinion b={b} onChanged={onResolved} />}
+      {(advising || b.my_opinion_asked) && <GiveOpinion b={b} onSent={advising ? onGone : onResolved} />}
+      {b.closed_better && <ClosedBetter c={b.closed_better} />}
+      {advising ? null
+        : open ? <div ref={form}><Decision b={b} top={modelTop} label={label} setLabel={setLabel} elapsed={timer.s} onResolved={onResolved} /></div>
         : !waitingOnLab && b.verdict && <VerdictCard b={b} v={b.verdict} mayAmend={boss} onAmended={onResolved} />}
       {/* What was sent where, kept visible after the result is in: the case
           record has to say which clinic answered, not only what they said. */}
@@ -578,6 +582,14 @@ function CaseDetail({ b, onBack, onResolved, onHandedOff, onTake, onSetAside }: 
       {b.icar_referral?.length > 0 && <IcarReferral b={b} />}
     </div>
   )
+}
+
+/** The farmer's answer about the treatment, in words: what they said, whether
+ *  the treatment had been done at all, and whether it was taken by telephone. */
+function followupWord(f: CaseBundle['followups'][number], t: OT): string {
+  if (!f.response) return t('offPending')
+  const said = t(f.response === 'improved' ? 'offFuBetter' : f.response === 'no_change' ? 'offFuSame' : 'offFuWorse')
+  return [said, f.treated === 'no' && t('offFuNotTried'), f.by_phone && t('offByPhone')].filter(Boolean).join(' · ')
 }
 
 /** The queue was re-read after a model shipped (app/redecide.py). What the
@@ -599,21 +611,27 @@ function LiveReadingNote({ r }: { r: LiveReading }) {
   )
 }
 
-/** A label's name as the officer reads it: the knowledge base's own, or the
- *  verdicts that sit outside it. */
-function labelName(id: string, labels: TargetView[], t: OT): string {
-  if (id === 'healthy') return t('offHealthyOption')
-  if (id === 'other') return t('offOtherOption')
-  if (id === NEW_PHOTO) return t('offNewPhotoOption')
-  return labels.find((c) => c.id === id)?.name ?? id.replace(/_/g, ' ')
-}
-
 export const triggerWord = (trigger: string, t: OT) => {
   const key = `offTrig_${trigger}`
   const said = t(key)
   return said === key ? trigger : said
 }
 export const outcomeWord = (outcome: string | null, t: OT) => t(`offOutcome_${outcome ?? 'open'}`)
+
+/** How a case ended that has no verdict: on the farmer's own word. */
+function ClosedBetter({ c }: { c: NonNullable<CaseBundle['closed_better']> }) {
+  const { t, date } = useOT()
+  return (
+    <Card className="bg-[#eef6ea] p-5 lg:p-6">
+      <h2 className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]">
+        <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t('offClosedBetter')}
+      </h2>
+      <p className="mt-1.5 text-[14px] text-soil-dark/80">
+        {[c.by, c.at && date(c.at, { day: 'numeric', month: 'short', year: 'numeric' })].filter(Boolean).join(' · ')}
+      </p>
+    </Card>
+  )
+}
 
 /** The verdict on a resolved case, read back: what was decided, by whom and
  *  when. A resolved case used to show the word "Resolved" and nothing else,
@@ -641,9 +659,20 @@ function VerdictCard({ b, v, mayAmend, onAmended }: {
       {modelName && v.model_label !== v.final_label && (
         <p className="text-[14px] text-soil-dark/70">{t('offModelSaid', { name: modelName })}</p>
       )}
+      {(v.reasons?.length ?? 0) > 0 && (
+        <p className="text-[14px] text-soil-dark/80">{t('offBasedOn', { x: v.reasons!.map((r) => t(`offWhy_${r}`)).join(', ') })}</p>
+      )}
       {v.notes && <p className="whitespace-pre-line rounded-xl bg-white/75 p-3 text-[15px] leading-relaxed">“{v.notes}”</p>}
       {v.referred_to_lab && (
         <p className="flex items-center gap-1.5 text-[14px] text-soil-dark/80"><FlaskRound className="h-4 w-4" aria-hidden /> {t('offReferredToLab')}</p>
+      )}
+      {/* Whether the advice has been opened at all: until it has, silence says
+          nothing about whether it worked. */}
+      {v.seen_at !== undefined && (
+        <p className={`flex items-center gap-1.5 text-[14px] font-medium ${v.seen_at ? 'text-[#2f6a39]' : 'text-[#9a6210]'}`}>
+          {v.seen_at ? <Eye className="h-4 w-4" aria-hidden /> : <EyeOff className="h-4 w-4" aria-hidden />}
+          {v.seen_at ? t('offFarmerSeen', { when: day(v.seen_at) }) : t('offFarmerNotSeen')}
+        </p>
       )}
       {mayAmend && !amending && (
         <button onClick={() => setAmending(true)}
@@ -655,11 +684,6 @@ function VerdictCard({ b, v, mayAmend, onAmended }: {
     </Card>
   )
 }
-
-/** The language a note is written in, when the console's language says so.
- *  Only Hindi and Marathi need saying: they share a script, and every other
- *  script names its own language to the translator. */
-export const noteLang = (lang: Lang): Lang | null => (lang === 'hi' || lang === 'mr' ? lang : null)
 
 /** A supervisor changes a verdict, with a reason that goes on the record. */
 function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCancel: () => void; onDone: () => void }) {
@@ -731,57 +755,17 @@ function Amend({ b, v, onCancel, onDone }: { b: CaseBundle; v: CaseVerdict; onCa
   )
 }
 
-const DFIELD = 'mt-1.5 w-full min-h-[46px] rounded-2xl bg-[#f8f6f0] px-3.5 text-[14px] font-normal text-soil-dark ring-1 ring-soil-dark/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4b8b3b]'
+const REASONS: VerdictReason[] = ['photo', 'field_answer', 'weather', 'nearby', 'farmer_call', 'visit', 'lab', 'experience']
 
-/** The verdict that asks the farmer for another photo: the photo could not be
- *  read, which says nothing about whether the model was right. */
-const NEW_PHOTO = 'new_photo'
-
-const VERDICT_WORDS = { title: 'offFinalDiagnosis', choose: 'offChooseDiagnosis', healthy: 'offHealthyOption' }
-
-/** Every diagnosis an officer may give, the photo-diagnosable first, then the
- *  ones that sit outside the model's list. `newPhoto` offers asking the farmer
- *  for another photo: a first verdict's choice, not an amendment's. `words`
- *  are the keys it speaks with: a laboratory's finding is asked for the same
- *  way, in a laboratory's terms. */
-function LabelSelect({ b, value, onChange, top, newPhoto = false, words = VERDICT_WORDS }: {
-  b: CaseBundle; value: string; onChange: (v: string) => void; top?: string; newPhoto?: boolean; words?: typeof VERDICT_WORDS
+function Decision({ b, top, label, setLabel, elapsed, onResolved }: {
+  b: CaseBundle; top?: string; label: string; setLabel: (v: string) => void; elapsed: number; onResolved: () => void
 }) {
-  const { t } = useOT()
-  const groups = useMemo(() => {
-    const photo = b.candidate_labels.filter((c) => c.tier === 'diagnosable')
-    const insp = b.candidate_labels.filter((c) => c.tier !== 'diagnosable')
-    return [['offPhotoDiagnosable', photo], ['offNeedsInspection', insp]] as const
-  }, [b.candidate_labels])
-  return (
-    <label className="block text-[13px] font-semibold text-soil-dark/80">
-      {t(words.title)}
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={DFIELD}>
-        {!value && <option value="" disabled>{t(words.choose)}</option>}
-        {groups.map(([g, items]) => items.length > 0 && (
-          <optgroup key={g} label={t(g)}>
-            {items.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === top ? t('offModelTopGuess') : ''}</option>)}
-          </optgroup>
-        ))}
-        {/* The model only knows what it was trained on. A crop can be fine,
-            and a real problem can sit outside the knowledge base entirely. */}
-        <optgroup label={t('offNeither')}>
-          <option value="healthy">{t(words.healthy)}</option>
-          <option value="other">{t('offOtherOption')}</option>
-          {newPhoto && <option value={NEW_PHOTO}>{t('offNewPhotoOption')}</option>}
-        </optgroup>
-      </select>
-    </label>
-  )
-}
-
-function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string; elapsed: number; onResolved: () => void }) {
   const { t, lang } = useOT()
   // The verdict is recorded under the signed-in expert (the server takes the name from the session).
   const { me } = useAuth()
   const name = me?.name ?? ''
-  // No default beyond the model's own guess: pre-filling some other label would nudge the reviewer.
-  const [label, setLabel] = useState(top && (top === NEW_PHOTO || b.candidate_labels.some((c) => c.id === top)) ? top : '')
+  const [why, setWhy] = useState<VerdictReason[]>([])
+  const against = b.evidence?.ruled_out?.[label]
   const [notes, setNotes] = useState('')
   const [lab, setLab] = useState(false)
   // The farmer's own district first (the server orders the list), so the
@@ -802,6 +786,7 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
       const r = await api.resolveCase(b.case.id, {
         verdict: label === top ? 'confirmed' : 'corrected', final_label: label, expert_name: name,
         notes: notes || null, notes_lang: noteLang(lang), referred_to_lab: lab, lab_id: lab ? labId || null : null,
+        reasons: why,
       })
       // The radius the server warned within, not a number this screen
       // carried in its own words.
@@ -820,7 +805,7 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
         <p className="flex items-center gap-2 text-[17px] font-semibold text-[#2f6a39]">
           <CheckCircle2 className="w-5 h-5" />
           {t('offDoneIn', {
-            verdict: done.label === NEW_PHOTO ? t('offNewPhotoAsked') : t(`offVerdict_${done.verdict}`),
+            verdict: t(`offVerdict_${done.verdict}`),
             time: `${Math.floor(done.secs / 60)}:${String(done.secs % 60).padStart(2, '0')}`,
           })}
         </p>
@@ -829,11 +814,6 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
             <>
               <li>• {t('offDoneHealthy1')}</li>
               <li>• {t('offDoneHealthy2')}</li>
-            </>
-          ) : done.label === NEW_PHOTO ? (
-            <>
-              <li>• {t('offDoneNewPhoto1')}</li>
-              <li>• {t('offDoneNewPhoto2')}</li>
             </>
           ) : done.label === 'other' ? (
             <>
@@ -861,13 +841,36 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
         <h2 className="text-[20px] font-semibold tracking-tight">{t('offYourDecision')}</h2>
         <p className="mt-1 text-[14px] text-soil-dark/70">{t('offYourDecisionSub')}</p>
       </div>
+      {!b.evidence?.suggested && !label && (b.model.hypotheses.length > 0 || b.model.live_reading) && (
+        <p className="rounded-2xl bg-[#fdf5e6] p-3.5 text-[14px] text-[#7a4f12]">{t('offNotSure')}</p>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
-        <LabelSelect b={b} value={label} onChange={setLabel} top={top} newPhoto />
+        <LabelSelect b={b} value={label} onChange={setLabel} top={top} />
         <label className="block text-[13px] font-semibold text-soil-dark/80">
           {t('offReviewingExpert')}
           <input value={name} readOnly aria-readonly className={`${DFIELD} bg-soil-dark/[0.05] text-soil-dark/80`} />
         </label>
       </div>
+      {against && (
+        <p role="alert" className="flex gap-2 rounded-2xl bg-[#fdf0ed] p-3.5 text-[14px] text-[#9a2f17]">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {t('offRuledOut', { q: against })}
+        </p>
+      )}
+      <fieldset>
+        <legend className="text-[13px] font-semibold text-soil-dark/80">{t('offBasis')}</legend>
+        <div className="mt-1.5 flex flex-wrap gap-2">
+          {REASONS.map((r) => {
+            const on = why.includes(r)
+            return (
+              <button key={r} type="button" aria-pressed={on} onClick={() => setWhy(on ? why.filter((x) => x !== r) : [...why, r])}
+                className={`flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium ring-1 transition-colors ${
+                  on ? 'bg-[#e3efd9] text-leaf-deep ring-[#4b8b3b]/40' : 'bg-white text-soil-dark/80 ring-soil-dark/15 hover:bg-[#f8f6f0]'}`}>
+                {on && <CheckCircle2 className="h-4 w-4" aria-hidden />} {t(`offWhy_${r}`)}
+              </button>
+            )
+          })}
+        </div>
+      </fieldset>
       <label className="block text-[13px] font-semibold text-soil-dark/80">
         {label === 'other' ? t('offWhatIsIt') : t('offNoteToFarmer')}
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
@@ -878,9 +881,6 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
       </label>
       {label === 'healthy' && (
         <p className="rounded-2xl bg-[#eef6ea] p-3.5 text-[14px] text-[#2f5a24]">{t('offHealthyNote')}</p>
-      )}
-      {label === NEW_PHOTO && (
-        <p className="rounded-2xl bg-[#eef6ea] p-3.5 text-[14px] text-[#2f5a24]">{t('offNewPhotoNote')}</p>
       )}
       {label === 'other' && (
         <p className="rounded-2xl bg-[#fdf5e6] p-3.5 text-[14px] text-[#7a4f12]">{t('offOtherNote')}</p>
@@ -893,11 +893,10 @@ function Decision({ b, top, elapsed, onResolved }: { b: CaseBundle; top?: string
       ) : <LabPicker b={b} on={lab} onToggle={setLab} labId={labId} onPick={setLabId} />}
       {error && <OError error={error} />}
       {me?.is_demo ? <DemoOfficerNotice /> : (
-        <button onClick={submit} disabled={busy || !label || !name.trim() || (label === 'other' && !notes.trim())}
+        <button onClick={submit} disabled={busy || !label || !name.trim() || why.length === 0 || (label === 'other' && !notes.trim())}
           className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1d4a2c] text-[16px] font-semibold text-white shadow-[0_12px_24px_-14px_rgba(29,74,44,0.8)] hover:bg-[#245a35] disabled:opacity-50 disabled:shadow-none">
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
           {label === 'healthy' ? t('offRecordHealthy')
-            : label === NEW_PHOTO ? t('offAskNewPhoto')
             : label === 'other' ? t('offRecordRefer')
               : label === top ? t('offConfirmModel') : t('offCorrectSend')}
         </button>

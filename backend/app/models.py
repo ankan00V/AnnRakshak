@@ -508,6 +508,14 @@ class FollowUp(Base):
     #: When the farmer was reminded it was due. Without this the watcher, which
     #: runs every half hour, would ask them the same question all day.
     reminded_at: Mapped[datetime | None] = mapped_column(DateTime)
+    treated: Mapped[str | None] = mapped_column(String(10))
+    """Whether the farmer did what was advised: yes, partly or no. "The same"
+    from a field nobody has treated yet says nothing about the advice, and was
+    counted as the advice failing. NULL is an answer given without it (a text
+    message, or before it was asked)."""
+    recorded_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    """The officer who wrote the answer down after ringing the farmer; NULL is
+    the farmer's own tap or text."""
 
 
 class Case(Base):
@@ -557,6 +565,103 @@ class Case(Base):
     and the office's counts count them. A re-read nobody has looked at yet is a
     suggestion to the officer, and only the officer's verdict reaches the
     farmer."""
+    news_kind: Mapped[str | None] = mapped_column(String(20))
+    """The last thing the farmer did about this case while it was open: said it
+    got worse, better or the same, or answered the officer's question
+    (app.talk.NEWS). A case used to look the same to its officer whatever the
+    farmer did after it was opened."""
+    news_at: Mapped[datetime | None] = mapped_column(DateTime)
+    news_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When the officer holding it last opened it. News after this is unread."""
+
+
+class CaseMessage(Base):
+    """One thing an officer asked a farmer about an open case, and the answer.
+
+    The only thing an officer could send a farmer was a verdict. Not knowing
+    whether the leaves were dry or the field had been sprayed, they guessed, or
+    closed the case with "send another photo" and never saw the photo that came
+    back beside the case it was for. A question leaves the case open, waiting on
+    the farmer rather than on the desk, and its answer brings it back
+    (app.talk)."""
+
+    __tablename__ = "case_message"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("case.id"), index=True)
+    problem_id: Mapped[int] = mapped_column(ForeignKey("problem.id"), index=True)
+    question_key: Mapped[str] = mapped_column(String(80))
+    """A ready question (app.talk.READY), "cue:<id>" for one of the knowledge
+    base's field checks, or "own" for the officer's own words."""
+    text: Mapped[str | None] = mapped_column(String(300))
+    """The officer's own words, for "own" only: the others are written in every
+    language already."""
+    text_lang: Mapped[str | None] = mapped_column(String(2))
+    text_i18n: Mapped[dict | None] = mapped_column(JSON)
+    asked_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    asked_name: Mapped[str] = mapped_column(String(80))
+    asked_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When the farmer first had it on their screen."""
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """Taken back, or overtaken by the verdict."""
+    answer: Mapped[str | None] = mapped_column(String(20))
+    """The choice they pressed (app.talk.CHOICES), "photo", or "words"."""
+    answer_text: Mapped[str | None] = mapped_column(String(500))
+    answer_lang: Mapped[str | None] = mapped_column(String(2))
+    image_path: Mapped[str | None] = mapped_column(String(300))
+    reading: Mapped[dict | None] = mapped_column(JSON)
+    """What the model makes of a photo sent in answer. Here and not a Diagnosis
+    row of its own, for the reason Case.model_note is not: the farmer is told
+    nothing by it."""
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class CaseOpinion(Base):
+    """One officer asking another what they see, on a case that stays theirs.
+
+    The adviser reads the case and says what they think. It reaches the officer
+    who asked and nobody else: the verdict, and the name on it, stay with them."""
+
+    __tablename__ = "case_opinion"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("case.id"), index=True)
+    asked_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    asked_name: Mapped[str] = mapped_column(String(80))
+    asked_to: Mapped[int] = mapped_column(ForeignKey("app_user.id"), index=True)
+    adviser_name: Mapped[str] = mapped_column(String(80))
+    note: Mapped[str | None] = mapped_column(String(400))
+    asked_at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
+    label: Mapped[str | None] = mapped_column(String(60))
+    """What they think it is: a target, or a verdict outside the list."""
+    reply: Mapped[str | None] = mapped_column(String(400))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class FarmerContact(Base):
+    """A call to a farmer, or a visit to their field.
+
+    The console could show the number and nothing after it: whether anybody had
+    rung, whether the farmer picked up, and what they said were known to the one
+    officer who dialled."""
+
+    __tablename__ = "farmer_contact"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("case.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    outcome: Mapped[str] = mapped_column(String(12))
+    note: Mapped[str | None] = mapped_column(String(400))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    actor_name: Mapped[str] = mapped_column(String(80))
+    at: Mapped[datetime] = mapped_column(DateTime, default=clock.now)
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('call', 'visit')", name="ck_farmer_contact_kind"),
+        CheckConstraint("outcome IN ('reached', 'no_answer')", name="ck_farmer_contact_outcome"),
+    )
 
 
 class OfficerAction(Base):
@@ -644,6 +749,15 @@ class Confirmation(Base):
     amended_at: Mapped[datetime | None] = mapped_column(DateTime)
     """When a supervisor last changed this verdict. What it said before, who
     changed it and why are in the office's record (OfficerAction)."""
+    reasons: Mapped[list | None] = mapped_column(JSON)
+    """What the officer went by (services.REASONS): the photo, the farmer's
+    answers, a visit. A verdict that overrules the model with no reason on it
+    cannot be learned from, or explained to the farmer who asks."""
+    told_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When the farmer was last sent this verdict. NULL on verdicts from before
+    it was kept, whose silence therefore means nothing."""
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    """When the farmer opened it in the app, as it was last sent."""
 
     __table_args__ = (
         CheckConstraint("verdict IN ('confirmed', 'corrected')", name="ck_confirmation_verdict"),

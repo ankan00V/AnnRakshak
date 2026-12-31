@@ -2,25 +2,22 @@
 // All rights reserved.
 
 import type {
-  CaseCounts,
-  Gaps,
-  RosterOfficer,
-  SweepJob,
   AdvisoryDraft,
   AdvisoryIssued,
   AdvisoryPreview,
-  FollowupOutcomes,
-  SmsRecent,
   AdvisoryRow,
   AdvisoryTargetRow,
   AlertView,
   AuthOptions,
   CaseBrief,
   CaseBundle,
+  CaseCounts,
   CaseListItem,
+  CaseMessage,
   CaseQuery,
   ClarifyResult,
   Contact,
+  ContactRow,
   CropInfo,
   DarpanAnswer,
   DiagnoseResult,
@@ -28,11 +25,13 @@ import type {
   Farm,
   FarmDevice,
   FarmDossier,
+  FollowupOutcomes,
+  FollowUpSaid,
+  Gaps,
   Home,
   Hotspots,
   IndentRow,
   KccPanel,
-  PesticideBaseline,
   KrishiAnswer,
   KrishiChip,
   LabelVerdict,
@@ -48,18 +47,25 @@ import type {
   OtpSent,
   OutlookRow,
   PendingOfficer,
+  PesticideBaseline,
   PlaceAt,
   PlaceHit,
   PlantClinic,
   ProblemView,
+  ReadyQuestion,
   Role,
+  RosterOfficer,
   SamplePhoto,
   SatelliteView,
+  SmsRecent,
   SprayHour,
   StatePlaces,
   Summary,
+  SweepJob,
   TargetView,
+  TodayList,
   TrapReading,
+  Treated,
   Trends,
   WeatherView,
   Worklist,
@@ -309,9 +315,19 @@ export const api = {
   // Multipart, because "it got worse" carries the farmer's photograph and
   // their own words to the officer. Without them the case arrived empty.
   followup: (id: number, response: 'improved' | 'no_change' | 'got_worse', lang: Lang,
-             evidence?: { photo?: Blob | null; note?: string }) =>
+             evidence?: { photo?: Blob | null; note?: string }, treated?: Treated) =>
     req<{ case?: CaseListItem; message?: string }>(`/api/followups/${id}`,
-      { method: 'POST', body: form({ response, lang, note: evidence?.note }, evidence?.photo) }),
+      { method: 'POST', body: form({ response, lang, treated, note: evidence?.note }, evidence?.photo) }),
+  /** An answer to the officer's question: a choice, words, a photo, or any of them together. */
+  answerQuestion: (problemId: number, questionId: number, lang: Lang,
+                   said: { answer?: string; text?: string; photo?: Blob | null }) =>
+    req<unknown>(`/api/problems/${problemId}/questions/${questionId}`,
+      { method: 'POST', body: form({ lang, answer: said.answer, text: said.text }, said.photo) }),
+  /** This question is in front of the farmer, on whichever screen shows it. */
+  questionSeen: (problemId: number, questionId: number) =>
+    req<{ seen: boolean }>(`/api/problems/${problemId}/questions/${questionId}/seen`, { method: 'POST' }),
+  /** The farmer has this problem open: what the officer wrote on it has been read. */
+  problemSeen: (problemId: number) => req<{ seen: boolean }>(`/api/problems/${problemId}/seen`, { method: 'POST' }),
 
   alerts: (farmId: number, lang: Lang) => req<AlertView[]>(`/api/farms/${farmId}/alerts?lang=${lang}`),
   alertOutcome: (id: number, outcome: 'nothing_found' | 'found' | 'snoozed', lang: Lang,
@@ -348,6 +364,21 @@ export const api = {
   farmDossier: (id: number, lang: Lang = 'en') => req<FarmDossier>(`/api/officials/farms/${id}?lang=${lang}`),
   caseBundle: (id: number, lang: Lang = 'en') => req<CaseBundle>(`/api/cases/${id}?lang=${lang}`),
   caseCounts: () => req<CaseCounts>('/api/cases/counts'),
+  readyQuestions: (lang: Lang = 'en') => req<ReadyQuestion[]>(`/api/cases/questions?lang=${lang}`),
+  askFarmer: (id: number, question: string, lang: Lang, text?: string, textLang?: Lang | null) =>
+    req<CaseMessage[]>(`/api/cases/${id}/ask?lang=${lang}`, json({ question, text: text ?? null, lang: textLang ?? null })),
+  withdrawQuestion: (id: number, questionId: number, lang: Lang) =>
+    req<CaseMessage[]>(`/api/cases/${id}/ask/${questionId}/withdraw?lang=${lang}`, { method: 'POST' }),
+  closeBetter: (id: number) => req<unknown>(`/api/cases/${id}/close-better`, { method: 'POST' }),
+  askColleague: (id: number, note: string | null, lang: Lang) =>
+    req<unknown>(`/api/cases/${id}/opinion?lang=${lang}`, json({ note })),
+  giveOpinion: (id: number, opinionId: number, label: string, note: string | null, lang: Lang) =>
+    req<unknown>(`/api/cases/${id}/opinion/${opinionId}?lang=${lang}`, json({ label, note })),
+  addContact: (farmId: number, body: { kind: 'call' | 'visit'; outcome: 'reached' | 'no_answer'; note?: string | null; case_id?: number | null }) =>
+    req<ContactRow[]>(`/api/officials/farms/${farmId}/contacts`, json(body)),
+  recordFollowup: (id: number, body: { response: FollowUpSaid; treated: Treated | null; note: string | null }) =>
+    req<{ id: number; case_id: number | null }>(`/api/officials/followups/${id}/answer`, json(body)),
+  todayList: (lang: Lang = 'en') => req<TodayList>(`/api/officials/today?lang=${lang}`),
   takeCase: (id: number) => req<CaseBrief>(`/api/cases/${id}/take`, { method: 'POST' }),
   /** `lab_id` names the clinic when the amendment sends a sample that had not gone. */
   amendCase: (id: number, body: { final_label: string; notes?: string | null; notes_lang?: Lang | null;
@@ -364,7 +395,7 @@ export const api = {
   darpanAsk: (text: string) => req<DarpanAnswer>('/api/darpan/ask', json({ text })),
   officeActions: () => req<OfficeAction[]>('/api/officials/actions'),
   trends: () => req<Trends>('/api/officials/trends'),
-  followupOutcomes: () => req<FollowupOutcomes>('/api/officials/followups'),
+  followupOutcomes: (lang: Lang) => req<FollowupOutcomes>(`/api/officials/followups?lang=${lang}`),
   smsRecent: () => req<SmsRecent>('/api/officials/sms'),
   performance: () => req<OfficerPerformance[]>('/api/officials/performance'),
   newCasesSince: (caseId: number, q: CaseQuery = {}) =>

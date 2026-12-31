@@ -13,12 +13,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy import case as when
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app import auth, desk, office, redecide, services
+from app import auth, desk, office, redecide, services, talk
 from app.db import get_db
 from app.kb import KB, get_kb
-from app.models import Case, Confirmation, ExpertProfile, Farm, LabReferral, OfficerPushSubscription, Problem, User
+from app.models import (Case, CaseMessage, CaseOpinion, Confirmation, ExpertProfile, Farm, LabReferral,
+                        OfficerPushSubscription, Problem, User)
 from app.routers.weather import _push_host_allowed
 from app import clock
 
@@ -77,10 +79,12 @@ def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open
     else:
         q = q.where(*_snoozed(snoozed))
         # A farmer waiting on a person comes before the office checking its own
-        # model, whichever way the list is sorted. Among the farmers' cases, one
-        # the deployed model would now answer is a one-press confirm: first, so the
-        # farmer waiting on it is not behind the cases that need real work.
+        # model, whichever way the list is sorted. First among the farmers' cases,
+        # the crop that is getting worse while it waits. Then one the deployed
+        # model would now answer: a one-press confirm, so the farmer waiting on
+        # it is not behind the cases that need real work.
         q = q.order_by((Case.reason == services.AI_AUDIT).asc(),
+                       when(((Case.reason != services.AI_AUDIT) & talk.urgent(), 0), else_=1),
                        (Case.reason == redecide.NOW_CONFIDENT_REASON).desc(),
                        Case.created_at.asc() if sort in ("oldest", "waiting") else Case.created_at.desc())
     cases = db.scalars(q).all()
@@ -102,15 +106,18 @@ def list_cases(status: Literal["open", "pending_lab", "resolved", "all"] = "open
                                .order_by(Confirmation.id)).all():
             verdicts[conf.case_id] = conf
     referrals = services.latest_referrals(db, [c.problem_id for c in cases if c.id in verdicts])
+    marks = talk.row_marks(db, cases)
     out = []
     for c in cases:
         problem = problems.get(c.problem_id)
         if problem is None:
             continue
         farm: Farm = problem.farm
-        last = problem.diagnoses[-1] if problem.diagnoses else None
+        last = services.model_read(problem.diagnoses)
         top = last.topk[0] if last and last.topk else None
-        out.append(briefs[c.id] | {
+        out.append(briefs[c.id] | marks[c.id] | {
+            # Closed on the farmer's word that it is better, with no verdict.
+            "closed_better": c.status == "resolved" and c.id not in verdicts and c.resolved_by is not None,
             "created_at": c.created_at.isoformat() if c.created_at else None,
             "farm_id": farm.id, "farmer_name": farm.farmer_name, "district": farm.district,
             "crop": farm.crop, "severity": problem.severity,
@@ -226,6 +233,20 @@ def _case_for(request: Request, db: Session, case_id: int) -> Case:
     return case
 
 
+def _case_to_read(request: Request, db: Session, case_id: int) -> tuple[Case, bool]:
+    """The case, and whether this account may only look: a colleague asked for
+    their opinion reads it and says what they think. Answering it, setting it
+    aside, asking the farmer and moving it all go through _case_for."""
+    case, me = db.get(Case, case_id), auth.current_user(request, db)
+    if case is None:
+        raise HTTPException(404, "case not found")
+    if services.case_is_visible_to(db, case, me):
+        return case, False
+    if talk.advises(db, case.id, me):
+        return case, True
+    raise HTTPException(404, "case not found")
+
+
 # --------------------------------------------------------------------------
 # This officer's browsers: told when a case lands on the desk (app.desk)
 # --------------------------------------------------------------------------
@@ -331,11 +352,128 @@ def push_test(request: Request, db: Session = Depends(get_db)):
     return out
 
 
+@router.get("/questions")
+def ready_questions(lang: str = "en", kb: KB = Depends(get_kb)):
+    """What an officer can ask a farmer with one press, already written in every
+    language the app speaks."""
+    return talk.ready_questions(kb, lang)
+
+
 @router.get("/{case_id}")
 def get_case(case_id: int, request: Request, lang: str = "en",
              db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
-    return services.case_bundle(db, kb, _case_for(request, db, case_id), lang,
-                                viewer=auth.current_user(request, db))
+    case, advising = _case_to_read(request, db, case_id)
+    me = auth.current_user(request, db)
+    out = services.case_bundle(db, kb, case, lang, viewer=me) | {
+        "advising": advising,
+        # Whether a view is waited for from the one reading. A supervisor asked
+        # for theirs can read the case anyway, and was shown nowhere to say it.
+        "my_opinion_asked": talk.advises(db, case.id, me)}
+    if advising:
+        # The farmer is their colleague's to ring, and what other advisers said
+        # would only colour what this one is about to say.
+        out["farm"] |= {"phone": None, "phone_held": "not_yours"}
+        out["opinions"] = [o for o in out["opinions"] if me and o["adviser_id"] == me.id]
+        out["may_ask_colleague"] = False
+    # After the page is made up, so what was new on it is still marked new once.
+    talk.read(db, case, me)
+    return out
+
+
+# --------------------------------------------------------------------------
+# The farmer: asked, rung, and heard from
+# --------------------------------------------------------------------------
+
+NoteLang = Literal["en", "hi", "mr", "bn", "ta", "te", "kn", "ml", "gu", "pa", "od"]
+
+
+def _refused(exc: ValueError) -> HTTPException:
+    """A refusal from app.talk: about something that has since moved on (409),
+    or about what was sent (422)."""
+    late = ("already" in str(exc) or "no longer" in str(exc) or "enough" in str(exc) or "no colleague" in str(exc))
+    return HTTPException(409 if late else 422, str(exc))
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=2, max_length=80)
+    """A ready question's key, "cue:<id>" for a field check, or "own"."""
+    text: str | None = Field(default=None, max_length=300)
+    lang: NoteLang | None = None
+
+
+@router.post("/{case_id}/ask", status_code=201, dependencies=[Depends(auth.refuse_demo)])
+def ask(case_id: int, body: AskIn, request: Request, lang: str = "en", db: Session = Depends(get_db),
+        kb: KB = Depends(get_kb)):
+    """Ask the farmer something and set the case down until they answer."""
+    case, me = _case_for(request, db, case_id), auth.current_user(request, db)
+    try:
+        talk.ask(db, kb, case, me, key=body.question, text=body.text, lang=_writer_lang(db, me, body.lang))
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise _refused(exc) from exc
+    return talk.for_officer(db, kb, case, lang)
+
+
+@router.post("/{case_id}/ask/{question_id}/withdraw", dependencies=[Depends(auth.refuse_demo)])
+def withdraw_question(case_id: int, question_id: int, request: Request, lang: str = "en",
+                      db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    case = _case_for(request, db, case_id)
+    m = db.get(CaseMessage, question_id)
+    if m is None or m.case_id != case.id:
+        raise HTTPException(404, "no such question on this case")
+    try:
+        talk.withdraw(db, m, auth.current_user(request, db))
+    except ValueError as exc:
+        raise _refused(exc) from exc
+    return talk.for_officer(db, kb, case, lang)
+
+
+@router.post("/{case_id}/close-better", dependencies=[Depends(auth.refuse_demo)])
+def close_better(case_id: int, request: Request, db: Session = Depends(get_db)):
+    """The farmer says the crop is better: close the case with no verdict."""
+    case = _case_for(request, db, case_id)
+    try:
+        services.close_better(db, case, auth.current_user(request, db))
+    except ValueError as exc:
+        raise _refused(exc) from exc
+    return services.case_brief(db, case)
+
+
+class OpinionAskIn(BaseModel):
+    note: str | None = Field(default=None, max_length=400)
+
+
+@router.post("/{case_id}/opinion", status_code=201, dependencies=[Depends(auth.refuse_demo)])
+def ask_opinion(case_id: int, body: OpinionAskIn, request: Request, lang: str = "en",
+                db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """Ask a colleague what they see. The case stays on this desk."""
+    case, me = _case_for(request, db, case_id), _me(request, db)
+    try:
+        talk.ask_colleague(db, kb, case, me, body.note)
+    except ValueError as exc:
+        raise _refused(exc) from exc
+    return talk.opinions(db, kb, case, lang)
+
+
+class OpinionIn(BaseModel):
+    label: str = Field(min_length=2, max_length=60)
+    note: str | None = Field(default=None, max_length=400)
+
+
+@router.post("/{case_id}/opinion/{opinion_id}", dependencies=[Depends(auth.refuse_demo)])
+def give_opinion(case_id: int, opinion_id: int, body: OpinionIn, request: Request, lang: str = "en",
+                 db: Session = Depends(get_db), kb: KB = Depends(get_kb)):
+    """The colleague's answer. Theirs alone to give, whatever their rank."""
+    me = _me(request, db)
+    op = db.get(CaseOpinion, opinion_id)
+    if op is None or op.case_id != case_id or op.asked_to != me.id:
+        raise HTTPException(404, "no such question for you")
+    try:
+        talk.give_opinion(db, kb, op, me, label=body.label, reply=body.note)
+    except ValueError as exc:
+        raise _refused(exc) from exc
+    return [o for o in talk.opinions(db, kb, db.get(Case, case_id), lang) if o["adviser_id"] == me.id]
 
 
 class BulkIn(BaseModel):
@@ -405,7 +543,9 @@ def snooze(case_id: int, body: SnoozeIn, request: Request, db: Session = Depends
     if body.hours > SNOOZE_MAX_HOURS and me is not None and not services.is_supervisor(db, me):
         raise HTTPException(403, f"a case can be set aside for {SNOOZE_MAX_HOURS} hours; "
                                  "longer needs a supervisor")
-    case.snoozed_until = services.office_now() + timedelta(hours=body.hours)
+    # With its full time when it is back: the clock used to run on while the
+    # case was away, so the next sweep handed it on the hour it returned.
+    talk.set_down(case, services.office_now(), hours=body.hours)
     office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
                   action="snooze", subject="case",
                   subject_id=case.id, detail={"hours": body.hours, "note": body.note})
@@ -420,7 +560,7 @@ def wake(case_id: int, request: Request, db: Session = Depends(get_db)):
     if case.status == "resolved":
         raise HTTPException(409, "case is already resolved")
     if case.snoozed_until is not None:
-        case.snoozed_until = None
+        talk.bring_back(case)
         office.record(db, actor=auth.current_user(request, db), demo=office.case_is_demo(db, case),
                       action="wake", subject="case", subject_id=case.id, detail={})
     db.commit()
@@ -508,9 +648,6 @@ def officers(request: Request, district: str | None = None, db: Session = Depend
     return services.workload(db, district, demo=bool(me and me.is_demo))
 
 
-NoteLang = Literal["en", "hi", "mr", "bn", "ta", "te", "kn", "ml", "gu", "pa", "od"]
-
-
 class ResolveIn(BaseModel):
     verdict: Literal["confirmed", "corrected"]
     final_label: str
@@ -523,6 +660,9 @@ class ResolveIn(BaseModel):
     lab_id: str | None = Field(default=None, max_length=40)
     """Which plant clinic the sample goes to (kb/plant_clinics.json). Absent
     with referred_to_lab set, the district's own centre is used."""
+    reasons: list[Literal["photo", "field_answer", "weather", "nearby", "farmer_call", "visit", "lab",
+                          "experience"]] | None = Field(default=None, max_length=8)
+    """What the verdict rests on (services.REASONS)."""
 
 
 def _writer_lang(db: Session, me, asked: str | None) -> str | None:
