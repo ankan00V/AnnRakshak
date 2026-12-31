@@ -14,7 +14,7 @@ import { Card, Pill } from '../../ui/kit'
 import { CardHead, OutlookPanel, PageHead, Panel, PanelBone, targetName } from '../panels'
 import { OError, useOT } from '../lang'
 import DemoOfficerNotice from '../DemoOfficerNotice'
-import { noteLang } from '../../expert/ExpertConsole'
+import { noteLang } from '../../expert/labels'
 
 // Every language the app sends in. This list was three, so an officer could
 // check the Marathi, Hindi and English of what they were about to send and had

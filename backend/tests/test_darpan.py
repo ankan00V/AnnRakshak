@@ -310,7 +310,7 @@ def test_it_says_whether_the_advice_worked_and_who_never_answered(client):
         db.commit()
         out = office.followup_outcomes(db, get_kb(), demo=True, officer=_officer())
         assert out["totals"] == {"due": 5, "answered": 3, "improved": 2, "no_change": 1, "got_worse": 0,
-                                 "silent": 1}
+                                 "not_tried": 0, "silent": 1}
         assert [r["days_overdue"] for r in out["silent"]] == [6]  # due yesterday is not silent yet
         said = darpan.answer(db, get_kb(), text="did the advice work", demo=True, officer=_officer())
         assert said["intent"] == "followups"

@@ -202,6 +202,7 @@ function Shell() {
     es.addEventListener('alert', on)
     es.addEventListener('verdict', on)   // an expert answered a case this farm sent
     es.addEventListener('followup', on)  // the day-4 check on a treatment is due
+    es.addEventListener('question', on)  // the officer has asked something about a case
     return () => {
       es.close()
       worker.close()

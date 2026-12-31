@@ -46,7 +46,7 @@ from fpdf.enums import Align, MethodReturnValue, XPos, YPos
 
 from app.i18n import LANGS, local_date
 from app.kb import KB, tr
-from app import clock
+from app import clock, talk
 
 ASSETS = Path(__file__).parent / "assets"
 FONTS = ASSETS / "fonts"
@@ -187,6 +187,54 @@ L = {
     "healthy": {"en": "Crop is healthy", "hi": "फसल ठीक है", "mr": "पीक ठीक आहे"},
     "other": {"en": "Something else", "hi": "कुछ और", "mr": "दुसरे काहीतरी"},
     "new_photo": {"en": "Please take another photo", "hi": "कृपया दूसरी फोटो लें", "mr": "कृपया दुसरा फोटो घ्या"},
+    "expert_questions": {
+        "en": "What the officer asked you", "hi": "अधिकारी ने आपसे क्या पूछा",
+        "mr": "अधिकाऱ्यांनी तुम्हाला काय विचारले", "bn": "আধিকারিক আপনাকে যা জিজ্ঞাসা করেছেন",
+        "ta": "அதிகாரி உங்களிடம் கேட்டவை", "te": "అధికారి మిమ్మల్ని అడిగినవి",
+        "kn": "ಅಧಿಕಾರಿ ನಿಮ್ಮನ್ನು ಕೇಳಿದ್ದು", "ml": "ഉദ്യോഗസ്ഥൻ നിങ്ങളോട് ചോദിച്ചത്",
+        "gu": "અધિકારીએ તમને શું પૂછ્યું", "pa": "ਅਧਿਕਾਰੀ ਨੇ ਤੁਹਾਨੂੰ ਕੀ ਪੁੱਛਿਆ"},
+    "question_asked": {
+        "en": "Question", "hi": "सवाल", "mr": "प्रश्न", "bn": "প্রশ্ন", "ta": "கேள்வி", "te": "ప్రశ్న",
+        "kn": "ಪ್ರಶ್ನೆ", "ml": "ചോദ്യം", "gu": "પ્રશ્ન", "pa": "ਸਵਾਲ"},
+    "sent_photo": {
+        "en": "You sent a photo", "hi": "आपने फोटो भेजी", "mr": "तुम्ही फोटो पाठवला",
+        "bn": "আপনি ছবি পাঠিয়েছেন", "ta": "நீங்கள் படம் அனுப்பினீர்கள்", "te": "మీరు ఫోటో పంపారు",
+        "kn": "ನೀವು ಫೋಟೋ ಕಳುಹಿಸಿದ್ದೀರಿ", "ml": "നിങ്ങൾ ഫോട്ടോ അയച്ചു", "gu": "તમે ફોટો મોકલ્યો",
+        "pa": "ਤੁਸੀਂ ਫੋਟੋ ਭੇਜੀ"},
+    "second_opinions": {
+        "en": "When one officer asked another", "hi": "जब एक अधिकारी ने दूसरे से राय ली",
+        "mr": "एका अधिकाऱ्याने दुसऱ्याचे मत घेतले तेव्हा", "bn": "যখন এক আধিকারিক অন্যজনের মতামত নিয়েছেন",
+        "ta": "ஒரு அதிகாரி மற்றவரின் கருத்தைக் கேட்டபோது", "te": "ఒక అధికారి మరొకరి అభిప్రాయం అడిగినప్పుడు",
+        "kn": "ಒಬ್ಬ ಅಧಿಕಾರಿ ಮತ್ತೊಬ್ಬರ ಅಭಿಪ್ರಾಯ ಕೇಳಿದಾಗ",
+        "ml": "ഒരു ഉദ്യോഗസ്ഥൻ മറ്റൊരാളുടെ അഭിപ്രായം ചോദിച്ചപ്പോൾ",
+        "gu": "એક અધિકારીએ બીજાનો અભિપ્રાય લીધો ત્યારે", "pa": "ਜਦੋਂ ਇੱਕ ਅਧਿਕਾਰੀ ਨੇ ਦੂਜੇ ਦੀ ਰਾਏ ਲਈ"},
+    "opinion_of": {
+        "en": "Asked of", "hi": "किससे पूछा", "mr": "कोणाला विचारले", "bn": "কাকে জিজ্ঞাসা",
+        "ta": "யாரிடம் கேட்டார்", "te": "ఎవరిని అడిగారు", "kn": "ಯಾರನ್ನು ಕೇಳಿದರು", "ml": "ആരോട് ചോദിച്ചു",
+        "gu": "કોને પૂછ્યું", "pa": "ਕਿਸ ਨੂੰ ਪੁੱਛਿਆ"},
+    "calls_and_visits": {
+        "en": "Calls and visits to you", "hi": "आपको किए फ़ोन और खेत के दौरे",
+        "mr": "तुम्हाला केलेले फोन आणि शेतभेटी", "bn": "আপনাকে করা ফোন ও খেত পরিদর্শন",
+        "ta": "உங்களுக்கு வந்த அழைப்புகளும் வயல் வருகைகளும்", "te": "మీకు చేసిన ఫోన్లు, పొలం సందర్శనలు",
+        "kn": "ನಿಮಗೆ ಮಾಡಿದ ಕರೆಗಳು ಮತ್ತು ಹೊಲದ ಭೇಟಿಗಳು",
+        "ml": "നിങ്ങൾക്കുള്ള ഫോൺ വിളികളും കൃഷിയിട സന്ദർശനങ്ങളും", "gu": "તમને કરેલા ફોન અને ખેતરની મુલાકાતો",
+        "pa": "ਤੁਹਾਨੂੰ ਕੀਤੇ ਫ਼ੋਨ ਅਤੇ ਖੇਤ ਦੇ ਦੌਰੇ"},
+    "ct_call": {
+        "en": "Phone call", "hi": "फ़ोन", "mr": "फोन", "bn": "ফোন", "ta": "தொலைபேசி அழைப்பு", "te": "ఫోన్",
+        "kn": "ಫೋನ್ ಕರೆ", "ml": "ഫോൺ വിളി", "gu": "ફોન", "pa": "ਫ਼ੋਨ"},
+    "ct_visit": {
+        "en": "Visit to the field", "hi": "खेत का दौरा", "mr": "शेतभेट", "bn": "খেত পরিদর্শন",
+        "ta": "வயல் வருகை", "te": "పొలం సందర్శన", "kn": "ಹೊಲದ ಭೇಟಿ", "ml": "കൃഷിയിട സന്ദർശനം",
+        "gu": "ખેતરની મુલાકાત", "pa": "ਖੇਤ ਦਾ ਦੌਰਾ"},
+    "ct_reached": {
+        "en": "Spoke with you", "hi": "आपसे बात हुई", "mr": "तुमच्याशी बोलणे झाले",
+        "bn": "আপনার সঙ্গে কথা হয়েছে", "ta": "உங்களுடன் பேசினார்", "te": "మీతో మాట్లాడారు",
+        "kn": "ನಿಮ್ಮೊಂದಿಗೆ ಮಾತನಾಡಿದರು", "ml": "നിങ്ങളുമായി സംസാരിച്ചു", "gu": "તમારી સાથે વાત થઈ",
+        "pa": "ਤੁਹਾਡੇ ਨਾਲ ਗੱਲ ਹੋਈ"},
+    "ct_no_answer": {
+        "en": "No answer", "hi": "फ़ोन नहीं उठा", "mr": "उत्तर मिळाले नाही", "bn": "উত্তর মেলেনি",
+        "ta": "பதில் இல்லை", "te": "సమాధానం రాలేదు", "kn": "ಉತ್ತರ ಸಿಗಲಿಲ್ಲ", "ml": "മറുപടി കിട്ടിയില്ല",
+        "gu": "જવાબ મળ્યો નહીં", "pa": "ਜਵਾਬ ਨਹੀਂ ਮਿਲਿਆ"},
     "followups": {"en": "Follow-up questions", "hi": "बाद में पूछे गए सवाल", "mr": "नंतर विचारलेले प्रश्न"},
     "due": {"en": "Asked on", "hi": "कब पूछा", "mr": "कधी विचारले"},
     "fu_improved": {"en": "Better", "hi": "बेहतर", "mr": "बरे"},
@@ -312,7 +360,8 @@ L = {
 }
 
 SECTIONS = ("account", "profile", "officer_profile", "farms", "seasons", "problems", "photographs",
-            "answers", "advice", "expert_reviews", "laboratory_samples", "followups", "live_walks",
+            "answers", "advice", "expert_reviews", "laboratory_samples",
+            "expert_questions", "second_opinions", "calls_and_visits", "followups", "live_walks",
             "field_devices", "trap_readings", "sensor_readings", "alerts", "weather_notices", "sprays", "emails_we_sent", "sms", "devices",
             "sign_ins", "known_browsers", "officer_actions", "officer_advisories")
 """Every section of erasure.export_account this report prints, in order."""
@@ -774,6 +823,35 @@ def build(data: dict, lang: str = "en", kb: KB | None = None) -> _Report:
           " — ".join(v for v in (say.target(x["result"]) if x.get("result") else _say("lr_", x.get("status"), lang),
                                  x.get("notes")) if v),
           _day(x.get("sent"), lang)] for x in rows]))
+
+    def asked(q: dict) -> str:
+        """The question as the farmer read it."""
+        if q.get("in_their_words"):
+            return q["in_their_words"]
+        key = q.get("question") or ""
+        cue = next((c for c in kb.cues if key == talk.CUE + c["id"]), None)
+        return tr(cue["question"] if cue else talk.READY[key]["text"], lang) if cue or key in talk.READY else key
+
+    def said(q: dict) -> str:
+        name = tr(talk.CHOICES[q["answer"]], lang) if q.get("answer") in talk.CHOICES else None
+        return " · ".join(x for x in (name, _t("sent_photo", lang) if q.get("photo") else None, q.get("your_words"))
+                          if x) or _t("not_answered", lang)
+
+    _section(pdf, "expert_questions", data.get("expert_questions") or [], lambda rows: _table(
+        pdf, [_t("question_asked", lang), _t("answer", lang), _t("at", lang)], [3, 2.4, 1.2],
+        [[asked(q), said(q), _day(q.get("asked"), lang)] for q in rows]))
+
+    _section(pdf, "second_opinions", data.get("second_opinions") or [], lambda rows: _table(
+        pdf, [_t("opinion_of", lang), _t("answer", lang), _t("at", lang)], [1.8, 3, 1.2],
+        [[o.get("asked_of"), " · ".join(x for x in (say.target(o.get("label")) if o.get("label") else None,
+                                                    o.get("reply")) if x) or _t("not_answered", lang),
+          _day(o.get("asked"), lang)] for o in rows]))
+
+    _section(pdf, "calls_and_visits", data.get("calls_and_visits") or [], lambda rows: _table(
+        pdf, [_t("kind", lang), _t("answer", lang), _t("at", lang)], [1.4, 3.4, 1.2],
+        [[_say("ct_", c.get("kind"), lang),
+          " · ".join(x for x in (_say("ct_", c.get("outcome"), lang), c.get("note")) if x),
+          _day(c.get("at"), lang)] for c in rows]))
 
     _section(pdf, "followups", data.get("followups") or [], lambda rows: _table(
         pdf, [_t("due", lang), _t("answer", lang), _t("at", lang)], [1.2, 2, 1.2],
