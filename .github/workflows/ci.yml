@@ -72,7 +72,7 @@ jobs:
       # cross-container hand-overs through it: the in-process stand-in the
       # rest of the suite uses is only our belief about what Redis does.
       redis:
-        image: redis:7-alpine
+        image: redis:8-alpine
         ports:
           - 6379:6379
         options: >-
