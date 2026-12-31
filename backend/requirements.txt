@@ -13,7 +13,7 @@ torchvision==0.29.0
 setuptools==84.2.1
 # Voice + translation (Sarvam AI, server-side only) and .env loading
 sarvamai==0.1.31a4
-python-dotenv==1.2.3
+python-dotenv==1.2.5
 # Postgres (Neon) driver; SQLite needs nothing
 psycopg[binary]==3.3.5
 # Redis (app/cache.py, routers/live.py): the shared cache, rate limits, one
